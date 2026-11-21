@@ -124,6 +124,7 @@ public:
     uint64_t OverlayRedraws() const override { return _Ui != nullptr ? _Ui->VertexUploads() : 0; }
     std::expected<std::vector<uint8_t>, std::string> ReadScreen(const MCFrame& frame) override;
     std::expected<void, std::string> Discard(const MCFrame& frame) override;
+    std::expected<void, std::string> ComposeUnshown(const MCFrame& frame) override;
     std::expected<void, std::string> RunRecorded(std::span<const MCUnderlay> underlays) override;
     MCViewport Viewport(int viewWidth, int viewHeight) const override;
     void ShowFinished() override;

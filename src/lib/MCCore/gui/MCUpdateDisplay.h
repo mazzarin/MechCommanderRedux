@@ -88,6 +88,14 @@ size_t RehearsalsRun();
 /// </summary>
 std::vector<std::function<void()>> IntoScreenPieces();
 /// <summary>
+/// Port-only (SPEC-memory.md's "Under the loading bar": the first view): what <paramref name="draw"/> draws, drawn as a
+/// frame's draws are and run on the GPU now in a frame laid out as the next one shown will be (its view, its colours,
+/// its underlays: MCDisplay::RunUnshown), shown nowhere and waited for: the textures it draws into made, at the sizes
+/// that frame shows them, and its work done before the frames shown. Unlike a rehearsal, its draws are drawn. Only with
+/// the GPU's surfaces shown and outside a frame's draw; whether it ran.
+/// </summary>
+bool DrawUnshown(const std::function<void()>& draw);
+/// <summary>
 /// Port-only: <paramref name="work"/> done in a fade of the screen shown (MCGuiSystem::FadeDownCurrentPalette) once it's
 /// nearly black (MCGuiSystem::FadeNearBlack), then what a fade into a screen does (the screen rehearsed): for work that sets up the next screen where the one shown would sit frozen
 /// until its fade begins (the way back from a mission's results, NEW CAMPAIGN's click). With no fade (the screen black already, the display

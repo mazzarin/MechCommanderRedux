@@ -864,8 +864,6 @@ namespace
 /// </summary>
 struct MCVulkanPresenter::PlannedFrame
 {
-    /// <summary>The frame presented, while it runs inline (its spans the display's); none for a frame run ahead.</summary>
-    const MCFrame* Frame = nullptr;
     /// <summary>The screen's size.</summary>
     int Width = 0;
     int Height = 0;
@@ -1285,7 +1283,7 @@ auto MCVulkanPresenter::Prepare(const MCFrame& frame, bool read)
         return MCVulkanRenderer::SealedFrame();
     }
 
-    _Renderer->SetColors(frame.PaletteColors, frame.Cycle);
+    _Renderer->SetColors(frame.PaletteColors, frame.BeforeColors, frame.BrighteningColors, frame.Cycle);
 
     if (!read)
     {
@@ -1299,7 +1297,6 @@ auto MCVulkanPresenter::Plan(const MCFrame& frame, bool read)
     -> std::expected<std::shared_ptr<PlannedFrame>, std::string>
 {
     auto planned = std::make_shared<PlannedFrame>();
-    planned->Frame = &frame;
     planned->Width = frame.Width;
     planned->Height = frame.Height;
     planned->Layout = ShownLayout{frame.View,
@@ -1409,10 +1406,11 @@ void MCVulkanPresenter::PlanComposite(const MCFrame& frame, PlannedFrame& planne
     }
 }
 
-std::expected<void, std::string> MCVulkanPresenter::RunPlanned(SDL_GPUCommandBuffer& commands, PlannedFrame& planned)
+std::expected<void, std::string> MCVulkanPresenter::RunPlanned(SDL_GPUCommandBuffer& commands, PlannedFrame& planned,
+                                                               MCOptionalRef<const MCFrame> frame)
 {
     // A frame run ahead logs its parts as the render thread's.
-    const bool ahead = planned.Frame == nullptr;
+    const bool ahead = !frame.has_value();
 
     if (MCFrameLog::Scope part(ahead ? PrepareAheadPart : PreparePart); true)
     {
@@ -1424,7 +1422,7 @@ std::expected<void, std::string> MCVulkanPresenter::RunPlanned(SDL_GPUCommandBuf
             }
         }
 
-        if (auto uploaded = Upload(commands, planned); !uploaded)
+        if (auto uploaded = Upload(commands, planned, frame); !uploaded)
         {
             return uploaded;
         }
@@ -1438,7 +1436,8 @@ std::expected<void, std::string> MCVulkanPresenter::RunPlanned(SDL_GPUCommandBuf
     return {};
 }
 
-std::expected<void, std::string> MCVulkanPresenter::Upload(SDL_GPUCommandBuffer& commands, const PlannedFrame& planned)
+std::expected<void, std::string> MCVulkanPresenter::Upload(SDL_GPUCommandBuffer& commands, const PlannedFrame& planned,
+                                                           MCOptionalRef<const MCFrame> shown)
 {
     const uint32_t width = static_cast<uint32_t>(planned.Width);
     const uint32_t height = static_cast<uint32_t>(planned.Height);
@@ -1465,7 +1464,7 @@ std::expected<void, std::string> MCVulkanPresenter::Upload(SDL_GPUCommandBuffer&
     // The underlays' pictures, held while their pixels go up.
     std::vector<std::shared_ptr<const MCWindow>> sources;
 
-    if (!planned.GpuSurfaces && planned.Frame == nullptr)
+    if (!planned.GpuSurfaces && !shown.has_value())
     {
         return std::unexpected("MCVulkanPresenter: a frame run ahead without the GPU's surfaces (its pixels are gone)");
     }
@@ -1473,7 +1472,7 @@ std::expected<void, std::string> MCVulkanPresenter::Upload(SDL_GPUCommandBuffer&
     if (!planned.GpuSurfaces)
     {
         // The software renderer's frame, read where it lies: the game's thread.
-        const MCFrame& frame = *planned.Frame;
+        const MCFrame& frame = shown->get();
 
         for (const MCUnderlay& underlay : frame.Underlays)
         {
@@ -1697,9 +1696,15 @@ void MCVulkanPresenter::Composite(SDL_GPUCommandBuffer& commands, PlannedFrame& 
         world.Texture = held.emplace_back(std::move(texture)).get();
         world.Size = {static_cast<float>(worldWidth), static_cast<float>(worldHeight), static_cast<float>(worldWidth),
                       static_cast<float>(worldHeight)};
-        world.Bloom = planned.BloomFrom.has_value()
-                          ? Bloom(commands, i, *world.Texture, worldWidth, worldHeight, *planned.BloomFrom)
-                          : nullptr;
+
+        if (const MCOptionalRef<SDL_GPUTexture> bloom =
+                planned.BloomFrom.has_value()
+                    ? Bloom(commands, i, *world.Texture, worldWidth, worldHeight, *planned.BloomFrom)
+                    : std::nullopt;
+            bloom.has_value())
+        {
+            world.Bloom = &bloom->get();
+        }
 
         if (SDL_GPUTexture* const indices = held.emplace_back(_Renderer->SurfaceIndexTexture(plannedWorld.Key)).get();
             indices != nullptr)
@@ -2142,8 +2147,9 @@ void MCVulkanPresenter::Composite(SDL_GPUCommandBuffer& commands, PlannedFrame& 
     SDL_EndGPURenderPass(pass);
 }
 
-SDL_GPUTexture* MCVulkanPresenter::Bloom(SDL_GPUCommandBuffer& commands, size_t index, SDL_GPUTexture& world,
-                                         uint32_t width, uint32_t height, float from)
+MCOptionalRef<SDL_GPUTexture> MCVulkanPresenter::Bloom(SDL_GPUCommandBuffer& commands, size_t index,
+                                                       SDL_GPUTexture& world, uint32_t width, uint32_t height,
+                                                       float from)
 {
     // A texel for BloomScale x BloomScale of the world's pixels, which must hold the bloom's levels.
     const uint32_t bloomWidth = (width + BloomScale - 1) / BloomScale;
@@ -2151,7 +2157,7 @@ SDL_GPUTexture* MCVulkanPresenter::Bloom(SDL_GPUCommandBuffer& commands, size_t 
 
     if (std::max(bloomWidth, bloomHeight) < (1u << (BloomLevels - 1)))
     {
-        return nullptr;
+        return std::nullopt;
     }
 
     if (_Blooms.size() <= index)
@@ -2167,7 +2173,7 @@ SDL_GPUTexture* MCVulkanPresenter::Bloom(SDL_GPUCommandBuffer& commands, size_t 
         !made)
     {
         SDL_Log("MCVulkanPresenter: underlay %zu shown without its bloom: %s", index, made.error().c_str());
-        return nullptr;
+        return std::nullopt;
     }
 
     SDL_GPUColorTargetInfo target{};
@@ -2207,7 +2213,7 @@ SDL_GPUTexture* MCVulkanPresenter::Bloom(SDL_GPUCommandBuffer& commands, size_t 
                   uniforms);
     SDL_EndGPURenderPass(pass);
     SDL_GenerateMipmapsForGPUTexture(&commands, bloom.Handle.get());
-    return bloom.Handle.get();
+    return *bloom.Handle;
 }
 
 std::expected<void, std::string> MCVulkanPresenter::HoldFramesOnGpu()
@@ -2257,7 +2263,6 @@ std::expected<void, std::string> MCVulkanPresenter::Present(const MCFrame& frame
     // The GPU's surfaces only: the software renderer's frame lies in the display's memory, which the next frame redraws.
     if (frame.Ahead && planned.GpuSurfaces)
     {
-        planned.Frame = nullptr;
         _Unshown = planned.Layout;
         _Running = std::move(*plan);
         _Thread.Post([this, running = _Running] { RunAhead(*running); });
@@ -2272,7 +2277,7 @@ std::expected<void, std::string> MCVulkanPresenter::Present(const MCFrame& frame
         return std::unexpected(Joined(std::move(errors), SdlError("SDL_AcquireGPUCommandBuffer")));
     }
 
-    auto ran = RunPlanned(*commands, planned);
+    auto ran = RunPlanned(*commands, planned, frame);
     Recycle(planned);
 
     if (!ran)
@@ -2569,7 +2574,7 @@ void MCVulkanPresenter::RunAhead(PlannedFrame& planned)
         return;
     }
 
-    if (auto ran = RunPlanned(*commands, planned); !ran)
+    if (auto ran = RunPlanned(*commands, planned, std::nullopt); !ran)
     {
         SDL_CancelGPUCommandBuffer(commands);
         planned.Error = ran.error();
@@ -2752,7 +2757,7 @@ std::expected<std::vector<SDL_Color>, std::string> MCVulkanPresenter::ReadFrame(
         return std::unexpected(SdlError("SDL_AcquireGPUCommandBuffer"));
     }
 
-    auto ran = RunPlanned(*commands, planned);
+    auto ran = RunPlanned(*commands, planned, frame);
     Recycle(planned);
 
     if (!ran)
@@ -2940,7 +2945,8 @@ std::expected<void, std::string> MCVulkanPresenter::Discard(const MCFrame& frame
     return RunUnshown(frame.Underlays,
                       [&]
                       {
-                          _Renderer->SetColors(frame.PaletteColors, frame.Cycle);
+                          _Renderer->SetColors(frame.PaletteColors, frame.BeforeColors, frame.BrighteningColors,
+                                               frame.Cycle);
                           PlaceUnderlays(frame);
                       });
 }

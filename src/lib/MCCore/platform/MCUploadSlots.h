@@ -1,5 +1,7 @@
 #pragma once
 
+#include "lib/MCOptionalRef.h"
+
 #include <SDL3/SDL_gpu.h>
 
 #include <array>
@@ -36,6 +38,12 @@
 /// </remarks>
 class MCUploadSlots : public std::enable_shared_from_this<MCUploadSlots>
 {
+    /// <summary>Only <see cref="MakeWith"/> makes one.</summary>
+    struct Key
+    {
+        explicit Key() = default;
+    };
+
 public:
     /// <summary>A slot's bytes: an upload bigger than one takes a run of neighbours.</summary>
     static constexpr size_t SlotBytes = size_t{2} << 20;
@@ -112,13 +120,13 @@ public:
         /// <summary>The slots' memory, mapped for good.</summary>
         virtual std::span<uint8_t> Memory() = 0;
         /// <summary>The transfer buffer the copies read (none for a test's).</summary>
-        virtual SDL_GPUTransferBuffer* Buffer() = 0;
+        virtual MCOptionalRef<SDL_GPUTransferBuffer> Buffer() = 0;
         /// <summary>Whether <paramref name="fence"/>'s commands have run.</summary>
-        virtual bool Done(SDL_GPUFence* fence) = 0;
+        virtual bool Done(SDL_GPUFence& fence) = 0;
         /// <summary>Waits until <paramref name="fence"/>'s commands have run; false if it can't.</summary>
-        virtual bool Wait(SDL_GPUFence* fence) = 0;
+        virtual bool Wait(SDL_GPUFence& fence) = 0;
         /// <summary>Gives <paramref name="fence"/> back (only once it's done).</summary>
-        virtual void Release(SDL_GPUFence* fence) = 0;
+        virtual void Release(SDL_GPUFence& fence) = 0;
         /// <summary>What's written is made the GPU's to read, before copies that read it are recorded.</summary>
         virtual void Flush() = 0;
     };
@@ -209,6 +217,8 @@ public:
 
     MCUploadSlots(const MCUploadSlots&) = delete;
     MCUploadSlots& operator=(const MCUploadSlots&) = delete;
+    /// <summary>Slots in <paramref name="backing"/>, more made by <paramref name="more"/> (MakeWith's).</summary>
+    MCUploadSlots(Key, std::unique_ptr<MCBacking> backing, MCMakeBacking more);
 
     /// <summary>How many slots there are (those let go once their copies have run among them), and their bytes in all.</summary>
     size_t Slots() const;
@@ -321,8 +331,6 @@ private:
         std::chrono::steady_clock::time_point SentAt;
         size_t Bytes = 0;
     };
-
-    MCUploadSlots(std::unique_ptr<MCBacking> backing, MCMakeBacking more);
 
     /// <summary>The lease's slots no longer its (free once no batch sent with them is in flight).</summary>
     void GiveBack(MCLease& lease);

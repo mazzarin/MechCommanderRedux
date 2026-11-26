@@ -207,9 +207,11 @@ private:
     void PlanComposite(const MCFrame& frame, PlannedFrame& planned);
     /// <summary>
     /// Port-only: runs <paramref name="planned"/> on <paramref name="commands"/>: the renderer's draws, the frame's
-    /// uploads, the composite into _Frame. On the render thread, or on the game's with none running.
+    /// uploads, the composite into _Frame. On the render thread (no <paramref name="frame"/>: run ahead), or on the
+    /// game's with none running (<paramref name="frame"/> the frame presented, its spans the display's).
     /// </summary>
-    std::expected<void, std::string> RunPlanned(SDL_GPUCommandBuffer& commands, PlannedFrame& planned);
+    std::expected<void, std::string> RunPlanned(SDL_GPUCommandBuffer& commands, PlannedFrame& planned,
+                                                MCOptionalRef<const MCFrame> frame);
     /// <summary>Port-only: the menus' drawing, made the first time it's needed.</summary>
     std::expected<std::reference_wrapper<MCUiGpu>, std::string> Ui();
     /// <summary>Port-only: the render thread's job: <paramref name="planned"/> run and submitted on a command buffer of its own.</summary>
@@ -301,9 +303,11 @@ private:
     std::expected<MCVulkanRenderer::SealedFrame, std::string> Prepare(const MCFrame& frame, bool read);
     /// <summary>
     /// Uploads the frame's textures in a copy pass on <paramref name="commands"/> (with the GPU's surfaces, the palette
-    /// only; else the frame's screen, op plane and underlays, read where the frame lies: on the game's thread).
+    /// only; else <paramref name="shown"/>'s screen, op plane and underlays, read where the frame lies: on the game's
+    /// thread, so never for a frame run ahead).
     /// </summary>
-    std::expected<void, std::string> Upload(SDL_GPUCommandBuffer& commands, const PlannedFrame& planned);
+    std::expected<void, std::string> Upload(SDL_GPUCommandBuffer& commands, const PlannedFrame& planned,
+                                            MCOptionalRef<const MCFrame> shown);
     /// <summary>Bytes to go up into a texture's top left.</summary>
     struct UploadPart
     {
@@ -327,11 +331,11 @@ private:
     /// Port-only (HD lighting): the bloom of underlay <paramref name="index"/>'s GPU world <paramref name="world"/>
     /// (<paramref name="width"/> x <paramref name="height"/>): its bright pass from brightness <paramref name="from"/>
     /// (the lighting's, as the frame was planned) into the underlay's bloom texture (_Blooms), at half its size, and
-    /// that texture's mips, recorded on <paramref name="commands"/> outside any pass. None (null) for a world too small
-    /// for its levels.
+    /// that texture's mips, recorded on <paramref name="commands"/> outside any pass. None for a world too small for
+    /// its levels.
     /// </summary>
-    SDL_GPUTexture* Bloom(SDL_GPUCommandBuffer& commands, size_t index, SDL_GPUTexture& world, uint32_t width,
-                          uint32_t height, float from);
+    MCOptionalRef<SDL_GPUTexture> Bloom(SDL_GPUCommandBuffer& commands, size_t index, SDL_GPUTexture& world,
+                                        uint32_t width, uint32_t height, float from);
     static void Release(Texture& texture);
 
     /// <summary>The window shown in (the display's).</summary>

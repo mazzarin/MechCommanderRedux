@@ -582,12 +582,18 @@ public:
 
     /// <summary>
     /// Port-only (SPEC-menus.md's stage 9): where a match's briefing marks its team's drop zones
-    /// (MCCampaignMenu::ZoneTags), as 1998's briefing worked it out from the mission's map (<see cref="GetCurrentMission"/>).
+    /// (MCCampaignMenu::ZoneTags), and DEPLOY's briefing map a campaign's or a match's (MCCampaignMenu::DropZones), as
+    /// 1998's briefing worked it out from the mission's map (<see cref="GetCurrentMission"/>).
     /// </summary>
     struct MCZoneMarks
     {
         /// <summary>The team's first drop zone (the Clans' the last three); -1 in single player.</summary>
         int32_t Zone = -1;
+        /// <summary>
+        /// The mission's drop zones read (its NumDropZones, at most MaxDropZones): the positions past them are another
+        /// mission's or none, though a zone of more than four slots opens the next lance's.
+        /// </summary>
+        size_t Zones = 0;
         /// <summary>The world units to a map pixel (the 1998 briefing map's scale).</summary>
         float Scale = 0.0f;
         /// <summary>The briefing map picture's size; 0 when it can't be read.</summary>

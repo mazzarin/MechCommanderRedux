@@ -10,6 +10,7 @@
 #include "logistics/MCBriefingText.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCDeploy.h"
+#include "ui/MCRmlFigures.h"
 #include "ui/MCRmlScreen.h"
 
 namespace Rml
@@ -104,6 +105,23 @@ public:
 
     /// <summary>No picture, as a decorator (a card's bound decorators are set even where its pictures don't show).</summary>
     static constexpr std::string_view NoPicture = "none";
+    /// <summary>
+    /// The most letters of a unit's name (a vehicle's, a 'Mech's without a MechWarrior) a card's first line holds at the
+    /// cards' size on 16:9 (1998's longest of these, "Commando W", fills it): a longer one is set at the details' size,
+    /// and one longer than <see cref="SmallNameLetters"/> smaller again, in Fine ("AeroSpace Spotter"), so it fits.
+    /// </summary>
+    static constexpr size_t UnitNameLetters = 11;
+    static constexpr size_t SmallNameLetters = 15;
+    /// <summary>The room a variant's chip takes after a name, in its letters (the mocks': the name with its letter, and two).</summary>
+    static constexpr size_t ChipLetters = 4;
+    /// <summary>
+    /// The most letters of a chassis a unit card's line holds beside its variant's chip: at the cards' size (a longer
+    /// one, Commando's 8, at the details' size), and at the details' size (a longer one, Firestarter's 11, in Fine).
+    /// </summary>
+    static constexpr size_t ChipNameLetters = 7;
+    static constexpr size_t ChipSmallNameLetters = 9;
+    /// <summary>A 'Mech without a MechWarrior, under its name.</summary>
+    static constexpr std::string_view NoPilotWord = "No pilot";
 
     /// <summary>A card as it shows: a unit's, or a drop slot.</summary>
     struct MCCard
@@ -111,6 +129,11 @@ public:
         int Kind = 0;
         std::string Who;
         std::string What;
+        /// <summary>
+        /// A 'Mech's variant letter, in a chip after its chassis (after What under a MechWarrior's callsign, after Who
+        /// without one); none for a vehicle.
+        /// </summary>
+        std::string Letter;
         /// <summary>Its last line: the tons, or why it can't go.</summary>
         std::string Tons;
         /// <summary>The outline's and the pilot's pictures, as decorators (none: a vehicle's pilot, a slot's).</summary>
@@ -135,9 +158,14 @@ public:
         /// <summary>The drop slot it is (0 to 11; -1 in READY AREA).</summary>
         int Slot = -1;
         /// <summary>
-        /// A name longer than a narrow card holds at the cards' size (the logistics' pilotless 'Mechs).
+        /// A name longer than a narrow card holds at the cards' size (a vehicle's, a 'Mech's without a MechWarrior),
+        /// and longer than it holds at the details' size (<see cref="SmallNameLetters"/>; with a chip the Chip
+        /// lengths); under a callsign, Long is the chassis beside its chip longer than its line holds (Fine).
         /// </summary>
         bool Long = false;
+        bool Longer = false;
+        /// <summary>A vehicle: its name in its own case over VEHICLE, as a 'Mech without a MechWarrior's card.</summary>
+        bool Vehicle = false;
     };
 
     /// <summary>A drop group: its head, and its four slots.</summary>
@@ -193,6 +221,11 @@ public:
     const std::vector<MCLine>& Objectives() const { return _Objectives; }
     /// <summary>The mission's time limit ("15:00"; empty: none), at the right of OBJECTIVES.</summary>
     const std::string& TimeLimit() const { return _TimeLimit; }
+    /// <summary>
+    /// The drop's limit ("290 tons", DEPLOY's; a match's player's share; empty: none), under the time limit, so the tons
+    /// are known before DEPLOY.
+    /// </summary>
+    const std::string& DropWeight() const { return _DropWeight; }
     const std::vector<MCLine>& FireSupport() const { return _Fire; }
     const std::vector<MCLine>& Orders() const { return _Orders; }
     const std::vector<MCLine>& Warnings() const { return _Warnings; }
@@ -357,10 +390,14 @@ private:
     bool _Multiplayer = false;
     std::string _Points;
     std::string _Clock;
+    /// <summary>RP and the clock a character each, their digits held in places of one width (MCHeldFigures).</summary>
+    std::vector<MCFigureGlyph> _PointsFigures;
+    std::vector<MCFigureGlyph> _ClockFigures;
     std::string _Eyebrow;
     std::string _Title;
     std::vector<MCLine> _Objectives;
     std::string _TimeLimit;
+    std::string _DropWeight;
     /// <summary>The fire support, a line each (none: the briefing has no FIRE SUPPORT).</summary>
     std::vector<MCLine> _Fire;
     std::vector<MCLine> _Orders;
@@ -485,6 +522,13 @@ namespace MCCampaignMenu
     /// <summary>The screen, while the menus have it.</summary>
     MCOptionalRef<MCCampaignScreen> Screen();
 
+    /// <summary>
+    /// Whether BRIEFING plays the operation's video by itself where the campaign says to (1998's AutoPlay, on each
+    /// operation's first mission): on in play; off for the briefing benchmark's tour, which times the tabs, and in the
+    /// tests but theirs of it (theirs start campaigns at its first mission, and would each open on the video).
+    /// </summary>
+    inline bool AutoPlaysVideo = true;
+
     /// <summary>Whether it shows, and whether its first frame is whole (the flow's "campaign" kind's).</summary>
     bool Shown();
     bool Ready();
@@ -498,6 +542,20 @@ namespace MCCampaignMenu
 
     /// <summary><paramref name="tons"/> in words: "1 ton", "25 tons".</summary>
     std::string TonsText(int32_t tons);
+
+    /// <summary>A 'Mech's name as the cards draw it: its chassis, and its variant's letter for a chip after it.</summary>
+    struct MCVariantName
+    {
+        std::string Chassis;
+        /// <summary>The variant's letter (A, W, J); none for a name without one (a campaign's own, "Kotare's Turkina").</summary>
+        std::string Letter;
+    };
+
+    /// <summary>
+    /// <paramref name="name"/> ("Hollander II W", as the string table names a variant) split at its last word when that
+    /// is a single capital letter; else the name whole, no letter.
+    /// </summary>
+    MCVariantName VariantName(std::string_view name);
     /// <summary>A picture's source as a card's decorator (none for none): a unit standing at its place's foot.</summary>
     std::string Pictured(std::string_view source);
     /// <summary>

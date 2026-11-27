@@ -4,11 +4,13 @@
 #include "MCTestGuest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "fakes/MCManualClock.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFile.h"
+#include "lib/MCFitIniFile.h"
 #include "logistics/MCBriefingText.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
@@ -23,6 +25,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCOperationVideo.h"
 #include "logistics/MCPurMechList.h"
+#include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCStore.h"
@@ -36,12 +39,14 @@
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
 #include "main/MCLogPart.h"
+#include "main/MCLogVehicle.h"
 #include "main/MCLogVehicleList.h"
 #include "main/MCLogWarrior.h"
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
+#include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
@@ -672,6 +677,79 @@ TEST_CASE_ISOLATED("game: a new campaign's briefing shows the remade BRIEFING, r
 }
 
 /// <summary>
+/// BRIEFING shows the drop's limit (the user's, 26 Nov: "since the deploy tab is now separate, the user has no way of
+/// knowin their drop limit until they go to deploy"): beside OBJECTIVES at its right, "DROP WEIGHT 85 TONS" for the first
+/// mission, the limit DEPLOY's free tons start from; under the mission's time limit where it has one (brf0204's 15
+/// minutes, mis0204's 400 tons), each on a line of its own at the column's right at every window the players' reports
+/// name; gone with no limit.
+/// </summary>
+TEST_CASE_ISOLATED("game: BRIEFING shows the drop's limit beside OBJECTIVES, under the time limit, as DEPLOY weighs it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t FirstMissionTons = 85;
+    constexpr int32_t TimedMissionTons = 400;
+    constexpr float Slack = 0.5f;
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    REQUIRE_EQ(MaxDeployTonnage, FirstMissionTons);
+    CHECK_EQ(screen.DropWeight(), std::string("85 tons"));
+    Rml::Element& weight = ElementOf(screen, "drop-weight");
+    CHECK(weight.IsVisible(true));
+    CHECK_EQ(weight.GetInnerRML(), std::string("Drop weight <span class=\"white\">85 tons</span>"));
+    CHECK(weight.GetComputedValues().text_transform() == Rml::Style::TextTransform::Uppercase);
+
+    // DEPLOY weighs against the same: its free tons, nothing in the drop.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(screen.WeightFree(), std::string("85 tons free"));
+
+    // With the mission's time limit: the tons under it, both at the column's right.
+    MaxDeployTonnage = TimedMissionTons;
+    ShowBriefing(screen, "brf0204.txt");
+    REQUIRE_EQ(screen.TimeLimit(), std::string("15:00"));
+    CHECK_EQ(screen.DropWeight(), std::string("400 tons"));
+    CheckTimeLimitsOneLine(menus, screen, "briefing brf0204", 1);
+
+    for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::PlayersWindows)
+    {
+        menus.SetWindow(window.Width, window.Height);
+        menus.Frame();
+        const MCTest::Scope scope{std::format("{}x{}", window.Width, window.Height)};
+        Rml::Element& limit = ElementOf(screen, "time-limit");
+        Rml::Element& tons = ElementOf(screen, "drop-weight");
+        Rml::Element* head = tons.GetParentNode() != nullptr ? tons.GetParentNode()->GetParentNode() : nullptr;
+        REQUIRE(head != nullptr);
+        REQUIRE(head->IsClassSet("objectives-head"));
+        const auto right = [](Rml::Element& element)
+        {
+            return element.GetAbsoluteOffset(Rml::BoxArea::Border).x + element.GetBox().GetSize(Rml::BoxArea::Border).x;
+        };
+
+        const auto top = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).y; };
+        const float headRight =
+            head->GetAbsoluteOffset(Rml::BoxArea::Content).x + head->GetBox().GetSize(Rml::BoxArea::Content).x;
+        CHECK(std::abs(right(tons) - headRight) <= Slack);
+        CHECK(std::abs(right(limit) - headRight) <= Slack);
+        CHECK(top(tons) >= top(limit) + limit.GetBox().GetSize(Rml::BoxArea::Border).y - Slack);
+        CHECK(tons.GetBox().GetSize(Rml::BoxArea::Content).y <= tons.GetLineHeight() * 1.5f);
+    }
+
+    // No limit: no line.
+    MaxDeployTonnage = 0;
+    MCTestGame::RunFrame(FlowFrame);
+    menus.Frame();
+    CHECK(screen.DropWeight().empty());
+    Rml::Element* gone = screen.Document()->get().GetElementById("drop-weight");
+    CHECK((gone == nullptr || !gone->IsVisible(true)));
+}
+
+/// <summary>
 /// DEPLOY moves units by 1998's rules (MCDeploy): the right button sends a READY AREA card into the first open slot and
 /// a slot's unit back; a left drag puts one in the slot it's dropped on, swapping with the one there; held over a slot
 /// with too few tons free it's refused, the slot and its card red with the reason, and let go it goes back; BEGIN
@@ -788,9 +866,9 @@ TEST_CASE_ISOLATED("game: BRIEFING and DEPLOY draw the same on every machine")
     };
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
-        {"briefing", {0xe4dd27aa, 0x80962bef, 0x2d853936}},
-        {"deploy", {0xe710fd20, 0x12b5854b, 0x8948b810}},
-        {"deploy_heavy", {0xa7544b59, 0xb29a2f15, 0x5ff3eee2}},
+        {"briefing", {0xb4f5e466, 0x659f9d61, 0x100fcdac}},
+        {"deploy", {0x104d5470, 0x39cb2b77, 0x00f5c57f}},
+        {"deploy_heavy", {0x94d9dcb8, 0x8d1382ff, 0xdb8138ab}},
     }};
 
     const auto drawEach = [&display, &clock](const MCDrawn& drawn)
@@ -1298,7 +1376,7 @@ TEST_CASE_ISOLATED("game: the operation's video draws the same on every machine 
     MCRmlMenus& menus = MCRmlMenus::Running()->get();
     double clock = 0.0;
     menus.SetClock([&clock] { return clock; });
-    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0x85d74366, 0xa01e34b1, 0x8a673fae};
+    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0xa61b5a95, 0x9b51ff70, 0x1b8fa7e5};
 
     for (size_t i = 0; i < MCMenusPictures::FrameWindows.size(); i++)
     {
@@ -1559,6 +1637,314 @@ TEST_CASE_ISOLATED("game: the results' NEXT MISSION and REPLAY MISSION go back t
     CHECK_EQ(MCScreenFlow::StackText(), std::string("main > solo missions"));
 }
 
+namespace
+{
+    /// <summary>A part's type: a 'Mech (MCLogPart::PartType).</summary>
+    constexpr int32_t MechPart = 1;
+
+    /// <summary>A 'Mech's name with its pilot's ("Commando · Lt. Ace"), as the campaign has them.</summary>
+    std::string WithPilot(const MCLogistics& logistics, const MCLogMech& mech)
+    {
+        std::shared_ptr<MCLogWarrior> pilot;
+        logistics.AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, pilot);
+        return std::format("{} · {}", mech.FileName, pilot != nullptr ? pilot->Name : std::string("no pilot"));
+    }
+
+    /// <summary>
+    /// The drop as DEPLOY holds it, slot by slot, group by group: each unit's name (a 'Mech's with its pilot's), "-" for
+    /// an empty slot, a unit not marked in the drop said so.
+    /// </summary>
+    std::vector<std::string> DropNow()
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        REQUIRE(logistics != nullptr);
+        std::vector<std::string> drop;
+
+        for (size_t slot = 0; slot < MCDeploy::Slots; slot++)
+        {
+            const std::shared_ptr<MCLogPart> part = MCDeploy::SlotUnit(slot);
+
+            if (part == nullptr)
+            {
+                drop.emplace_back("-");
+                continue;
+            }
+
+            const std::string unit = part->PartType == MechPart
+                                         ? WithPilot(*logistics, static_cast<const MCLogMech&>(*part))
+                                         : part->FileName;
+            drop.push_back(part->Deployed ? unit : unit + " (not in the drop)");
+        }
+
+        return drop;
+    }
+
+    /// <summary>
+    /// What a mission's start puts back: the RP, the force's 'Mechs with their pilots and its vehicles (in no order: a
+    /// load puts each unit it reads at its list's front).
+    /// </summary>
+    std::string CampaignNow()
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        REQUIRE(logistics != nullptr);
+        std::vector<std::string> units;
+
+        for (const std::shared_ptr<MCLogMech>& mech : logistics->ForceMechList->Mechs)
+        {
+            units.push_back(WithPilot(*logistics, *mech));
+        }
+
+        for (const std::shared_ptr<MCLogVehicle>& vehicle : logistics->ForceVehicleList->Vehicles)
+        {
+            units.push_back(vehicle->FileName);
+        }
+
+        std::ranges::sort(units);
+        std::string campaign = std::format("{} RP", ResourcePoints);
+
+        for (const std::string& unit : units)
+        {
+            campaign += "; " + unit;
+        }
+
+        return campaign;
+    }
+
+    /// <summary>
+    /// The campaign saved as it stands, at mission <paramref name="mission"/>, as <paramref name="name"/>, and that save
+    /// loaded from the main menu's LOAD GAME: the mission's briefing.
+    /// </summary>
+    void SaveAtAndLoad(int32_t mission, std::string_view name)
+    {
+        GlobalLog()->CurrentMission = mission;
+        REQUIRE_EQ(MCLogistics::SaveCampaign(name), 0);
+        MCMenuScreens::LeaveCampaign();
+        RunWhileChanging();
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+        RunWhileChanging();
+        REQUIRE(MCSavesMenu::Screen().has_value());
+        MCSavesScreen& load = MCSavesMenu::Screen()->get();
+        const auto saved = std::ranges::find(load.Saves(), std::string(name));
+        REQUIRE(saved != load.Saves().end());
+        load.Pick(static_cast<int>(saved - load.Saves().begin()));
+        load.PressMain();
+        RunWhileChanging();
+        REQUIRE(MCCampaignMenu::Shown());
+        REQUIRE_EQ(GlobalLog()->CurrentMission, mission);
+    }
+
+    /// <summary>The mission playing lost (the player's ABORT MISSION), run until its results are up.</summary>
+    MCResultsScreen& LoseToResults()
+    {
+        ScenarioResult = Lost;
+        Mission()->EndScenarioRequested = -1;
+
+        for (int32_t frame = 0; frame < MostFramesToResults && Mission()->State != MCMissionState::Results; frame++)
+        {
+            MCTestGame::RunFrame(MissionFrame);
+        }
+
+        REQUIRE(Mission()->State == MCMissionState::Results);
+        REQUIRE(MCResultsMenu::Screen().has_value());
+        return MCResultsMenu::Screen()->get();
+    }
+}
+
+/// <summary>
+/// A lost mission's RETRY (the user's, 26 Nov: "a replay button just to quickstart back with the same load out"): beside
+/// REPLAY MISSION, Left from it and Enter. The campaign goes back as REPLAY MISSION puts it (the mission's start: its RP,
+/// its force), the same drop goes back in its slots (the same 'Mechs with the same pilots and the same vehicle, in the
+/// same groups and places, the gaps kept), and the mission loads behind the loading screen with no briefing or tab
+/// showing between. The drop spans the three groups of the campaign's fifth mission, out of order, and its vehicle is the
+/// force's first while the second waits: the load of the mission's start file gives the force back in another order
+/// (each unit it reads at its list's front), so the drop goes back by its units, not their places. Lost again, REPLAY
+/// MISSION: its briefing, the campaign as RETRY put it back, the drop empty, as before.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lost mission's RETRY drops the same force straight back into it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The campaign's fifth mission: its drop opens all three groups (ten slots, 240 tons).
+    constexpr int32_t ThreeGroups = 4;
+    constexpr std::string_view SaveName = "n26bretry";
+    constexpr size_t Vehicles = 2;
+    // READY AREA's three 'Mechs and the force's first vehicle, each into its slot: group 3's second, group 2's first,
+    // group 1's third, group 2's third.
+    constexpr std::array<size_t, 4> Places = {9, 4, 2, 6};
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    SaveAtAndLoad(ThreeGroups, SaveName);
+
+    // Two vehicles from the store join the force (bought and joined, as the store and the MECH BAY do).
+    MCLogistics& logistics = *GlobalLog();
+    REQUIRE(logistics.PurVehicleList != nullptr);
+    REQUIRE(logistics.PurVehicleList->Vehicles.size() >= Vehicles);
+
+    for (size_t i = 0; i < Vehicles; i++)
+    {
+        const std::shared_ptr<MCLogVehicle> vehicle =
+            logistics.VehicleList->AddVehicle(logistics.PurVehicleList->Vehicles[i]->Data->FileName, false, true, true);
+        REQUIRE(vehicle != nullptr);
+        vehicle->Assigned = true;
+    }
+
+    logistics.ReorderVehicles();
+    REQUIRE_EQ(logistics.ForceVehicleList->Vehicles.size(), Vehicles);
+    const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+    REQUIRE(ready.size() > Places.size());
+
+    for (size_t i = 0; i < Places.size(); i++)
+    {
+        REQUIRE(MCDeploy::Lift(*ready[i]) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::Place(*ready[i], Places[i]) == MCDeploy::MCRefusal::None);
+    }
+
+    REQUIRE(ready[Places.size() - 1].get() == logistics.ForceVehicleList->Vehicles.front().get());
+    const std::vector<std::string> drop = DropNow();
+    MCCampaignScreen& screen = Shown();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(screen.CanBegin());
+    ClickOn(ElementOf(screen, "begin"));
+
+    for (int32_t frame = 0; frame < MostFramesToResults * 10 && !Playing(); frame++)
+    {
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    REQUIRE(Playing());
+
+    // Lost: RETRY beside REPLAY MISSION, Left from it.
+    MCResultsScreen& results = LoseToResults();
+    CHECK(results.RetryShown());
+    CHECK_EQ(results.MoveOnWord(), std::string(MCResultsMenu::ReplayMissionWord));
+    Rml::Context& context = MCRmlMenus::Running()->get().Mission().Context();
+    const auto focused = [&context]
+    { return context.GetFocusElement() != nullptr ? context.GetFocusElement()->GetId() : std::string(); };
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(focused(), std::string("move-on"));
+    MCScreenInput::RealKey(SDL_SCANCODE_LEFT);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE_EQ(focused(), std::string("retry"));
+
+    // Enter: dark, the campaign put back, the drop with it; the loading screen, then the mission. Neither the briefing
+    // nor a tab shows on the way.
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    std::vector<std::string> dropAgain;
+    std::string campaignAgain;
+    bool briefingSeen = false;
+
+    for (int32_t frame = 0; frame < MostFramesToResults * 10 && !Playing(); frame++)
+    {
+        MCTestGame::RunFrame(FlowFrame);
+        briefingSeen = briefingSeen || (MCCampaignMenu::Shown() && !MCScreenChange::Dark());
+
+        if (GlobalLog() != nullptr && MCLoadingMenu::Shown())
+        {
+            dropAgain = DropNow();
+            campaignAgain = CampaignNow();
+            CHECK(!GlobalLog()->AutoPlayMovie);
+        }
+    }
+
+    REQUIRE(Playing());
+    CHECK(!briefingSeen);
+    CHECK_EQ(Mission()->CurrentScenario, ThreeGroups);
+    CHECK(dropAgain == drop);
+    REQUIRE(!campaignAgain.empty());
+
+    // Lost again, REPLAY MISSION: the briefing, the campaign as RETRY put it back, the drop empty.
+    MCResultsScreen& again = LoseToResults();
+    CHECK(again.RetryShown());
+    MCTestGame::RunFrame(FlowFrame);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    RunWhileChanging();
+    REQUIRE(MCCampaignMenu::Shown());
+    CHECK_EQ(GlobalLog()->CurrentMission, ThreeGroups);
+    CHECK_EQ(CampaignNow(), campaignAgain);
+    CHECK(std::ranges::all_of(DropNow(), [](const std::string& unit) { return unit == "-"; }));
+}
+
+/// <summary>
+/// The operation's video plays by itself on each operation's first briefing, as 1998's did (the campaign file's
+/// AutoPlay; the user's, 26 Nov: "I just finished Op2 and loaded up Op3Mis1, and no briefing video played"). A new
+/// campaign's first briefing: none while its change runs, then OPVID1 once BRIEFING shows whole; closed, BRIEFING shown
+/// again (another tab, RETURN TO GAME) plays nothing. The user's way: a save made before the third operation (at the
+/// second's last mission) loaded, its briefing with no video (AutoPlay is the operation's first mission's), its mission
+/// won, NEXT MISSION: the third operation's first briefing, OPVID3 playing by itself.
+/// </summary>
+TEST_CASE_ISOLATED("game: an operation's first briefing plays its video by itself, from a save made before it too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // The second operation's last mission, the third's first (the campaign's 12th and 13th, from 0).
+    constexpr int32_t SecondOperationLast = 11;
+    constexpr int32_t ThirdOperationFirst = 12;
+    constexpr int32_t ThirdOperation = 3;
+    constexpr std::string_view SaveName = "n26bbeforeop3";
+    MCCampaignMenu::AutoPlaysVideo = true;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+
+    for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
+    {
+        MCTestGame::RunFrame(FlowFrame);
+        CHECK(!MCVideoMenu::Shown());
+    }
+
+    RunWhileChanging();
+    CheckRemadeBriefing(FirstEyebrow, FirstTitle);
+    REQUIRE(MCVideoMenu::Shown());
+    CHECK(!GlobalLog()->AutoPlayMovie);
+    CHECK_EQ(GlobalLog()->Operation, 1);
+    REQUIRE(MCVideoMenu::Window().has_value());
+    CHECK(MCVideoMenu::Window()->get().Video().has_value());
+
+    // Closed: BRIEFING again plays nothing, from another tab or the main menu's RETURN TO GAME.
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!MCVideoMenu::Shown());
+    Shown().ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    MCTestGame::RunFrame(FlowFrame);
+    Shown().ChooseTab(MCCampaignScreen::MCTab::Briefing);
+    RunWhileChanging();
+    CHECK(!MCVideoMenu::Shown());
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    MCScreenFlow::Via("return to game", ReturnToGame)();
+    RunWhileChanging();
+    CheckRemadeBriefing(FirstEyebrow, FirstTitle);
+    CHECK(!MCVideoMenu::Shown());
+
+    // A save made before the third operation, at the second's last mission, loaded from LOAD GAME: no video there.
+    SaveAtAndLoad(SecondOperationLast, SaveName);
+    CHECK(!MCVideoMenu::Shown());
+
+    // Its mission won, NEXT MISSION: the third operation's first briefing, its video by itself.
+    BeginFromDeploy();
+    EndAndCloseResults(Won);
+    REQUIRE(MCCampaignMenu::Shown());
+    CHECK_EQ(GlobalLog()->CurrentMission, ThirdOperationFirst);
+    CHECK_EQ(GlobalLog()->Operation, ThirdOperation);
+    CHECK(Shown().Tab() == MCCampaignScreen::MCTab::Briefing);
+    CHECK(MCVideoMenu::Shown());
+    CHECK(!GlobalLog()->AutoPlayMovie);
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!MCVideoMenu::Shown());
+}
+
 /// <summary>
 /// A solo mission's PLAY (SOLO MISSIONS' first, picked as it opens) opens its remade briefing: its name (its
 /// briefing's STARCOM line, as two of the expansion's solo missions write it), no force yet (BEGIN MISSION dark), the
@@ -1630,6 +2016,7 @@ namespace
     constexpr std::string_view LauncherLeavePort = "28947";
     constexpr std::string_view InnerSphereZonesPort = "28937";
     constexpr std::string_view ClanZonesPort = "28939";
+    constexpr std::string_view DropShareMatchPort = "28961";
     /// <summary>The room's teams (MCRoomModel::AssignPlayer's): the first plays the Inner Sphere's side, home team 0.</summary>
     constexpr int32_t InnerSphereTeam = 1;
     constexpr int32_t ClanTeam = 2;
@@ -1648,10 +2035,11 @@ namespace
 
     /// <summary>
     /// A LAN match hosted as COMMANDER (on <paramref name="myTeam"/>, team 1 unless said) on <paramref name="port"/>
-    /// with <paramref name="ann"/> (the tests' player, on the other team), its mission's file hers too, and the room's
-    /// BEGIN PLANNING pressed: the match's remade briefing.
+    /// with <paramref name="ann"/> (the tests' player, on the other team) and, if given, <paramref name="mate"/> on
+    /// COMMANDER's, its mission's file theirs too, and the room's BEGIN PLANNING pressed: the match's remade briefing.
     /// </summary>
-    MCCampaignScreen& PlanMatch(MCTestGuest::Guest& ann, std::string_view port, int32_t myTeam = InnerSphereTeam)
+    MCCampaignScreen& PlanMatch(MCTestGuest::Guest& ann, std::string_view port, int32_t myTeam = InnerSphereTeam,
+                                MCOptionalRef<MCTestGuest::Guest> mate = std::nullopt)
     {
         REQUIRE(MCTestGame::StartLogistics());
         MCTestGuest::OpenLan();
@@ -1661,17 +2049,39 @@ namespace
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
         const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk"));
         REQUIRE(sameData != 0);
-        REQUIRE(ann.Join(*manager.DirectPlay, address));
-        REQUIRE(
-            MCTestGuest::SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()) && ann.SessionScreens() == 1; }));
-        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, ann.Id()));
-        ann.AnswerFiles(sameData);
+        std::vector<std::reference_wrapper<MCTestGuest::Guest>> guests{ann};
+
+        if (mate.has_value())
+        {
+            guests.push_back(mate->get());
+        }
+
+        for (MCTestGuest::Guest& guest : guests)
+        {
+            REQUIRE(guest.Join(*manager.DirectPlay, address));
+            REQUIRE(MCTestGuest::SettleUntil(
+                [&] { return MCTestGuest::RoomShows(guest.Id()) && guest.SessionScreens() == 1; }));
+            REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
+            guest.AnswerFiles(sameData);
+        }
+
         MCRoomModel& room = GlobalLog()->Room;
         room.AssignPlayer(manager.MyPlayerID, myTeam, 0, false);
         room.AssignPlayer(ann.Id(), myTeam == InnerSphereTeam ? ClanTeam : InnerSphereTeam, 0, false);
+
+        if (mate.has_value())
+        {
+            room.AssignPlayer(mate->get().Id(), myTeam, 1, false);
+        }
+
         room.LoadMission(MatchMission);
-        REQUIRE(
-            MCTestGuest::SettleUntil([&] { return ann.MissionsLoaded() == 1 && MCTestGuest::DialogText().empty(); }));
+        REQUIRE(MCTestGuest::SettleUntil(
+            [&]
+            {
+                return std::ranges::all_of(guests, [](const MCTestGuest::Guest& guest)
+                                           { return guest.MissionsLoaded() == 1; }) &&
+                       MCTestGuest::DialogText().empty();
+            }));
         MCTestGuest::Settle();
         const MCGuiHandle<MCRoomScreen> remade = RoomScreen();
         REQUIRE(remade);
@@ -1693,6 +2103,14 @@ namespace
         screen.Document()->get().QuerySelectorAll(money, ".tabs-row .money");
         REQUIRE(!money.empty());
         money.back()->SetProperty("display", "none");
+    }
+
+    /// <summary>Whether REPAIR FORCE shows at the FORCE's foot.</summary>
+    bool RepairForceShown(const MCCampaignScreen& screen)
+    {
+        REQUIRE(screen.Document().has_value());
+        const Rml::Element* button = screen.Document()->get().GetElementById("repair-force");
+        return button != nullptr && button->IsVisible(true);
     }
 
     /// <summary>
@@ -1922,7 +2340,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     REQUIRE(display != nullptr);
     REQUIRE(display->RendererKind() == MCRendererKind::Software);
     HideClock(screen);
-    DrawnEach(*display, clock, "briefing_mp", {0x96594925, 0xa331a8ce, 0x4137a67e});
+    DrawnEach(*display, clock, "briefing_mp", {0xc0973f2d, 0x3d65e4f5, 0x69db0cad});
     CheckLaidOut(menus, "briefing mp");
 
     // DEPLOY: ALL chosen under the groups holds in every place; a line then goes to all.
@@ -1943,7 +2361,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     REQUIRE(!screen.ChatLines().empty());
     CHECK_EQ(screen.ChatLines().back(),
              (MCChatView::MCLine{.Name = "COMMANDER", .Colour = myColour, .Text = "Good luck, all."}));
-    DrawnEach(*display, clock, "deploy_mp", {0xaa3f01ec, 0x6c4921bc, 0xdb231337});
+    DrawnEach(*display, clock, "deploy_mp", {0xde6522ec, 0xcc805d31, 0xe9cd015b});
     CheckLaidOut(menus, "deploy mp");
 
     // ANN leaves: gone from the bar, the chat saying so as the room's does (the host's line,
@@ -1957,6 +2375,43 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
              (MCChatView::MCLine{.Name = "COMMANDER", .Colour = myColour, .Text = "ANN has left the game."}));
     CHECK(MCTestGuest::DialogText().empty());
     CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>
+/// A match's BRIEFING shows the player's share of the drop's limit, as DEPLOY weighs it: COMMANDER and BOB on one team
+/// against ANN, each of the two has half the mission's tons (1998's equal share, MCLogistics::GetCurrentMission), on
+/// BRIEFING beside OBJECTIVES and as DEPLOY's free tons.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's BRIEFING shows the player's share of the drop's limit, as DEPLOY weighs it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, DropShareMatchPort, InnerSphereTeam, bob);
+    const std::optional<std::vector<uint32_t>> home = MultiPlayer()->PlayersOnHomeTeam();
+    REQUIRE(home.has_value());
+    REQUIRE_EQ(home->size(), size_t{2});
+
+    // The mission's own tons, read from its file.
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open(GamePath(MissionPath, GlobalLog()->MpMissionName, ".fit")), 0);
+    REQUIRE_EQ(file.SeekBlock("Campaign"), 0);
+    const MCFitResult<int32_t> missionTons = file.Read<int32_t>("MaxTonnage");
+    REQUIRE(missionTons.has_value());
+    file.Close();
+    const int32_t share = *missionTons / 2;
+    REQUIRE(share > 0);
+
+    CHECK_EQ(MaxDeployTonnage, share);
+    CHECK_EQ(screen.DropWeight(), MCCampaignMenu::TonsText(share));
+    CHECK(ElementOf(screen, "drop-weight").IsVisible(true));
+    screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(screen.WeightFree(), std::format(MCCampaignMenu::FreeFormat, MCCampaignMenu::TonsText(share)));
 }
 
 /// <summary>
@@ -2084,12 +2539,12 @@ TEST_CASE_ISOLATED("game: a launcher's match ends when a player leaves its remad
 /// <summary>
 /// A match's PURCHASING and 'MECH BAY (purchase_mp, mechbay_mp): the side's store as many of each as wanted (no count,
 /// nothing sold out), a part sold back for the full price it cost (1998's in a match), the chat's newest lines and the
-/// line being typed under the middle and right columns, a line sent there with Enter; the 'MECH BAY's lab with no
-/// repairs (a match has none). Both the same on every machine at the frames' sizes, and laid out at every window the
+/// line being typed under the middle and right columns, a line sent there with Enter, Z and C in it letters (not the
+/// list's keys); the 'MECH BAY's lab with no repairs, and no REPAIR FORCE (a match has none). Both the same on every machine at the frames' sizes, and laid out at every window the
 /// players' reports name.
 /// </summary>
 TEST_CASE_ISOLATED(
-    "game: a match's PURCHASING and 'MECH BAY stand on the chat, the store unlimited, a sale the full price")
+    "game: a match's PURCHASING and MECH BAY stand on the chat, the store unlimited, a sale the full price")
 {
     if (!MCTestGame::Available())
     {
@@ -2146,8 +2601,16 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(screen.ChatLines().back().Text, std::string("Lasers for everyone"));
     CHECK(screen.ChatLines().back().Team);
     CHECK_EQ(ElementOf(screen, "say-logistics").GetAttribute<Rml::String>("value", "unread"), std::string());
-    DrawnEach(*display, clock, "purchase_mp", {0x05cbe05b, 0x42f9b066, 0xa428d18d});
+    DrawnEach(*display, clock, "purchase_mp", {0xd19723ad, 0x1199d595, 0xf53caf5c});
     CheckLaidOut(menus, "purchase mp");
+
+    // Z and C pressed in the chat's box are its letters, not the list's keys.
+    ElementOf(screen, "say-logistics").Focus();
+    MCScreenInput::RealKey(SDL_SCANCODE_Z);
+    MCScreenInput::RealKey(SDL_SCANCODE_C);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(tabs.Kind() == MCLogisticsTabs::MCKind::Components);
+    screen.Document()->get().Focus();
 
     // A 'Mech bought, then sent from the 'MECH BAY's INVENTORY into the force: its lab without repairs.
     tabs.ChooseKind(MCLogisticsTabs::MCKind::Mechs);
@@ -2169,7 +2632,8 @@ TEST_CASE_ISOLATED(
     MCTestGame::RunFrame(FlowFrame);
     CHECK(tabs.LabUnit() != nullptr);
     CHECK(!tabs.Repairs());
-    DrawnEach(*display, clock, "mechbay_mp", {0xc3162878, 0x3ed47cc3, 0x762e22f4});
+    CHECK(!RepairForceShown(screen));
+    DrawnEach(*display, clock, "mechbay_mp", {0x8b571c86, 0xf8ab83d8, 0xa96bcadc});
     CheckLaidOut(menus, "mechbay mp");
 }
 
@@ -2671,7 +3135,7 @@ TEST_CASE_ISOLATED("game: PURCHASING's right button on an INVENTORY 'Mech opens 
 /// REFIT ALL works only with a weapon, equipment or jammer damaged, as 1998's button (its CanRepairItems): with none, the
 /// 'Mech stays in the drop; with one, it leaves it for the refit.
 /// </summary>
-TEST_CASE_ISOLATED("game: the 'MECH BAY's REFIT ALL does nothing with nothing damaged")
+TEST_CASE_ISOLATED("game: the MECH BAY's REFIT ALL does nothing with nothing damaged")
 {
     if (!MCTestGame::Available())
     {
@@ -2719,7 +3183,7 @@ TEST_CASE_ISOLATED("game: the 'MECH BAY's REFIT ALL does nothing with nothing da
 /// do, ten steps back refunds it all; short of points it stops where they run out; the engine a level a step; REPAIR ALL
 /// the rest at 1998's prices.
 /// </summary>
-TEST_CASE_ISOLATED("game: the 'MECH BAY's sliders repair and undo point by point as 1998's knobs")
+TEST_CASE_ISOLATED("game: the MECH BAY's sliders repair and undo point by point as 1998's knobs")
 {
     if (!MCTestGame::Available())
     {
@@ -2829,7 +3293,7 @@ namespace
 /// the right: after every step, each slider's value (where RmlUi draws its knob) is the model's knob. 1998's structure
 /// and engine knobs, dragged left, were drawn again only after the repair (gone with the 1998 screens).
 /// </summary>
-TEST_CASE_ISOLATED("game: the 'MECH BAY's structure and engine sliders draw their knobs where each move leaves them")
+TEST_CASE_ISOLATED("game: the MECH BAY's structure and engine sliders draw their knobs where each move leaves them")
 {
     if (!MCTestGame::Available())
     {
@@ -2888,7 +3352,7 @@ TEST_CASE_ISOLATED("game: the 'MECH BAY's structure and engine sliders draw thei
 /// INVENTORY, its tons freed; ENTER on its INVENTORY card fits it back; a part too heavy is dim with its reason and
 /// stays; the MechWarrior out by the right button joins the INVENTORY's MechWarriors and boards again by its card.
 /// </summary>
-TEST_CASE_ISOLATED("game: the 'MECH BAY fits and takes out parts and moves MechWarriors as 1998's drags")
+TEST_CASE_ISOLATED("game: the MECH BAY fits and takes out parts and moves MechWarriors as 1998's drags")
 {
     if (!MCTestGame::Available())
     {
@@ -2944,7 +3408,7 @@ TEST_CASE_ISOLATED("game: the 'MECH BAY fits and takes out parts and moves MechW
     // Its card and the lab show no MechWarrior (not the list's first): the card its name over NO PILOT, an empty seat.
     REQUIRE(!tabs.ForceCards().empty());
     CHECK(tabs.ForceCards()[0].Unpiloted);
-    CHECK_EQ(tabs.ForceCards()[0].Who, mech->FileName);
+    CHECK_EQ(tabs.ForceCards()[0].Who + " " + tabs.ForceCards()[0].Letter, mech->FileName);
     CHECK_EQ(tabs.ForceCards()[0].What, std::string("No pilot"));
     REQUIRE_EQ(logistics->WarriorList->Warriors.size(), pilots + 1);
     tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
@@ -3011,7 +3475,7 @@ namespace
 /// its armour halved, its bar short and yellow once its MechWarrior boards again; REPAIR ALL makes it whole, and its FORCE
 /// card's bar whole and green at once, not only once it leaves the force and comes back.
 /// </summary>
-TEST_CASE_ISOLATED("game: the 'MECH BAY's REPAIR ALL shows on the 'Mech's card at once")
+TEST_CASE_ISOLATED("game: the MECH BAY's REPAIR ALL shows on the 'Mech's card at once")
 {
     if (!MCTestGame::Available())
     {
@@ -3057,7 +3521,7 @@ TEST_CASE_ISOLATED("game: the 'MECH BAY's REPAIR ALL shows on the 'Mech's card a
 /// screen showed has its card on DEPLOY as on the 'MECH BAY (its outline coloured, its bar short); repaired there by
 /// REPAIR ALL, its READY AREA card whole at once.
 /// </summary>
-TEST_CASE_ISOLATED("game: DEPLOY's READY AREA shows a 'Mech as the 'MECH BAY left it")
+TEST_CASE_ISOLATED("game: DEPLOY's READY AREA shows a 'Mech as the MECH BAY left it")
 {
     if (!MCTestGame::Available())
     {
@@ -3114,7 +3578,7 @@ TEST_CASE_ISOLATED("game: DEPLOY's READY AREA shows a 'Mech as the 'MECH BAY lef
 /// its head, picked in the lab; its MechWarrior boards it, every other 'Mech keeps its own, and every MechWarrior taken
 /// is aboard a 'Mech.
 /// </summary>
-TEST_CASE_ISOLATED("game: a MechWarrior boards the 'MECH BAY's 'Mech after it left the force and came back")
+TEST_CASE_ISOLATED("game: a MechWarrior boards the MECH BAY's 'Mech after it left the force and came back")
 {
     if (!MCTestGame::Available())
     {
@@ -3223,21 +3687,627 @@ namespace
     /// <summary>
     /// Where the first line of <paramref name="element"/>'s own words stands (its baseline), in pixels.
     /// </summary>
-    float BaselineOf(Rml::Element& element)
+    /// <summary>The first words in <paramref name="element"/> or under it (a held number's are its digits' places').</summary>
+    Rml::ElementText* FirstWords(Rml::Element& element)
     {
         for (int child = 0; child < element.GetNumChildren(); child++)
         {
-            auto* text = dynamic_cast<Rml::ElementText*>(element.GetChild(child));
-
-            if (text != nullptr && !text->GetLines().empty())
+            if (auto* text = dynamic_cast<Rml::ElementText*>(element.GetChild(child));
+                text != nullptr && !text->GetLines().empty())
             {
-                return text->GetAbsoluteOffset(Rml::BoxArea::Border).y + text->GetLines().front().position.y;
+                return text;
             }
+
+            if (Rml::ElementText* under = FirstWords(*element.GetChild(child)); under != nullptr)
+            {
+                return under;
+            }
+        }
+
+        return nullptr;
+    }
+
+    float BaselineOf(Rml::Element& element)
+    {
+        if (Rml::ElementText* text = FirstWords(element); text != nullptr)
+        {
+            return text->GetAbsoluteOffset(Rml::BoxArea::Border).y + text->GetLines().front().position.y;
         }
 
         FAIL(std::format("{} has no words", element.GetAddress()));
         return 0.0f;
     }
+}
+
+namespace
+{
+    /// <summary>FORCE card <paramref name="card"/>'s MechWarrior's photo.</summary>
+    Rml::Element& PhotoOf(const MCCampaignScreen& screen, size_t card)
+    {
+        Rml::Element* photo = ElementOf(screen, std::format("force{}", card)).QuerySelector(".photo");
+        REQUIRE(photo != nullptr);
+        return *photo;
+    }
+
+    /// <summary>FORCE card <paramref name="card"/>.</summary>
+    Rml::Element& ForceCard(const MCCampaignScreen& screen, size_t card)
+    {
+        return ElementOf(screen, std::format("force{}", card));
+    }
+
+    /// <summary>A drag held over <paramref name="over"/> (<see cref="DragTo"/>'s, not let go) let go there.</summary>
+    void LetGo(const Rml::Element& over)
+    {
+        const Rml::Vector2f at = Middle(over);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, at.x, at.y, FlowFrame);
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    /// <summary>The key <paramref name="key"/> pressed where the focus is, and a frame for what it changed.</summary>
+    void Press(SDL_Scancode key, SDL_Keymod mod = SDL_KMOD_NONE)
+    {
+        MCScreenInput::RealKey(key, mod);
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    /// <summary>Whether a FORCE card is edged as a held MechWarrior's landing.</summary>
+    bool AnyTarget(const MCLogisticsTabs& tabs)
+    {
+        return std::ranges::any_of(tabs.ForceCards(), &MCCampaignScreen::MCCard::Target);
+    }
+
+    /// <summary>What a force 'Mech's REPAIR ALL costs (its label's).</summary>
+    int32_t RepairAllCost(const MCLogMech& mech)
+    {
+        return MCMechBay::RestCost(mech, MCMechBay::MCKnob::Armor) +
+               MCMechBay::RestCost(mech, MCMechBay::MCKnob::Internal) +
+               MCMechBay::RestCost(mech, MCMechBay::MCKnob::Engine);
+    }
+
+    /// <summary>The keys that change the list (the caps at its switch's ends; the keys' line names them no more).</summary>
+    constexpr std::string_view ListKeys = "Z C";
+    /// <summary>The caps at the ends of a list's switch: Z before it, C after it.</summary>
+    constexpr std::string_view FirstCap = "Z";
+    constexpr std::string_view LastCap = "C";
+
+    /// <summary>
+    /// The caps beside the switch <paramref name="id"/> (Z before it, C after it) shown, or none shown: what fault is
+    /// found where, as "<switch>: <fault>; ".
+    /// </summary>
+    std::string CapsFaults(const MCCampaignScreen& screen, const std::string& id, bool shown)
+    {
+        Rml::Element& control = ElementOf(screen, id);
+        Rml::Element* before = control.GetPreviousSibling();
+        Rml::Element* after = control.GetNextSibling();
+        const auto capShown = [](Rml::Element* cap, std::string_view letter)
+        { return cap != nullptr && cap->IsClassSet("key") && cap->IsVisible(true) && cap->GetInnerRML() == letter; };
+        std::string faults;
+
+        if (capShown(before, FirstCap) != shown)
+        {
+            faults += std::format("{}: Z {}; ", id, shown ? "missing" : "shown");
+        }
+
+        if (capShown(after, LastCap) != shown)
+        {
+            faults += std::format("{}: C {}; ", id, shown ? "missing" : "shown");
+        }
+
+        return faults;
+    }
+
+    /// <summary>The look's class of a button that can't act now.</summary>
+    constexpr const char* DarkClass = "dark";
+    /// <summary>A FORCE card's photo's hint (the lab's portrait's).</summary>
+    constexpr std::string_view PhotoHint = "Drag the MechWarrior";
+    /// <summary>Tab presses enough to walk the 'MECH BAY's controls round to any of them.</summary>
+    constexpr int32_t MostTabs = 80;
+}
+
+/// <summary>
+/// Z and C change the list a screen's switch shows as Q and E its tabs (the user's, 26 Nov): PURCHASING's store from
+/// MECHS to VEHICLES, the 'MECH BAY's INVENTORY from MECHS to COMPONENTS, C on and Z back, round from either end, the tab
+/// kept; their caps stand at the ends of the switch they step (the user's A, 26 Nov), and the keys' line no longer names
+/// them. With Command they're a shortcut (copy), not the list; the buy window open takes them as every key. (A chat's
+/// box keeps them as typing: the match's logistics test.)
+/// </summary>
+TEST_CASE_ISOLATED("game: Z and C change PURCHASING's and the MECH BAY's list, round from either end")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    using MCKind = MCLogisticsTabs::MCKind;
+    using MCStock = MCLogisticsTabs::MCStock;
+
+    // PURCHASING: the store's kinds.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.Kind() == MCKind::Mechs);
+    Press(SDL_SCANCODE_C);
+    CHECK(tabs.Kind() == MCKind::MechWarriors);
+    Press(SDL_SCANCODE_Z);
+    CHECK(tabs.Kind() == MCKind::Mechs);
+    Press(SDL_SCANCODE_Z);
+    CHECK(tabs.Kind() == MCKind::Vehicles);
+    Press(SDL_SCANCODE_C);
+    CHECK(tabs.Kind() == MCKind::Mechs);
+    CHECK(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
+    // Their caps at the ends of the store's switch, none at the INVENTORY's (the store's kind chooses it), none on the
+    // keys' line.
+    CHECK_EQ(CapsFaults(screen, "kinds", true) + CapsFaults(screen, "stock-kinds", false), "");
+    CHECK(std::ranges::none_of(tabs.Keys(), [](const MCRmlKeyHint& hint) { return hint.Key == ListKeys; }));
+
+    // Command-C is copy's; with the buy window open, C is the window's.
+    Press(SDL_SCANCODE_C, SDL_KMOD_GUI);
+    CHECK(tabs.Kind() == MCKind::Mechs);
+    tabs.ChooseKind(MCKind::Components);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Store, FirstInStore(tabs));
+    tabs.PressDeal();
+    REQUIRE(tabs.DealOpen());
+    Press(SDL_SCANCODE_C);
+    CHECK(tabs.Kind() == MCKind::Components);
+    CHECK(tabs.DealOpen());
+    tabs.DealCancel();
+    MCTestGame::RunFrame(FlowFrame);
+
+    // The 'MECH BAY: the INVENTORY's.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCStock::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+    Press(SDL_SCANCODE_C);
+    CHECK(tabs.Stock() == MCStock::MechWarriors);
+    Press(SDL_SCANCODE_C);
+    CHECK(tabs.Stock() == MCStock::Components);
+    Press(SDL_SCANCODE_C);
+    CHECK(tabs.Stock() == MCStock::Mechs);
+    Press(SDL_SCANCODE_Z);
+    CHECK(tabs.Stock() == MCStock::Components);
+    CHECK(screen.Tab() == MCCampaignScreen::MCTab::MechBay);
+    CHECK_EQ(CapsFaults(screen, "stock-kinds", true), "");
+    CHECK(std::ranges::none_of(tabs.Keys(), [](const MCRmlKeyHint& hint) { return hint.Key == ListKeys; }));
+}
+
+/// <summary>
+/// A FORCE card's MechWarrior by their photo (the user's, 26 Nov: "pick the pilot out of the mech"): a click on the
+/// photo still picks the 'Mech; the right button sends the MechWarrior to the INVENTORY, the lab left as it was; dragged
+/// onto an empty 'Mech's card they board it (the card edged while held over it, as DEPLOY's open slot), onto a piloted
+/// one's they board it and its MechWarrior goes to the INVENTORY, onto the INVENTORY they go there. Held over the photo,
+/// the hint line's words and keys lay out at every window the players' reports name.
+/// </summary>
+TEST_CASE_ISOLATED("game: a FORCE card's MechWarrior leaves by their photo, dragged or by the right button")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const std::vector<std::shared_ptr<MCLogMech>> mechs = logistics->ForceMechList->Mechs;
+    REQUIRE(mechs.size() >= 3);
+    const std::array pilots = {PilotOf(*mechs[0]), PilotOf(*mechs[1]), PilotOf(*mechs[2])};
+    REQUIRE(std::ranges::none_of(pilots, [](const std::shared_ptr<MCLogWarrior>& pilot) { return pilot == nullptr; }));
+    const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics->WarriorList->Warriors;
+    const size_t spare = spares.size();
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+    MCTestGame::RunFrame(FlowFrame);
+    const auto card = [&tabs, &mechs](size_t mech) { return ForceCardOf(tabs, mechs[mech]); };
+
+    // A click on the photo picks the 'Mech.
+    ClickOn(PhotoOf(screen, card(1)));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(tabs.LabUnit() == mechs[1]);
+
+    // The right button on the first's: its MechWarrior to the INVENTORY, the lab still on the second.
+    ClickOn(PhotoOf(screen, card(0)), SDL_BUTTON_RIGHT);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(PilotOf(*mechs[0]) == nullptr);
+    CHECK(std::ranges::contains(spares, pilots[0]));
+    CHECK(tabs.ForceCards()[card(0)].Unpiloted);
+    CHECK(tabs.LabUnit() == mechs[1]);
+
+    // The second's held over the first's empty card: edged; let go, they board it.
+    DragTo(PhotoOf(screen, card(1)), ForceCard(screen, card(0)), false);
+    CHECK(tabs.ForceCards()[card(0)].Target);
+    CHECK(!tabs.ForceCards()[card(1)].Target);
+    LetGo(ForceCard(screen, card(0)));
+    CHECK(PilotOf(*mechs[0]) == pilots[1]);
+    CHECK(PilotOf(*mechs[1]) == nullptr);
+    CHECK_EQ(spares.size(), spare + 1);
+    CHECK(!AnyTarget(tabs));
+
+    // The third's onto the first's, piloted: they board it, the one aboard to the INVENTORY.
+    DragTo(PhotoOf(screen, card(2)), ForceCard(screen, card(0)));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(PilotOf(*mechs[0]) == pilots[2]);
+    CHECK(PilotOf(*mechs[2]) == nullptr);
+    CHECK(std::ranges::contains(spares, pilots[1]));
+    CHECK_EQ(spares.size(), spare + 2);
+
+    // The first's onto the INVENTORY: there.
+    DragTo(PhotoOf(screen, card(0)), ElementOf(screen, "inventory"));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(PilotOf(*mechs[0]) == nullptr);
+    CHECK(std::ranges::contains(spares, pilots[2]));
+    CHECK_EQ(spares.size(), spare + 3);
+    CHECK(!AnyTarget(tabs));
+
+    // Back aboard by the right button on their INVENTORY card (the lab on the first), so its photo shows.
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, card(0));
+    tabs.Send(MCLogisticsTabs::MCPlace::Stock, WarriorCard(pilots[2]));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(PilotOf(*mechs[0]) == pilots[2]);
+
+    // Pointed at, its hints laid out with the keys at every window.
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    Rml::Context& context = menus.Menus().Context();
+
+    for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::PlayersWindows)
+    {
+        menus.SetWindow(window.Width, window.Height);
+        menus.Frame();
+        const Rml::Vector2f at = Middle(PhotoOf(screen, card(0)));
+        context.ProcessMouseMove(static_cast<int>(at.x), static_cast<int>(at.y), 0);
+        menus.Frame();
+        const std::string where = std::format("photo {}x{}: ", window.Width, window.Height);
+        Rml::Element* words = screen.Document()->get().QuerySelector(".hints .mouse-hints");
+        REQUIRE(words != nullptr);
+        CHECK_EQ(where + std::to_string(words->GetInnerRML().contains(PhotoHint)), where + "1");
+        CHECK_EQ(where + MCRmlChecks::BoxProblems(context), where);
+    }
+}
+
+/// <summary>
+/// A MechWarrior dragged from the 'MECH BAY's INVENTORY onto a FORCE card boards that 'Mech (the user's, 26 Nov), the
+/// one aboard to the INVENTORY; the card edged while held over it, as DEPLOY's open slot. The lab's portrait dragged
+/// onto another FORCE card moves its MechWarrior there. By the keys: Tab reaches the lab's portrait, and Enter on it sends
+/// the MechWarrior to the INVENTORY, as its right button.
+/// </summary>
+TEST_CASE_ISOLATED("game: a MechWarrior dragged from the MECH BAY's INVENTORY onto a FORCE card boards it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const std::vector<std::shared_ptr<MCLogMech>> mechs = logistics->ForceMechList->Mechs;
+    REQUIRE(mechs.size() >= 2);
+    const std::array pilots = {PilotOf(*mechs[0]), PilotOf(*mechs[1])};
+    REQUIRE(std::ranges::none_of(pilots, [](const std::shared_ptr<MCLogWarrior>& pilot) { return pilot == nullptr; }));
+    const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics->WarriorList->Warriors;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    const auto card = [&tabs, &mechs](size_t mech) { return ForceCardOf(tabs, mechs[mech]); };
+    const auto spareCard = [&screen](const std::shared_ptr<MCLogWarrior>& warrior) -> Rml::Element&
+    { return ElementOf(screen, std::format("stock{}", WarriorCard(warrior))); };
+
+    // The second's MechWarrior out: a spare.
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, card(1));
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::contains(spares, pilots[1]));
+    const size_t spare = spares.size();
+
+    // Held over the first's card (piloted): edged; let go, aboard, the one there to the INVENTORY.
+    DragTo(spareCard(pilots[1]), ForceCard(screen, card(0)), false);
+    CHECK(tabs.ForceCards()[card(0)].Target);
+    CHECK(!tabs.ForceCards()[card(1)].Target);
+    LetGo(ForceCard(screen, card(0)));
+    CHECK(PilotOf(*mechs[0]) == pilots[1]);
+    CHECK(std::ranges::contains(spares, pilots[0]));
+    CHECK_EQ(spares.size(), spare);
+    CHECK(!AnyTarget(tabs));
+
+    // Onto the second's (empty): aboard.
+    DragTo(spareCard(pilots[0]), ForceCard(screen, card(1)));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(PilotOf(*mechs[1]) == pilots[0]);
+    CHECK_EQ(spares.size(), spare - 1);
+
+    // The lab's portrait (the first's) onto the second's card: there, the one aboard to the INVENTORY.
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, card(0));
+    MCTestGame::RunFrame(FlowFrame);
+    DragTo(ElementOf(screen, "pilot"), ForceCard(screen, card(1)), false);
+    CHECK(tabs.ForceCards()[card(1)].Target);
+    LetGo(ForceCard(screen, card(1)));
+    CHECK(PilotOf(*mechs[1]) == pilots[1]);
+    CHECK(PilotOf(*mechs[0]) == nullptr);
+    CHECK(std::ranges::contains(spares, pilots[0]));
+
+    // By the keys: Tab round to the lab's portrait (the second picked), Enter: out to the INVENTORY.
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, card(1));
+    MCTestGame::RunFrame(FlowFrame);
+    Rml::Element& portrait = ElementOf(screen, "pilot");
+    Rml::Context& context = *screen.Document()->get().GetContext();
+    screen.Document()->get().Focus();
+
+    for (int32_t press = 0; press < MostTabs && context.GetFocusElement() != &portrait; press++)
+    {
+        Press(SDL_SCANCODE_TAB);
+    }
+
+    REQUIRE(context.GetFocusElement() == &portrait);
+    Press(SDL_SCANCODE_RETURN);
+    CHECK(PilotOf(*mechs[1]) == nullptr);
+    CHECK(std::ranges::contains(spares, pilots[1]));
+}
+
+/// <summary>
+/// REPAIR FORCE at the FORCE's foot (the user's, 26 Nov) repairs each force 'Mech as its own REPAIR ALL would, at what
+/// theirs cost together (its label says it); dark with nothing to repair. Short of points, as REPAIR ALL: the force's
+/// 'Mechs in order as far as the points go, 1998's message, the rest left. PURCHASING has none (a match's 'MECH BAY
+/// neither: the match's logistics test).
+/// </summary>
+TEST_CASE_ISOLATED("game: REPAIR FORCE repairs every force 'Mech as each one's REPAIR ALL, at their cost together")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::vector<std::shared_ptr<MCLogMech>> mechs = GlobalLog()->ForceMechList->Mechs;
+    REQUIRE(mechs.size() >= 3);
+    ResourcePoints = RepairPoints;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    MCTestGame::RunFrame(FlowFrame);
+
+    // Nothing to repair: shown dark, no price.
+    CHECK(RepairForceShown(screen));
+    CHECK(!tabs.CanRepairForce());
+    CHECK(ElementOf(screen, "repair-force").IsClassSet(DarkClass));
+    CHECK_EQ(tabs.RepairForceWord(), std::string("Repair force"));
+
+    // Every 'Mech's armour halved: the sum of their REPAIR ALLs.
+    const auto damage = [&mechs, &tabs]
+    {
+        for (const std::shared_ptr<MCLogMech>& mech : mechs)
+        {
+            HalveArmor(*mech);
+        }
+
+        tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+        MCTestGame::RunFrame(FlowFrame);
+    };
+
+    damage();
+    int32_t total = 0;
+
+    for (const std::shared_ptr<MCLogMech>& mech : mechs)
+    {
+        total += RepairAllCost(*mech);
+    }
+
+    REQUIRE(total > 0);
+    CHECK(tabs.CanRepairForce());
+    CHECK(!ElementOf(screen, "repair-force").IsClassSet(DarkClass));
+    CHECK_EQ(tabs.RepairForceWord(), std::format("Repair force · {} RP", MCGroupedPoints(total)));
+    ClickOn(ElementOf(screen, "repair-force"));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(std::ranges::none_of(mechs, [](const std::shared_ptr<MCLogMech>& mech)
+                               { return MCMechBay::StructureDamaged(*mech); }));
+    CHECK_EQ(ResourcePoints, RepairPoints - total);
+    CHECK(!tabs.CanRepairForce());
+    CHECK(!MCRmlDialogs::Shown());
+
+    // Short: the first whole, the second as far as the points go, the third as it was; 1998's message.
+    damage();
+    const uint8_t thirdArmor = mechs[2]->Armor.front().CurArmor;
+    ResourcePoints = RepairAllCost(*mechs[0]) + RepairAllCost(*mechs[1]) / 2;
+    ClickOn(ElementOf(screen, "repair-force"));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!MCMechBay::StructureDamaged(*mechs[0]));
+    CHECK(MCMechBay::StructureDamaged(*mechs[1]));
+    CHECK_EQ(mechs[2]->Armor.front().CurArmor, thirdArmor);
+    REQUIRE(MCRmlDialogs::Shown());
+    MCRmlDialogs::Dialog()->PressMain();
+    MCTestGame::RunFrame(FlowFrame);
+
+    // PURCHASING: none.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!RepairForceShown(screen));
+}
+
+/// <summary>
+/// PURCHASING's details of a damaged 'Mech in the INVENTORY list its payload as the 'MECH BAY's rows mark it (the user's,
+/// 26 Nov): a part's damaged copies a row of their own marked DAMAGED, its whole ones a row; the store's 'Mechs none.
+/// </summary>
+TEST_CASE_ISOLATED("game: PURCHASING's details of a damaged INVENTORY 'Mech mark its damaged parts")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogMech> mech = GlobalLog()->ForceMechList->Mechs.front();
+
+    // A part it carries more than one of, one copy damaged; out to the INVENTORY.
+    const auto many = std::ranges::find_if(mech->Inventory->Items,
+                                           [](const std::shared_ptr<MCLogInventoryItem>& item)
+                                           {
+                                               const MCComponentForm form = ComponentForm(item->MasterID);
+                                               return (IsWeapon(form) || IsEquipment(form)) && item->Count > 1 &&
+                                                      !item->Stats.empty();
+                                           });
+    REQUIRE(many != mech->Inventory->Items.end());
+    (*many)->Stats.front()->Hits = 1;
+    const std::string name = (*many)->Name;
+    const int32_t copies = (*many)->Count;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, ForceCardOf(tabs, mech));
+    MCTestGame::RunFrame(FlowFrame);
+
+    // PURCHASING, the INVENTORY's MECHS: its details.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+    ClickOn(ElementOf(screen, StoredCardId(tabs, mech)));
+    MCTestGame::RunFrame(FlowFrame);
+    std::vector<MCLogisticsTabs::MCKitRow> rows;
+    std::ranges::copy_if(tabs.KitRows(), std::back_inserter(rows),
+                         [&name](const MCLogisticsTabs::MCKitRow& row) { return row.Name == name; });
+    REQUIRE_EQ(rows.size(), 2u);
+    CHECK_EQ(rows[0].Count, copies - 1);
+    CHECK(rows[0].State.empty());
+    CHECK_EQ(rows[1].Count, 1);
+    CHECK_EQ(rows[1].State, std::string("Damaged"));
+
+    // A store 'Mech's: no state.
+    tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!tabs.KitRows().empty());
+    CHECK(std::ranges::all_of(tabs.KitRows(), [](const MCLogisticsTabs::MCKitRow& row) { return row.State.empty(); }));
+}
+
+/// <summary>
+/// The INVENTORY's count agrees with its number (the user's, 26 Nov): "1 MechWarrior" and "1 part" for one, the plural
+/// for more (the store's count is made the same way).
+/// </summary>
+TEST_CASE_ISOLATED("game: the INVENTORY's count agrees with its number")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    MCTestGame::RunFrame(FlowFrame);
+
+    // One spare MechWarrior (the force's first 'Mech's), then two.
+    logistics->WarriorList->Warriors.clear();
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, 0);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(tabs.StockCount(), std::string("1 MechWarrior"));
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, 1);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(tabs.StockCount(), std::string("2 MechWarriors"));
+
+    // One kind of spare part listed, then two (a row each, whatever its copies).
+    const std::vector<std::shared_ptr<MCLogInventoryItem>> parts = SpareParts();
+    REQUIRE(parts.size() >= 2);
+    const int32_t secondRow = parts[1]->ListIndex;
+
+    for (size_t at = 1; at < parts.size(); at++)
+    {
+        parts[at]->ListIndex = -1;
+    }
+
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Components);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(tabs.StockCount(), std::string("1 part"));
+    parts[1]->ListIndex = secondRow;
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Components);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(tabs.StockCount(), std::string("2 parts"));
+}
+
+/// <summary>
+/// A vehicle's card reads as a 'Mech's without a MechWarrior (the user's tenth note, 26 Nov): its name in its own case,
+/// VEHICLE under it in NO PILOT's grey capitals, its tons; a name longer than the card holds a size smaller, and one
+/// longer still smaller again. Every vehicle the store sells, in the FORCE, the INVENTORY's MECHS (the 'MECH BAY's and
+/// PURCHASING's) and DEPLOY's READY AREA and drop: laid out and read at every window the players' reports name.
+/// </summary>
+TEST_CASE_ISOLATED("game: a vehicle's card reads as a 'Mech's without a MechWarrior, at every window")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    // Every vehicle the store sells: in the force, the last in the INVENTORY.
+    const std::vector<std::shared_ptr<MCPurVehicle>>& sold = logistics->PurVehicleList->Vehicles;
+    REQUIRE(sold.size() >= 2);
+
+    for (size_t at = 0; at + 1 < sold.size(); at++)
+    {
+        REQUIRE(logistics->ForceVehicleList->AddVehicle(sold[at]->Data->FileName, false, true, true) != nullptr);
+    }
+
+    REQUIRE(logistics->VehicleList->AddVehicle(sold.back()->Data->FileName, false, true, true) != nullptr);
+    logistics->NumberVehicles();
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+
+    // Each one's FORCE card: its name as the game's, VEHICLE, the name's size by its length.
+    std::vector<std::string> names;
+    std::ranges::transform(logistics->ForceVehicleList->Vehicles, std::back_inserter(names),
+                           [](const std::shared_ptr<MCLogVehicle>& vehicle) { return vehicle->FileName; });
+    size_t vehicles = 0;
+
+    for (size_t at = 0; at < tabs.ForceCards().size(); at++)
+    {
+        const MCCampaignScreen::MCCard& card = tabs.ForceCards()[at];
+
+        if (!card.Vehicle)
+        {
+            continue;
+        }
+
+        vehicles++;
+        CHECK(std::ranges::contains(names, card.Who));
+        CHECK_EQ(card.What, std::string("Vehicle"));
+        CHECK(!card.Piloted);
+        CHECK(!card.Unpiloted);
+        CHECK_EQ(card.Long, card.Who.size() > MCCampaignScreen::UnitNameLetters);
+        CHECK_EQ(card.Longer, card.Who.size() > MCCampaignScreen::SmallNameLetters);
+        // Its name in its own case, VEHICLE in capitals.
+        Rml::Element* who = ForceCard(screen, at).QuerySelector(".who");
+        Rml::Element* what = ForceCard(screen, at).QuerySelector(".what");
+        REQUIRE(who != nullptr);
+        REQUIRE(what != nullptr);
+        CHECK(who->GetComputedValues().text_transform() == Rml::Style::TextTransform::None);
+        CHECK(what->GetComputedValues().text_transform() == Rml::Style::TextTransform::Uppercase);
+    }
+
+    CHECK_EQ(vehicles, sold.size() - 1);
+    CheckLaidOut(menus, "mechbay vehicles");
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::any_of(tabs.StoredCards(), &MCCampaignScreen::MCCard::Vehicle));
+    CheckLaidOut(menus, "purchase stored vehicle");
+
+    // DEPLOY: in READY AREA, and the first in the drop.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+    MCTestGame::RunFrame(FlowFrame);
+    const auto ready = std::ranges::find_if(screen.ReadyCards(), &MCCampaignScreen::MCCard::Vehicle);
+    REQUIRE(ready != screen.ReadyCards().end());
+    screen.SendReady(static_cast<size_t>(ready - screen.ReadyCards().begin()), std::nullopt);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::any_of(screen.ReadyCards(), &MCCampaignScreen::MCCard::Vehicle));
+    CheckLaidOut(menus, "deploy vehicles");
 }
 
 /// <summary>
@@ -3246,7 +4316,7 @@ namespace
 /// the force from there by its card's right button, by ENTER on it and by a drag onto the force, each picked in the lab
 /// and counted in the FORCE head ("4 / 15"); a force card's right button sends its unit back to the INVENTORY.
 /// </summary>
-TEST_CASE_ISOLATED("game: a 'Mech in the 'MECH BAY's INVENTORY joins the force by either button or ENTER, picked there")
+TEST_CASE_ISOLATED("game: a 'Mech in the MECH BAY's INVENTORY joins the force by either button or ENTER, picked there")
 {
     if (!MCTestGame::Available())
     {
@@ -3333,7 +4403,7 @@ TEST_CASE_ISOLATED("game: a 'Mech in the 'MECH BAY's INVENTORY joins the force b
 /// The force holds 1998's most, MCMechBay::ForceUnits (15, the FORCE head's "15 / 15"): one more sent from the 'MECH
 /// BAY's INVENTORY is turned back with 1998's message, and stays in the INVENTORY.
 /// </summary>
-TEST_CASE_ISOLATED("game: a full force turns back a unit from the 'MECH BAY's INVENTORY with its message")
+TEST_CASE_ISOLATED("game: a full force turns back a unit from the MECH BAY's INVENTORY with its message")
 {
     if (!MCTestGame::Available())
     {
@@ -3381,7 +4451,7 @@ TEST_CASE_ISOLATED("game: a full force turns back a unit from the 'MECH BAY's IN
 /// one aboard goes back to the INVENTORY's MECHWARRIORS; the 'Mech they came from stays without a pilot.
 /// </summary>
 TEST_CASE_ISOLATED(
-    "game: a MechWarrior dragged onto the 'MECH BAY's piloted 'Mech boards it, the one aboard to the INVENTORY")
+    "game: a MechWarrior dragged onto the MECH BAY's piloted 'Mech boards it, the one aboard to the INVENTORY")
 {
     if (!MCTestGame::Available())
     {
@@ -3485,12 +4555,131 @@ TEST_CASE_ISOLATED("game: the bar's rule stands between RP and the clock, its wo
 }
 
 /// <summary>
+/// The bar's RP and clock hold still (the user's, 26 Nov: "The clock in the top right moves the RP and clock fields
+/// slightly as the fonts change, they shouldnt"): at every window the players' reports name (4:3, 16:9 and 21:9 among
+/// them), as the clock ticks through its seconds, minutes and hours and RP changes, the rule, RP's right edge and the
+/// clock's two edges stay where they were, each digit's place one width and its digit inside it.
+/// </summary>
+TEST_CASE_ISOLATED("game: the bar's RP and clock hold still as their digits change, the rule between them put")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    REQUIRE(screen.Document().has_value());
+    Rml::ElementDocument& document = screen.Document()->get();
+    auto& clock = dynamic_cast<MCManualClock&>(MCGameContext::Current().Clock());
+    constexpr float Slack = 0.01f;
+    constexpr uint64_t Second = 1'000'000'000ull;
+    // A second at a time through the seconds' digits, then an hour, a minute and a second at a time through the rest.
+    constexpr int32_t Seconds = 12;
+    constexpr int32_t Hours = 12;
+    constexpr uint64_t HourMinuteSecond = 3661 * Second;
+    // RP of six figures each, its digits the face's narrowest and widest among them.
+    constexpr std::array<int32_t, 4> Points = {111'111, 888'888, 104'815, 999'990};
+
+    struct MCPlaces
+    {
+        float Rule = 0;
+        float PointsRight = 0;
+        float ClockLeft = 0;
+        float ClockRight = 0;
+        std::vector<float> Digits;
+    };
+
+    const auto left = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).x; };
+    const auto width = [](Rml::Element& element) { return element.GetBox().GetSize(Rml::BoxArea::Border).x; };
+
+    for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::PlayersWindows)
+    {
+        menus.SetWindow(window.Width, window.Height);
+        const MCTest::Scope scope{std::format("{}x{}", window.Width, window.Height)};
+        std::optional<MCPlaces> first;
+        std::set<std::string> clocks;
+        std::set<std::string> shownPoints;
+
+        const auto measure = [&]
+        {
+            MCTestGame::RunFrame(FlowFrame);
+            menus.Frame();
+            Rml::Element* status = document.QuerySelector("#topbar .status");
+            REQUIRE(status != nullptr);
+            REQUIRE_EQ(status->GetNumChildren(), 4);
+            Rml::Element& points = *status->GetChild(1);
+            Rml::Element& rule = *status->GetChild(2);
+            Rml::Element& shownClock = *status->GetChild(3);
+            clocks.insert(shownClock.GetInnerRML());
+            shownPoints.insert(points.GetInnerRML());
+            MCPlaces places{.Rule = left(rule),
+                            .PointsRight = left(points) + width(points),
+                            .ClockLeft = left(shownClock),
+                            .ClockRight = left(shownClock) + width(shownClock)};
+            Rml::ElementList digits;
+            status->QuerySelectorAll(digits, ".digit");
+            REQUIRE(!digits.empty());
+
+            for (Rml::Element* digit : digits)
+            {
+                places.Digits.push_back(left(*digit));
+                CHECK(std::abs(width(*digit) - width(*digits.front())) <= Slack);
+                Rml::ElementText* words = FirstWords(*digit);
+                REQUIRE(words != nullptr);
+                CHECK(static_cast<float>(words->GetLines().front().width) <= width(*digit) + Slack);
+            }
+
+            if (!first.has_value())
+            {
+                first = places;
+                return;
+            }
+
+            CHECK(std::abs(places.Rule - first->Rule) <= Slack);
+            CHECK(std::abs(places.PointsRight - first->PointsRight) <= Slack);
+            CHECK(std::abs(places.ClockLeft - first->ClockLeft) <= Slack);
+            CHECK(std::abs(places.ClockRight - first->ClockRight) <= Slack);
+            REQUIRE_EQ(places.Digits.size(), first->Digits.size());
+
+            for (size_t at = 0; at < places.Digits.size(); ++at)
+            {
+                CHECK(std::abs(places.Digits[at] - first->Digits[at]) <= Slack);
+            }
+        };
+
+        for (const int32_t shown : Points)
+        {
+            ResourcePoints = shown;
+
+            for (int32_t tick = 0; tick < Seconds; ++tick)
+            {
+                clock.Advance(Second);
+                measure();
+            }
+
+            for (int32_t tick = 0; tick < Hours; ++tick)
+            {
+                clock.Advance(HourMinuteSecond);
+                measure();
+            }
+        }
+
+        // The clock and RP did change under it.
+        CHECK(clocks.size() > static_cast<size_t>(Seconds));
+        CHECK_EQ(shownPoints.size(), Points.size());
+    }
+}
+
+/// <summary>
 /// The 'MECH BAY lists a 'Mech's fitted parts in 1998's order (its weapon list's, MCMechBay::FittedCopies): the
 /// short-, medium- and long-range weapons, each by damage, lowest first, then the equipment, each copy's damage on its
 /// own row. Two weapons the inventory lists the other way round (by master id, the higher first) show the lower damage
 /// first.
 /// </summary>
-TEST_CASE_ISOLATED("game: the 'MECH BAY lists a 'Mech's weapons as 1998's, by range, each by damage, lowest first")
+TEST_CASE_ISOLATED("game: the MECH BAY lists a 'Mech's weapons as 1998's, by range, each by damage, lowest first")
 {
     if (!MCTestGame::Available())
     {
@@ -3589,7 +4778,7 @@ TEST_CASE_ISOLATED("game: the 'MECH BAY lists a 'Mech's weapons as 1998's, by ra
 /// window at 640x480, 1280x720 and 1280x1024, the hashes recorded: the Mac's and Windows' alike with the game's data.
 /// With <c>--shots</c> each is saved.
 /// </summary>
-TEST_CASE_ISOLATED("game: PURCHASING and the 'MECH BAY draw the same on every machine")
+TEST_CASE_ISOLATED("game: PURCHASING and the MECH BAY draw the same on every machine")
 {
     if (!MCTestGame::Available())
     {
@@ -3610,21 +4799,21 @@ TEST_CASE_ISOLATED("game: PURCHASING and the 'MECH BAY draw the same on every ma
 
     screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
     tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
-    DrawnEach(*display, clock, "purchase", {0x247f34b6, 0xfbaf87c0, 0xd7406319});
+    DrawnEach(*display, clock, "purchase", {0xa1476088, 0x0781c9a4, 0xd886b784});
     tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
     tabs.Pick(MCLogisticsTabs::MCPlace::Store, FirstInStore(tabs));
-    DrawnEach(*display, clock, "purchase_parts", {0x406cb698, 0xb97fca8c, 0xa2c2f7c1});
+    DrawnEach(*display, clock, "purchase_parts", {0xdb92758e, 0xb47a7eda, 0x2cb37df2});
     tabs.PressDeal();
     REQUIRE(tabs.DealOpen());
-    DrawnEach(*display, clock, "purchase_buy", {0xb7878496, 0xf0f93a1a, 0xb80cd48b});
+    DrawnEach(*display, clock, "purchase_buy", {0xc62ba02f, 0x72bca6e7, 0xd37288c3});
     tabs.DealCancel();
 
     screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
-    DrawnEach(*display, clock, "mechbay", {0x07d49fba, 0xd684bb98, 0x08c9510c});
+    DrawnEach(*display, clock, "mechbay", {0xedf82532, 0x64cc537c, 0xe451d10a});
     ArriveDamaged(*GlobalLog()->ForceMechList->Mechs.front());
     tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
     KeyOn(ElementOf(screen, "armor"), SDL_SCANCODE_RIGHT, RepairSteps);
-    DrawnEach(*display, clock, "mechbay_repair", {0xb5901cbc, 0x9db5a1b6, 0x845639b3});
+    DrawnEach(*display, clock, "mechbay_repair", {0x9fc62d81, 0xe264aba0, 0x134b4583});
 }
 
 /// <summary>
@@ -3634,7 +4823,7 @@ TEST_CASE_ISOLATED("game: PURCHASING and the 'MECH BAY draw the same on every ma
 /// 'Mech picked from its MECHS: every element inside the window, no two siblings overlapping, no text spilling or cut
 /// (MCRmlChecks::BoxProblems); every text at least 8 units high, at its contrast (MCRmlChecks::Illegible).
 /// </summary>
-TEST_CASE_ISOLATED("game: PURCHASING and the 'MECH BAY lay out and read at every window the players' reports name")
+TEST_CASE_ISOLATED("game: PURCHASING and the MECH BAY lay out and read at every window the players' reports name")
 {
     if (!MCTestGame::Available())
     {
@@ -3698,6 +4887,623 @@ TEST_CASE_ISOLATED("game: PURCHASING and the 'MECH BAY lay out and read at every
     tabs.Pick(MCLogisticsTabs::MCPlace::Stored, 0);
     MCTestGame::RunFrame(FlowFrame);
     CheckLaidOut(menus, "mechbay stored");
+}
+
+namespace
+{
+    /// <summary>The squarest windows' shape (4:3, 5:4) up to this width to height: the narrow columns (the rcss' 3/2).</summary>
+    constexpr float SquareTo = 1.5f;
+
+    /// <summary>
+    /// The columns' widths the user's A (26 Nov) sets for a window's shape: the INVENTORY's and the force's (or the
+    /// store's), in units, the details the rest; how many of the INVENTORY's MECHS a row.
+    /// </summary>
+    struct MCColumns
+    {
+        float Inventory = 0;
+        float Middle = 0;
+        size_t MechsARow = 0;
+    };
+
+    MCColumns ColumnsAt(const MCMenusPictures::MCWindowSize& window)
+    {
+        constexpr float WideFrom = 2.0f;
+        constexpr float SixteenTenTo = 1.7f;
+        const float aspect = static_cast<float>(window.Width) / static_cast<float>(window.Height);
+
+        if (aspect >= WideFrom)
+        {
+            return {.Inventory = 284, .Middle = 426, .MechsARow = 2};
+        }
+
+        if (aspect <= SquareTo)
+        {
+            return {.Inventory = 220, .Middle = 148, .MechsARow = 1};
+        }
+
+        return aspect <= SixteenTenTo ? MCColumns{.Inventory = 220, .Middle = 268, .MechsARow = 1}
+                                      : MCColumns{.Inventory = 264, .Middle = 264, .MechsARow = 2};
+    }
+
+    /// <summary>An element's border box, in pixels: left, top, right, bottom.</summary>
+    std::array<float, 4> BoxOf(Rml::Element& element)
+    {
+        const Rml::Vector2f corner = element.GetAbsoluteOffset(Rml::BoxArea::Border);
+        const Rml::Vector2f size = element.GetBox().GetSize(Rml::BoxArea::Border);
+        return {corner.x, corner.y, corner.x + size.x, corner.y + size.y};
+    }
+
+    /// <summary>
+    /// What is wrong with the switch <paramref name="id"/> in its column <paramref name="column"/>: its segments not on
+    /// one row, its caps (Z before it, C after it) not level with it beside its ends, any of it out of its column.
+    /// </summary>
+    std::string SwitchRowFaults(const MCCampaignScreen& screen, const std::string& id, const std::string& column)
+    {
+        constexpr float Slack = 0.5f;
+        Rml::Element& control = ElementOf(screen, id);
+        const std::array<float, 4> box = BoxOf(control);
+        const std::array<float, 4> inside = BoxOf(ElementOf(screen, column));
+        std::string faults;
+
+        for (int child = 0; child < control.GetNumChildren(); child++)
+        {
+            if (std::abs(BoxOf(*control.GetChild(child))[1] - box[1]) > Slack)
+            {
+                faults += std::format("{} segment {} off the row; ", id, child);
+            }
+        }
+
+        const std::array<std::pair<Rml::Element*, bool>, 2> caps = {
+            {{control.GetPreviousSibling(), true}, {control.GetNextSibling(), false}}};
+
+        for (const auto& [cap, first] : caps)
+        {
+            REQUIRE(cap != nullptr);
+            const std::array<float, 4> at = BoxOf(*cap);
+            const float middle = (at[1] + at[3]) / 2.0f;
+            const bool beside = first ? at[2] <= box[0] + Slack : at[0] >= box[2] - Slack;
+
+            if (!beside || middle < box[1] || middle > box[3] || at[0] < inside[0] - Slack || at[2] > inside[2] + Slack)
+            {
+                faults += std::format("{} cap {} out of place; ", id, first ? FirstCap : LastCap);
+            }
+        }
+
+        return faults;
+    }
+
+    /// <summary>The INVENTORY's MECHS on the first row of its grid.</summary>
+    size_t MechsOnFirstRow(const MCCampaignScreen& screen)
+    {
+        constexpr float Slack = 0.5f;
+        Rml::Element* grid = ElementOf(screen, "inventory").QuerySelector(".grid.mechs");
+        REQUIRE(grid != nullptr);
+        REQUIRE(grid->GetNumChildren() > 0);
+        const float top = BoxOf(*grid->GetChild(0))[1];
+        size_t first = 0;
+
+        for (int child = 0; child < grid->GetNumChildren(); child++)
+        {
+            first += std::abs(BoxOf(*grid->GetChild(child))[1] - top) <= Slack ? 1 : 0;
+        }
+
+        return first;
+    }
+}
+
+/// <summary>
+/// The user's A of 26 Nov, at every window the players' reports name: PURCHASING's and the 'MECH BAY's three columns
+/// near-equal (the INVENTORY and the force 264 units at 16:9, the details the rest; 220 and 268 at 16:10, 284 and 426
+/// at 21:9; port-only, 220 and 148 at 4:3), the INVENTORY's MECHS two a row as the force's cards (one at 16:10 and
+/// 4:3), the INVENTORY's switch on one row between its Z and C caps on the 'MECH BAY, and the store's on PURCHASING
+/// (wrapped between them at 4:3, where the store is one card wide).
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: PURCHASING's and the MECH BAY's columns near-equal, each list's switch on one row with Z and C")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    /// <summary>How much narrower than the narrower list the details may be (16:9's 261 beside 264).</summary>
+    constexpr float NearEqual = 4.0f;
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+
+    // Two force 'Mechs out to the INVENTORY's MECHS.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    REQUIRE(tabs.ForceCards().size() >= 3);
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, 1);
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, 1);
+    REQUIRE_EQ(tabs.StoredCards().size(), 2);
+
+    for (const MCCampaignScreen::MCTab tab : {MCCampaignScreen::MCTab::MechBay, MCCampaignScreen::MCTab::Purchasing})
+    {
+        screen.ChooseTab(tab);
+        const bool bay = tab == MCCampaignScreen::MCTab::MechBay;
+
+        for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::PlayersWindows)
+        {
+            menus.SetWindow(window.Width, window.Height);
+            menus.Frame();
+            menus.Menus().Tend();
+            menus.Frame();
+            const float unit = MCRmlMenus::MenusUnit(window.Width, window.Height);
+            const MCColumns columns = ColumnsAt(window);
+            const std::string where =
+                std::format("{} {}x{}: ", bay ? "mechbay" : "purchase", window.Width, window.Height);
+            const auto width = [&](const std::string& id)
+            {
+                const std::array<float, 4> box = BoxOf(ElementOf(screen, id));
+                return (box[2] - box[0]) / unit;
+            };
+
+            CHECK_EQ(where + std::format("{:.0f}", width("inventory")),
+                     where + std::format("{:.0f}", columns.Inventory));
+            CHECK_EQ(where + std::format("{:.0f}", width(bay ? "units" : "store")),
+                     where + std::format("{:.0f}", columns.Middle));
+            CHECK(width(bay ? "lab" : "info") + NearEqual >= std::min(columns.Inventory, columns.Middle));
+            CHECK_EQ(where + std::to_string(MechsOnFirstRow(screen)), where + std::to_string(columns.MechsARow));
+
+            if (bay)
+            {
+                CHECK_EQ(where + SwitchRowFaults(screen, "stock-kinds", "inventory"), where);
+            }
+            else if (static_cast<float>(window.Width) / static_cast<float>(window.Height) > SquareTo)
+            {
+                CHECK_EQ(where + SwitchRowFaults(screen, "kinds", "store"), where);
+            }
+        }
+    }
+}
+
+namespace
+{
+    /// <summary>The chip <paramref name="card"/>'s line <paramref name="line"/> (".who", ".what") draws: its letter, none without.</summary>
+    std::string ChipOn(Rml::Element& card, const std::string& line)
+    {
+        Rml::Element* chip = card.QuerySelector(line + " .vchip");
+        return chip != nullptr && chip->IsVisible(true) ? chip->GetInnerRML() : std::string();
+    }
+
+    /// <summary>A store card's pips as drawn: a letter each, "s" shown, "o" none left, "c" in store (cream).</summary>
+    std::string PipsOn(Rml::Element& card)
+    {
+        std::string pips;
+        Rml::ElementList drawn;
+        card.QuerySelectorAll(drawn, ".vpips > div");
+
+        for (const Rml::Element* pip : drawn)
+        {
+            // Not the list's own row (RmlUi keeps it, hidden).
+            if (pip->IsVisible(true))
+            {
+                pips += pip->IsClassSet("shown") ? 's' : pip->IsClassSet("out") ? 'o' : 'c';
+            }
+        }
+
+        return pips;
+    }
+}
+
+/// <summary>
+/// The user's variants A of 26 Nov: a 'Mech's variant letter in a chip after its chassis on every card (the store's,
+/// the INVENTORY's, FORCE's, DEPLOY's) and the lab's heading; three pips under a store 'Mech's picture (cream in store,
+/// an empty box none left, the one shown cyan); the details' VARIANT rows for 1998's variant buttons (the letter, the
+/// word, what it changes in its description's own words, how many are left; none left dim), a click or the keys
+/// (Down, ENTER) choosing as the buttons did; the description without the sentence the rows say. Laid out at every
+/// window the players' reports name.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech's variant letter in a chip on every card, the store's pips and the VARIANT rows")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    constexpr int32_t Stock = 3;
+    MCTestGame::StockStore(Stock);
+    // The window the pointer's clicks land in, after laying out at the players' sizes.
+    const int32_t width = menus.Width();
+    const int32_t height = menus.Height();
+    const auto laidOut = [&](std::string_view what)
+    {
+        CheckLaidOut(menus, what);
+        menus.SetWindow(width, height);
+        menus.Frame();
+    };
+
+    // FORCE: each 'Mech's chassis under its MechWarrior's callsign, its letter in a chip after it.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.ForceCards().size() >= 2);
+
+    for (size_t at = 0; at < logistics->ForceMechList->Mechs.size(); at++)
+    {
+        const std::string& name = logistics->ForceMechList->Mechs[at]->FileName;
+        const MCCampaignScreen::MCCard& card = tabs.ForceCards()[at];
+        REQUIRE(card.Piloted);
+        CHECK_EQ(card.What + " " + card.Letter, name);
+        CHECK_EQ(ChipOn(ForceCard(screen, at), ".what"), card.Letter);
+        CHECK_EQ(ChipOn(ForceCard(screen, at), ".who"), "");
+    }
+
+    // The lab's heading: the chassis, the chip.
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(tabs.LabName() + " " + tabs.ForceCards()[0].Letter, logistics->ForceMechList->Mechs[0]->FileName);
+    Rml::Element* labChip = ElementOf(screen, "lab").QuerySelector(".head .vchip");
+    REQUIRE(labChip != nullptr);
+    CHECK_EQ(labChip->GetInnerRML(), tabs.ForceCards()[0].Letter);
+    laidOut("variants mechbay");
+
+    // The INVENTORY's MECHS: a 'Mech without a MechWarrior, its chassis first with the chip, NO PILOT under it.
+    const std::string sentName = logistics->ForceMechList->Mechs[1]->FileName;
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, 1);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE_EQ(tabs.StoredCards().size(), 1);
+    const MCCampaignScreen::MCCard& stored = tabs.StoredCards()[0];
+    CHECK(stored.Unpiloted);
+    CHECK_EQ(stored.Who + " " + stored.Letter, sentName);
+    CHECK_EQ(stored.What, std::string(MCCampaignScreen::NoPilotWord));
+    CHECK_EQ(ChipOn(ElementOf(screen, "stored0"), ".who"), stored.Letter);
+
+    // PURCHASING: the store's first 'Mech its W sold out; its card the chassis and A's chip, its pips A shown, W none
+    // left, J in store.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::Mechs);
+    const std::shared_ptr<MCPurMech> purMech = logistics->PurMechList->Mechs.front();
+    REQUIRE_EQ(purMech->Variants.size(), 3);
+    purMech->CurVariant = 0;
+    purMech->Variants[1]->NumAvailable = 0;
+    tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    const MCCampaignMenu::MCVariantName shownName = MCCampaignMenu::VariantName(purMech->Variants[0]->Name);
+    CHECK_EQ(tabs.StoreGoods()[0].Who, shownName.Chassis);
+    CHECK_EQ(tabs.StoreGoods()[0].Letter, std::string("A"));
+    CHECK_EQ(ChipOn(ElementOf(screen, "store0"), ".who"), "A");
+    CHECK_EQ(PipsOn(ElementOf(screen, "store0")), "soc");
+
+    // Its details: the chassis, a VARIANT row each in 1998's order, what each changes in its description's words.
+    CHECK_EQ(tabs.DetailsName(), shownName.Chassis);
+    const std::vector<MCLogisticsTabs::MCVariantRow>& rows = tabs.VariantRows();
+    REQUIRE_EQ(rows.size(), 3);
+    const std::array<std::array<std::string_view, 3>, 3> expected = {{{"A", "Armor", "Extra armor, no jump jets"},
+                                                                      {"W", "Weapons", "Extra weapons, no jump jets"},
+                                                                      {"J", "Jump jets", "Less armor and weapons"}}};
+
+    for (size_t at = 0; at < rows.size(); at++)
+    {
+        CHECK_EQ(rows[at].Letter, std::string(expected[at][0]));
+        CHECK_EQ(rows[at].Word, std::string(expected[at][1]));
+        CHECK_EQ(rows[at].Says, std::string(expected[at][2]));
+        CHECK_EQ(rows[at].Left, std::format("{} left", purMech->Variants[at]->NumAvailable));
+        CHECK_EQ(rows[at].On, at == 0);
+        CHECK_EQ(rows[at].Off, at == 1);
+        CHECK_EQ(ElementOf(screen, std::format("variant{}", at)).IsClassSet("off"), at == 1);
+    }
+
+    CHECK(ElementOf(screen, "variant0").IsClassSet("on"));
+    laidOut("variants purchase");
+    Rml::Element* description = ElementOf(screen, "info").QuerySelector(".desc");
+    REQUIRE(description != nullptr);
+    CHECK(!description->GetInnerRML().empty());
+    CHECK(!description->GetInnerRML().contains("variant has"));
+
+    // A click on J's row shows J, as 1998's button: the store card's chip and pips follow.
+    ClickOn(ElementOf(screen, "variant2"));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(purMech->CurVariant, 2);
+    CHECK_EQ(tabs.StoreGoods()[0].Letter, std::string("J"));
+    CHECK_EQ(ChipOn(ElementOf(screen, "store0"), ".who"), "J");
+    CHECK_EQ(PipsOn(ElementOf(screen, "store0")), "cos");
+    CHECK(ElementOf(screen, "variant2").IsClassSet("on"));
+
+    // The keys: A's row with the focus, Down to W's (none left, still shown, as 1998's), ENTER shows it.
+    KeyOn(ElementOf(screen, "variant0"), SDL_SCANCODE_DOWN);
+    const Rml::Element* focus = menus.Menus().Context().GetFocusElement();
+    REQUIRE(focus != nullptr);
+    CHECK_EQ(focus->GetId(), std::string("variant1"));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(purMech->CurVariant, 1);
+    CHECK(tabs.StoreGoods()[0].Off);
+    CHECK_EQ(PipsOn(ElementOf(screen, "store0")), "coc");
+
+    // DEPLOY: each READY AREA card's chassis under its callsign, the chip after it.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!screen.ReadyCards().empty());
+
+    for (size_t at = 0; at < screen.ReadyCards().size(); at++)
+    {
+        const MCCampaignScreen::MCCard& card = screen.ReadyCards()[at];
+        CHECK(!card.Letter.empty());
+        CHECK_EQ(ChipOn(ElementOf(screen, std::format("ready{}", at)), ".what"), card.Letter);
+    }
+
+    laidOut("variants deploy");
+}
+
+namespace
+{
+    /// <summary>The skills' bars in 1998's order (the lab's pilot box's): Gunnery, the array's last, then the rest.</summary>
+    constexpr std::array<size_t, MCLogWarrior::NumSkills> BarSkills = {3, 0, 1, 2};
+    constexpr std::array<std::string_view, MCLogWarrior::NumSkills> BarWords = {"Gunnery", "Piloting", "Jumping",
+                                                                                "Sensors"};
+    /// <summary>How far a bar's drawn length may be from its skill's (of 100), in hundredths: a pixel at 640x480.</summary>
+    constexpr float BarSlack = 2.0f;
+
+    /// <summary>
+    /// <paramref name="drawn"/> (an edge, a length) equal to <paramref name="meant"/> within <paramref name="slack"/>;
+    /// both printed after <paramref name="what"/> when not.
+    /// </summary>
+    void CheckNear(float drawn, float meant, float slack, const std::string& what)
+    {
+        const float shown = std::abs(drawn - meant) <= slack ? meant : drawn;
+        CHECK_EQ(what + std::format("{:.1f}", shown), what + std::format("{:.1f}", meant));
+    }
+
+    /// <summary>
+    /// The INVENTORY's MechWarrior cards on the shown screen: each the MechWarrior's four skills, labelled in 1998's
+    /// order, their values the warrior's, and drawn as four bars each its value's length of the meter.
+    /// </summary>
+    void CheckSkillCards(const MCCampaignScreen& screen, const std::string& where)
+    {
+        const MCLogisticsTabs& tabs = screen.Logistics();
+        const std::vector<std::shared_ptr<MCLogWarrior>>& warriors = GlobalLog()->WarriorList->Warriors;
+        REQUIRE(!warriors.empty());
+        REQUIRE_EQ(tabs.StockGoods().size(), warriors.size());
+
+        for (size_t card = 0; card < warriors.size(); card++)
+        {
+            const MCLogisticsTabs::MCGood& good = tabs.StockGoods()[card];
+            Rml::Element& drawn = ElementOf(screen, std::format("stock{}", card));
+            CHECK(drawn.IsClassSet("skilled"));
+            REQUIRE_EQ(good.Skills.size(), BarSkills.size());
+            Rml::ElementList skills;
+            drawn.QuerySelectorAll(skills, ".wskills > .skill");
+            // Not the list's own row (RmlUi keeps it, hidden).
+            std::erase_if(skills, [](const Rml::Element* skill) { return !skill->IsVisible(true); });
+            REQUIRE_EQ(skills.size(), BarSkills.size());
+
+            for (size_t at = 0; at < BarSkills.size(); at++)
+            {
+                const int value = static_cast<int>(warriors[card]->Skills[BarSkills[at]]);
+                const std::string what = std::format("{} {} {}: ", where, warriors[card]->Callsign, BarWords[at]);
+                CHECK_EQ(what + good.Skills[at].Label, what + std::string(BarWords[at]));
+                CHECK_EQ(what + good.Skills[at].Value, what + std::to_string(value));
+                Rml::Element* meter = skills[at]->QuerySelector(".meter");
+                Rml::Element* fill = skills[at]->QuerySelector(".meter-fill");
+                REQUIRE(meter != nullptr);
+                REQUIRE(fill != nullptr);
+                CheckNear(fill->GetBox().GetSize().x / meter->GetBox().GetSize().x * 100.0f, static_cast<float>(value),
+                          BarSlack, what);
+            }
+        }
+    }
+}
+
+/// <summary>
+/// The user's MechWarrior skills A of 26 Nov: the INVENTORY's MechWarrior cards, on the 'MECH BAY and PURCHASING, each
+/// show the MechWarrior's four skills as the lab's pilot box draws them (a label, the value, a bar), two a row beside
+/// the name, under it when the INVENTORY is one card wide; a 'Mech's card none. Laid out at every window the players'
+/// reports name.
+/// </summary>
+TEST_CASE_ISOLATED("game: the INVENTORY's MechWarrior cards show their four skills as bars")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+
+    // A 'Mech into the INVENTORY, its MechWarrior out of it: the INVENTORY's MechWarriors one at least.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, 0);
+    MCTestGame::RunFrame(FlowFrame);
+
+    for (const MCCampaignScreen::MCTab tab : {MCCampaignScreen::MCTab::MechBay, MCCampaignScreen::MCTab::Purchasing})
+    {
+        const std::string where = tab == MCCampaignScreen::MCTab::MechBay ? "mechbay" : "purchase";
+        screen.ChooseTab(tab);
+        tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+        MCTestGame::RunFrame(FlowFrame);
+        CheckSkillCards(screen, where);
+        CheckLaidOut(menus, "skills " + where);
+
+        // The COMPONENTS' cards (the same card): none.
+        tabs.ChooseStock(MCLogisticsTabs::MCStock::Components);
+        MCTestGame::RunFrame(FlowFrame);
+
+        for (size_t card = 0; card < tabs.StockGoods().size(); card++)
+        {
+            CHECK(tabs.StockGoods()[card].Skills.empty());
+            CHECK(!ElementOf(screen, std::format("stock{}", card)).IsClassSet("skilled"));
+        }
+    }
+}
+
+namespace
+{
+    /// <summary>1998's battle rating bar: full at 18010; a MechWarrior a rank under the weight class takes 0x400.</summary>
+    constexpr double FullRating = 18010.0;
+    constexpr int32_t RankPenalty = 0x400;
+    /// <summary>The ranks: Green, then Regular (a Medium's).</summary>
+    constexpr int32_t GreenRank = 0;
+    constexpr int32_t RegularRank = 1;
+    constexpr int32_t MediumClass = 1;
+    /// <summary>How far a bar's drawn edge may be from its share: a pixel's rounding.</summary>
+    constexpr float EdgeSlack = 1.0f;
+
+    /// <summary>A share of the COMBAT EFFECTIVENESS bar as its width reads ("18.7%").</summary>
+    std::string BarShare(double rating)
+    {
+        return std::format("{:.1f}%", rating / FullRating * 100.0);
+    }
+
+    /// <summary>
+    /// The lab's COMBAT EFFECTIVENESS for <paramref name="mech"/>, its MechWarrior's penalty <paramref name="taken"/>: the
+    /// bar grey to the rating less what the penalty takes, the red end that much from there, no line under it.
+    /// </summary>
+    void CheckCombatBar(const MCCampaignScreen& screen, const MCLogMech& mech, double taken, const std::string& where)
+    {
+        const MCLogisticsTabs& tabs = screen.Logistics();
+        const double rating = std::clamp(static_cast<double>(mech.BattleRating), 0.0, FullRating);
+        CHECK_EQ(where + tabs.LabRating(), where + BarShare(rating - taken));
+        CHECK_EQ(where + tabs.LabPenalty(), where + BarShare(taken));
+        Rml::Element* bar = ElementOf(screen, "lab").QuerySelector(".ce");
+        REQUIRE(bar != nullptr);
+        CHECK(bar->IsVisible(true));
+        // Its head and its bar, nothing under it.
+        CHECK_EQ(bar->GetNumChildren(), 2);
+        Rml::Element* meter = bar->QuerySelector(".meter");
+        Rml::Element* fill = bar->QuerySelector(".meter-fill");
+        Rml::Element* pen = bar->QuerySelector(".meter-pen");
+        REQUIRE(meter != nullptr);
+        REQUIRE(fill != nullptr);
+        REQUIRE(pen != nullptr);
+        const float width = meter->GetBox().GetSize().x;
+        const float filled = fill->GetBox().GetSize().x;
+        CheckNear(filled, static_cast<float>((rating - taken) / FullRating) * width, EdgeSlack, where + "grey ");
+        // The red end (none without a penalty) starts where the grey stops.
+        CheckNear(pen->GetAbsoluteLeft(), fill->GetAbsoluteLeft() + filled, EdgeSlack, where + "red at ");
+        CheckNear(pen->GetBox().GetSize().x, static_cast<float>(taken / FullRating) * width, EdgeSlack, where + "red ");
+    }
+}
+
+/// <summary>
+/// The user's combat effectiveness B of 26 Nov: the 'MECH BAY's lab gives a 'Mech's SPEED (as PURCHASING's details) and,
+/// over its payload, COMBAT EFFECTIVENESS, 1998's battle rating bar laid flat: grey to the 'Mech's rating of 18010, a
+/// MechWarrior ranked under its weight class the bar's top end in red (1998's PaintBR), with no pilot or a matched one
+/// none; no line under the bar, no payload ramp. FORCE's head its count, its tons and the mission's drop limit (its count
+/// alone at 4:3). Laid out at every window the players' reports name.
+/// </summary>
+TEST_CASE_ISOLATED("game: the MECH BAY's SPEED, COMBAT EFFECTIVENESS with a MechWarrior's penalty, FORCE's tons")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    // Enough for a Medium.
+    constexpr int32_t Points = 2000000;
+    constexpr int32_t Stock = 3;
+    ResourcePoints = Points;
+    MCTestGame::StockStore(Stock);
+
+    // A Medium bought (its variant shown).
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+    const auto& store = logistics->PurMechList->Mechs;
+    const auto mediumAt = std::ranges::find_if(
+        store, [](const std::shared_ptr<MCPurMech>& mech)
+        { return LogWeightClass(mech->Variants[static_cast<size_t>(mech->CurVariant)]->CurTonnage) == MediumClass; });
+    REQUIRE(mediumAt != store.end());
+    tabs.Pick(MCLogisticsTabs::MCPlace::Store, static_cast<size_t>(mediumAt - store.begin()));
+    tabs.PressDeal();
+    REQUIRE(tabs.DealOpen());
+    tabs.DealConfirm();
+    MCTestGame::RunFrame(FlowFrame);
+    const auto bought = std::ranges::find_if(logistics->MechList->Mechs, [](const std::shared_ptr<MCLogMech>& mech)
+                                             { return LogWeightClass(mech->CurTonnage) == MediumClass; });
+    REQUIRE(bought != logistics->MechList->Mechs.end());
+    const std::shared_ptr<MCLogMech> medium = *bought;
+
+    // A MechWarrior out of the force's first 'Mech (the store hires none yet).
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!logistics->WarriorList->Warriors.empty());
+    const std::shared_ptr<MCLogWarrior> warrior = logistics->WarriorList->Warriors.back();
+
+    // FORCE's head: its count, its tons, the drop limit.
+    tabs.Send(MCLogisticsTabs::MCPlace::Stored, static_cast<size_t>(bought - logistics->MechList->Mechs.begin()));
+    MCTestGame::RunFrame(FlowFrame);
+    float tons = 0.0f;
+
+    for (const std::shared_ptr<MCLogMech>& mech : logistics->ForceMechList->Mechs)
+    {
+        tons += mech->CurTonnage;
+    }
+
+    REQUIRE(MaxDeployTonnage > 0);
+    CHECK_EQ(tabs.ForceWeight(), std::format(" · {} tons · drop limit {}", std::lround(tons), MaxDeployTonnage));
+    Rml::Element* weight = ElementOf(screen, "units").QuerySelector(".head .force-weight");
+    REQUIRE(weight != nullptr);
+
+    // The Medium in the lab without a MechWarrior: its SPEED, its bar without a red end.
+    const auto forceAt = std::ranges::find(logistics->ForceMechList->Mechs, medium);
+    REQUIRE(forceAt != logistics->ForceMechList->Mechs.end());
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, static_cast<size_t>(forceAt - logistics->ForceMechList->Mechs.begin()));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(PilotOf(*medium) == nullptr);
+    CHECK_EQ(tabs.LabSpeed(), std::format("{} m/s", medium->MaxRunSpeed));
+    Rml::Element* speed = ElementOf(screen, "lab").QuerySelector(".speed");
+    REQUIRE(speed != nullptr);
+    CHECK(speed->IsVisible(true));
+    CHECK(speed->GetInnerRML().contains(tabs.LabSpeed()));
+    CHECK(ElementOf(screen, "lab").QuerySelector(".ramp") == nullptr);
+    CheckCombatBar(screen, *medium, 0.0, "no pilot: ");
+    CheckLaidOut(menus, "combat no pilot");
+
+    // A Regular aboard (a Medium's rank): no red end.
+    warrior->Rank = RegularRank;
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+    tabs.Send(MCLogisticsTabs::MCPlace::Stock, WarriorCard(warrior));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(PilotOf(*medium) == warrior);
+    CHECK_EQ(medium->PilotModifier, 0);
+    CheckCombatBar(screen, *medium, 0.0, "matched: ");
+
+    // A Green aboard, a rank under: the modifier off the bar's top end, red.
+    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    warrior->Rank = GreenRank;
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+    tabs.Send(MCLogisticsTabs::MCPlace::Stock, WarriorCard(warrior));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(PilotOf(*medium) == warrior);
+    CHECK_EQ(medium->PilotModifier, -RankPenalty);
+    const double rating = std::clamp(static_cast<double>(medium->BattleRating), 0.0, FullRating);
+    CheckCombatBar(screen, *medium, std::min(static_cast<double>(RankPenalty), rating), "penalty: ");
+    CheckLaidOut(menus, "combat penalty");
+
+    // FORCE's tons and drop limit at 16:10 and wider; at 4:3 and 5:4 its count alone.
+    for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::PlayersWindows)
+    {
+        menus.SetWindow(window.Width, window.Height);
+        menus.Frame();
+        const bool wide = static_cast<float>(window.Width) / static_cast<float>(window.Height) > SquareTo;
+        CHECK_EQ(std::format("{}x{}: {}", window.Width, window.Height, weight->IsVisible(true)),
+                 std::format("{}x{}: {}", window.Width, window.Height, wide));
+    }
 }
 
 namespace
@@ -3772,7 +5578,7 @@ namespace
 /// window on the software renderer at 1280x720 once settled, its hash recorded, and every frame on the way folded into
 /// one more. With <c>--shots</c> each step is saved.
 /// </summary>
-TEST_CASE_ISOLATED("game: the remade PURCHASING and 'MECH BAY record the logistics recording's steps")
+TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistics recording's steps")
 {
     if (!MCTestGame::Available())
     {
@@ -3826,9 +5632,9 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and 'MECH BAY record the logisti
              ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Purchasing));
              CHECK(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
          },
-         0x21fbe4bc},
-        {"purchase_buy_drag", [&] { DragTo(ElementOf(screen, "store0"), ElementOf(screen, "inventory")); }, 0x348861ab},
-        {"purchase_quantity_up", [] { MCScreenInput::RealKey(SDL_SCANCODE_RIGHT); }, 0x0d4dd2d6},
+         0xbc291deb},
+        {"purchase_buy_drag", [&] { DragTo(ElementOf(screen, "store0"), ElementOf(screen, "inventory")); }, 0x517540b3},
+        {"purchase_quantity_up", [] { MCScreenInput::RealKey(SDL_SCANCODE_RIGHT); }, 0x4b98896e},
         {"purchase_accept",
          [&]
          {
@@ -3837,66 +5643,66 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and 'MECH BAY record the logisti
              REQUIRE(!logistics->MechList->Mechs.empty());
              boughtMech = logistics->MechList->Mechs.back();
          },
-         0x5a6b1f3b},
-        {"purchase_inventory_row", [&] { ClickOn(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x548e8717},
+         0x2ac2dc7f},
+        {"purchase_inventory_row", [&] { ClickOn(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x9fd78afe},
         {"purchase_variant",
          [&]
          {
              ClickOn(ElementOf(screen, "store0"));
-             ClickChoice(screen, "variants", 1);
+             ClickOn(ElementOf(screen, "variant1"));
          },
-         0x068d2a65},
+         0xb7b8ce12},
         {"purchase_scroll",
          [&]
          {
              Hover(ElementOf(screen, "store0"));
              MCScreenInput::RealWheel(-1);
          },
-         0x930e6cf8},
+         0x349c1eb7},
         {"purchase_too_poor",
          [&]
          {
              ResourcePoints = 0;
              DragTo(ElementOf(screen, "store0"), ElementOf(screen, "inventory"));
          },
-         0x8a693513},
-        {"purchase_message_ok", [] { MCScreenInput::RealKey(SDL_SCANCODE_RETURN); }, 0x1dd7575a},
-        {"purchase_inventory_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x2babe216},
+         0x8bc9f160},
+        {"purchase_message_ok", [] { MCScreenInput::RealKey(SDL_SCANCODE_RETURN); }, 0x64ddb3a5},
+        {"purchase_inventory_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x317d5f11},
         {"purchase_pilots_tab",
-         [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::MechWarriors)); }, 0x25dafd3b},
+         [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::MechWarriors)); }, 0xf8842ceb},
         {"purchase_components_tab",
          [&]
          {
              ResourcePoints = RecordedPoints;
              ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Components));
          },
-         0x1e65f0b0},
+         0x2c4e5a33},
         {"purchase_component_drag",
          [&] { DragTo(ElementOf(screen, std::format("store{}", FirstInStore(tabs))), ElementOf(screen, "inventory")); },
-         0x8ac6e6fe},
-        {"purchase_component_accept", [&] { ClickOn(ElementOf(screen, "deal-confirm")); }, 0x6a435b68},
+         0xb3ae6f84},
+        {"purchase_component_accept", [&] { ClickOn(ElementOf(screen, "deal-confirm")); }, 0x08cc192d},
         {"purchase_vehicles_tab",
-         [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Vehicles)); }, 0xca8193d7},
+         [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Vehicles)); }, 0xd79e1fcf},
         {"purchase_vehicle_drag",
          [&] { DragTo(ElementOf(screen, std::format("store{}", FirstInStore(tabs))), ElementOf(screen, "inventory")); },
-         0xebd85a89},
-        {"purchase_vehicle_accept", [&] { ClickOn(ElementOf(screen, "deal-confirm")); }, 0xabb219de},
+         0xa22f9e3c},
+        {"purchase_vehicle_accept", [&] { ClickOn(ElementOf(screen, "deal-confirm")); }, 0xf00e3847},
         {"purchase_mechs_tab", [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Mechs)); },
-         0x130cfef9},
+         0xd30b5ee3},
         {"repair_again", [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::MechBay)); },
-         0xcb0e426f},
-        {"repair_payload", [&] { ClickOn(ElementOf(screen, "fit0")); }, 0x3baa1d1b},
-        {"repair_second_mech", [&] { ClickOn(ElementOf(screen, "force1")); }, 0x0b116db8},
-        {"repair_component_info", [&] { Hover(InventoryCard(screen, 0)); }, 0x9b7db895},
-        {"repair_weapon_info", [&] { Hover(ElementOf(screen, "fit0")); }, 0xfe16b6f2},
-        {"repair_mech_info", [&] { Hover(ElementOf(screen, "force1")); }, 0x0432ee6c},
-        {"repair_weapon_off", [&] { DragTo(ElementOf(screen, "fit0"), ElementOf(screen, "inventory")); }, 0x02fc497e},
+         0x2d4ea89b},
+        {"repair_payload", [&] { ClickOn(ElementOf(screen, "fit0")); }, 0x74de45d7},
+        {"repair_second_mech", [&] { ClickOn(ElementOf(screen, "force1")); }, 0x8073cada},
+        {"repair_component_info", [&] { Hover(InventoryCard(screen, 0)); }, 0x49de9077},
+        {"repair_weapon_info", [&] { Hover(ElementOf(screen, "fit0")); }, 0xe2fa3324},
+        {"repair_mech_info", [&] { Hover(ElementOf(screen, "force1")); }, 0x846f296e},
+        {"repair_weapon_off", [&] { DragTo(ElementOf(screen, "fit0"), ElementOf(screen, "inventory")); }, 0x582e8c25},
         {"repair_mount_laser",
          [&] { DragTo(InventoryCard(screen, GoodNamed(tabs.StockGoods(), "Laser")), ElementOf(screen, "lab")); },
-         0x800783a2},
+         0xd26e6b27},
         {"repair_pilots_tab", [&]
-         { ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::MechWarriors)); }, 0xda7cf0fb},
-        {"repair_pilot_info", [&] { Hover(InventoryCard(screen, 0)); }, 0x6dbd2f4b},
+         { ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::MechWarriors)); }, 0xbbef5fb3},
+        {"repair_pilot_info", [&] { Hover(InventoryCard(screen, 0)); }, 0x23e169a3},
         {"repair_vehicles_tab",
          [&]
          {
@@ -3905,27 +5711,27 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and 'MECH BAY record the logisti
              ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::Mechs));
              ClickOn(ElementOf(screen, UnitCardId(tabs, logistics->VehicleList->Vehicles.back())));
          },
-         0x2f3fb2da},
-        {"repair_mechs_tab", [&] { ClickOn(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x41e919ee},
-        {"repair_mech_row_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x41e919ee},
+         0x8643d9bf},
+        {"repair_mechs_tab", [&] { ClickOn(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x0cdffc54},
+        {"repair_mech_row_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x0cdffc54},
         {"repair_mech_into_force",
-         [&] { DragTo(ElementOf(screen, UnitCardId(tabs, boughtMech)), ElementOf(screen, "force0")); }, 0x00b10209},
-        {"repair_select_first", [&] { ClickOn(ElementOf(screen, "force0")); }, 0x00b10209},
+         [&] { DragTo(ElementOf(screen, UnitCardId(tabs, boughtMech)), ElementOf(screen, "force0")); }, 0xbef39aa9},
+        {"repair_select_first", [&] { ClickOn(ElementOf(screen, "force0")); }, 0xbef39aa9},
         {"repair_mech_out",
-         [&] { DragTo(ElementOf(screen, UnitCardId(tabs, boughtMech)), ElementOf(screen, "inventory")); }, 0xd0346997},
+         [&] { DragTo(ElementOf(screen, UnitCardId(tabs, boughtMech)), ElementOf(screen, "inventory")); }, 0xb6ead1c5},
         {"repair_weapon_list_scroll",
          [&]
          {
              Hover(ElementOf(screen, "fit0"));
              MCScreenInput::RealWheel(-1);
          },
-         0x256fd24f},
+         0xc50e4a81},
         {"repair_first_mech_out", [&] { DragTo(ElementOf(screen, "force0"), ElementOf(screen, "inventory")); },
-         0xf9e4c203},
+         0xde5be714},
         {"briefing_after_repair",
-         [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Briefing)); }, 0xc4a45a12},
+         [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Briefing)); }, 0xb9a0ae24},
         {"deploy_after_repair", [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Deploy)); },
-         0xa2d5a71e},
+         0xff98cc3b},
     }};
 
     for (size_t index = 0; index < steps.size(); index++)
@@ -3939,7 +5745,7 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and 'MECH BAY record the logisti
                  std::format("{} {}x{}: {:#010x}", name, RecordedWindow.Width, RecordedWindow.Height, step.Expected));
     }
 
-    CHECK_EQ(frames, 0xd555a1a2u);
+    CHECK_EQ(frames, 0xe290c9d0u);
 }
 
 /// <summary>
@@ -4094,7 +5900,7 @@ TEST_CASE_ISOLATED("game: the remade menus walked from the start, through a camp
 
     for (const auto& [tab, name] : {std::pair{MCCampaignScreen::MCTab::Briefing, "BRIEFING"},
                                     std::pair{MCCampaignScreen::MCTab::Purchasing, "PURCHASING"},
-                                    std::pair{MCCampaignScreen::MCTab::MechBay, "'MECH BAY"},
+                                    std::pair{MCCampaignScreen::MCTab::MechBay, "MECH BAY"},
                                     std::pair{MCCampaignScreen::MCTab::Deploy, "DEPLOY"}})
     {
         Shown().ChooseTab(tab);

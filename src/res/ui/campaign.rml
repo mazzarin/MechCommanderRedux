@@ -17,9 +17,9 @@
             <div class="content">
                 <div class="row gap4 tabs-row">
                     <div class="button small" id="mainmenu" data-hint="Main menu">Main menu</div>
-                    <div class="tabs row" id="tabs"><div class="tab now">Briefing</div><div class="tab">Purchasing</div><div class="tab">'Mech bay</div><div class="tab">Deploy</div></div>
+                    <div class="tabs row" id="tabs"><div class="tab now">Briefing</div><div class="tab">Purchasing</div><div class="tab">Mech bay</div><div class="tab">Deploy</div></div>
                     <div class="grow"></div>
-                    <div class="status"><div class="eyebrow" data-if="rp != ''">RP</div><div class="money points" data-if="rp != ''">{{rp}}</div><div class="vrule" data-if="rp != ''"></div><div class="money">{{clock}}</div></div>
+                    <div class="status"><div class="eyebrow" data-if="rp != ''">RP</div><div class="money points figures" data-if="rp != ''"><span data-for="g : rpFigures" data-class-digit="g.digit">{{g.text}}</span></div><div class="vrule" data-if="rp != ''"></div><div class="money figures"><span data-for="g : clockFigures" data-class-digit="g.digit">{{g.text}}</span></div></div>
                 </div>
                 <div class="players" data-if="mp">
                     <div class="team" data-if="ours.size > 0"><div class="team-name">Your team</div><div class="player" data-for="p : ours"><div class="light" data-class-ready="p.ready"></div><span data-attr-class="p.colour">{{p.name}}</span></div></div>
@@ -42,7 +42,7 @@
                         <div class="scroller reading" id="orders-text">
                             <div class="split">
                                 <div>
-                                    <div class="row bottom section objectives-head" data-if="objectives.size > 0"><div class="eyebrow grow">Objectives</div><div class="data grey caps time-limit" id="time-limit" data-if="timeLimit != ''">Mission time limit <span class="white">{{timeLimit}}</span></div></div>
+                                    <div class="row bottom section objectives-head" data-if="objectives.size > 0 || dropWeight != ''"><div class="eyebrow grow"><span data-if="objectives.size > 0">Objectives</span></div><div class="limits"><div class="data grey caps time-limit" id="time-limit" data-if="timeLimit != ''">Mission time limit <span class="white">{{timeLimit}}</span></div><div class="data grey caps drop-weight" id="drop-weight" data-if="dropWeight != ''">Drop weight <span class="white">{{dropWeight}}</span></div></div></div>
                                     <div class="objective row top" data-for="line : objectives"><div class="num">{{line.num}}</div><div class="grow">{{line.text}}</div><div class="data grey caps time-limit" data-if="line.limit != ''">Time limit <span class="white">{{line.limit}}</span></div></div>
                                     <div class="row top section" data-if="fire.size > 0">
                                         <div class="eyebrow fire-label">Fire support</div>
@@ -78,7 +78,7 @@
                         <div class="scroller">
                             <div class="ready-grid">
                                 <div class="card-cell" data-for="c, i : ready"><div class="card unit" data-attr-id="'ready' + i"
-                                     data-class-off="c.off" data-class-refuse="c.refuse"
+                                     data-class-off="c.off" data-class-refuse="c.refuse" data-class-vehicle="c.vehicle" data-class-pilotless="c.unpiloted"
                                      data-hint="Drag into a slot" data-hint-right="Into the first open slot" data-hint-group="Into that group">
                                     <div class="pics">
                                         <div class="gauges" data-visible="c.piloted">
@@ -87,7 +87,7 @@
                                         </div>
                                         <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
                                     </div>
-                                    <div class="facts"><div class="who">{{c.who}}</div><div class="what">{{c.what}}</div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
+                                    <div class="facts"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
                                 </div></div>
                             </div>
                         </div>
@@ -104,7 +104,7 @@
                             <div class="group-head"><div class="eyebrow" data-class-closed="g.closed">{{g.name}}</div><div class="tons" data-if="g.tons != ''">{{g.tons}}</div></div>
                             <div class="card" data-for="c : g.cards" data-attr-id="'slot' + c.slot"
                                  data-class-unit="c.kind == 0" data-class-empty="c.kind == 1" data-class-closed="c.kind == 2"
-                                 data-class-target="c.target" data-class-refuse="c.refuse"
+                                 data-class-target="c.target" data-class-refuse="c.refuse" data-class-vehicle="c.kind == 0 &amp;&amp; c.vehicle" data-class-pilotless="c.kind == 0 &amp;&amp; c.unpiloted"
                                  data-attr-data-hint="c.kind == 0 ? 'Drag into a slot' : ''" data-attr-data-hint-right="c.kind == 0 ? 'Back to the ready area' : ''">
                                 <div class="pics" data-if="c.kind == 0">
                                     <div class="gauges" data-visible="c.piloted">
@@ -113,7 +113,7 @@
                                     </div>
                                     <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
                                 </div>
-                                <div class="facts" data-if="c.kind == 0"><div class="who">{{c.who}}</div><div class="what">{{c.what}}</div><div class="t">{{c.tons}}</div></div>
+                                <div class="facts" data-if="c.kind == 0"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t">{{c.tons}}</div></div>
                             </div>
                         </div>
                     </div>
@@ -133,7 +133,7 @@
                         </div>
                     </div>
                     </div>
-                    <div class="card-cell" data-for="c : carried"><div class="card unit dragged" data-class-refuse="c.refuse"
+                    <div class="card-cell" data-for="c : carried"><div class="card unit dragged" data-class-refuse="c.refuse" data-class-vehicle="c.vehicle" data-class-pilotless="c.unpiloted"
                          data-style-left="carriedLeft" data-style-top="carriedTop" data-hint="Drop into the slot">
                         <div class="pics">
                             <div class="gauges" data-visible="c.piloted">
@@ -142,7 +142,7 @@
                             </div>
                             <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
                         </div>
-                        <div class="facts"><div class="who">{{c.who}}</div><div class="what">{{c.what}}</div><div class="t">{{c.tons}}</div></div>
+                        <div class="facts"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t">{{c.tons}}</div></div>
                         <div class="why" data-if="c.why != ''">{{c.why}}</div>
                     </div></div>
                 </div>
@@ -154,11 +154,11 @@
                         <div class="heading caps grow">Inventory</div>
                         <div class="data grey caps nowrap">{{stockCount}}</div>
                     </div>
-                    <div class="kinds"><div class="switch small" id="stock-kinds" data-hint="What the inventory shows"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div></div></div>
+                    <div class="kinds"><div class="key first" data-if="tab == 2">Z</div><div class="switch small" id="stock-kinds" data-class-subtabs="tab == 2" data-hint="What the inventory shows"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div></div><div class="key last" data-if="tab == 2">C</div></div>
                     <div class="scroll-box grow">
                         <div class="scroller">
-                            <div class="stack" data-if="stockKind == 0">
-                                <div class="card-cell" data-for="c, i : stored"><div class="card unit" data-attr-id="'stored' + i" data-class-picked="c.picked" data-class-pilotless="c.unpiloted"
+                            <div class="grid mechs" data-if="stockKind == 0">
+                                <div class="card-cell" data-for="c, i : stored"><div class="card unit" data-attr-id="'stored' + i" data-class-picked="c.picked" data-class-pilotless="c.unpiloted" data-class-vehicle="c.vehicle"
                                      data-attr-data-hint="tab == 1 ? 'Drag onto the store' : 'Drag onto the force'" data-attr-data-hint-right="tab == 1 ? 'Sell' : 'Into the force'">
                                     <div class="pics">
                                         <div class="gauges" data-visible="c.piloted || c.unpiloted">
@@ -167,11 +167,11 @@
                                         </div>
                                         <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
                                     </div>
-                                    <div class="facts"><div class="who" data-class-long="c.long">{{c.who}}</div><div class="what">{{c.what}}</div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
+                                    <div class="facts"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
                                 </div></div>
                             </div>
                             <div class="stack" data-if="stockKind != 0">
-                                <div class="card-cell" data-for="g, i : stock"><div class="card good" data-attr-id="'stock' + i" data-class-picked="g.picked" data-class-off="g.off" data-class-warrior="g.warrior"
+                                <div class="card-cell" data-for="g, i : stock"><div class="card good" data-attr-id="'stock' + i" data-class-picked="g.picked" data-class-off="g.off" data-class-warrior="g.warrior" data-class-skilled="g.skills.size &gt; 0"
                                      data-attr-data-hint="tab == 1 ? 'Drag onto the store' : (g.warrior ? 'Drag to board' : 'Drag into the payload')" data-attr-data-hint-right="tab == 1 ? 'Sell' : (g.warrior ? 'Board' : 'Fit')">
                                     <div class="pics" data-if="g.warrior">
                                         <div class="gauges"><div class="health"><div class="pip" data-class-lost="g.health &lt; 1"></div><div class="pip" data-class-lost="g.health &lt; 2"></div><div class="pip" data-class-lost="g.health &lt; 3"></div><div class="pip" data-class-lost="g.health &lt; 4"></div><div class="pip" data-class-lost="g.health &lt; 5"></div><div class="pip" data-class-lost="g.health &lt; 6"></div></div></div>
@@ -179,6 +179,7 @@
                                     </div>
                                     <div class="pic picture" data-if="!g.warrior" data-class-part="g.part" data-style-decorator="g.picture"></div>
                                     <div class="facts"><div class="who" data-class-long="g.long">{{g.who}}</div><div class="what">{{g.what}}</div><div class="row-t" data-if="g.why == '' &amp;&amp; g.price != ''"><div class="cream">{{g.price}}</div><div class="grey note">{{g.note}}</div></div><div class="row-t" data-if="g.why != ''"><div>{{g.why}}</div></div></div>
+                                    <div class="wskills" data-if="g.skills.size &gt; 0"><div class="skill" data-for="s : g.skills"><div class="repair-line"><div class="label">{{s.label}}</div><div class="grow"></div><div>{{s.value}}</div></div><div class="meter"><div class="meter-fill" data-style-width="s.value + '%'"></div></div></div></div>
                                 </div></div>
                             </div>
                         </div>
@@ -191,40 +192,42 @@
                 <div id="units" class="side" data-if="tab == 2">
                     <div class="row bottom head">
                         <div class="heading caps grow">Force</div>
-                        <div class="data grey caps nowrap">{{forceCount}}</div>
+                        <div class="data grey caps nowrap">{{forceCount}}<span class="force-weight">{{forceWeight}}</span></div>
                     </div>
                     <div class="scroll-box grow">
                         <div class="scroller">
                             <div class="grid">
-                                <div class="card-cell" data-for="c, i : force"><div class="card unit" data-attr-id="'force' + i" data-class-picked="c.picked" data-class-pilotless="c.unpiloted"
+                                <div class="card-cell" data-for="c, i : force"><div class="card unit" data-attr-id="'force' + i" data-class-picked="c.picked" data-class-pilotless="c.unpiloted" data-class-vehicle="c.vehicle" data-class-target="c.target"
                                      data-hint="Pick" data-hint-right="Into the inventory">
                                     <div class="pics">
                                         <div class="gauges" data-visible="c.piloted || c.unpiloted">
                                             <div class="condition"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div>
                                             <div class="health" data-visible="c.piloted"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div>
                                         </div>
-                                        <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
+                                        <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic photo" data-if="c.piloted" data-style-decorator="c.pilot" data-hint="Drag the MechWarrior" data-hint-right="Out of the 'Mech"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
                                     </div>
-                                    <div class="facts"><div class="who" data-class-long="c.long">{{c.who}}</div><div class="what">{{c.what}}</div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
+                                    <div class="facts"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
                                 </div></div>
                             </div>
                         </div>
                         <div class="fade"></div>
                     </div>
+                    <div class="force-foot" data-if="forceRepairs"><div class="grow"></div><div class="button" id="repair-force" data-class-dark="!canRepairForce" data-hint="Repair force">{{repairForceWord}}</div></div>
                 </div>
                 <div id="store" class="side" data-if="tab == 1">
                     <div class="row bottom head">
                         <div class="heading caps grow">Store</div>
                         <div class="data grey caps nowrap">{{storeCount}}</div>
                     </div>
-                    <div class="kinds"><div class="switch small" id="kinds" data-hint="What the store shows"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div></div>
+                    <div class="kinds"><div class="key first">Z</div><div class="switch small subtabs many" id="kinds" data-hint="What the store shows"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div><div class="key last">C</div></div>
                     <div class="scroll-box grow">
                         <div class="scroller">
                             <div class="grid">
                                 <div class="card-cell" data-for="g, i : store"><div class="card good" data-attr-id="'store' + i" data-class-picked="g.picked" data-class-off="g.off"
                                      data-hint="Pick" data-hint-right="Buy">
-                                    <div class="pic picture" data-class-part="g.part" data-style-decorator="g.picture"></div>
-                                    <div class="facts"><div class="who" data-class-long="g.long">{{g.who}}</div><div class="what">{{g.what}}</div><div class="row-t" data-if="g.why == ''"><div class="cream">{{g.price}}</div><div class="grow"></div><div class="grey">{{g.note}}</div></div><div class="row-t" data-if="g.why != ''"><div>{{g.why}}</div></div></div>
+                                    <div class="pics chassis" data-if="g.variants.size &gt; 0"><div class="pic picture with-pips" data-style-decorator="g.picture"></div><div class="vpips"><div data-for="v : g.variants" data-class-out="v.off" data-class-shown="v.on &amp;&amp; !v.off"></div></div></div>
+                                    <div class="pic picture" data-if="g.variants.size == 0" data-class-part="g.part" data-style-decorator="g.picture"></div>
+                                    <div class="facts"><div class="who" data-class-long="g.long">{{g.who}}<span class="vchip" data-if="g.letter != ''">{{g.letter}}</span></div><div class="what">{{g.what}}</div><div class="row-t" data-if="g.why == ''"><div class="cream">{{g.price}}</div><div class="grow"></div><div class="grey">{{g.note}}</div></div><div class="row-t" data-if="g.why != ''"><div>{{g.why}}</div></div></div>
                                 </div></div>
                             </div>
                         </div>
@@ -233,8 +236,9 @@
                 </div>
                 <div class="gap"></div>
                 <div id="info" data-if="tab == 1">
-                    <div class="row bottom head"><div class="heading caps grow">{{infoName}}</div><div class="data grey caps nowrap" data-if="infoWhat != ''">{{infoWhat}}</div></div>
-                    <div class="row variant" data-if="variants &gt; 1"><div class="switch small" id="variants" data-hint="Variant"><div class="on" data-class-off="variantOff0">Armor</div><div data-class-off="variantOff1">Weapons</div><div data-class-off="variantOff2">Jump jets</div></div></div>
+                    <div class="row bottom head"><div class="heading caps grow">{{infoName}}<span class="vchip" data-if="infoLetter != ''">{{infoLetter}}</span></div><div class="data grey caps nowrap" data-if="infoWhat != ''">{{infoWhat}}</div></div>
+                    <div class="eyebrow" data-if="variantRows.size &gt; 1">Variant</div>
+                    <div class="vrows" data-if="variantRows.size &gt; 1"><div class="vrow" data-for="v, i : variantRows" data-attr-id="'variant' + i" data-class-on="v.on" data-class-off="v.off" data-event-click="variant(v.variant)" data-hint="Pick"><span class="vchip">{{v.letter}}</span><div class="vword">{{v.word}}</div><div class="vsays">{{v.says}}</div><div class="grow"></div><div class="vleft">{{v.left}}</div></div></div>
                     <div class="spec" data-if="infoShown">
                         <div class="schematic picture" data-style-decorator="infoPicture"></div>
                         <div class="stats"><div class="stat" data-for="s : stats"><div class="label">{{s.label}}</div><div class="value">{{s.value}}</div></div></div>
@@ -244,7 +248,7 @@
                         <div class="meter"><div class="meter-fill" data-style-width="rating + '%'"></div></div>
                     </div>
                     <div class="eyebrow section" data-if="kit.size > 0">Payload</div>
-                    <div class="kit-row" data-for="k : kit"><span class="n">{{k.count}}</span>{{k.name}}</div>
+                    <div class="kit-row" data-for="k : kit"><span class="state" data-if="k.state != ''">{{k.state}}</span><span class="n">{{k.count}}</span>{{k.name}}</div>
                     <p class="desc" data-if="description != ''">{{description}}</p>
                     <div class="grow"></div>
                     <div class="deal" data-if="infoShown">
@@ -252,7 +256,7 @@
                     </div>
                 </div>
                 <div id="lab" class="lab" data-if="tab == 2">
-                    <div class="row bottom head"><div class="heading caps grow">{{labName}}</div><div class="data grey caps nowrap">{{labWhat}}</div></div>
+                    <div class="row bottom head"><div class="heading caps grow">{{labName}}<span class="vchip" data-if="labLetter != ''">{{labLetter}}</span></div><div class="data grey caps nowrap">{{labWhat}}</div></div>
                     <div class="lab-body" data-if="labKind &gt; 0">
                         <div>
                             <div class="lab-top">
@@ -267,19 +271,22 @@
                                     <div class="repair"><div class="repair-line"><div class="label">Engine</div><div>{{engineNow}}</div><div class="grow"></div><div class="cost">{{engineCost}}</div></div>
                                         <input type="range" class="slider" id="engine" min="0" max="3" step="1" data-value="engineKnob" data-hint="Repair" data-if="repairs"/>
                                         <div class="meter" data-if="!repairs"><div class="meter-fill" data-style-width="(engineKnob * 100 / 3) + '%'"></div></div></div>
+                                    <div class="repair speed"><div class="repair-line"><div class="label">Speed</div><div>{{labSpeed}}</div></div></div>
                                 </div>
                             </div>
-                            <div class="pilot" id="pilot" data-if="hasPilot" data-hint-right="Out of the 'Mech">
+                            <div class="pilot" id="pilot" data-if="hasPilot" data-hint="Drag the MechWarrior" data-hint-right="Out of the 'Mech">
                                 <div class="pics"><div class="health"><div class="pip" data-class-lost="pilotHealth &lt; 1"></div><div class="pip" data-class-lost="pilotHealth &lt; 2"></div><div class="pip" data-class-lost="pilotHealth &lt; 3"></div><div class="pip" data-class-lost="pilotHealth &lt; 4"></div><div class="pip" data-class-lost="pilotHealth &lt; 5"></div><div class="pip" data-class-lost="pilotHealth &lt; 6"></div></div><div class="portrait picture" data-style-decorator="pilotPicture"></div></div>
-                                <div class="name"><div class="text caps pilot-name">{{pilotName}}</div><div class="data grey caps">{{pilotRank}}</div></div>
-                                <div class="skills"><div class="skill" data-for="s : skills"><div class="repair-line"><div class="label">{{s.label}}</div><div class="grow"></div><div>{{s.value}}</div></div><div class="meter"><div class="meter-fill" data-style-width="s.value + '%'"></div></div></div></div>
+                                <div class="pbody">
+                                    <div class="pname"><div class="text caps pilot-name">{{pilotName}}</div><div class="data grey caps">{{pilotRank}}</div></div>
+                                    <div class="skills"><div class="skill" data-for="s : skills"><div class="repair-line"><div class="label">{{s.label}}</div><div class="grow"></div><div>{{s.value}}</div></div><div class="meter"><div class="meter-fill" data-style-width="s.value + '%'"></div></div></div></div>
+                                </div>
                             </div>
                             <div class="pilot seat-row" id="seat" data-if="seat"><div class="seat"></div><div class="name"><div class="data grey caps">No pilot</div></div></div>
                         </div>
                         <div class="payload" data-if="labKind != 2">
+                            <div class="ce"><div class="row bottom"><div class="eyebrow grow">Combat effectiveness</div></div><div class="meter"><div class="meter-fill" data-style-width="labRating"></div><div class="meter-pen" data-style-left="labRating" data-style-width="labPenalty"></div></div></div>
                             <div class="row bottom payload-head"><div class="eyebrow grow">Payload</div><div class="data caps nowrap"><span class="cream">{{payloadNow}}</span><span class="grey"> {{payloadOf}}</span></div></div>
-                            <div class="ramp small gauge"><div class="seg" data-for="s : payloadRamp" data-style-height="s.height" data-class-on="s.state == 1" data-class-more="s.state == 2" data-class-over="s.state == 3"></div></div>
-                            <div class="fit-cell" data-for="f, i : fits"><div class="fit-row" data-attr-id="'fit' + i" data-hint="Pick" data-hint-right="Take out"><div class="range">{{f.range}}</div><div class="grow">{{f.name}}</div><div class="t">{{f.tons}}</div><div class="state">{{f.state}}</div></div></div>
+                            <div class="fit-cell" data-for="f, i : fits"><div class="fit-row" data-attr-id="'fit' + i" data-hint="Pick" data-hint-right="Take out"><div class="range" data-class-damaged="f.state != ''">{{f.state != '' ? f.state : f.range}}</div><div class="grow">{{f.name}}</div><div class="t">{{f.tons}}</div></div></div>
                             <div class="fit-row open" data-if="labKind == 1"><div class="range"></div><div class="grow free">{{free}}</div></div>
                         </div>
                     </div>
@@ -301,7 +308,7 @@
     </div>
     <div class="card-cell" data-for="g : lifted"><div class="card good dragged lifted" data-style-left="liftedLeft" data-style-top="liftedTop">
         <div class="pic picture" data-class-part="g.part" data-style-decorator="g.picture"></div>
-        <div class="facts"><div class="who" data-class-long="g.long">{{g.who}}</div><div class="what">{{g.what}}</div></div>
+        <div class="facts"><div class="who" data-class-long="g.long">{{g.who}}<span class="vchip" data-if="g.letter != ''">{{g.letter}}</span></div><div class="what">{{g.what}}</div></div>
     </div></div>
     <div class="veil" data-if="dealOpen"></div>
     <div class="window-place" data-if="dealOpen">

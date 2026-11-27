@@ -63,6 +63,8 @@ namespace
     constexpr const char* DropId = "drop";
     constexpr std::string_view ReadyPrefix = "ready";
     constexpr std::string_view SlotPrefix = "slot";
+    /// <summary>What a vehicle's card says it is, under its name (a 'Mech without a MechWarrior's says NO PILOT).</summary>
+    constexpr std::string_view VehicleWord = "Vehicle";
 
     /// <summary>1998's sounds: a unit picked up and put down (MCMechBriefBlock's), BEGIN MISSION's, the units' limit's.</summary>
     constexpr uint32_t PickedUpSound = 0x35;
@@ -276,9 +278,14 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("mp", _Multiplayer);
     model.Value("rp", _Points);
     model.Value("clock", _Clock);
+    model.List("rpFigures", _PointsFigures, std::pair{"text", &MCFigureGlyph::Text},
+               std::pair{"digit", &MCFigureGlyph::Digit});
+    model.List("clockFigures", _ClockFigures, std::pair{"text", &MCFigureGlyph::Text},
+               std::pair{"digit", &MCFigureGlyph::Digit});
     model.Value("eyebrow", _Eyebrow);
     model.Value("title", _Title);
     model.Value("timeLimit", _TimeLimit);
+    model.Value("dropWeight", _DropWeight);
     model.Value("warningsHead", _WarningsHead);
     model.Value("carriedLeft", _CarriedLeft);
     model.Value("carriedTop", _CarriedTop);
@@ -303,14 +310,15 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
                std::pair{"picture", &MCZoneShown::Picture});
     // The cards' list first: the groups' rows hold their cards (RmlUi's register then knows a list of cards).
     model.List("ready", _Ready, std::pair{"kind", &MCCard::Kind}, std::pair{"who", &MCCard::Who},
-               std::pair{"what", &MCCard::What}, std::pair{"tons", &MCCard::Tons},
+               std::pair{"what", &MCCard::What}, std::pair{"letter", &MCCard::Letter}, std::pair{"tons", &MCCard::Tons},
                std::pair{"outline", &MCCard::Outline}, std::pair{"pilot", &MCCard::Pilot},
                std::pair{"piloted", &MCCard::Piloted}, std::pair{"unpiloted", &MCCard::Unpiloted},
                std::pair{"condition", &MCCard::Condition}, std::pair{"shade", &MCCard::Shade},
                std::pair{"health", &MCCard::Health}, std::pair{"off", &MCCard::Off},
                std::pair{"picked", &MCCard::Picked}, std::pair{"target", &MCCard::Target},
                std::pair{"refuse", &MCCard::Refuse}, std::pair{"why", &MCCard::Why}, std::pair{"slot", &MCCard::Slot},
-               std::pair{"long", &MCCard::Long});
+               std::pair{"long", &MCCard::Long}, std::pair{"longer", &MCCard::Longer},
+               std::pair{"vehicle", &MCCard::Vehicle});
     model.List("carried", _Carried, std::pair{"kind", &MCCard::Kind});
     model.List("groups", _Groups, std::pair{"name", &MCGroup::Name}, std::pair{"tons", &MCGroup::Tons},
                std::pair{"closed", &MCGroup::Closed}, std::pair{"cards", &MCGroup::Cards});
@@ -336,7 +344,6 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     OnChange("kinds", [this](int kind) { _Logistics->ChooseKind(static_cast<MCLogisticsTabs::MCKind>(kind)); });
     OnChange("stock-kinds",
              [this](int stock) { _Logistics->ChooseStock(static_cast<MCLogisticsTabs::MCStock>(stock)); });
-    OnChange("variants", [this](int variant) { _Logistics->ChooseVariant(variant); });
     OnChange("deal-count", [this](int choice) { _Logistics->DealCount(choice + 1); });
     OnChange("armor", [this](int place) { _Logistics->MoveSlider(MCMechBay::MCKnob::Armor, place); });
     OnChange("structure", [this](int place) { _Logistics->MoveSlider(MCMechBay::MCKnob::Internal, place); });
@@ -346,6 +353,7 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     OnClick("deal-confirm", [this] { _Logistics->DealConfirm(); });
     OnClick("repair-all", [this] { _Logistics->RepairAll(); });
     OnClick("refit-all", [this] { _Logistics->RefitAll(); });
+    OnClick("repair-force", [this] { _Logistics->RepairForce(); });
     OnClick("into-force", [this] { _Logistics->IntoTheForce(); });
 
     // A match's chat: each place's line sent on Enter, its switch followed by the others.
@@ -598,6 +606,8 @@ bool MCCampaignScreen::FillBar()
 
     _Points = points;
     _Clock = clock;
+    _PointsFigures = MCHeldFigures(_Points);
+    _ClockFigures = MCHeldFigures(_Clock);
     return true;
 }
 
@@ -665,8 +675,13 @@ MCCampaignScreen::MCCard MCCampaignScreen::UnitCard(const MCLogPart& part, int s
 
     if (part.PartType != 1)
     {
-        // A vehicle: its name, as 1998's tile writes it; no pilot.
+        // A vehicle: its name, as 1998's tile writes it, in its own case over VEHICLE, as a 'Mech without a MechWarrior's
+        // card (the user's, 26 Nov: REFIT TRUCK in the callsign's capitals overflowed its card); no pilot.
         card.Who = part.FileName;
+        card.What = std::string(VehicleWord);
+        card.Vehicle = true;
+        card.Long = card.Who.size() > UnitNameLetters;
+        card.Longer = card.Who.size() > SmallNameLetters;
         return card;
     }
 
@@ -683,9 +698,29 @@ MCCampaignScreen::MCCard MCCampaignScreen::UnitCard(const MCLogPart& part, int s
         logistics->AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, warrior);
     }
 
-    card.Who = warrior != nullptr ? warrior->Callsign : std::string();
-    // The name the store and the 'MECH BAY give it (the string table's), not its file's short one (COM-A).
-    card.What = mech.FileName;
+    // The name the store and the 'MECH BAY give it (the string table's), not its file's short one (COM-A): its chassis,
+    // the variant's letter in a chip after it (the user's variants A, 26 Nov).
+    MCCampaignMenu::MCVariantName name = MCCampaignMenu::VariantName(mech.FileName);
+    card.Letter = std::move(name.Letter);
+
+    const bool chip = !card.Letter.empty();
+
+    if (warrior != nullptr)
+    {
+        // Under the callsign (its line at the details' size already), a long chassis beside its chip in Fine.
+        card.Who = warrior->Callsign;
+        card.What = std::move(name.Chassis);
+        card.Long = chip && card.What.size() > ChipSmallNameLetters;
+    }
+    else
+    {
+        // Without a MechWarrior: its name first, in its own case, NO PILOT under it; a long one smaller.
+        card.Who = std::move(name.Chassis);
+        card.What = std::string(NoPilotWord);
+        card.Long = card.Who.size() > (chip ? ChipNameLetters : UnitNameLetters);
+        card.Longer = card.Who.size() > (chip ? ChipSmallNameLetters : SmallNameLetters);
+    }
+
     card.Pilot = warrior != nullptr ? Pictured(PilotSource(warrior->Picture)) : std::string(NoPicture);
     card.Piloted = warrior != nullptr;
     card.Unpiloted = warrior == nullptr;
@@ -816,6 +851,8 @@ void MCCampaignScreen::FillWeight()
     const float over = weight.Total - limit;
     _WeightNow = std::to_string(Tons(weight.Total));
     _WeightOf = std::format(MCCampaignMenu::OfFormat, MCCampaignMenu::TonsText(MaxDeployTonnage));
+    // BRIEFING's line of it: the limit DEPLOY weighs against (a match's player's share of the team's), none without one.
+    _DropWeight = MaxDeployTonnage > 0 ? MCCampaignMenu::TonsText(MaxDeployTonnage) : std::string();
     _WeightFree = over > 0 ? std::format(MCCampaignMenu::OverFormat, MCCampaignMenu::TonsText(Tons(over)))
                            : std::format(MCCampaignMenu::FreeFormat, MCCampaignMenu::TonsText(Tons(-over)));
     _WeightMore = weight.Adds && weight.Total != weight.Base;
@@ -1590,6 +1627,17 @@ void MCCampaignScreen::OnFrame()
         return;
     }
 
+    // 1998's AutoPlay (the campaign file's, on each operation's first mission): the operation's video plays by itself
+    // once BRIEFING shows whole (the change's fade in over, nothing said over it), once: the flag cleared as it starts,
+    // as 1998's SetUpOperation cleared it, so BRIEFING shown again (a tab, RETURN TO GAME) doesn't play it again. The
+    // campaign file sets it again each time a briefing is read (a save loaded at that mission, REPLAY MISSION), as 1998's.
+    if (MCCampaignMenu::AutoPlaysVideo && GlobalLog()->AutoPlayMovie && _Video && Tab() == MCTab::Briefing &&
+        !MCScreenChange::Running() && !MCRmlDialogs::Shown() && !MCVideoMenu::Shown())
+    {
+        GlobalLog()->AutoPlayMovie = false;
+        PlayVideo();
+    }
+
     bool changed = FillBar();
 
     if (_Multiplayer)
@@ -1960,6 +2008,21 @@ std::optional<size_t> MCCampaignMenu::NumberAfter(std::string_view id, std::stri
 std::string MCCampaignMenu::TonsText(int32_t tons)
 {
     return tons == 1 ? std::format("{} ton", tons) : std::format("{} tons", tons);
+}
+
+MCCampaignMenu::MCVariantName MCCampaignMenu::VariantName(std::string_view name)
+{
+    // The letter: one capital after the name's last space ("Commando A"; "Hunchback IIc J").
+    constexpr size_t LetterWord = 2;
+    const size_t space = name.rfind(' ');
+
+    if (space == std::string_view::npos || space == 0 || name.size() - space != LetterWord ||
+        std::isupper(static_cast<unsigned char>(name.back())) == 0)
+    {
+        return {.Chassis = std::string(name)};
+    }
+
+    return {.Chassis = std::string(name.substr(0, space)), .Letter = std::string(name.substr(space + 1))};
 }
 
 bool MCCampaignMenu::Shown()

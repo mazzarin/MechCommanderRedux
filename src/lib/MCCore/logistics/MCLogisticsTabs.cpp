@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCBriefingText.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -45,6 +46,8 @@ namespace
     constexpr std::string_view StockPrefix = "stock";
     constexpr std::string_view FitPrefix = "fit";
     constexpr std::string_view PilotId = "pilot";
+    /// <summary>A FORCE card's MechWarrior's photo (its class): a drag from it carries them, not the 'Mech.</summary>
+    constexpr const char* PhotoClass = "photo";
     /// <summary>The columns a drag is let go over (their elements' ids).</summary>
     constexpr std::string_view UnitsId = "units";
     constexpr std::string_view StoreId = "store";
@@ -68,7 +71,7 @@ namespace
     constexpr uint32_t PickedSound = 0x35;
     constexpr uint32_t PlacedSound = 0x34;
     constexpr uint32_t RefusedSound = 0x33;
-    /// <summary>1998's click: the purchase dialog's arrows (a store mech's variant buttons are the kit's switch).</summary>
+    /// <summary>1998's click: the purchase dialog's arrows, a store 'Mech's variant chosen.</summary>
     constexpr uint32_t ClickSound = 0xf;
     /// <summary>1998's messages: too poor, the force full, too heavy, short of points to repair; the refit's question.</summary>
     constexpr uint32_t TooPoorMessage = 0x4d;
@@ -98,29 +101,37 @@ namespace
     constexpr double FullRating = 18010.0;
     constexpr int WholePercent = 100;
     constexpr float HealthPips = 6.0f;
-    /// <summary>The payload's ramp: its segments, the lowest a third of the highest.</summary>
-    constexpr size_t PayloadSegments = 40;
-    constexpr float LowestSegment = 1.0f / 3.0f;
+    /// <summary>A share of a bar, as its width ("18.7%").</summary>
+    constexpr std::string_view PercentFormat = "{:.1f}%";
     /// <summary>The engine slider's levels: 0 at three hits to 3 whole.</summary>
     constexpr int EngineLevels = 3;
     /// <summary>The longest name the frames' cards hold at their size ("Light Autocannon"); longer ones are set smaller.</summary>
     constexpr size_t LongNameLetters = 16;
-    /// <summary>
-    /// The most letters of a 'Mech's name a force card holds at the cards' size on 16:9 (1998's longest of these,
-    /// "Commando W", fills it; "Shadow Cat W" spills): a longer one is set at the details' size (logistics.rcss).
-    /// </summary>
-    constexpr size_t PilotlessNameLetters = 11;
 
-    /// <summary>Whether <paramref name="who"/> is longer than a card's name holds at its own size.</summary>
-    bool LongName(std::string_view who)
+    /// <summary>Whether a good's name, with its variant's chip, is longer than a card's name holds at its own size.</summary>
+    bool LongName(const MCLogisticsTabs::MCGood& good)
     {
-        return who.size() > LongNameLetters;
+        return good.Who.size() + (good.Letter.empty() ? 0 : MCCampaignScreen::ChipLetters) > LongNameLetters;
     }
 
     /// <summary>The skills in the order 1998's bars show them (the array's: Piloting, Jumping, Sensors, Gunnery).</summary>
     constexpr std::array<size_t, MCLogWarrior::NumSkills> SkillOrder = {3, 0, 1, 2};
     constexpr std::array<std::string_view, MCLogWarrior::NumSkills> SkillWords = {"Gunnery", "Piloting", "Jumping",
                                                                                   "Sensors"};
+
+    /// <summary>A MechWarrior's four skills (<paramref name="skills"/> in the array's order) as their bars read them.</summary>
+    template <typename Skills> std::vector<MCLogisticsTabs::MCStat> SkillStats(const Skills& skills)
+    {
+        std::vector<MCLogisticsTabs::MCStat> stats;
+        stats.reserve(SkillOrder.size());
+
+        for (size_t at = 0; at < SkillOrder.size(); ++at)
+        {
+            stats.push_back({std::string(SkillWords[at]), std::to_string(static_cast<int>(skills[SkillOrder[at]]))});
+        }
+
+        return stats;
+    }
 
     /// <summary>The words the remade screens add (1998's say nothing there).</summary>
     constexpr std::string_view BuyWord = "Buy";
@@ -130,22 +141,32 @@ namespace
     constexpr std::string_view LeftFormat = "{} left";
     constexpr std::string_view InStoreFormat = "{} in store";
     constexpr std::string_view OwnedNote = "owned";
-    /// <summary>A 'Mech without a MechWarrior, under its name; a unit the INVENTORY stores, before its tons.</summary>
-    constexpr std::string_view NoPilotWord = "No pilot";
+    /// <summary>A unit the INVENTORY stores, before its tons.</summary>
     constexpr std::string_view StoredWord = "Stored";
+    /// <summary>The hint line's keys for the tabs (Z and C are drawn at the ends of the list's switch they step).</summary>
+    constexpr std::string_view TabKeys = "Q E";
+    constexpr std::string_view TabKeysDo = "Change tab";
     /// <summary>The force's count against the most it holds; the INVENTORY's.</summary>
     constexpr std::string_view ForceCountFormat = "{} / {}";
+    /// <summary>The FORCE's head after its count: its tons, then the mission's drop limit.</summary>
+    constexpr std::string_view ForceWeightFormat = " · {}";
+    constexpr std::string_view DropLimitFormat = "drop limit {}";
     constexpr std::string_view CountFormat = "{} {}";
     constexpr std::string_view MechWord = "mech";
     constexpr std::string_view MechsWord = "mechs";
     constexpr std::string_view UnitWord = "unit";
     constexpr std::string_view UnitsWord = "units";
+    constexpr std::string_view VehicleWord = "vehicle";
     constexpr std::string_view VehiclesWord = "vehicles";
+    constexpr std::string_view MechWarriorWord = "MechWarrior";
     constexpr std::string_view MechWarriorsWord = "MechWarriors";
+    constexpr std::string_view PartWord = "part";
     constexpr std::string_view PartsWord = "parts";
     constexpr std::string_view PointsFormat = "{} RP";
     constexpr std::string_view RepairAllFormat = "Repair all · {} RP";
     constexpr std::string_view RepairAllWord = "Repair all";
+    constexpr std::string_view RepairForceFormat = "Repair force · {} RP";
+    constexpr std::string_view RepairForceLabel = "Repair force";
     constexpr std::string_view OfFormat = "{} of {}";
     constexpr std::string_view PayloadOfFormat = "of {:.1f} tons";
     constexpr std::string_view TonsFormat = "{:.1f} tons";
@@ -155,6 +176,12 @@ namespace
     constexpr std::string_view WholeWord = "Whole";
     constexpr std::string_view DamagedWord = "Damaged";
     constexpr std::string_view EquipmentWord = "Equipment";
+
+    /// <summary>A list's count with its word, agreeing with it: "1 MechWarrior", "3 parts".</summary>
+    std::string CountText(size_t count, std::string_view one, std::string_view many)
+    {
+        return std::format(CountFormat, count, count == 1 ? one : many);
+    }
 
     double RmlNow()
     {
@@ -222,6 +249,132 @@ namespace
                    : std::nullopt;
     }
 
+    /// <summary>A store 'Mech's variants in 1998's order (its buttons'): their words, as the VARIANT rows name them.</summary>
+    constexpr std::array<std::string_view, MCPurMech::NumVariants> VariantWords = {"Armor", "Weapons", "Jump jets"};
+    /// <summary>
+    /// The words of a store 'Mech's description saying what its variant changes ("This variant has extra armor and no
+    /// jump-jets."; the rare ones' "This rare variant has ..."), and how the VARIANT rows put them (the user's mocks,
+    /// 26 Nov: "Extra armor, no jump jets", "Less armor and weapons"), in order.
+    /// </summary>
+    constexpr std::string_view VariantHas = "variant has ";
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 3> VariantRewords = {
+        {{"jump-jets", "jump jets"},
+         {" and no ", ", no "},
+         {"jump jets at the expense of armor and weapons", "less armor and weapons"}}};
+
+    /// <summary>Where the sentence naming a variant's change stands in <paramref name="text"/>: its start and end.</summary>
+    std::optional<std::pair<size_t, size_t>> VariantSentence(std::string_view text)
+    {
+        const size_t has = text.find(VariantHas);
+
+        if (has == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        constexpr std::string_view SentenceEnd = ". ";
+        const size_t before = text.rfind(SentenceEnd, has);
+        const size_t end = text.find('.', has);
+        return std::pair{before == std::string_view::npos ? size_t{0} : before + SentenceEnd.size(),
+                         end == std::string_view::npos ? text.size() : end + 1};
+    }
+
+    /// <summary>What a variant changes, in its description's own words ("Extra armor, no jump jets"); none unsaid.</summary>
+    std::string VariantSays(std::string_view description)
+    {
+        const std::optional<std::pair<size_t, size_t>> sentence = VariantSentence(description);
+
+        if (!sentence.has_value())
+        {
+            return {};
+        }
+
+        const size_t from = description.find(VariantHas, sentence->first) + VariantHas.size();
+        const size_t to = description[sentence->second - 1] == '.' ? sentence->second - 1 : sentence->second;
+        std::string says(description.substr(from, to - from));
+
+        for (const auto& [was, put] : VariantRewords)
+        {
+            for (size_t at = says.find(was); at != std::string::npos; at = says.find(was, at + put.size()))
+            {
+                says.replace(at, was.size(), put);
+            }
+        }
+
+        if (!says.empty())
+        {
+            says.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(says.front())));
+        }
+
+        return says;
+    }
+
+    /// <summary>A description without the sentence naming its variant's change (the VARIANT rows say it).</summary>
+    std::string WithoutVariantSentence(const std::string& description)
+    {
+        const std::optional<std::pair<size_t, size_t>> sentence = VariantSentence(description);
+
+        if (!sentence.has_value())
+        {
+            return description;
+        }
+
+        std::string rest = description.substr(0, sentence->first) + description.substr(sentence->second);
+
+        while (!rest.empty() && std::isspace(static_cast<unsigned char>(rest.back())) != 0)
+        {
+            rest.pop_back();
+        }
+
+        return rest;
+    }
+
+    /// <summary>An owned unit's name as a heading: a 'Mech's chassis with its variant's chip; a vehicle's whole.</summary>
+    MCCampaignMenu::MCVariantName UnitName(const MCLogPart& unit)
+    {
+        return unit.PartType == 1 ? MCCampaignMenu::VariantName(unit.FileName)
+                                  : MCCampaignMenu::MCVariantName{.Chassis = unit.FileName};
+    }
+
+    /// <summary>A store 'Mech's variants: each one's letter, how many are left, the one shown.</summary>
+    std::vector<MCLogisticsTabs::MCVariantRow> VariantsOf(const MCPurMech& purMech, bool worded)
+    {
+        std::vector<MCLogisticsTabs::MCVariantRow> rows;
+
+        for (size_t variant = 0; variant < purMech.Variants.size() && variant < VariantWords.size(); ++variant)
+        {
+            const MCPurMechData* data = purMech.Variants[variant].get();
+
+            if (data == nullptr)
+            {
+                continue;
+            }
+
+            MCLogisticsTabs::MCVariantRow row{.Variant = static_cast<int>(variant),
+                                              .Letter = MCCampaignMenu::VariantName(data->Name).Letter,
+                                              .On = static_cast<int32_t>(variant) == purMech.CurVariant,
+                                              .Off = data->NumAvailable == 0};
+
+            if (worded)
+            {
+                row.Word = std::string(VariantWords[variant]);
+                row.Says = VariantSays(MCBriefingText::Plain(data->Description));
+                row.Left = LeftNote(data->NumAvailable);
+            }
+
+            rows.push_back(std::move(row));
+        }
+
+        return rows;
+    }
+
+    /// <summary>Whether a payload lists <paramref name="item"/>: a weapon or piece of equipment it carries.</summary>
+    bool InKit(const MCLogInventoryItem& item)
+    {
+        const MCComponentForm form = ComponentForm(item.MasterID);
+        return (IsWeapon(form) || IsEquipment(form)) && item.Count > 0;
+    }
+
     /// <summary>A payload's rows: each weapon and piece of equipment, how many.</summary>
     std::vector<MCLogisticsTabs::MCKitRow> KitOf(const MCInventoryList& inventory)
     {
@@ -229,9 +382,7 @@ namespace
 
         for (const std::shared_ptr<MCLogInventoryItem>& item : inventory.Items)
         {
-            const MCComponentForm form = ComponentForm(item->MasterID);
-
-            if ((IsWeapon(form) || IsEquipment(form)) && item->Count > 0)
+            if (InKit(*item))
             {
                 rows.push_back({.Count = item->Count, .Name = item->Name});
             }
@@ -240,9 +391,66 @@ namespace
         return rows;
     }
 
+    /// <summary>
+    /// An owned 'Mech's payload as the details list it: a row a part, its damaged copies a row of their own marked
+    /// DAMAGED (the user's, 26 Nov: a 'Mech for sale showed nothing of its broken weapons).
+    /// </summary>
+    std::vector<MCLogisticsTabs::MCKitRow> OwnedKitOf(const MCInventoryList& inventory)
+    {
+        std::vector<MCLogisticsTabs::MCKitRow> rows;
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : inventory.Items)
+        {
+            if (!InKit(*item))
+            {
+                continue;
+            }
+
+            const auto damaged =
+                static_cast<int>(std::ranges::count_if(item->Stats, [](const std::shared_ptr<MCLogInventoryStat>& copy)
+                                                       { return copy != nullptr && copy->Hits != 0; }));
+            const int broken = std::min(damaged, item->Count);
+
+            if (item->Count > broken)
+            {
+                rows.push_back({.Count = item->Count - broken, .Name = item->Name});
+            }
+
+            if (broken > 0)
+            {
+                rows.push_back({.Count = broken, .Name = item->Name, .State = std::string(DamagedWord)});
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>The MechWarrior aboard <paramref name="mech"/>: a teammate's 'Mech's as the match sent it.</summary>
+    std::shared_ptr<MCLogWarrior> AboardOf(const MCLogistics& logistics, const MCLogMech& mech)
+    {
+        std::shared_ptr<MCLogWarrior> warrior;
+
+        if (mech.LocalPart == 0)
+        {
+            warrior = mech.NetworkPilot.lock();
+        }
+        else if (mech.PilotIndex >= 0)
+        {
+            logistics.AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, warrior);
+        }
+
+        return warrior;
+    }
+
     int RatingPercent(int32_t rating)
     {
         return std::clamp(static_cast<int>(std::lround(rating / FullRating * WholePercent)), 0, WholePercent);
+    }
+
+    /// <summary><paramref name="rating"/> as a share of 1998's battle rating bar, its width ("18.7%").</summary>
+    std::string RatingShare(double rating)
+    {
+        return std::format(PercentFormat, rating / FullRating * WholePercent);
     }
 
     /// <summary>A unit's own list of the force or the INVENTORY's MECHS it is in.</summary>
@@ -301,14 +509,9 @@ bool MCLogisticsTabs::MCThing::Gone() const
 
 // MCLogisticsTabs
 
-MCLogisticsTabs::MCLogisticsTabs(MCCampaignScreen& screen) : _Screen(screen)
+MCLogisticsTabs::MCLogisticsTabs(MCCampaignScreen& screen)
+    : _Screen(screen), _LabRating(RatingShare(0)), _LabPenalty(RatingShare(0))
 {
-    for (size_t segment = 0; segment < PayloadSegments; ++segment)
-    {
-        const float height =
-            LowestSegment + (1.0f - LowestSegment) * static_cast<float>(segment) / (PayloadSegments - 1);
-        _PayloadRamp.push_back({.Height = std::format("{:.1f}%", height * WholePercent)});
-    }
 }
 
 MCLogisticsTabs::~MCLogisticsTabs() = default;
@@ -317,17 +520,27 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
 {
     _Model = model;
     model.Value("forceCount", _ForceCount);
+    model.Value("forceWeight", _ForceWeight);
     model.Value("storeCount", _StoreCount);
     model.Value("stockCount", _StockCount);
     model.Value("stockKind", _StockKind);
     // The cards' type is the campaign's (its "ready" list registered it first).
     model.List("force", _Force, std::pair{"kind", &MCCampaignScreen::MCCard::Kind});
     model.List("stored", _Stored, std::pair{"kind", &MCCampaignScreen::MCCard::Kind});
+    // The goods' nested lists' rows first (RmlUi registers a member's type before its owner's): a store 'Mech's
+    // variants, a MechWarrior's skills.
+    model.List("variantRows", _VariantRows, std::pair{"variant", &MCVariantRow::Variant},
+               std::pair{"letter", &MCVariantRow::Letter}, std::pair{"word", &MCVariantRow::Word},
+               std::pair{"says", &MCVariantRow::Says}, std::pair{"left", &MCVariantRow::Left},
+               std::pair{"on", &MCVariantRow::On}, std::pair{"off", &MCVariantRow::Off});
+    model.List("stats", _Stats, std::pair{"label", &MCStat::Label}, std::pair{"value", &MCStat::Value});
     model.List("store", _Store, std::pair{"picture", &MCGood::Picture}, std::pair{"who", &MCGood::Who},
-               std::pair{"what", &MCGood::What}, std::pair{"price", &MCGood::Price}, std::pair{"note", &MCGood::Note},
-               std::pair{"why", &MCGood::Why}, std::pair{"off", &MCGood::Off}, std::pair{"picked", &MCGood::Picked},
-               std::pair{"part", &MCGood::Part}, std::pair{"long", &MCGood::Long},
-               std::pair{"warrior", &MCGood::Warrior}, std::pair{"health", &MCGood::Health});
+               std::pair{"what", &MCGood::What}, std::pair{"letter", &MCGood::Letter},
+               std::pair{"variants", &MCGood::Variants}, std::pair{"price", &MCGood::Price},
+               std::pair{"note", &MCGood::Note}, std::pair{"why", &MCGood::Why}, std::pair{"off", &MCGood::Off},
+               std::pair{"picked", &MCGood::Picked}, std::pair{"part", &MCGood::Part}, std::pair{"long", &MCGood::Long},
+               std::pair{"warrior", &MCGood::Warrior}, std::pair{"health", &MCGood::Health},
+               std::pair{"skills", &MCGood::Skills});
     model.List("stock", _StockGoods, std::pair{"picture", &MCGood::Picture});
     model.List("lifted", _Lifted, std::pair{"picture", &MCGood::Picture});
     model.Value("liftedLeft", _LiftedLeft);
@@ -336,14 +549,19 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
     model.Value("infoName", _InfoName);
     model.Value("infoWhat", _InfoWhat);
     model.Value("infoPicture", _InfoPicture);
-    model.Value("variants", _Variants);
-    model.Value("variantOff0", _VariantOff0);
-    model.Value("variantOff1", _VariantOff1);
-    model.Value("variantOff2", _VariantOff2);
-    model.List("stats", _Stats, std::pair{"label", &MCStat::Label}, std::pair{"value", &MCStat::Value});
+    model.Value("infoLetter", _InfoLetter);
+    model.Event("variant",
+                [this](const Rml::VariantList& arguments)
+                {
+                    if (!arguments.empty())
+                    {
+                        ChooseVariant(arguments.front().Get<int>());
+                    }
+                });
     model.Value("rated", _Rated);
     model.Value("rating", _Rating);
-    model.List("kit", _Kit, std::pair{"count", &MCKitRow::Count}, std::pair{"name", &MCKitRow::Name});
+    model.List("kit", _Kit, std::pair{"count", &MCKitRow::Count}, std::pair{"name", &MCKitRow::Name},
+               std::pair{"state", &MCKitRow::State});
     model.Value("description", _Description);
     model.Value("infoCost", _InfoCost);
     model.Value("infoNote", _InfoNote);
@@ -359,6 +577,7 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
     model.Value("dealLeft", _DealLeft);
     model.Value("labKind", _LabKind);
     model.Value("labName", _LabName);
+    model.Value("labLetter", _LabLetter);
     model.Value("labWhat", _LabWhat);
     model.Value("labPicture", _LabPicture);
     model.Value("labStored", _LabStored);
@@ -381,13 +600,18 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
     model.List("skills", _Skills, std::pair{"label", &MCStat::Label});
     model.Value("payloadNow", _PayloadNow);
     model.Value("payloadOf", _PayloadOf);
-    model.List("payloadRamp", _PayloadRamp, std::pair{"height", &MCCampaignScreen::MCSegment::Height});
+    model.Value("labSpeed", _LabSpeed);
+    model.Value("labRating", _LabRating);
+    model.Value("labPenalty", _LabPenalty);
     model.List("fits", _Fits, std::pair{"range", &MCFitRow::Range}, std::pair{"name", &MCFitRow::Name},
                std::pair{"tons", &MCFitRow::Tons}, std::pair{"state", &MCFitRow::State});
     model.Value("free", _Free);
     model.Value("repairAllWord", _RepairAllWord);
     model.Value("canRepairAll", _CanRepairAll);
     model.Value("canRefit", _CanRefit);
+    model.Value("forceRepairs", _ForceRepairs);
+    model.Value("repairForceWord", _RepairForceWord);
+    model.Value("canRepairForce", _CanRepairForce);
 }
 
 void MCLogisticsTabs::Show(MCTab tab)
@@ -419,6 +643,7 @@ void MCLogisticsTabs::Leave()
     }
 
     _Hold.reset();
+    _Landing.reset();
     _Hovered.reset();
     _Lifted.clear();
 }
@@ -430,12 +655,15 @@ std::vector<MCRmlKeyHint> MCLogisticsTabs::Keys() const
         return {{"← →", "How many"}, {"Enter", _DealTitle}, {"Esc", "Cancel"}};
     }
 
+    // Z and C step the list's switch (the store's kinds, the 'MECH BAY's INVENTORY): their caps stand at its ends.
+    const MCRmlKeyHint tabs{std::string(TabKeys), std::string(TabKeysDo)};
+
     if (Purchasing())
     {
-        return {{"Enter", "Buy or sell"}, {"Space", "Pick"}, {"Q E", "Change tab"}};
+        return {{"Enter", "Buy or sell"}, {"Space", "Pick"}, tabs};
     }
 
-    return {{"Enter", "Fit, board, or in and out of the force"}, {"Space", "Pick"}, {"Q E", "Change tab"}};
+    return {{"Enter", "Fit, board, or in and out of the force"}, {"Space", "Pick"}, tabs};
 }
 
 void MCLogisticsTabs::Changed()
@@ -590,6 +818,7 @@ void MCLogisticsTabs::Fill()
 
     _StockKind = static_cast<int>(Shelf());
     FillUnits();
+    FillForceRepair();
     FillStore();
     FillStock();
     FillDetails();
@@ -609,8 +838,7 @@ void MCLogisticsTabs::MarkSwitches() const
     }
 
     // The switches as the lists stand, however they were chosen (a click, the tests).
-    for (const auto& [id, choice] :
-         {std::pair{"kinds", _Kind}, std::pair{"stock-kinds", _StockKind}, std::pair{"variants", _Variant}})
+    for (const auto& [id, choice] : {std::pair{"kinds", _Kind}, std::pair{"stock-kinds", _StockKind}})
     {
         if (Rml::Element* control = document->get().GetElementById(id);
             control != nullptr && MCRmlKit::Choice(*control) != choice)
@@ -628,28 +856,29 @@ void MCLogisticsTabs::FillUnits()
     _ForceThings.clear();
     _StoredThings.clear();
     const std::shared_ptr<MCLogPart> lab = _LabPart.lock();
+    float forceTons = 0.0f;
 
     const auto add = [&](const std::shared_ptr<MCLogPart>& part, MCPlace place)
     {
         MCCampaignScreen::MCCard card = _Screen.UnitCard(*part, -1);
+
+        if (place == MCPlace::Force)
+        {
+            forceTons += part->CurTonnage;
+        }
+
         const MCThing thing{.Unit = part, .Place = place};
         card.Picked = Purchasing() ? _Picked.has_value() && !_Picked->Unit.owner_before(thing.Unit) &&
                                          !thing.Unit.owner_before(_Picked->Unit)
                                    : part == lab;
-
-        // A 'Mech without a MechWarrior: its name first, NO PILOT under it (DEPLOY's card keeps the name alone).
-        if (card.Unpiloted)
-        {
-            card.Who = std::move(card.What);
-            card.What = std::string(NoPilotWord);
-            card.Long = card.Who.size() > PilotlessNameLetters;
-        }
 
         if (_WhyThing.has_value() && _WhyThing->Same(thing))
         {
             card.Why = _WhyText;
         }
 
+        // The FORCE card a held MechWarrior would board, edged cyan.
+        card.Target = place == MCPlace::Force && _Landing == _Force.size();
         (place == MCPlace::Force ? _Force : _Stored).push_back(std::move(card));
         (place == MCPlace::Force ? _ForceThings : _StoredThings).push_back(thing);
     };
@@ -675,6 +904,11 @@ void MCLogisticsTabs::FillUnits()
     }
 
     _ForceCount = std::format(ForceCountFormat, _Force.size(), MCMechBay::ForceUnits);
+    // After the count, the force's tons and the mission's drop limit (in a match the player's share, as DEPLOY's).
+    const std::string tons = MCCampaignMenu::TonsText(static_cast<int32_t>(std::lround(forceTons)));
+    _ForceWeight = std::format(
+        ForceWeightFormat,
+        MaxDeployTonnage > 0 ? std::format(WhatFormat, tons, std::format(DropLimitFormat, MaxDeployTonnage)) : tons);
 }
 
 MCLogisticsTabs::MCStock MCLogisticsTabs::Shelf() const
@@ -714,7 +948,7 @@ void MCLogisticsTabs::FillStore()
     {
         thing.Place = MCPlace::Store;
         good.Picked = _Picked.has_value() && _Picked->Same(thing);
-        good.Long = LongName(good.Who);
+        good.Long = LongName(good);
         _Store.push_back(std::move(good));
         _StoreThings.push_back(std::move(thing));
     };
@@ -732,10 +966,14 @@ void MCLogisticsTabs::FillStore()
                     continue;
                 }
 
+                // Its chassis, the variant shown in a chip after it, its variants as pips under its picture.
                 const MCPurMechData& data = *shownData;
+                MCCampaignMenu::MCVariantName name = MCCampaignMenu::VariantName(data.Name);
                 add(MCGood{.Picture = MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, data.NameIndex)),
-                           .Who = data.Name,
+                           .Who = std::move(name.Chassis),
                            .What = TonsAndClass(data.CurTonnage),
+                           .Letter = std::move(name.Letter),
+                           .Variants = VariantsOf(*purMech, false),
                            .Price = Points(data.Cost),
                            .Note = data.NumAvailable == 0 ? std::string(SoldOutNote) : LeftNote(data.NumAvailable),
                            .Off = data.NumAvailable == 0},
@@ -796,8 +1034,13 @@ void MCLogisticsTabs::FillStore()
         }
     }
 
-    constexpr std::array<std::string_view, 4> StoreWords = {MechsWord, MechWarriorsWord, PartsWord, VehiclesWord};
-    _StoreCount = std::format(CountFormat, _Store.size(), StoreWords[static_cast<size_t>(Kind())]);
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 4> StoreWords = {
+        {{MechWord, MechsWord},
+         {MechWarriorWord, MechWarriorsWord},
+         {PartWord, PartsWord},
+         {VehicleWord, VehiclesWord}}};
+    const auto& [one, many] = StoreWords[static_cast<size_t>(Kind())];
+    _StoreCount = CountText(_Store.size(), one, many);
 }
 
 void MCLogisticsTabs::FillStock()
@@ -811,8 +1054,7 @@ void MCLogisticsTabs::FillStock()
     {
         const size_t units = _Stored.size();
         const bool vehicles = !logistics.VehicleList->Vehicles.empty();
-        _StockCount = std::format(CountFormat, units,
-                                  vehicles ? (units == 1 ? UnitWord : UnitsWord) : (units == 1 ? MechWord : MechsWord));
+        _StockCount = vehicles ? CountText(units, UnitWord, UnitsWord) : CountText(units, MechWord, MechsWord);
         return;
     }
 
@@ -822,7 +1064,7 @@ void MCLogisticsTabs::FillStock()
     {
         thing.Place = MCPlace::Stock;
         good.Picked = _Picked.has_value() && _Picked->Same(thing);
-        good.Long = LongName(good.Who);
+        good.Long = LongName(good);
 
         if (_WhyThing.has_value() && _WhyThing->Same(thing))
         {
@@ -842,7 +1084,8 @@ void MCLogisticsTabs::FillStock()
                         .Who = warrior->Callsign,
                         .What = RankWord(warrior->Rank),
                         .Warrior = true,
-                        .Health = static_cast<int>(std::clamp(std::round(warrior->Health), 0.0f, HealthPips))};
+                        .Health = static_cast<int>(std::clamp(std::round(warrior->Health), 0.0f, HealthPips)),
+                        .Skills = SkillStats(warrior->Skills)};
             // The 'MECH BAY: a MechWarrior boards the lab's 'Mech when it is a force 'Mech of the player's own.
             good.Off = !Purchasing() && (mech == nullptr || !MCMechBay::CanBoard(*mech));
             add(std::move(good), MCThing{.Warrior = warrior});
@@ -888,16 +1131,18 @@ void MCLogisticsTabs::FillStock()
         }
     }
 
-    _StockCount = std::format(CountFormat, _StockGoods.size(), pilots ? MechWarriorsWord : PartsWord);
+    _StockCount = pilots ? CountText(_StockGoods.size(), MechWarriorWord, MechWarriorsWord)
+                         : CountText(_StockGoods.size(), PartWord, PartsWord);
 }
 
 void MCLogisticsTabs::FillDetails()
 {
     _InfoShown = false;
     _InfoName.clear();
+    _InfoLetter.clear();
     _InfoWhat.clear();
     _InfoPicture = MCCampaignScreen::NoPicture;
-    _Variants = 0;
+    _VariantRows.clear();
     _Stats.clear();
     _Rated = false;
     _Kit.clear();
@@ -932,21 +1177,12 @@ void MCLogisticsTabs::FillDetails()
             return;
         }
 
+        // Its chassis; its VARIANT rows name each variant (1998's buttons), the one shown teal.
         const MCPurMechData& data = *shownData;
-        _InfoName = data.Name;
+        _InfoName = MCCampaignMenu::VariantName(data.Name).Chassis;
         _InfoWhat = TonsAndClass(data.CurTonnage);
         _InfoPicture = MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, data.NameIndex));
-        const std::array<std::reference_wrapper<bool>, MCPurMech::NumVariants> offs = {_VariantOff0, _VariantOff1,
-                                                                                       _VariantOff2};
-
-        for (size_t variant = 0; variant < purMech->Variants.size(); ++variant)
-        {
-            const MCPurMechData* shown = purMech->Variants[variant].get();
-            offs[variant].get() = shown == nullptr || shown->NumAvailable == 0;
-            _Variants += shown != nullptr ? 1 : 0;
-        }
-
-        _Variant = std::max(purMech->CurVariant, 0);
+        _VariantRows = VariantsOf(*purMech, true);
         const int32_t internals = std::ranges::fold_left(data.CurInternalStructure, 0, std::plus<>());
         _Stats = {{"Tons", MCCampaignMenu::TonsText(static_cast<int32_t>(std::lround(data.CurTonnage)))},
                   {"Class", ClassWord(data.CurTonnage)},
@@ -961,7 +1197,8 @@ void MCLogisticsTabs::FillDetails()
             _Kit = KitOf(*data.Inventory);
         }
 
-        _Description = MCBriefingText::Plain(data.Description);
+        // Its description without what its VARIANT row says.
+        _Description = WithoutVariantSentence(MCBriefingText::Plain(data.Description));
         _InfoCost = MCGroupedPoints(data.Cost);
         _InfoNote = data.NumAvailable < 0 ? std::string() : std::format(InStoreFormat, data.NumAvailable);
         _CanDeal = MCStore::WhyNotBuy(*purMech) == MCStore::MCRefusal::None;
@@ -974,10 +1211,7 @@ void MCLogisticsTabs::FillDetails()
         const std::array<char, MCLogWarrior::NumSkills> skills = {pilot->Piloting, pilot->Jumping, pilot->Sensors,
                                                                   pilot->Gunnery};
 
-        for (size_t at = 0; at < SkillOrder.size(); ++at)
-        {
-            _Stats.push_back({std::string(SkillWords[at]), std::to_string(static_cast<int>(skills[SkillOrder[at]]))});
-        }
+        _Stats = SkillStats(skills);
 
         _Description = MCBriefingText::Plain(pilot->Description);
         _InfoCost = MCGroupedPoints(pilot->Cost);
@@ -1033,11 +1267,7 @@ void MCLogisticsTabs::FillDetails()
         _InfoWhat = RankWord(warrior->Rank);
         _InfoPicture = MCCampaignMenu::Portrait(MCCampaignMenu::PilotSource(warrior->Picture));
 
-        for (size_t at = 0; at < SkillOrder.size(); ++at)
-        {
-            _Stats.push_back(
-                {std::string(SkillWords[at]), std::to_string(static_cast<int>(warrior->Skills[SkillOrder[at]]))});
-        }
+        _Stats = SkillStats(warrior->Skills);
 
         _Description = MCBriefingText::Plain(warrior->Description);
         _InfoCost = MCGroupedPoints(MCStore::SalePrice(*warrior));
@@ -1046,7 +1276,9 @@ void MCLogisticsTabs::FillDetails()
     }
     else if (const std::shared_ptr<MCLogPart> unit = thing.Unit.lock(); unit != nullptr)
     {
-        _InfoName = unit->FileName;
+        MCCampaignMenu::MCVariantName name = UnitName(*unit);
+        _InfoName = std::move(name.Chassis);
+        _InfoLetter = std::move(name.Letter);
         _InfoWhat = TonsAndClass(unit->CurTonnage);
         _InfoPicture = MCCampaignMenu::Pictured(MCRmlArt::UnitSource(*unit));
         _DealWord = std::string(SellWord);
@@ -1060,7 +1292,7 @@ void MCLogisticsTabs::FillDetails()
                       {"Class", ClassWord(mech.CurTonnage)},
                       {"Speed", std::format(SpeedFormat, mech.MaxRunSpeed)},
                       {"Armor", GameWord(ArmorClassString(mech.ArmorTonnage))}};
-            _Kit = KitOf(*mech.Inventory);
+            _Kit = OwnedKitOf(*mech.Inventory);
         }
 
         // Only a stored unit sells (1998's inventory alone did), and none the mission needs.
@@ -1098,7 +1330,11 @@ void MCLogisticsTabs::FillLab()
 {
     _LabKind = 0;
     _LabName.clear();
+    _LabLetter.clear();
     _LabWhat.clear();
+    _LabSpeed.clear();
+    _LabRating = RatingShare(0);
+    _LabPenalty = RatingShare(0);
     _LabPicture = MCCampaignScreen::NoPicture;
     _LabStored = false;
     _Repairs = false;
@@ -1116,7 +1352,9 @@ void MCLogisticsTabs::FillLab()
     }
 
     const MCLogistics& logistics = *GlobalLog();
-    _LabName = lab->FileName;
+    MCCampaignMenu::MCVariantName name = UnitName(*lab);
+    _LabName = std::move(name.Chassis);
+    _LabLetter = std::move(name.Letter);
     _LabWhat = TonsAndClass(lab->CurTonnage);
     _LabPicture = MCCampaignMenu::Pictured(MCRmlArt::UnitSource(*lab));
     // A unit the INVENTORY stores says so, and goes into the force from here (INTO THE FORCE).
@@ -1140,6 +1378,7 @@ void MCLogisticsTabs::FillLab()
     // match.
     _LabKind = worked != nullptr ? 1 : 3;
     _Repairs = worked != nullptr && MultiPlayer() == nullptr;
+    _LabSpeed = std::format(SpeedFormat, mech.MaxRunSpeed);
 
     const int32_t armor = MCMechBay::Points(mech.Armor, false);
     const int32_t armorMost = MCMechBay::Points(mech.Armor, true);
@@ -1171,18 +1410,7 @@ void MCLogisticsTabs::FillLab()
     // The MechWarrior aboard.
     if (worked != nullptr)
     {
-        std::shared_ptr<MCLogWarrior> warrior;
-
-        if (mech.LocalPart == 0)
-        {
-            warrior = mech.NetworkPilot.lock();
-        }
-        else if (mech.PilotIndex >= 0)
-        {
-            logistics.AssignedWarriorList->GetWarriorInfo(mech.PilotIndex, warrior);
-        }
-
-        if (warrior != nullptr)
+        if (const std::shared_ptr<MCLogWarrior> warrior = AboardOf(logistics, mech); warrior != nullptr)
         {
             _HasPilot = true;
             _PilotName = warrior->Callsign;
@@ -1190,29 +1418,24 @@ void MCLogisticsTabs::FillLab()
             _PilotPicture = MCCampaignMenu::Pictured(MCCampaignMenu::PilotSource(warrior->Picture));
             _PilotHealth = static_cast<int>(std::clamp(std::round(warrior->Health), 0.0f, HealthPips));
 
-            for (size_t at = 0; at < SkillOrder.size(); ++at)
-            {
-                _Skills.push_back(
-                    {std::string(SkillWords[at]), std::to_string(static_cast<int>(warrior->Skills[SkillOrder[at]]))});
-            }
+            _Skills = SkillStats(warrior->Skills);
         }
     }
 
     // No MechWarrior aboard (a stored 'Mech never has one): the pilot's place an empty seat.
     _Seat = !_HasPilot;
 
-    // The payload: the weapons' weight against the free weight (1998's tonnage bar), each fitted copy a row.
-    const float free = mech.FreeTonnage;
-    _PayloadNow = std::format("{:.1f}", mech.WeaponTonnage);
-    _PayloadOf = std::format(PayloadOfFormat, free);
-    const float lit = free > 0 ? std::clamp(mech.WeaponTonnage / free, 0.0f, 1.0f) : 0.0f;
-    const auto litSegments = static_cast<size_t>(std::lround(lit * static_cast<float>(PayloadSegments)));
+    // COMBAT EFFECTIVENESS: 1998's battle rating bar (PaintBR) laid flat, filled to the 'Mech's rating of 18010; a
+    // MechWarrior ranked under its weight class takes their modifier off the bar's top end, drawn red.
+    const double rating = std::clamp(static_cast<double>(mech.BattleRating), 0.0, FullRating);
+    const double taken =
+        _HasPilot && mech.PilotModifier < 0 ? std::min(-static_cast<double>(mech.PilotModifier), rating) : 0.0;
+    _LabRating = RatingShare(rating - taken);
+    _LabPenalty = RatingShare(taken);
 
-    for (size_t segment = 0; segment < _PayloadRamp.size(); ++segment)
-    {
-        _PayloadRamp[segment].State =
-            static_cast<int>(segment < litSegments ? MCCampaignScreen::MCLit::On : MCCampaignScreen::MCLit::Dark);
-    }
+    // The payload: the weapons' weight against the free weight (1998's tonnage bar), each fitted copy a row.
+    _PayloadNow = std::format("{:.1f}", mech.WeaponTonnage);
+    _PayloadOf = std::format(PayloadOfFormat, mech.FreeTonnage);
 
     _Free = std::format(FreeFormat, std::max(mech.CurTonnage - mech.UsedTonnage, 0.0f));
     _CanRefit = false;
@@ -1261,15 +1484,24 @@ void MCLogisticsTabs::FillDeal()
 
 std::optional<std::pair<MCPlace, size_t>> MCLogisticsTabs::CardOf(MCOptionalRef<const Rml::Element> element)
 {
-    // Up RmlUi's tree from the element.
+    // Up RmlUi's tree from the element: a FORCE card's MechWarrior's photo is theirs, the rest of the card its 'Mech's.
+    bool photo = false;
+
     for (const Rml::Element* at = element.has_value() ? &element->get() : nullptr; at != nullptr;
          at = at->GetParentNode())
     {
         const std::string& id = at->GetId();
+        photo = photo || at->IsClassSet(PhotoClass);
 
         if (id == PilotId)
         {
             return std::pair{MCPlace::Pilot, size_t{0}};
+        }
+
+        if (const std::optional<size_t> index = MCCampaignMenu::NumberAfter(id, ForcePrefix);
+            index.has_value() && photo)
+        {
+            return std::pair{MCPlace::Aboard, *index};
         }
 
         for (const auto& [prefix, place] :
@@ -1287,7 +1519,7 @@ std::optional<std::pair<MCPlace, size_t>> MCLogisticsTabs::CardOf(MCOptionalRef<
     return std::nullopt;
 }
 
-std::optional<MCPlace> MCLogisticsTabs::ColumnAt(float x, float y) const
+std::optional<MCLogisticsTabs::MCSpot> MCLogisticsTabs::SpotAt(float x, float y) const
 {
     const MCOptionalRef<Rml::ElementDocument> document = _Screen.Document();
 
@@ -1301,7 +1533,15 @@ std::optional<MCPlace> MCLogisticsTabs::ColumnAt(float x, float y) const
 
     if (const std::optional<std::pair<MCPlace, size_t>> card = CardOf(MCOptionalOf(under)); card.has_value())
     {
-        return card->first == MCPlace::Pilot ? MCPlace::Fitted : card->first;
+        switch (card->first)
+        {
+            case MCPlace::Pilot:
+                return MCSpot{.Place = MCPlace::Fitted};
+            case MCPlace::Aboard:
+                return MCSpot{.Place = MCPlace::Force, .Card = card->second};
+            default:
+                return MCSpot{.Place = card->first, .Card = card->second};
+        }
     }
 
     // The INVENTORY's column is its MECHS' while they show, else its goods'.
@@ -1323,7 +1563,7 @@ std::optional<MCPlace> MCLogisticsTabs::ColumnAt(float x, float y) const
 
         if (x >= corner.x && x < corner.x + size.x && y >= corner.y && y < corner.y + size.y)
         {
-            return place;
+            return MCSpot{.Place = place};
         }
     }
 
@@ -1349,6 +1589,8 @@ std::optional<MCLogisticsTabs::MCThing> MCLogisticsTabs::ThingAt(MCPlace place, 
             return from(_FitThings);
         case MCPlace::Pilot:
             return _HasPilot ? std::optional(MCThing{.Unit = _LabPart, .Place = MCPlace::Pilot}) : std::nullopt;
+        case MCPlace::Aboard:
+            return index < _Force.size() && _Force[index].Piloted ? from(_ForceThings) : std::nullopt;
     }
 
     return std::nullopt;
@@ -1397,10 +1639,12 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                              (_Hold->From == MCPlace::Force || _Hold->From == MCPlace::Stored) &&
                              _Hold->Index < cards.size())
                     {
-                        lifted = {.Picture = cards[_Hold->Index].Outline,
-                                  .Who = cards[_Hold->Index].Who.empty() ? cards[_Hold->Index].What
-                                                                         : cards[_Hold->Index].Who,
-                                  .What = cards[_Hold->Index].Tons};
+                        const MCCampaignScreen::MCCard& card = cards[_Hold->Index];
+                        // Its first line as its card's: a callsign, or a 'Mech's chassis with its variant's chip.
+                        lifted = {.Picture = card.Outline,
+                                  .Who = card.Who.empty() ? card.What : card.Who,
+                                  .What = card.Tons,
+                                  .Letter = card.Unpiloted ? card.Letter : std::string()};
                     }
                     else if (_Hold->From == MCPlace::Fitted && _Hold->Index < _Fits.size())
                     {
@@ -1410,10 +1654,22 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                     {
                         lifted = {.Picture = _PilotPicture, .Who = _PilotName, .What = _PilotRank};
                     }
+                    else if (const std::shared_ptr<MCLogMech> mech = PilotSource(_Hold->From, _Hold->Index);
+                             mech != nullptr)
+                    {
+                        // A FORCE card's photo: their MechWarrior, not the 'Mech.
+                        if (const std::shared_ptr<MCLogWarrior> warrior = AboardOf(*GlobalLog(), *mech);
+                            warrior != nullptr)
+                        {
+                            lifted = {.Picture = _Force[_Hold->Index].Pilot,
+                                      .Who = warrior->Callsign,
+                                      .What = RankWord(warrior->Rank)};
+                        }
+                    }
 
                     lifted.Picked = false;
                     lifted.Off = false;
-                    lifted.Long = LongName(lifted.Who);
+                    lifted.Long = LongName(lifted);
                     _Lifted = {lifted};
                 }
 
@@ -1421,6 +1677,13 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                 {
                     _LiftedLeft = std::format("{:.0f}px", x + LiftedOffset);
                     _LiftedTop = std::format("{:.0f}px", y + LiftedOffset);
+
+                    if (const std::optional<size_t> landing = LandingAt(x, y); landing != _Landing)
+                    {
+                        _Landing = landing;
+                        FillUnits();
+                    }
+
                     Changed();
                 }
 
@@ -1454,11 +1717,14 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
 
             const MCHold hold = *_Hold;
             _Hold.reset();
+            _Landing.reset();
             _Lifted.clear();
 
             if (hold.Dragging)
             {
-                Drop(hold.From, hold.Index, ColumnAt(x, y));
+                const std::optional<MCSpot> spot = SpotAt(x, y);
+                Drop(hold.From, hold.Index, spot.has_value() ? std::optional(spot->Place) : std::nullopt,
+                     spot.has_value() ? spot->Card : std::nullopt);
             }
             else
             {
@@ -1600,6 +1866,12 @@ bool MCLogisticsTabs::Back()
     {
         _Hold.reset();
         _Lifted.clear();
+
+        if (std::exchange(_Landing, std::nullopt).has_value())
+        {
+            FillUnits();
+        }
+
         Changed();
         return true;
     }
@@ -1640,8 +1912,8 @@ void MCLogisticsTabs::ChooseStock(MCStock stock)
 
 void MCLogisticsTabs::ChooseVariant(int variant)
 {
-    // 1998's variant buttons: the store mech shows (and sells) the variant chosen. Their click is the switch's own (the
-    // kit's button press), once.
+    // 1998's variant buttons (the details' VARIANT rows): the store mech shows (and sells) the variant chosen, with
+    // 1998's click when it changes; one none are left of shows too, as 1998's button did.
     const std::optional<MCThing>& shown = _Hovered.has_value() ? _Hovered : _Picked;
     const std::shared_ptr<MCPurMech> purMech = shown.has_value() ? shown->StoreMech.lock() : nullptr;
 
@@ -1649,6 +1921,11 @@ void MCLogisticsTabs::ChooseVariant(int variant)
         purMech->Variants[static_cast<size_t>(variant)] == nullptr)
     {
         return;
+    }
+
+    if (purMech->CurVariant != variant)
+    {
+        PlayLogSound(ClickSound);
     }
 
     purMech->CurVariant = variant;
@@ -1671,7 +1948,7 @@ void MCLogisticsTabs::Pick(MCPlace place, size_t index)
         _Hovered.reset();
     }
     else if (const std::shared_ptr<MCLogPart> unit = thing->Unit.lock();
-             unit != nullptr && (place == MCPlace::Force || place == MCPlace::Stored))
+             unit != nullptr && (place == MCPlace::Force || place == MCPlace::Stored || place == MCPlace::Aboard))
     {
         // The 'MECH BAY: the unit into the lab, its knobs where it arrived.
         PlayLogSound(PlacedSound);
@@ -1732,7 +2009,15 @@ void MCLogisticsTabs::Send(MCPlace place, size_t index)
             }
             else if (const std::shared_ptr<MCLogWarrior> warrior = thing->Warrior.lock(); warrior != nullptr)
             {
-                BoardPilot(*warrior);
+                // Into the lab's 'Mech.
+                if (const std::shared_ptr<MCLogMech> mech = WorkedMech(); mech != nullptr)
+                {
+                    BoardPilot(*warrior, *mech);
+                }
+                else
+                {
+                    PlayLogSound(RefusedSound);
+                }
             }
 
             break;
@@ -1741,15 +2026,23 @@ void MCLogisticsTabs::Send(MCPlace place, size_t index)
             TakeOutPart(index);
             break;
         case MCPlace::Pilot:
-            PilotLeaves();
+        case MCPlace::Aboard:
+        {
+            // The lab's MechWarrior, or a FORCE card's by their photo, out to the INVENTORY.
+            if (const std::shared_ptr<MCLogMech> mech = PilotSource(place, index); mech != nullptr)
+            {
+                PilotLeaves(*mech);
+            }
+
             break;
+        }
     }
 
     _Fingerprint = 0;
     Fill();
 }
 
-void MCLogisticsTabs::Drop(MCPlace from, size_t index, std::optional<MCPlace> onto)
+void MCLogisticsTabs::Drop(MCPlace from, size_t index, std::optional<MCPlace> onto, std::optional<size_t> card)
 {
     const std::optional<MCThing> thing = ThingAt(from, index);
 
@@ -1760,6 +2053,13 @@ void MCLogisticsTabs::Drop(MCPlace from, size_t index, std::optional<MCPlace> on
 
     // The INVENTORY's column, whichever of its lists shows.
     const bool inventory = onto == MCPlace::Stored || onto == MCPlace::Stock;
+    // The 'Mech a MechWarrior let go there boards (the user's, 26 Nov): a FORCE card's, or the lab's.
+    const std::shared_ptr<MCLogMech> boarded = Purchasing()                                 ? nullptr
+                                               : onto == MCPlace::Force && card.has_value() ? ForceMechAt(*card)
+                                               : onto == MCPlace::Fitted                    ? WorkedMech()
+                                                                                            : nullptr;
+    const std::shared_ptr<MCLogMech> source = PilotSource(from, index);
+    const std::shared_ptr<MCLogWarrior> spare = from == MCPlace::Stock ? thing->Warrior.lock() : nullptr;
 
     // Where each card goes (anywhere else, it goes back where it was).
     if ((from == MCPlace::Force && inventory) || (from == MCPlace::Stored && onto == MCPlace::Force))
@@ -1778,13 +2078,33 @@ void MCLogisticsTabs::Drop(MCPlace from, size_t index, std::optional<MCPlace> on
     {
         Send(from, index);
     }
-    else if ((from == MCPlace::Fitted || from == MCPlace::Pilot) && inventory)
+    else if ((from == MCPlace::Fitted || from == MCPlace::Pilot || from == MCPlace::Aboard) && inventory)
     {
         Send(from, index);
     }
+    else if (spare != nullptr && !Purchasing() && onto == MCPlace::Force)
+    {
+        // An INVENTORY MechWarrior onto a FORCE card: aboard it (its MechWarrior, if any, to the INVENTORY).
+        if (boarded != nullptr)
+        {
+            BoardPilot(*spare, *boarded);
+        }
+        else
+        {
+            PlayLogSound(RefusedSound);
+        }
+    }
+    else if (source != nullptr && boarded != nullptr && boarded != source)
+    {
+        // The lab's MechWarrior, or a FORCE card's by their photo, into another 'Mech (the one aboard to the INVENTORY).
+        MovePilot(*source, *boarded);
+    }
     else
     {
-        PlayLogSound(onto == from ? PlacedSound : RefusedSound);
+        // Back where it came from: a card on its own place, a photo on its own card.
+        const bool back = onto == from || (from == MCPlace::Aboard && onto == MCPlace::Force && card == index) ||
+                          (from == MCPlace::Pilot && boarded != nullptr && boarded == source);
+        PlayLogSound(back ? PlacedSound : RefusedSound);
     }
 
     _Fingerprint = 0;
@@ -1945,11 +2265,9 @@ void MCLogisticsTabs::TakeOutPart(size_t fitted)
     }
 }
 
-void MCLogisticsTabs::BoardPilot(MCLogWarrior& warrior)
+void MCLogisticsTabs::BoardPilot(MCLogWarrior& warrior, MCLogMech& mech)
 {
-    const std::shared_ptr<MCLogMech> mech = WorkedMech();
-
-    if (mech == nullptr || !MCMechBay::CanBoard(*mech))
+    if (!MCMechBay::CanBoard(mech))
     {
         PlayLogSound(RefusedSound);
         return;
@@ -1959,34 +2277,102 @@ void MCLogisticsTabs::BoardPilot(MCLogWarrior& warrior)
     // first (1998 took only an empty 'Mech: its pilot was dragged off before).
     PlayLogSound(PickedSound);
 
-    if (mech->PilotIndex >= 0 && MCMechBay::PilotOut(*mech) != nullptr)
+    if (mech.PilotIndex >= 0 && MCMechBay::PilotOut(mech) != nullptr)
     {
         GlobalLog()->NumberPilots();
     }
 
     MCMechBay::Assign(warrior);
-    MCMechBay::Board(warrior, *mech, mech->SlotIndex);
+    MCMechBay::Board(warrior, mech, mech.SlotIndex);
     GlobalLog()->NumberPilots();
     SoundSystem()->PlayPilotSpeech(warrior.PilotAudio, PilotSpeech);
 }
 
-void MCLogisticsTabs::PilotLeaves()
+void MCLogisticsTabs::PilotLeaves(MCLogMech& mech)
 {
-    const std::shared_ptr<MCLogMech> mech = WorkedMech();
-
     // 1998's pilot spot lifts only a 'Mech's own MechWarrior (MCMechRepairBlock: PilotIndex checked first).
-    if (mech == nullptr || mech->PilotIndex < 0)
+    if (mech.PilotIndex < 0)
     {
         return;
     }
 
     PlayLogSound(PickedSound);
 
-    if (const std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(*mech); pilot != nullptr)
+    if (const std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(mech); pilot != nullptr)
     {
         GlobalLog()->NumberPilots();
         SoundSystem()->PlayPilotSpeech(pilot->PilotAudio, PilotSpeech);
     }
+}
+
+void MCLogisticsTabs::MovePilot(MCLogMech& from, MCLogMech& to)
+{
+    // Port-only (the user's, 26 Nov): out of one 'Mech to the INVENTORY, as 1998's drag onto it, then aboard the other,
+    // as an INVENTORY card's drag onto it; nothing moves unless both may (the other a 'Mech of the player's own).
+    if (&from == &to || from.PilotIndex < 0 || !MCMechBay::CanBoard(from) || !MCMechBay::CanBoard(to))
+    {
+        PlayLogSound(RefusedSound);
+        return;
+    }
+
+    const std::shared_ptr<MCLogWarrior> pilot = MCMechBay::PilotOut(from);
+
+    if (pilot == nullptr)
+    {
+        PlayLogSound(RefusedSound);
+        return;
+    }
+
+    GlobalLog()->NumberPilots();
+    BoardPilot(*pilot, to);
+}
+
+std::shared_ptr<MCLogMech> MCLogisticsTabs::ForceMechAt(size_t index) const
+{
+    const std::shared_ptr<MCLogPart> unit = index < _ForceThings.size() ? _ForceThings[index].Unit.lock() : nullptr;
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (unit == nullptr || unit->PartType != 1 || logistics == nullptr || !In(logistics->ForceMechList->Mechs, *unit))
+    {
+        return nullptr;
+    }
+
+    return std::static_pointer_cast<MCLogMech>(unit);
+}
+
+std::shared_ptr<MCLogMech> MCLogisticsTabs::PilotSource(MCPlace from, size_t index) const
+{
+    switch (from)
+    {
+        case MCPlace::Pilot:
+            return WorkedMech();
+        case MCPlace::Aboard:
+            return ForceMechAt(index);
+        default:
+            return nullptr;
+    }
+}
+
+std::optional<size_t> MCLogisticsTabs::LandingAt(float x, float y) const
+{
+    if (!_Hold.has_value() || Purchasing())
+    {
+        return std::nullopt;
+    }
+
+    // Only a MechWarrior lands on a FORCE card: an INVENTORY card's, the lab's, or a FORCE card's photo's.
+    const std::optional<MCThing> held = ThingAt(_Hold->From, _Hold->Index);
+    const std::shared_ptr<MCLogMech> source = PilotSource(_Hold->From, _Hold->Index);
+    const bool warrior = (held.has_value() && !held->Warrior.expired()) || source != nullptr;
+    const std::optional<MCSpot> spot = warrior ? SpotAt(x, y) : std::nullopt;
+
+    if (!spot.has_value() || spot->Place != MCPlace::Force || !spot->Card.has_value())
+    {
+        return std::nullopt;
+    }
+
+    const std::shared_ptr<MCLogMech> mech = ForceMechAt(*spot->Card);
+    return mech != nullptr && mech != source && MCMechBay::CanBoard(*mech) ? spot->Card : std::nullopt;
 }
 
 void MCLogisticsTabs::MoveSlider(MCMechBay::MCKnob knob, int position)
@@ -2036,6 +2422,63 @@ void MCLogisticsTabs::RepairAll()
     {
         ShowLogMessage(ShortOfPointsMessage);
         PlayLogSound(RefusedSound);
+    }
+
+    _Fingerprint = 0;
+    Fill();
+}
+
+void MCLogisticsTabs::FillForceRepair()
+{
+    _ForceRepairs = !Purchasing() && MultiPlayer() == nullptr;
+    _CanRepairForce = false;
+    int32_t cost = 0;
+
+    // What each force 'Mech's REPAIR ALL would cost, as its label says.
+    if (_ForceRepairs)
+    {
+        for (const std::shared_ptr<MCLogMech>& mech : GlobalLog()->ForceMechList->Mechs)
+        {
+            if (mech->LocalPart != 0 && MCMechBay::StructureDamaged(*mech))
+            {
+                _CanRepairForce = true;
+                cost += MCMechBay::RestCost(*mech, MCMechBay::MCKnob::Armor) +
+                        MCMechBay::RestCost(*mech, MCMechBay::MCKnob::Internal) +
+                        MCMechBay::RestCost(*mech, MCMechBay::MCKnob::Engine);
+            }
+        }
+    }
+
+    _RepairForceWord = cost > 0 ? std::format(RepairForceFormat, MCGroupedPoints(cost)) : std::string(RepairForceLabel);
+}
+
+void MCLogisticsTabs::RepairForce()
+{
+    if (!_ForceRepairs || !_CanRepairForce)
+    {
+        return;
+    }
+
+    // Each damaged force 'Mech's REPAIR ALL in the force's order (each out of the drop, as its own), until the points
+    // run short: then 1998's message once, as REPAIR ALL's, and the rest left as they are.
+    PlayLogSound(PickedSound);
+    const std::vector<std::shared_ptr<MCLogMech>> force = GlobalLog()->ForceMechList->Mechs;
+
+    for (const std::shared_ptr<MCLogMech>& mech : force)
+    {
+        if (mech->LocalPart == 0 || !MCMechBay::StructureDamaged(*mech))
+        {
+            continue;
+        }
+
+        MCMechBay::OutOfDrop(*mech);
+
+        if (MCMechBay::RepairAll(*mech))
+        {
+            ShowLogMessage(ShortOfPointsMessage);
+            PlayLogSound(RefusedSound);
+            break;
+        }
     }
 
     _Fingerprint = 0;

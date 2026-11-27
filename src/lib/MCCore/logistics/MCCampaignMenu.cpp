@@ -283,6 +283,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.List("clockFigures", _ClockFigures, std::pair{"text", &MCFigureGlyph::Text},
                std::pair{"digit", &MCFigureGlyph::Digit});
     model.Value("eyebrow", _Eyebrow);
+    model.Value("videoDocked", _VideoDocked);
     model.Value("title", _Title);
     model.Value("timeLimit", _TimeLimit);
     model.Value("dropWeight", _DropWeight);
@@ -699,26 +700,26 @@ MCCampaignScreen::MCCard MCCampaignScreen::UnitCard(const MCLogPart& part, int s
     }
 
     // The name the store and the 'MECH BAY give it (the string table's), not its file's short one (COM-A): its chassis,
-    // the variant's letter in a chip after it (the user's variants A, 26 Nov).
+    // the variant's letter after it as plain text ("Raven A"; the user's, 26 Nov: the chip's box taken off).
     MCCampaignMenu::MCVariantName name = MCCampaignMenu::VariantName(mech.FileName);
     card.Letter = std::move(name.Letter);
 
-    const bool chip = !card.Letter.empty();
+    const size_t letter = card.Letter.empty() ? 0 : LetterLetters;
 
     if (warrior != nullptr)
     {
-        // Under the callsign (its line at the details' size already), a long chassis beside its chip in Fine.
+        // Under the callsign (its line at the details' size already), a long name in Fine.
         card.Who = warrior->Callsign;
         card.What = std::move(name.Chassis);
-        card.Long = chip && card.What.size() > ChipSmallNameLetters;
+        card.Long = card.What.size() + letter > SmallNameLetters;
     }
     else
     {
         // Without a MechWarrior: its name first, in its own case, NO PILOT under it; a long one smaller.
         card.Who = std::move(name.Chassis);
         card.What = std::string(NoPilotWord);
-        card.Long = card.Who.size() > (chip ? ChipNameLetters : UnitNameLetters);
-        card.Longer = card.Who.size() > (chip ? ChipSmallNameLetters : SmallNameLetters);
+        card.Long = card.Who.size() + letter > UnitNameLetters;
+        card.Longer = card.Who.size() + letter > SmallNameLetters;
     }
 
     card.Pilot = warrior != nullptr ? Pictured(PilotSource(warrior->Picture)) : std::string(NoPicture);
@@ -1639,6 +1640,23 @@ void MCCampaignScreen::OnFrame()
     }
 
     bool changed = FillBar();
+
+    // The operation's video docked at BRIEFING's orders' foot, the briefing around it as it was: it goes with BRIEFING
+    // (another tab chosen), and the orders end above it while it shows.
+    if (MCVideoMenu::Shown() && Tab() != MCTab::Briefing)
+    {
+        MCVideoMenu::Close();
+    }
+
+    if (const bool docked = MCVideoMenu::Shown(); docked != _VideoDocked)
+    {
+        _VideoDocked = docked;
+
+        if (_Model != nullptr)
+        {
+            _Model->Changed("videoDocked");
+        }
+    }
 
     if (_Multiplayer)
     {

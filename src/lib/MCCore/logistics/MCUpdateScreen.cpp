@@ -327,7 +327,22 @@ MCOptionalRef<Rml::Element> MCUpdateScreen::FirstFocus(Rml::ElementDocument& doc
 
 void MCUpdateScreen::OnFrame()
 {
+    // Port-only (Redux HD): redone only when what it shows has changed, not every frame (its meter's width lays the
+    // document out again).
+    if (_Seen == SeenNow())
+    {
+        return;
+    }
+
     Refresh();
+}
+
+auto MCUpdateScreen::SeenNow() -> MCSeen
+{
+    return MCSeen{.Revision = MCUpdater::Revision(),
+                  .Stopped = MCUpdater::DownloadStopped(),
+                  .CanStop = MCUpdater::CanStopDownload(),
+                  .Restart = UpdateRestartOffered()};
 }
 
 void MCUpdateScreen::Refresh()
@@ -338,6 +353,8 @@ void MCUpdateScreen::Refresh()
     {
         return;
     }
+
+    _Seen = SeenNow();
 
     Rml::ElementDocument& document = shown->get();
     const MCStatus& status = MCUpdater::Status();

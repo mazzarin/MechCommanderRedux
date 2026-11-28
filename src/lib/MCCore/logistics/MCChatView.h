@@ -58,7 +58,9 @@ public:
     /// <summary>
     /// What's typed (UTF-8) as the 1998 chat box sends it: its characters (printable ASCII, and 0xbf-0xfd: the code
     /// points they are) one byte each, '%' (the chat formatter's code) and anything else left out, at most the chat's
-    /// MaxLength.
+    /// MaxLength, a full line cut at its last whole word. Port-only (Redux HD): each emoji as short text (":)",
+    /// "(thumbs up)"; "(emoji)" for another), its skin tone, joined parts or flag's two letters no extra mark, apart
+    /// from the words beside it and whole or not at all.
     /// </summary>
     static std::string AsChatBytes(std::string_view typed);
 

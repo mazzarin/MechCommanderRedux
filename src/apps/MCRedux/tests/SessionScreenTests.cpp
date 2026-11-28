@@ -1034,6 +1034,92 @@ namespace
 
         return rows;
     }
+
+    /// <summary>Emoji in UTF-8, as MCO's players and the Mac's emoji picker send them (by Unicode's names).</summary>
+    constexpr std::string_view ChatThumbsUp = "\xf0\x9f\x91\x8d";                    // U+1F44D thumbs up
+    constexpr std::string_view ChatSkinTone = "\xf0\x9f\x8f\xbd";                    // U+1F3FD medium skin tone
+    constexpr std::string_view ChatSmile = "\xf0\x9f\x99\x82";                       // U+1F642 slightly smiling face
+    constexpr std::string_view ChatHeart = "\xe2\x9d\xa4";                           // U+2764 red heart
+    constexpr std::string_view ChatAsEmoji = "\xef\xb8\x8f";                         // U+FE0F variation selector-16
+    constexpr std::string_view ChatTearsOfJoy = "\xf0\x9f\x98\x82";                  // U+1F602 face with tears of joy
+    constexpr std::string_view ChatDinosaur = "\xf0\x9f\xa6\x96";                    // U+1F996 T-Rex
+    constexpr std::string_view ChatJoiner = "\xe2\x80\x8d";                          // U+200D zero width joiner
+    constexpr std::string_view ChatMan = "\xf0\x9f\x91\xa8";                         // U+1F468 man
+    constexpr std::string_view ChatWoman = "\xf0\x9f\x91\xa9";                       // U+1F469 woman
+    constexpr std::string_view ChatGirl = "\xf0\x9f\x91\xa7";                        // U+1F467 girl
+    constexpr std::string_view ChatFranceFlag = "\xf0\x9f\x87\xab\xf0\x9f\x87\xb7";  // regional indicators F, R
+    constexpr std::string_view ChatGermanyFlag = "\xf0\x9f\x87\xa9\xf0\x9f\x87\xaa"; // regional indicators D, E
+    /// <summary>U+1F3F4 waving black flag, then the tags g, b, e, n, g and their end: England's flag.</summary>
+    constexpr std::string_view ChatEnglandFlag = "\xf0\x9f\x8f\xb4\xf3\xa0\x81\xa7\xf3\xa0\x81\xa2\xf3\xa0\x81\xa5\xf3"
+                                                 "\xa0\x81\xae\xf3\xa0\x81\xa7\xf3\xa0\x81\xbf";
+    constexpr std::string_view ChatTradeMark = "\xe2\x84\xa2"; // U+2122 trade mark sign, text without U+FE0F
+    constexpr std::string_view ChatKeycap = "\xe2\x83\xa3";    // U+20E3 combining enclosing keycap
+    constexpr std::string_view ChatEuro = "\xe2\x82\xac";      // U+20AC euro sign: no emoji, nor the chat's
+    /// <summary>A word of the length test's, and how many of them fill the line after a "(laughing)".</summary>
+    constexpr std::string_view ChatWord = " words";
+    constexpr size_t ChatWordsThatFit = 40;
+    constexpr size_t ChatLongRun = 300;
+}
+
+/// <summary>
+/// Port-only (Redux HD): an emoji in the chat (MCO's players', the Mac's emoji picker's), which the 1998 chat box never
+/// had, is said as short text, one for each emoji however many code points draw it, apart from the words beside it;
+/// text the box takes stays as it was. The swap counts against the chat's length, whole or not at all, and a full
+/// line is cut at its last whole word.
+/// </summary>
+TEST_CASE("session screen: the chat says each emoji as short text, one each however it's drawn, within the line")
+{
+    const auto bytes = [](auto... parts) { return MCChatView::AsChatBytes((std::string(parts) + ...)); };
+
+    // Text the chat takes as it was, trailing space and all; the rest (the euro sign) left out as before.
+    CHECK_EQ(bytes("Ready when you are "), std::string("Ready when you are "));
+    CHECK_EQ(bytes("5 ", ChatEuro), std::string("5 "));
+
+    // The common ones as their text, apart from a word, punctuation after one kept close.
+    CHECK_EQ(bytes("nice", ChatThumbsUp), std::string("nice (thumbs up)"));
+    CHECK_EQ(bytes(ChatSmile, "!"), std::string(":)!"));
+    CHECK_EQ(bytes(ChatHeart, ChatAsEmoji, "you"), std::string("<3 you"));
+
+    // A line of emoji only, never blank; one not in the table "(emoji)".
+    CHECK_EQ(bytes(ChatTearsOfJoy, ChatTearsOfJoy), std::string("(laughing) (laughing)"));
+    CHECK_EQ(bytes(ChatDinosaur), std::string("(emoji)"));
+
+    // One emoji, one swap: a skin tone, a joined family, two flags, England's tagged one, a symbol asked to be drawn as
+    // an emoji; a keycap's digit stays the digit.
+    CHECK_EQ(bytes(ChatThumbsUp, ChatSkinTone), std::string("(thumbs up)"));
+    CHECK_EQ(bytes(ChatMan, ChatJoiner, ChatWoman, ChatJoiner, ChatGirl, " gg"), std::string("(emoji) gg"));
+    CHECK_EQ(bytes(ChatFranceFlag, ChatGermanyFlag), std::string("(emoji) (emoji)"));
+    CHECK_EQ(bytes(ChatEnglandFlag), std::string("(emoji)"));
+    CHECK_EQ(bytes(ChatTradeMark, ChatAsEmoji), std::string("(emoji)"));
+    CHECK_EQ(bytes("1", ChatAsEmoji, ChatKeycap), std::string("1"));
+
+    // The length: a swap that would pass it left out whole, one that fills it kept; a word it cuts taken out whole; a
+    // run with no space (a link) cut where the line fills.
+    const auto most = static_cast<size_t>(MCLogChat::MaxLength);
+    const std::string thumbs = " (thumbs up)";
+    const std::string nearlyFull(most - thumbs.size() + 1, 'x');
+    CHECK_EQ(bytes(nearlyFull, " ", ChatThumbsUp), nearlyFull);
+    const std::string room(most - thumbs.size(), 'x');
+    CHECK_EQ(bytes(room, " ", ChatThumbsUp), room + thumbs);
+
+    std::string words;
+
+    for (size_t word = 0; word <= ChatWordsThatFit; word++)
+    {
+        words += ChatWord;
+    }
+
+    std::string wordsThatFit = "(laughing)";
+
+    for (size_t word = 0; word < ChatWordsThatFit; word++)
+    {
+        wordsThatFit += ChatWord;
+    }
+
+    REQUIRE(wordsThatFit.size() + ChatWord.size() > most);
+    CHECK_EQ(bytes(ChatTearsOfJoy, words), wordsThatFit);
+    const std::string see = "see ";
+    CHECK_EQ(bytes(see, std::string(ChatLongRun, 'z')), see + std::string(most - see.size(), 'z'));
 }
 
 /// <summary>
@@ -1086,6 +1172,13 @@ TEST_CASE_ISOLATED("game: the room's chat and points take what the 1998 room's b
     CHECK_EQ(say->GetAttribute<Rml::String>("value", "unread"), std::string());
     REQUIRE(say->GetContext() != nullptr);
     CHECK(say->GetContext()->GetFocusElement() == say);
+
+    // Port-only (Redux HD): a thumbs up with a skin tone from the Mac's emoji picker, said as short text.
+    MCTestGuest::RealType(std::format("gg {}{}", ChatThumbsUp, ChatSkinTone));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Settle();
+    const std::vector<std::string> picked = room.Seen().Chat;
+    CHECK(std::ranges::find(picked, std::string("Bob: gg (thumbs up)")) != picked.end());
 
     room.TypePoints(MCRoomModel::Team1, "9,999,999");
     Settle();

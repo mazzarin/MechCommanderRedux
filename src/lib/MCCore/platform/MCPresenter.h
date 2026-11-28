@@ -256,6 +256,25 @@ private:
 };
 
 /// <summary>
+/// Port-only (the WIP 14 review): a presenter's failure to draw the menus over a frame, said once while it lasts: the
+/// frame is shown without them, the failure logged and given as the presenter's error the first time (or when it
+/// changes), not again each frame (240 lines a second); a frame whose menus are drawn ends it.
+/// </summary>
+class MCMenusFailure
+{
+public:
+    /// <summary>
+    /// The menus' draw over a frame of presenter <paramref name="presenter"/> was <paramref name="drawn"/>: the error the
+    /// presenter gives for it (logged), when it's a new one; none while the same one lasts, or when they were drawn.
+    /// </summary>
+    std::optional<std::string> Noted(std::string_view presenter, const std::expected<void, std::string>& drawn);
+
+private:
+    /// <summary>The failure lasting (empty: the menus were drawn last).</summary>
+    std::string _Lasting;
+};
+
+/// <summary>
 /// Shows frames in the display's window. Every call is made from the thread that created the display.
 /// </summary>
 class MCPresenter

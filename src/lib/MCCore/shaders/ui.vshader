@@ -1,6 +1,7 @@
 // Port-only (SPEC-menus.md): the remade menus' triangles (platform/MCUiGpu), drawn over the window: each vertex two
 // float4s in a storage buffer (no vertex buffer), its place and texture place, then its premultiplied colour. Its
-// place is already on a whole window pixel.
+// place is already on a whole window pixel. A fade scales the colour here, its coverage kept (the WIP 14 review: the
+// vertices stay as they are through a fade).
 //
 // Bindings (SDL GPU, SPIR-V): vertex storage buffers in space0, vertex uniforms in space1.
 
@@ -8,7 +9,7 @@ StructuredBuffer<float4> vertices : register(t0, space0);
 
 cbuffer Ui : register(b0, space1)
 {
-    // The target's size in pixels (xy); zw unused.
+    // The target's size in pixels (xy); how much of the colours shows (z: the frame's fade, 1 none, 0 black); w unused.
     float4 targetSize;
     // x: the draw's first vertex in the buffer; yzw unused.
     uint4 batch;
@@ -31,6 +32,7 @@ Output main(uint vertex : SV_VertexID)
     Output output;
     output.position = float4(ndc, 0.0, 1.0);
     output.uv = place.zw;
-    output.color = vertices[at + 1];
+    const float4 color = vertices[at + 1];
+    output.color = float4(color.rgb * targetSize.z, color.a);
     return output;
 }

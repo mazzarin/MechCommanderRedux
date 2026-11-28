@@ -106,6 +106,12 @@ public:
     /// <summary>Port-only: SDL's frames in flight as last asked (_FramesInFlight), for the tests.</summary>
     uint32_t FramesInFlight() const { return _FramesInFlight; }
 
+    /// <summary>
+    /// Port-only, for the tests (the WIP 14 review): whether the menus' renderer was made as the presenter started, its
+    /// pipeline for the window's images and the device's largest texture with it.
+    /// </summary>
+    bool MenusPrepared() const;
+
     MCRendererKind Kind() const override { return MCRendererKind::Vulkan; }
     std::string Name() const override;
     bool CompositesOnGpu() const override { return true; }
@@ -478,6 +484,12 @@ private:
     std::shared_ptr<PlannedFrame> _Running;
     std::optional<ShownLayout> _Unshown;
     std::string _LateError;
+    /// <summary>
+    /// Port-only (the WIP 14 review): the menus' draw failing over the frames shown, and over the window recorded
+    /// (<see cref="RecordWindow"/>), each said once.
+    /// </summary>
+    MCMenusFailure _MenusFailure;
+    MCMenusFailure _RecordedMenusFailure;
     /// <summary>
     /// Port-only: how long the last frame shown waited for its swapchain image (ms; ShowFrame), and the frames run
     /// ahead's wait, smoothed: a wait once a frame is drawn says the display paces the frames

@@ -19,6 +19,7 @@
 #include "object/MCObjectType.h"
 #include "platform/MCFileSystem.h"
 #include "terrain/MCTacticalMap.h"
+#include "update/MCUpdateDisk.h"
 
 float TotalScenarioTime = 0.0f;
 float TotalLogisticsTime = 0.0f;
@@ -36,6 +37,9 @@ namespace
 
     /// <summary>The block names of a vehicle's five locations.</summary>
     constexpr std::array<std::string_view, 5> VehicleLocationNames = {"Front", "Left", "Right", "Rear", "Turret"};
+
+    /// <summary>OB-196 (fixed): a save is written beside its file, its name with this after it, then renamed over it.</summary>
+    constexpr std::string_view WritingExtension = ".tmp";
 
     /// <summary>The names of a pilot's four skills, in skill order.</summary>
     constexpr std::array<std::string_view, 4> SkillNames = {"Piloting", "Jumping", "Sensors", "Gunnery"};
@@ -113,9 +117,12 @@ namespace
         }
     }
 
+    /// <summary>The tests' check before each packet is written (<see cref="MCMissionLogisticsBridge::SetPacketCheck"/>).</summary>
+    std::function<bool(int32_t packet)> PacketCheck;
+
     /// <summary>
     /// Copies file <paramref name="fileName"/> into packet <paramref name="packet"/> of <paramref name="packFile"/>.
-    /// Returns the open error, if any.
+    /// Returns the open error, if any; READ_ERR when the file reads short, WRITE_ERR when the packet's write does.
     /// </summary>
     int32_t PackFileInto(MCPacketFile& packFile, MCFile& file, std::string_view fileName, int32_t packet)
     {
@@ -128,9 +135,33 @@ namespace
 
         const uint32_t size = file.FileSize();
         std::vector<uint8_t> buffer(size);
-        file.Read(buffer);
-        packFile.WritePacket(packet, buffer, MCPacketStorage::Lzd);
+        const int32_t read = file.Read(buffer);
         file.Close();
+
+        // OB-196 (fixed): a part read short, or a packet written short, fails the file; the original packed what it got
+        // and called the save made.
+        if (!std::cmp_equal(read, size))
+        {
+            SDL_Log("MissionLogisticsBridge: %.*s read short for %s (%d of %u bytes)",
+                    static_cast<int>(fileName.size()), fileName.data(), std::string(packFile.GetFilename()).c_str(),
+                    read, size);
+            return READ_ERR;
+        }
+
+        const bool checked = !PacketCheck || PacketCheck(packet);
+
+        if (checked)
+        {
+            packFile.WritePacket(packet, buffer, MCPacketStorage::Lzd);
+        }
+
+        if (!checked || packFile.WriteFailed())
+        {
+            SDL_Log("MissionLogisticsBridge: packet %d of %s came up short", packet,
+                    std::string(packFile.GetFilename()).c_str());
+            return WRITE_ERR;
+        }
+
         return 0;
     }
 
@@ -392,6 +423,55 @@ namespace
         }
 
         return PackFileInto(packFile, source, purchaseName, numProfiles + 1);
+    }
+
+    /// <summary>
+    /// OB-196 (fixed): packs the save <paramref name="saveName"/> (PackGame's parts) beside it, as
+    /// <paramref name="saveName"/>.tmp, every write checked, flushed to the disk, then renamed over it, so a save that
+    /// fails or is cut short (a crash, a power cut, a full disk) leaves the old one whole. The original created the save
+    /// afresh where it was, so the old one was gone once it began, and called a save cut short made.
+    /// </summary>
+    /// <returns>0, or the first error (the temporary file deleted).</returns>
+    int32_t WriteSave(const std::string& saveName, std::string_view fitName, int32_t numProfiles,
+                      std::string_view purchaseName)
+    {
+        const std::string writing = saveName + std::string(WritingExtension);
+        int32_t result = 0;
+
+        {
+            MCPacketFile packFile;
+            result = packFile.Create(writing);
+
+            if (result == 0)
+            {
+                result = PackGame(packFile, fitName, numProfiles, purchaseName);
+            }
+
+            if (result == 0)
+            {
+                result = packFile.Finish();
+            }
+        }
+
+        // Its bytes on the disk before its name is: whatever stops the machine, the save is the old one or the new.
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+        const std::filesystem::path written = MCFileSystem::ResolveWrite(writing);
+        const std::filesystem::path save = MCFileSystem::ResolveWrite(saveName);
+
+        if (result == 0 &&
+            !(disk->FlushFile(written) && disk->Rename(written, save) && disk->FlushFolder(save.parent_path())))
+        {
+            result = WRITE_ERR;
+        }
+
+        if (result != 0)
+        {
+            SDL_Log("MissionLogisticsBridge: the save %s wasn't written (%d); the old one, if any, is kept",
+                    saveName.c_str(), result);
+            DeleteFile(writing);
+        }
+
+        return result;
     }
 
     /// <summary>The scenario's warrior <paramref name="index"/> (1-based; null out of range).</summary>
@@ -1318,25 +1398,23 @@ namespace MCMissionLogisticsBridge
             return result;
         }
 
-        MCPacketFile packFile;
-
-        if (const int32_t result = packFile.Create(GamePath(SavePath, fileName, ".sav")); result != 0)
-        {
-            return result;
-        }
-
         const auto numProfiles =
             static_cast<int32_t>(numVehicles + numWarriors + numAssWarriors + numMechs + numAssMechs + numAssVehicles);
 
-        if (const int32_t result = PackGame(packFile, fitName, numProfiles, purchaseName); result != 0)
+        if (const int32_t result = WriteSave(GamePath(SavePath, fileName, ".sav"), fitName, numProfiles, purchaseName);
+            result != 0)
         {
             return result;
         }
 
-        packFile.Close();
         DeleteFile(fitName);
         DeleteFile(purchaseName);
         DeleteProfiles(numProfiles);
         return 0;
+    }
+
+    void SetPacketCheck(std::function<bool(int32_t packet)> check)
+    {
+        PacketCheck = std::move(check);
     }
 }

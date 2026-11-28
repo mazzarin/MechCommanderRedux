@@ -10,6 +10,7 @@
 #include "lib/MCFile.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCSaves.h"
@@ -29,6 +30,8 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+
+#include <fstream>
 
 // Port-only (SPEC-menus.md's stage 5, "Models and views"): the saves list LOAD GAME and SAVE GAME view (and CONTINUE
 // will), the missions' names it shows them by, and the dates it tells them by.
@@ -67,6 +70,13 @@ namespace
         {
             MCTestGame::RunFrame(1.0f / 15.0f);
         }
+    }
+
+    /// <summary>The bytes of the file at game path <paramref name="gamePath"/> on the disk; none when there's none.</summary>
+    std::vector<uint8_t> FileBytes(std::string_view gamePath)
+    {
+        std::ifstream in(MCFileSystem::Resolve(gamePath), std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
 
     /// <summary>Sets when the save <paramref name="name"/> was written to <paramref name="secondsAgo"/> seconds ago.</summary>
@@ -296,6 +306,71 @@ TEST_CASE_ISOLATED("game: the saves list names each save by its mission, newest 
     CHECK(saves.Find(*free)->get().When == MCSaves::MCWhen::Named);
     CHECK_EQ(saves.Latest()->get().Name, *free);
     CHECK(MCSaves::FreeName() != free);
+}
+
+/// <summary>
+/// OB-196 (fixed): a save written over another (SAVE GAME's OVERWRITE, the game's own before and after each mission) is
+/// written beside it and renamed over it once it's all on the disk, so the old save stays whole while it's written, and
+/// one that fails partway leaves it as it was.
+/// </summary>
+TEST_CASE_ISOLATED("game: a save written over another keeps the old one whole until it's on the disk, and one that "
+                   "fails keeps it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    const std::string before = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
+    const std::string file = GamePath(SavePath, before, ".sav");
+    const std::string beside = file + ".tmp";
+    REQUIRE_EQ(MCLogistics::SaveCampaign(before), 0);
+    const std::vector<uint8_t> first = FileBytes(file);
+    REQUIRE(!first.empty());
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+    const uint32_t points = MCSaves::ReadSettings(file)->ResourcePoints;
+    constexpr int32_t MorePoints = 500;
+
+    // Written again with more points: as each packet is written, the old save is all there, the new one beside it.
+    ResourcePoints += MorePoints;
+    int32_t packets = 0;
+    bool whole = true;
+    MCMissionLogisticsBridge::SetPacketCheck(
+        [&](int32_t)
+        {
+            packets++;
+            whole = whole && FileBytes(file) == first && FileExists(beside);
+            return true;
+        });
+    CHECK_EQ(MCLogistics::SaveCampaign(before), 0);
+    MCMissionLogisticsBridge::SetPacketCheck({});
+    CHECK(packets > 2);
+    CHECK(whole);
+    CHECK(!FileExists(beside));
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+    CHECK_EQ(MCSaves::ReadSettings(file)->ResourcePoints, points + MorePoints);
+
+    // A write that comes up short partway (a failing drive), in the game's own save and in SAVE GAME's: refused, the
+    // save as it was, nothing left beside it, and the list naming only the save.
+    const std::vector<uint8_t> second = FileBytes(file);
+    ResourcePoints += MorePoints;
+    constexpr int32_t FailingPacket = 2;
+    MCMissionLogisticsBridge::SetPacketCheck([](int32_t packet) { return packet < FailingPacket; });
+    CHECK(MCLogistics::SaveCampaign(before) != 0);
+    CHECK(MCSaves::Game().Write(before) == MCSaves::MCWritten::Failed);
+    MCMissionLogisticsBridge::SetPacketCheck({});
+    CHECK(FileBytes(file) == second);
+    CHECK(!FileExists(beside));
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+    CHECK_EQ(MCSaves::ReadSettings(file)->ResourcePoints, points + MorePoints);
+    MCSaves::Game().Refresh();
+    REQUIRE_EQ(MCSaves::Game().All().size(), size_t{1});
+    CHECK_EQ(MCSaves::Game().All()[0].Name, before);
 }
 
 namespace
@@ -759,6 +834,18 @@ TEST_CASE_ISOLATED("game: SAVE GAME saves under the name typed, asks before writ
     // The disk refused before anything was written: the old save is kept.
     CHECK_EQ(screen.Saves().size(), size_t{1});
     CHECK(FileExists(GamePath(SavePath, first, ".sav")));
+    // OB-196 (fixed): a write that comes up short as it's packed (a failing drive) says so, not "Game saved.", and
+    // the old save is as it was.
+    const std::vector<uint8_t> kept = FileBytes(GamePath(SavePath, first, ".sav"));
+    MCMissionLogisticsBridge::SetPacketCheck([](int32_t packet) { return packet == 0; });
+    screen.PressMain();
+    screen.Dialog()->Answer();
+    MCMissionLogisticsBridge::SetPacketCheck({});
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SaveFailedText));
+    screen.Dialog()->Answer();
+    CHECK(screen.Shown());
+    CHECK(FileBytes(GamePath(SavePath, first, ".sav")) == kept);
+    CHECK_EQ(screen.Saves().size(), size_t{1});
     // Escape with the focus in NAME: the main menu again.
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     RunWhileChanging();

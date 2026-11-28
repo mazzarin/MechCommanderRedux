@@ -57,42 +57,70 @@ void MCPacketFile::Clear()
     _PacketSize = 0;
     _SeekTable.clear();
     _Held.clear();
+    _WriteFailed = false;
+}
+
+void MCPacketFile::Wrote(bool whole)
+{
+    _WriteFailed = _WriteFailed || !whole;
+}
+
+void MCPacketFile::WriteTable()
+{
+    // Packets left "pending" (never written) point at the next written packet, or at the end.
+    // (A written file always has its table in memory: Reserve made it.)
+    uint32_t next = GetLength();
+
+    for (_CurrentPacket = _NumPackets - 1; _CurrentPacket >= 0; --_CurrentPacket)
+    {
+        uint32_t& entry = _SeekTable[static_cast<size_t>(_CurrentPacket)];
+
+        if ((entry & PendingMark) == PendingMark)
+        {
+            entry = next + PendingMark;
+        }
+        else
+        {
+            next = entry & OffsetMask;
+        }
+    }
+
+    Seek(8);
+    const std::span<uint8_t> table = TableBytes(_SeekTable);
+    Wrote(std::cmp_equal(Write(table), table.size()));
+
+    if (_UsesCheckSum)
+    {
+        const int32_t sum = CheckSumFile();
+        Seek(0);
+        Wrote(WriteLong(sum) == NO_ERR);
+    }
 }
 
 void MCPacketFile::AtClose()
 {
     if (IsOpen() && _FileMode != MCFileMode::Read)
     {
-        // Packets left "pending" (never written) point at the next written packet, or at the end.
-        // (A written file always has its table in memory: Reserve made it.)
-        uint32_t next = GetLength();
-
-        for (_CurrentPacket = _NumPackets - 1; _CurrentPacket >= 0; --_CurrentPacket)
-        {
-            uint32_t& entry = _SeekTable[static_cast<size_t>(_CurrentPacket)];
-
-            if ((entry & PendingMark) == PendingMark)
-            {
-                entry = next + PendingMark;
-            }
-            else
-            {
-                next = entry & OffsetMask;
-            }
-        }
-
-        Seek(8);
-        Write(TableBytes(_SeekTable));
-
-        if (_UsesCheckSum)
-        {
-            const int32_t sum = CheckSumFile();
-            Seek(0);
-            WriteLong(sum);
-        }
+        WriteTable();
     }
 
     Clear();
+}
+
+int32_t MCPacketFile::Finish()
+{
+    if (!IsOpen() || _FileMode == MCFileMode::Read)
+    {
+        Close();
+        return WRITE_ERR;
+    }
+
+    WriteTable();
+    const bool whole = !_WriteFailed;
+    // The table written: what's left is the close.
+    Clear();
+    MCFile::Close();
+    return whole ? NO_ERR : WRITE_ERR;
 }
 
 int32_t MCPacketFile::CheckSumFile()
@@ -776,12 +804,12 @@ void MCPacketFile::Reserve(int32_t count, bool useCheckSum)
     _UsesCheckSum = useCheckSum;
     _NumPackets = count;
     const int32_t firstPacket = count * 4 + 8;
-    WriteLong(PacketFileMagic);
-    WriteLong(firstPacket);
+    Wrote(WriteLong(PacketFileMagic) == NO_ERR);
+    Wrote(WriteLong(firstPacket) == NO_ERR);
 
     for (int32_t i = 0; i < count; ++i)
     {
-        WriteLong(static_cast<int32_t>(static_cast<uint32_t>(firstPacket) + PendingMark));
+        Wrote(WriteLong(static_cast<int32_t>(static_cast<uint32_t>(firstPacket) + PendingMark)) == NO_ERR);
     }
 
     _SeekTable.assign(static_cast<size_t>(std::max(_NumPackets, 0)), 0);
@@ -793,6 +821,7 @@ int32_t MCPacketFile::WritePacket(int32_t packet, std::span<const uint8_t> data,
 {
     if (packet < 0 || packet >= _NumPackets)
     {
+        Wrote(false);
         return 0;
     }
 
@@ -831,12 +860,14 @@ int32_t MCPacketFile::WritePacket(int32_t packet, std::span<const uint8_t> data,
 
     if (_PacketType == MCPacketStorage::Lzd)
     {
-        WriteLong(_PacketUnpackedSize);
+        Wrote(WriteLong(_PacketUnpackedSize) == NO_ERR);
         written = Write(packed);
+        Wrote(std::cmp_equal(written, packed.size()));
     }
     else
     {
         written = Write(data);
+        Wrote(std::cmp_equal(written, data.size()));
     }
 
     const uint32_t entry = static_cast<uint32_t>(_PacketType) << TypeShift | static_cast<uint32_t>(_PacketBase);

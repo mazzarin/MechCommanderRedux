@@ -41,8 +41,18 @@ namespace MCMissionLogisticsBridge
     /// <summary>Writes <paramref name="warrior"/>'s profile from logistics.</summary>
     int32_t LogisticsWarriorProfileWriter(std::string_view fileName, MCLogWarrior& warrior);
 
-    /// <summary>Writes the logistics state (campaign, force, inventory, pilots) to save game <paramref name="fileName"/>.</summary>
+    /// <summary>
+    /// Writes the logistics state (campaign, force, inventory, pilots) to save game <paramref name="fileName"/>. OB-196
+    /// (fixed): written beside it and renamed over it once whole, so one that fails leaves the old save as it was.
+    /// </summary>
     int32_t LogisticsSaveGame(std::string_view fileName);
+
+    /// <summary>
+    /// Port-only, for the tests: asked before each packet the bridge packs (a save's, a mission's start's) is written,
+    /// with its number; false fails the file there as a write that came up short does (a full disk, a failing drive).
+    /// None: every packet is written.
+    /// </summary>
+    void SetPacketCheck(std::function<bool(int32_t packet)> check);
 }
 
 /// <summary>Deletes every <c>*.fit</c> file in folder <paramref name="path"/>.</summary>

@@ -162,9 +162,10 @@ public:
     /// <summary>
     /// The campaign saved now as <paramref name="name"/>, over a save of that name as the game writes its own, and the
     /// list read again. A name no file can have, and a disk without room for a save, are refused before anything is
-    /// written, so the old save is kept. Past them the game writes the save's file afresh where it is, as 1998's did,
-    /// so a save that fails once its file is begun loses the old one. 1998's OVERWRITE also deleted the save first, to
-    /// clear a CD install's read-only flag; the port's saves are written in the user folder, so it doesn't.
+    /// written. OB-196 (fixed): past them the save is written beside the old one and renamed over it once it's
+    /// whole on the disk (MCMissionLogisticsBridge::LogisticsSaveGame), so one that fails, or a crash or power cut while
+    /// it's written, keeps the old save; 1998's wrote the file afresh where it was, and its OVERWRITE deleted the save
+    /// first (to clear a CD install's read-only flag), so either lost the old one.
     /// </summary>
     MCWritten Write(std::string_view name);
 

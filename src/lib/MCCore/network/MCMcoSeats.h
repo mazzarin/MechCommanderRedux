@@ -42,6 +42,8 @@ namespace MCMcoSeats
         /// <summary>Its MCO name.</summary>
         std::string Name;
         bool Ready = false;
+        /// <summary>Port-only (Redux HD): its seat's MCO id, the host's own (McoWaiting tells the guests names alone).</summary>
+        std::string ClientId;
         bool operator==(const MCWaiting&) const = default;
     };
 
@@ -197,12 +199,14 @@ namespace MCMcoSeats
     int32_t RoomMost(int32_t gameMost, size_t unseated, size_t seatsTaken);
 
     /// <summary>
-    /// MCO's waiting players: the room's seats (<paramref name="seats"/>, the host's first) that aren't the host's, a
-    /// guest's in the session (<paramref name="seated"/>, their MCO ids) or a player's already let in
-    /// (<paramref name="names"/>, the session's players' names: MCO's launcher names its game's player as its account).
+    /// MCO's waiting players: the room's seats (<paramref name="seats"/>, the host's first) that aren't the host's, nor
+    /// in the session (<paramref name="inSession"/>, their MCO ids: a guest's seat as <see cref="SeatOf"/> takes it, an
+    /// MCO player let in), nor, by its MCO name, a guest's on its way (<paramref name="joining"/>: told the room under
+    /// <see cref="AnswerWait"/> ago, its seat not yet said). Port-only (Redux HD): keyed on ids, so a player who shares
+    /// an MCO player's name never hides them (a name only for those few seconds).
     /// </summary>
     std::vector<MCWaiting> WaitingIn(const std::vector<MCMcoApi::MCRoomPlayer>& seats,
-                                     const std::set<std::string>& seated, const std::set<std::string>& names);
+                                     const std::set<std::string>& inSession, const std::set<std::string>& joining);
 
     /// <summary>
     /// The players our service's list counts in a host's room: the session's <paramref name="players"/>, then MCO's
@@ -213,20 +217,74 @@ namespace MCMcoSeats
 
     /// <summary>
     /// The MCO ids of the room's seats (<paramref name="seats"/>) that are a removed player's (<paramref name="kept"/>,
-    /// by id, or by name only for one whose seat wasn't known: another MCO player of the same name is let be), never
-    /// the host's.
+    /// by id alone: another MCO player of the same name is let be), never the host's.
     /// </summary>
     std::vector<std::string> KeptOutSeats(const std::vector<MCMcoApi::MCRoomPlayer>& seats,
                                           const std::vector<MCKeptOut>& kept);
 
     /// <summary>
     /// Port-only (Redux HD): the MCO seat <paramref name="guest"/> said it took (<paramref name="said"/>, each guest's
-    /// word), as REMOVE and the handover go by: only one MCO's room as last heard (<paramref name="seats"/>) lists, not
-    /// the host's, and no other guest says is theirs. A guest's word alone (a modified game's) never names another
-    /// player's seat.
+    /// word), as the waiting players, REMOVE and the handover go by: only one of the seats it may say is its own
+    /// (<paramref name="seats"/>: <see cref="SeatsFor"/>), not the host's, and no other guest says is theirs. A guest's
+    /// word alone (a modified game's) never names another player's seat.
     /// </summary>
     std::optional<std::string> SeatOf(const std::map<uint32_t, MCSeatSaid>& said,
                                       const std::vector<MCMcoApi::MCRoomPlayer>& seats, uint32_t guest);
+
+    /// <summary>
+    /// Port-only (Redux HD): the room's seats (<paramref name="seats"/>) a guest told the room at <paramref name="told"/>
+    /// may say is its own: each first heard (<paramref name="heard"/>, by MCO id) since, or there as this host first
+    /// heard the room (at <paramref name="roomFrom"/>: a game rolled over, its guests seated already). A seat in the
+    /// room before the guest was told of it is another player's. None for a guest not told.
+    /// </summary>
+    std::vector<MCMcoApi::MCRoomPlayer> SeatsFor(
+        const std::vector<MCMcoApi::MCRoomPlayer>& seats,
+        const std::map<std::string, std::chrono::steady_clock::time_point>& heard,
+        std::chrono::steady_clock::time_point roomFrom, std::optional<std::chrono::steady_clock::time_point> told);
+
+    /// <summary>
+    /// Port-only (Redux HD): how long a guest waits, after taking a seat in one of its host's MCO rooms, before it takes
+    /// one in another room that host names, having sat in <paramref name="sat"/> of its rooms: none before the first,
+    /// then SitGapFirst, twice as long each time, SitGapMost at most.
+    /// </summary>
+    std::chrono::milliseconds SitGap(int32_t sat);
+    inline constexpr std::chrono::seconds SitGapFirst{5};
+    inline constexpr std::chrono::seconds SitGapMost{300};
+
+    /// <summary>
+    /// Port-only (Redux HD): the MCO rooms a guest's host names (McoRoom), as the guest sits in them: a host's first at
+    /// once, each later one once <see cref="SitGap"/> has passed since the last (the newest named kept meanwhile, one at
+    /// most), a new host (the game rolled over) afresh; none while the switch's hosts part is off. A host's word (a
+    /// modified game's) never has the guest's game ask MCO for seat after seat.
+    /// </summary>
+    class MCRoomsNamed
+    {
+    public:
+        /// <summary>What a host's naming a room does.</summary>
+        enum class MCNamed : uint8_t
+        {
+            /// <summary>No seat: the switch's hosts part is off.</summary>
+            Off,
+            /// <summary>The room sat in already (a new host's word, the room handed on): its seat told again.</summary>
+            Sitting,
+            /// <summary>Kept, to be sat in as it's due (<see cref="Due"/>).</summary>
+            Kept,
+        };
+
+        /// <summary>
+        /// Host <paramref name="from"/> names <paramref name="said"/>, the guest sitting in <paramref name="sitting"/>
+        /// (empty: no room yet), the switch's hosts part <paramref name="hostsOn"/>.
+        /// </summary>
+        MCNamed Named(uint32_t from, MCRoomSaid said, std::string_view sitting, bool hostsOn);
+        /// <summary>The room to sit in at <paramref name="now"/>, taken once; none while none is due (or hosting is off).</summary>
+        std::optional<MCRoomSaid> Due(bool hostsOn, std::chrono::steady_clock::time_point now);
+
+    private:
+        std::optional<uint32_t> _From;
+        int32_t _Sat = 0;
+        std::chrono::steady_clock::time_point _SatAt;
+        std::optional<MCRoomSaid> _Kept;
+    };
 
     /// <summary>
     /// The session's lines for MCO's room lines (<paramref name="chat"/>) after the id <paramref name="after"/>: a waiting

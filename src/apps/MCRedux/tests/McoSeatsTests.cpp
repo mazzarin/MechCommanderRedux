@@ -4,7 +4,10 @@
 #include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
 
+#include <algorithm>
 #include <chrono>
+#include <iterator>
+#include <map>
 #include <set>
 
 #include <string>
@@ -103,7 +106,11 @@ TEST_CASE("mco seats: MCO's room takes no more players than the game has room fo
     CHECK_EQ(MCMcoSeats::RoomMost(2, 2, 1), 2);
 }
 
-TEST_CASE("mco seats: MCO's waiting players are the room's seats that aren't the host's or a guest's in the game")
+/// <summary>
+/// Port-only (Redux HD): who waits goes by MCO ids, so a player in the game who shares a waiting MCO player's name never
+/// hides them (a guest's seat by its name only while it's on its way, its word not yet come).
+/// </summary>
+TEST_CASE("mco seats: MCO's waiting players are the room's seats that aren't the host's or in the game, by MCO id")
 {
     const std::vector<MCMcoApi::MCRoomPlayer> seats{
         {.ClientId = "a", .Username = "ANN", .Ready = true, .Host = true},
@@ -112,13 +119,127 @@ TEST_CASE("mco seats: MCO's waiting players are the room's seats that aren't the
     };
 
     using MCMcoSeats::MCWaiting;
-    const std::vector<MCWaiting> clanner{{.Name = "CLANNER", .Ready = false}};
-    CHECK((MCMcoSeats::WaitingIn(seats, {"b"}, {"ANN", "BOB"}) == clanner));
+    const std::vector<MCWaiting> clanner{{.Name = "CLANNER", .Ready = false, .ClientId = "c"}};
+    CHECK((MCMcoSeats::WaitingIn(seats, {"b"}, {}) == clanner));
     CHECK((MCMcoSeats::WaitingIn(seats, {"b", "c"}, {}).empty()));
-    // Let in: its game's player is named as its MCO account.
-    CHECK((MCMcoSeats::WaitingIn(seats, {"b"}, {"ANN", "BOB", "CLANNER"}).empty()));
-    const std::vector<MCWaiting> both{{.Name = "BOB", .Ready = true}, {.Name = "CLANNER", .Ready = false}};
+    // A guest on its way: a seat of its MCO name waits only once its word has come.
+    CHECK((MCMcoSeats::WaitingIn(seats, {"b"}, {"CLANNER"}).empty()));
+    const std::vector<MCWaiting> both{{.Name = "BOB", .Ready = true, .ClientId = "b"},
+                                      {.Name = "CLANNER", .Ready = false, .ClientId = "c"}};
     CHECK((MCMcoSeats::WaitingIn(seats, {}, {}) == both));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest's word of its seat counts only for a seat that came to the room after the guest was told
+/// the room, or one there as the host first heard it (a game rolled over): a modified guest can't name a waiting MCO
+/// player's seat as its own, to hide them, have them kicked by its REMOVE, or be handed the room.
+/// </summary>
+TEST_CASE("mco seats: a guest's word of its seat counts only for a seat that came after it was told the room")
+{
+    using Clock = std::chrono::steady_clock;
+    using MCMcoSeats::MCSeat;
+    constexpr uint32_t Liar = 3;
+    const Clock::time_point roomFrom = Clock::now();
+    const Clock::time_point told = roomFrom + std::chrono::seconds(10);
+    // ANN hosts; BOB sat as the room was first heard (a rolled-over game's guest); CLANNER waited before the guest was
+    // told; DAN came after.
+    const std::vector<MCMcoApi::MCRoomPlayer> seats{
+        {.ClientId = "a", .Username = "ANN", .Ready = true, .Host = true},
+        {.ClientId = "b", .Username = "BOB", .Ready = true},
+        {.ClientId = "c", .Username = "CLANNER", .Ready = false},
+        {.ClientId = "d", .Username = "DAN", .Ready = true},
+    };
+
+    const std::map<std::string, Clock::time_point> heard{{"a", roomFrom},
+                                                         {"b", roomFrom},
+                                                         {"c", roomFrom + std::chrono::seconds(5)},
+                                                         {"d", told + std::chrono::seconds(1)}};
+
+    const auto ids = [](const std::vector<MCMcoApi::MCRoomPlayer>& its)
+    {
+        std::vector<std::string> named;
+        std::ranges::transform(its, std::back_inserter(named), &MCMcoApi::MCRoomPlayer::ClientId);
+        return named;
+    };
+
+    const std::vector<MCMcoApi::MCRoomPlayer> its = MCMcoSeats::SeatsFor(seats, heard, roomFrom, told);
+    CHECK((ids(its) == std::vector<std::string>{"a", "b", "d"}));
+    CHECK(MCMcoSeats::SeatsFor(seats, heard, roomFrom, std::nullopt).empty());
+
+    // CLANNER's seat, there before the guest was told: not taken at its word; its own, after: taken.
+    CHECK(!MCMcoSeats::SeatOf({{Liar, {.Seat = MCSeat::Taken, .ClientId = "c"}}}, its, Liar).has_value());
+    CHECK(MCMcoSeats::SeatOf({{Liar, {.Seat = MCSeat::Taken, .ClientId = "d"}}}, its, Liar) ==
+          std::optional<std::string>("d"));
+    CHECK(!MCMcoSeats::SeatOf({{Liar, {.Seat = MCSeat::Taken, .ClientId = "a"}}}, its, Liar).has_value());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a host naming MCO room after room (a modified game's word) has its guest sit in the first at
+/// once, then only the newest, once a gap that doubles each time has passed: the guest's game never asks MCO for seat
+/// after seat. A new host (the game rolled over) is heard afresh; with the switch's hosts part off, no seat at all.
+/// </summary>
+TEST_CASE("mco seats: a guest sits in its host's first MCO room at once, then in the newest named only after a gap "
+          "that doubles, and in none with hosting off")
+{
+    using Clock = std::chrono::steady_clock;
+    using MCMcoSeats::MCRoomsNamed;
+    using Named = MCRoomsNamed::MCNamed;
+    constexpr uint32_t Host = 1;
+    constexpr uint32_t NextHost = 2;
+    constexpr int Notices = 1000;
+    const auto room = [](char digit)
+    {
+        return MCMcoSeats::MCRoomSaid{
+            .RoomId = std::string(MCMcoApi::ClientIdDigits, digit), .Name = "Steel Rain", .MaxPlayers = 6};
+    };
+
+    CHECK_EQ(MCMcoSeats::SitGap(0), std::chrono::milliseconds(0));
+    CHECK_EQ(MCMcoSeats::SitGap(1), std::chrono::milliseconds(MCMcoSeats::SitGapFirst));
+    CHECK_EQ(MCMcoSeats::SitGap(2), std::chrono::milliseconds(MCMcoSeats::SitGapFirst * 2));
+    CHECK_EQ(MCMcoSeats::SitGap(40), std::chrono::milliseconds(MCMcoSeats::SitGapMost));
+
+    // The first room at once, once.
+    const Clock::time_point start = Clock::now();
+    MCRoomsNamed rooms;
+    CHECK(rooms.Named(Host, room('a'), "", true) == Named::Kept);
+    std::optional<MCMcoSeats::MCRoomSaid> due = rooms.Due(true, start);
+    REQUIRE(due.has_value());
+    CHECK_EQ(due->RoomId, room('a').RoomId);
+    CHECK(!rooms.Due(true, start).has_value());
+
+    // A thousand more, two rooms by turns: none until the gap, then the newest alone, once.
+    for (int notice = 0; notice < Notices; notice++)
+    {
+        CHECK(rooms.Named(Host, room(notice % 2 == 0 ? 'b' : 'c'), room('a').RoomId, true) == Named::Kept);
+    }
+
+    CHECK(!rooms.Due(true, start + MCMcoSeats::SitGapFirst - std::chrono::milliseconds(1)).has_value());
+    due = rooms.Due(true, start + MCMcoSeats::SitGapFirst);
+    REQUIRE(due.has_value());
+    CHECK_EQ(due->RoomId, room('c').RoomId);
+    CHECK(!rooms.Due(true, start + MCMcoSeats::SitGapMost).has_value());
+
+    // The room sat in, named again (the room handed on to a new host): its seat told again, nothing more sat in.
+    CHECK(rooms.Named(Host, room('c'), room('c').RoomId, true) == Named::Sitting);
+    CHECK(!rooms.Due(true, start + MCMcoSeats::SitGapMost).has_value());
+
+    // The next waits twice as long since the last.
+    const Clock::time_point second = start + MCMcoSeats::SitGapFirst;
+    rooms.Named(Host, room('d'), room('c').RoomId, true);
+    CHECK(!rooms.Due(true, second + MCMcoSeats::SitGapFirst).has_value());
+    CHECK(rooms.Due(true, second + MCMcoSeats::SitGapFirst * 2).has_value());
+
+    // A new host (the game rolled over): its first room at once.
+    const Clock::time_point third = second + MCMcoSeats::SitGapFirst * 2;
+    rooms.Named(NextHost, room('e'), room('d').RoomId, true);
+    CHECK(rooms.Due(true, third).has_value());
+
+    // Hosting off (the switch): no seat, and nothing kept for after.
+    CHECK(rooms.Named(NextHost, room('f'), room('e').RoomId, false) == Named::Off);
+    CHECK(!rooms.Due(true, third + std::chrono::hours(1)).has_value());
+    rooms.Named(NextHost, room('f'), room('e').RoomId, true);
+    CHECK(!rooms.Due(false, third + std::chrono::hours(1)).has_value());
+    CHECK(!rooms.Due(true, third + std::chrono::hours(1)).has_value());
 }
 
 TEST_CASE("mco seats: our list counts MCO's waiting players in the host's room, never past its most")
@@ -135,7 +256,7 @@ TEST_CASE("mco seats: our list counts MCO's waiting players in the host's room, 
     CHECK((MCMcoSeats::RoomPlayers({"ANN", "BOB"}, {}, 6) == full));
 }
 
-TEST_CASE("mco seats: a removed player's seat is kicked by its MCO id, or by name when its seat wasn't known")
+TEST_CASE("mco seats: a removed player's seat is kicked by its MCO id alone")
 {
     const std::vector<MCMcoApi::MCRoomPlayer> seats{
         {.ClientId = "a", .Username = "ANN", .Ready = true, .Host = true},
@@ -146,8 +267,8 @@ TEST_CASE("mco seats: a removed player's seat is kicked by its MCO id, or by nam
     using MCMcoSeats::MCKeptOut;
     const std::vector<std::string> bob{"b"};
     CHECK((MCMcoSeats::KeptOutSeats(seats, {MCKeptOut{.ClientId = "b", .Name = "ROBERT"}}) == bob));
-    const std::vector<std::string> clanner{"c"};
-    CHECK((MCMcoSeats::KeptOutSeats(seats, {MCKeptOut{.Name = "CLANNER"}}) == clanner));
+    // Port-only (Redux HD): a name alone kicks no one (MCO names every new guest "Player").
+    CHECK(MCMcoSeats::KeptOutSeats(seats, {MCKeptOut{.Name = "CLANNER"}}).empty());
     // The host is never taken out of its own room.
     CHECK(MCMcoSeats::KeptOutSeats(seats, {MCKeptOut{.ClientId = "a", .Name = "ANN"}}).empty());
     CHECK(MCMcoSeats::KeptOutSeats(seats, {}).empty());

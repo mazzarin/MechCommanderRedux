@@ -4042,3 +4042,51 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
     REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
     CHECK(typed().empty());
 }
+
+namespace
+{
+    /// <summary>The long word test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view LongWordHostAddress = "127.0.0.1:29240";
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): a word longer than the room's chat column (a pasted link) breaks onto the next line,
+/// as the map descriptions' do, rather than running off the column, cut.
+/// </summary>
+TEST_CASE_ISOLATED("game: a word longer than the room's chat column breaks onto the next line")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(LongWordHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Long words", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    MCRoomScreen& room = *RoomScreen();
+    Rml::Element* say = MCTestGuest::ElementOf(room, "say");
+    REQUIRE(say != nullptr);
+    const auto sent = [&room, say](std::string_view line)
+    {
+        MCTestGuest::RealClickOn(*say);
+        MCTestGuest::RealType(line);
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        Settle();
+        Rml::Element* last = LastChatLine(room);
+        REQUIRE(last != nullptr);
+        REQUIRE(last->GetInnerRML().find(line) != std::string::npos);
+        return last;
+    };
+
+    Rml::Element* shortLine = sent("Hi");
+    const float oneLine = shortLine->GetBox().GetSize().y;
+    const float column = shortLine->GetParentNode()->GetBox().GetSize().x;
+    // A pasted link longer than any window's column (within the line's 255 characters).
+    constexpr size_t LinkTail = 120;
+    Rml::Element* longLine = sent(std::format("https://example.com/maps/{}", std::string(LinkTail, 'x')));
+    CHECK(longLine->GetBox().GetSize().y > oneLine);
+    CHECK(longLine->GetScrollWidth() <= column + 1.0f);
+}

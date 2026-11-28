@@ -209,6 +209,13 @@ namespace MCResultsMenu
     /// pilot), and the objectives' marks.
     /// </summary>
     void ReadPicturesAhead();
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): the map of the briefing the results go on to (mission
+    /// <paramref name="scenario"/>'s) read and made from their click (MCMission::WayBackAhead), kept until the next
+    /// mission's interface starts: the campaign's BRIEFING shows it the frame logistics starts, with no lead for a
+    /// read.
+    /// </summary>
+    void ReadMapAhead(std::string_view scenario);
 
     /// <summary>
     /// The results shown at the scenario's end (<see cref="MCResultsScreen::SetUp"/>). Port-only (stage 9): where they

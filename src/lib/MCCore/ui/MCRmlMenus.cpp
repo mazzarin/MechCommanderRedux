@@ -384,6 +384,8 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::FrameFor(int32_t width, int32_t hei
 std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
 {
     SwitchArt();
+    // Port-only (SPEC-menus.md: no late read): the pictures read ahead moved on, waited for or not (a hidden tab's).
+    MCRmlArt::AdvanceAhead();
 
     // Nothing shown: nothing drawn over the game's picture.
     if (!Showing())

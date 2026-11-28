@@ -185,11 +185,14 @@ void MCRmlScreen::ReadPictures()
     const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
 
     // Port-only (SPEC-menus.md: no late read): what its first frame draws, read and decoded on the menus' readers
-    // while the screen before shows; those drawn already (RmlUi keeps them) left out.
+    // while the screen before shows; those drawn already (RmlUi keeps them) left out. Then what it hides now (its other
+    // tabs), not waited for: in before they show.
     if (!_Destroyed && document.has_value() && menus.has_value())
     {
         _Pictures.push_back(
             MCRmlArt::ReadAhead(MCRmlArt::SourcesOf(document->get()), menus->get().Hd(), menus->get().Files()));
+        _Hidden.push_back(
+            MCRmlArt::ReadAhead(MCRmlArt::HiddenSourcesOf(document->get()), menus->get().Hd(), menus->get().Files()));
     }
 }
 
@@ -251,10 +254,24 @@ bool MCRmlScreen::Ready() const
     return _Recorded && _Error.empty() && PicturesIn();
 }
 
+namespace
+{
+    /// <summary>Whether every batch of <paramref name="batches"/> is made (each moved on a step first).</summary>
+    bool AllMade(const std::vector<std::shared_ptr<MCRmlArt::MCPicturesAhead>>& batches)
+    {
+        return std::ranges::all_of(batches, [](const std::shared_ptr<MCRmlArt::MCPicturesAhead>& pictures)
+                                   { return pictures->Advance(); });
+    }
+}
+
 bool MCRmlScreen::PicturesIn() const
 {
-    return std::ranges::all_of(_Pictures, [](const std::shared_ptr<MCRmlArt::MCPicturesAhead>& pictures)
-                               { return pictures->Advance(); });
+    return AllMade(_Pictures);
+}
+
+bool MCRmlScreen::HiddenPicturesIn() const
+{
+    return AllMade(_Hidden);
 }
 
 MCOptionalRef<Rml::Element> MCRmlScreen::FirstFocus(Rml::ElementDocument& document)
@@ -321,6 +338,7 @@ void MCRmlScreen::Hide()
         _Shown = false;
         // Its first frame took its pictures; any it didn't draw are dropped.
         _Pictures.clear();
+        _Hidden.clear();
 
         if (_Layer.has_value())
         {
@@ -477,6 +495,7 @@ void MCRmlScreen::Destroy()
     _Destroyed = true;
     Hide();
     _Pictures.clear();
+    _Hidden.clear();
 
     if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
     {

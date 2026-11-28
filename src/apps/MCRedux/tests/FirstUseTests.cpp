@@ -7,6 +7,7 @@
 #include "lib/MCFirstUse.h"
 #include "main/MCGameContext.h"
 #include "main/MCHdSettings.h"
+#include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "mission/MCMission.h"
@@ -698,14 +699,30 @@ namespace
         MCFirstUses::PlayEnded();
         RequireNoPictureUses(uses, std::format("after {}'s press", name), games);
     }
+
+    /// <summary>The longest a screen's hidden pictures are waited for (the menus' readers', in real time).</summary>
+    constexpr std::chrono::seconds MostHiddenWait{10};
+
+    /// <summary>Frames run until <paramref name="screen"/>'s hidden pictures are in (at most MostHiddenWait).</summary>
+    void WaitForHiddenPictures(const MCRmlScreen& screen)
+    {
+        const auto start = std::chrono::steady_clock::now();
+
+        while (!screen.HiddenPicturesIn() && std::chrono::steady_clock::now() - start < MostHiddenWait)
+        {
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        REQUIRE(screen.HiddenPicturesIn());
+    }
 }
 
 /// <summary>
 /// Port-only (SPEC-menus.md: a screen fades in once its first frame is whole, every picture in, no late read): each
 /// remade screen the main menu opens (PREFERENCES, LOAD GAME, CAMPAIGNS, SOLO MISSIONS), back to the main menu, and the
-/// campaign's BRIEFING (NEW CAMPAIGN's), as a player's app shows them (the player's pack when there, GuardPack), read
-/// and decode no picture on the game's thread from the press on: their pictures were read ahead as each was prepared,
-/// and its fade waited for them. The documents' reads are listed (their own item).
+/// campaign's BRIEFING (NEW CAMPAIGN's) and its other tabs, as a player's app shows them (the player's pack when there,
+/// GuardPack), read and decode no picture on the game's thread from the press on: their pictures were read ahead as
+/// each was prepared, its fade waiting for those it shows. The documents' reads are listed (their own item).
 /// </summary>
 TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no picture on the game's thread")
 {
@@ -732,6 +749,15 @@ TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no pictu
     PressReadsNoPicture("SOLO MISSIONS' BACK", back);
     PressReadsNoPicture(
         "NEW CAMPAIGN", [] { MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original); }, CampaignLoadMarks);
+
+    // BRIEFING's other tabs: their pictures were read ahead with it, hidden (MCRmlArt::HiddenSourcesOf).
+    const MCOptionalRef<MCCampaignScreen> campaign = MCCampaignMenu::Screen();
+    REQUIRE(campaign.has_value());
+    MCCampaignScreen& screen = campaign->get();
+    WaitForHiddenPictures(screen);
+    PressReadsNoPicture("DEPLOY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Deploy); });
+    PressReadsNoPicture("PURCHASING", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing); });
+    PressReadsNoPicture("MECH BAY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::MechBay); });
 }
 
 /// <summary>

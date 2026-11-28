@@ -110,6 +110,19 @@ namespace MCRmlArt
     /// an element not displayed, nor of what's in it.
     /// </summary>
     std::vector<std::string> SourcesOf(Rml::Element& root);
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): the pictures the elements in <paramref name="root"/> not displayed now
+    /// draw once shown (another tab's, a panel's yet to open), as <see cref="SourcesOf"/> names a shown one's; a list's
+    /// template (<c>data-for</c>'s, which draws nothing) left out.
+    /// </summary>
+    std::vector<std::string> HiddenSourcesOf(Rml::Element& root);
+
+    /// <summary>
+    /// Port-only: the pictures being read ahead taken on a step on the game's thread (an HD copy asked of HD art's
+    /// readers, found once read, handed to a reader to make), whoever waits on them or none: a hidden tab's, the next
+    /// briefing's map. Once a frame (MCRmlMenus::Frame).
+    /// </summary>
+    void AdvanceAhead();
 
     /// <summary>
     /// Port-only (the tests: a run's frames the same each time, as MCRmlSystem::SetClock makes them): whether pictures

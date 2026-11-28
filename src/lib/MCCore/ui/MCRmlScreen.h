@@ -84,6 +84,8 @@ public:
     void ReadPictures();
     /// <summary>Whether the pictures read ahead are made (none read ahead: so).</summary>
     bool PicturesIn() const;
+    /// <summary>Whether those it hid as it was prepared (its other tabs'), read ahead too, are made (tests).</summary>
+    bool HiddenPicturesIn() const;
     /// <summary>What leaving the screen does before the one under it shows (the screen flow's Leave); nothing here.</summary>
     virtual void Leave() {}
 
@@ -238,6 +240,8 @@ private:
     /// document draws, read ahead as it's prepared, until it hides (its first frame took them).
     /// </summary>
     std::vector<std::shared_ptr<MCRmlArt::MCPicturesAhead>> _Pictures;
+    /// <summary>Port-only: those it hides as it's prepared (its other tabs), read ahead too, until it hides.</summary>
+    std::vector<std::shared_ptr<MCRmlArt::MCPicturesAhead>> _Hidden;
     bool _Recorded = false;
     bool _Shown = false;
     bool _Destroyed = false;

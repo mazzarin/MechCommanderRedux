@@ -1272,6 +1272,41 @@ TEST_CASE("menus: pictures read ahead are made off the game's thread, and their 
 }
 
 /// <summary>
+/// Port-only (SPEC-menus.md: no late read): a document's pictures as a screen reads them ahead: those shown
+/// (MCRmlArt::SourcesOf, its fade waiting for them) apart from those it hides now (HiddenSourcesOf: another tab's, a
+/// picture its style sheet puts in, read ahead too), and none of a list's template (data-for's, which draws nothing).
+/// </summary>
+TEST_CASE("menus: a document's hidden pictures are named apart from its shown ones, a list's template's left out")
+{
+    auto made = MCRmlMenus::Create(MCRmlMenus::MCOptions{.Width = 1280, .Height = 720});
+    REQUIRE(made.has_value());
+    const std::unique_ptr<MCRmlMenus> menus = std::move(*made);
+    Rml::Context& context = menus->Menus().Context();
+    Rml::ElementDocument* const document = context.LoadDocumentFromMemory(
+        "<rml><head><style>body { width: 100%; height: 100%; } .tile { width: 8px; height: 8px; decorator: "
+        "image(art/tile.png); }</style></head><body><img src=\"art/shown.png\"/><div style=\"display: none;\"><img "
+        "src=\"art/tab.png\"/><div class=\"tile\"></div></div><div data-for=\"row : rows\" style=\"display: "
+        "none;\"><img "
+        "src=\"art/row.png\"/></div></body></rml>",
+        "sources.rml");
+    REQUIRE(document != nullptr);
+    document->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+    context.Update();
+
+    const auto named = [](const std::vector<std::string>& sources, std::string_view name)
+    { return std::ranges::count_if(sources, [name](const std::string& source) { return source.ends_with(name); }); };
+    const std::vector<std::string> shown = MCRmlArt::SourcesOf(*document);
+    const std::vector<std::string> hidden = MCRmlArt::HiddenSourcesOf(*document);
+    CHECK_EQ(shown.size(), 1u);
+    CHECK_EQ(named(shown, "art/shown.png"), 1);
+    CHECK_EQ(hidden.size(), 2u);
+    CHECK_EQ(named(hidden, "art/tab.png"), 1);
+    CHECK_EQ(named(hidden, "art/tile.png"), 1);
+    document->Close();
+    context.Update();
+}
+
+/// <summary>
 /// Port-only: the app's art drawn by its HD copy reads the 1998 file's header alone, for the size RmlUi is told (a
 /// painting's 1998 file is read whole only when it's drawn: HD art off, or no copy).
 /// </summary>

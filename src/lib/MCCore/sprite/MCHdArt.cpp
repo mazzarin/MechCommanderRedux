@@ -6603,9 +6603,11 @@ bool MCHdArt::PictureBeingRead(uint64_t hash)
     ReadAhead& ahead = TheState().Ahead;
     const std::scoped_lock lock(ahead.Lock);
     // A batch not yet made reads may hold it (AskAhead's asks become reads on a reader), but the fill's
-    // (MCHdArt::FillGpu), which wait on the GPU's room, as WaitForReadAhead leaves them.
+    // (MCHdArt::FillGpu), which wait on the GPU's room, as WaitForReadAhead leaves them; and a load's a reader is
+    // making reads of (LoadAsks: out of Asks before its pictures are asked, ExpandAsks), as a picture's are.
     const auto asked = [](const AskBatch& batch) { return batch.Kind != AheadKind::Gpu; };
-    return std::ranges::any_of(ahead.Asks, asked) || ahead.PicturesAsked.contains(key) || ahead.Reading.contains(key);
+    return ahead.LoadAsks > 0 || std::ranges::any_of(ahead.Asks, asked) || ahead.PicturesAsked.contains(key) ||
+           ahead.Reading.contains(key);
 }
 
 namespace

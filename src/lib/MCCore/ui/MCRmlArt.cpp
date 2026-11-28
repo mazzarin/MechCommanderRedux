@@ -724,6 +724,7 @@ namespace
     constexpr std::string_view ImageTag = "img";
     constexpr std::string_view SpriteAttribute = "sprite";
     constexpr std::string_view SourceAttribute = "src";
+    constexpr std::string_view ListTemplateAttribute = "data-for";
     constexpr std::string_view NoTile = "auto";
     constexpr char RawSource = '?';
     /// <summary>KeyOf's marks of the art a picture is read for.</summary>
@@ -1078,6 +1079,12 @@ namespace
             part->ReadHere = false;
         }
 
+        // Read: the game's archives no longer needed (a part kept past its game, the next briefing's map, holds none).
+        if (step != MCPart::MCStep::Reading)
+        {
+            part->Context.reset();
+        }
+
         if (step == MCPart::MCStep::Made)
         {
             GuardRead(*part);
@@ -1241,6 +1248,15 @@ void MCRmlArt::MCPicturesAhead::Finish()
     _Made = true;
 }
 
+namespace
+{
+    /// <summary>
+    /// The pictures the elements under <paramref name="root"/> draw (MCRmlArt::SourcesOf): the shown ones', or with
+    /// <paramref name="hidden"/> those hidden now (MCRmlArt::HiddenSourcesOf).
+    /// </summary>
+    std::vector<std::string> Sources(Rml::Element& root, bool hidden);
+}
+
 namespace MCRmlArt
 {
     std::string UnitSource(const MCLogPart& part)
@@ -1402,6 +1418,30 @@ namespace MCRmlArt
 
     std::vector<std::string> SourcesOf(Rml::Element& root)
     {
+        return Sources(root, false);
+    }
+
+    std::vector<std::string> HiddenSourcesOf(Rml::Element& root)
+    {
+        return Sources(root, true);
+    }
+
+    void AdvanceAhead()
+    {
+        for (const auto& [key, reading] : AheadState().Reading)
+        {
+            if (const std::shared_ptr<MCPart> part = reading.lock(); part != nullptr)
+            {
+                ::Advance(part, false);
+            }
+        }
+    }
+}
+
+namespace
+{
+    std::vector<std::string> Sources(Rml::Element& root, bool hidden)
+    {
         std::vector<std::string> sources;
         Rml::SystemInterface* const system = Rml::GetSystemInterface();
 
@@ -1439,14 +1479,30 @@ namespace MCRmlArt
             }
         };
 
-        std::vector<Rml::Element*> elements{&root};
+        // Each element with whether it or one above it is hidden.
+        std::vector<std::pair<Rml::Element*, bool>> elements{{&root, false}};
 
         while (!elements.empty())
         {
-            Rml::Element& element = *elements.back();
+            const auto [at, hiddenAbove] = elements.back();
+            Rml::Element& element = *at;
             elements.pop_back();
+            const bool none = element.GetComputedValues().display() == Rml::Style::Display::None;
+            const bool hiddenHere = hiddenAbove || none;
 
-            if (element.GetComputedValues().display() == Rml::Style::Display::None)
+            // Hidden: none of it for the shown; a list's template (data-for's, hidden by RmlUi) draws nothing at all,
+            // its copies being the list's rows.
+            if ((none && !hidden) || (none && element.HasAttribute(Rml::String(ListTemplateAttribute))))
+            {
+                continue;
+            }
+
+            for (int child = element.GetNumChildren() - 1; child >= 0; --child)
+            {
+                elements.emplace_back(element.GetChild(child), hiddenHere);
+            }
+
+            if (hiddenHere != hidden)
             {
                 continue;
             }
@@ -1477,15 +1533,14 @@ namespace MCRmlArt
                     }
                 }
             }
-
-            for (int child = element.GetNumChildren() - 1; child >= 0; --child)
-            {
-                elements.push_back(element.GetChild(child));
-            }
         }
 
         return sources;
     }
+}
+
+namespace MCRmlArt
+{
 
     void SetReadsAtOnce(bool atOnce)
     {

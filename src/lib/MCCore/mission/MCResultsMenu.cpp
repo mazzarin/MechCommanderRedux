@@ -69,6 +69,16 @@ namespace
         return pictures;
     }
 
+    /// <summary>
+    /// The next briefing's map read ahead from the results (MCResultsMenu::ReadMapAhead), until the next mission's
+    /// interface starts: the briefing shows it the frame logistics starts.
+    /// </summary>
+    std::shared_ptr<MCRmlArt::MCPicturesAhead>& NextMap()
+    {
+        static std::shared_ptr<MCRmlArt::MCPicturesAhead> map;
+        return map;
+    }
+
     /// <summary>The objectives' marks, done and failed (results.rml's pictures, as RmlUi names them).</summary>
     constexpr std::array<std::string_view, 2> ObjectiveMarks = {"art/tick.png", "art/cross.png"};
 
@@ -626,6 +636,7 @@ void MCResultsMenu::BeforeMission()
 void MCResultsMenu::ReadPicturesAhead()
 {
     EndPictures().reset();
+    NextMap().reset();
     const std::shared_ptr<MCScenario> scenario = Scenario();
     const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
 
@@ -660,6 +671,20 @@ void MCResultsMenu::ReadPicturesAhead()
     EndPictures() = MCRmlArt::ReadAhead(sources, menus->get().Hd(), menus->get().Files());
     // Under the loading bar: made now, the menus' readers and the game's thread in turn.
     EndPictures()->Finish();
+}
+
+void MCResultsMenu::ReadMapAhead(std::string_view scenario)
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    if (!menus.has_value())
+    {
+        NextMap().reset();
+        return;
+    }
+
+    const std::array sources{std::format("{}{}", MCRmlArt::MapScheme, scenario)};
+    NextMap() = MCRmlArt::ReadAhead(sources, menus->get().Hd(), menus->get().Files());
 }
 
 void MCResultsMenu::Show()

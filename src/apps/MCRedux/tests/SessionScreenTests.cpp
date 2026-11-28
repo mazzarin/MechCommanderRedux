@@ -1383,7 +1383,7 @@ namespace
 /// <summary>
 /// Port-only (Redux HD): the room builds its teams' places, its map's description and its match options again only
 /// when what each shows changes (a player joins, a map is loaded, the match's options change), not every frame (each
-/// frame they cost 10-30 us); what shows is unchanged.
+/// frame they cost 10-30 us); what shows is unchanged. MATCH OPTIONS' window reads its rows again on the same key.
 /// </summary>
 TEST_CASE_ISOLATED("game: the room builds its teams, map description and options again only when they change")
 {
@@ -1441,6 +1441,23 @@ TEST_CASE_ISOLATED("game: the room builds its teams, map description and options
     REQUIRE(SettleUntil([&] { return std::ranges::contains(room.Seen().Options, std::string("Weather | Rain")); }));
     CHECK(room.Built().Options > built.Options);
     CHECK(quiet());
+
+    // MATCH OPTIONS reads its rows again only when what they're read from changes, as the room does.
+    MCTestGuest::PressInRoom("view-options");
+    REQUIRE(MatchOptionsWindowShown());
+    MCMatchOptionsWindow& options = *MatchOptionsWindow();
+    Settle();
+    const uint64_t refreshes = options.Refreshes();
+    Settle();
+    CHECK_EQ(options.Refreshes(), refreshes);
+    MultiPlayer()->MatchOptions.Weather = MCWeatherKind::Snow;
+    REQUIRE(SettleUntil([&] { return options.Refreshes() > refreshes; }));
+    CHECK_EQ(options.Seen(WeatherRow).Value, std::string("Snow"));
+    const uint64_t snowed = options.Refreshes();
+    Settle();
+    CHECK_EQ(options.Refreshes(), snowed);
+    options.PressDone();
+    Settle();
     ann.Leave();
     Settle();
 }

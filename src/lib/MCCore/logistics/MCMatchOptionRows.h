@@ -28,6 +28,14 @@ std::span<const MCOptionRow> MatchOptionRows();
 void ReadMatchOptions();
 
 /// <summary>
+/// Port-only (Redux HD): what the rows (<see cref="MatchOptionRows"/>) and their holds are read from, as numbers: what
+/// the match plays, the rules each player's game said, and the session's numbered players and this game's own (an
+/// option is held while another's game lacks it, MatchOptionHeld). Empty out of a game. The room's options and MATCH
+/// OPTIONS read their rows again only when it changes.
+/// </summary>
+std::vector<uint32_t> MatchOptionsKey();
+
+/// <summary>
 /// Why the host can't change row <paramref name="row"/> of <see cref="MatchOptionRows"/> ("TELL BOB TO UPGRADE."), a
 /// weapon family's with its heading's; empty when it can.
 /// </summary>

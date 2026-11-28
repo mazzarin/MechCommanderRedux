@@ -7,6 +7,8 @@
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
 
+#include <limits>
+
 namespace
 {
     using Choice = MCOptionChoice;
@@ -262,6 +264,49 @@ namespace
                   Edits(Rows[RuleRows[4].Row], ProbesValue) && Edits(Rows[RuleRows[5].Row], SensorsValue) &&
                   Edits(Rows[RuleRows[6].Row], MinesValue) && Edits(Rows[RuleRows[7].Row], PilotValue) &&
                   Rows[WeaponsRow].IsHeading() && Edits(Rows[WeaponsRow + 1], WeaponValues[0]));
+}
+
+auto MatchOptionsKey() -> std::vector<uint32_t>
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    std::vector<uint32_t> inputs;
+
+    if (game == nullptr)
+    {
+        return inputs;
+    }
+
+    constexpr uint32_t Unset = std::numeric_limits<uint32_t>::max();
+    const MCMatchOptions& played = game->Played;
+    inputs.push_back(played.Weather.has_value() ? static_cast<uint32_t>(*played.Weather) : Unset);
+    inputs.push_back(played.TimeOfDay.has_value() ? static_cast<uint32_t>(*played.TimeOfDay) : Unset);
+    inputs.push_back(played.Rules.has_value() ? 1 : 0);
+    inputs.push_back(played.Rules.value_or(0));
+    inputs.push_back(static_cast<uint32_t>(game->PlayerRules.size()));
+
+    for (const auto& [id, rules] : game->PlayerRules)
+    {
+        inputs.push_back(id);
+        inputs.push_back(rules);
+    }
+
+    // Out of a session no player is asked (MatchOptionHeld): its list would be made again.
+    if (game->SessionManager == nullptr || game->SessionManager->MyPlayerID == 0)
+    {
+        return inputs;
+    }
+
+    inputs.push_back(game->SessionManager->MyPlayerID);
+
+    for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
+    {
+        if (player != nullptr && player->HasPlayerNumber)
+        {
+            inputs.push_back(player->Id);
+        }
+    }
+
+    return inputs;
 }
 
 auto ReadMatchOptions() -> void

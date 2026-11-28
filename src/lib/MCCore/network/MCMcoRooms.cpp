@@ -24,9 +24,8 @@ namespace
     /// <summary>HTTP's "too many requests", and the first of its server errors.</summary>
     constexpr int TooManyStatus = 429;
     constexpr int ServerErrorStatus = 500;
-    /// <summary>How often a guest tries a match the relay or its host wasn't ready for, and how long between.</summary>
+    /// <summary>How often a guest tries a match the relay or its host wasn't ready for (MCMcoSetup::MatchRetryEvery apart).</summary>
     constexpr int MatchTries = 5;
-    constexpr auto MatchRetryEvery = std::chrono::seconds(3);
     /// <summary>What a relay or MCO says of a match whose session has gone (the launcher reports it).</summary>
     constexpr std::string_view SessionGoneText = "no longer available";
     /// <summary>With nothing to poll, the thread waits for a request this long at most.</summary>
@@ -1904,15 +1903,23 @@ void MCMcoRooms::PollRoom()
     TakeMessages(state->Messages);
 
     // A guest plays the host's match once (its start signal stays while the match runs), trying again a few times
-    // when the relay or the host wasn't ready for it.
+    // when the relay or the host wasn't ready for it; its last try failed, that's said (the host's next START is tried
+    // afresh).
     if (!_Seat->Host && state->Start && !_Match && state->Start->SessionHex != _Played &&
-        (_MatchTries == 0 || Clock::now() - _MatchTried >= MatchRetryEvery))
+        (_MatchTries == 0 || Clock::now() - _MatchTried >= _Setup.MatchRetryEvery))
     {
         _MatchTried = Clock::now();
         PlayAsGuest(*state->Start);
 
         if (_Match || ++_MatchTries >= MatchTries)
         {
+            if (!_Match && _Played != state->Start->SessionHex)
+            {
+                SDL_Log("MechCommander Online: match %s couldn't be joined in %d tries",
+                        state->Start->SessionHex.c_str(), MatchTries);
+                Refused(std::string(NoMatchText));
+            }
+
             _Played = _Match ? std::string() : state->Start->SessionHex;
             _MatchTries = 0;
         }
@@ -2038,6 +2045,21 @@ void MCMcoRooms::BothMatchOver()
             if (_Both && _Match)
             {
                 EndMatch(true);
+            }
+        });
+}
+
+void MCMcoRooms::CallOffBoth()
+{
+    Post(
+        [this]
+        {
+            if (_Both && _Match && _Seat && _Seat->Host)
+            {
+                SDL_Log("MechCommander Online: no player let in joined the internet game; match %s called off",
+                        _Match->SessionHex.c_str());
+                EndMatch(false);
+                Refused(std::string(LetInFailedText));
             }
         });
 }

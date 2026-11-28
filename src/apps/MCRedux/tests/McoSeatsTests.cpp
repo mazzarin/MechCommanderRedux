@@ -130,6 +130,34 @@ TEST_CASE("mco seats: MCO's waiting players are the room's seats that aren't the
 }
 
 /// <summary>
+/// Port-only (Redux HD; review #16): MCO's players let in keep their places, BEGIN PLANNING off, until each game joins,
+/// leaves MCO's room, or MCMcoSeats::ArriveWait passes.
+/// </summary>
+TEST_CASE("mco seats: MCO's players let in are on their way until their games join, they leave MCO's room, or the wait "
+          "passes")
+{
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point since = Clock::now();
+    const Clock::time_point soon = since + std::chrono::seconds(1);
+    const std::vector<MCMcoApi::MCRoomPlayer> seats{
+        {.ClientId = "a", .Username = "ANN", .Ready = true, .Host = true},
+        {.ClientId = "b", .Username = "BOB", .Ready = true},
+        {.ClientId = "c", .Username = "CLANNER", .Ready = true},
+    };
+
+    const std::set<std::string> letIn{"b", "c"};
+
+    CHECK((MCMcoSeats::ArrivingIn(letIn, {}, seats, since, soon) == letIn));
+    // BOB's game joined: CLANNER is still on his way.
+    CHECK((MCMcoSeats::ArrivingIn(letIn, {"b"}, seats, since, soon) == std::set<std::string>{"c"}));
+    // CLANNER left MCO's room: he won't come.
+    CHECK((MCMcoSeats::ArrivingIn(letIn, {}, {seats[0], seats[1]}, since, soon) == std::set<std::string>{"b"}));
+    // The host's seat is never on its way; past the wait, no one is.
+    CHECK(MCMcoSeats::ArrivingIn({"a"}, {}, seats, since, soon).empty());
+    CHECK(MCMcoSeats::ArrivingIn(letIn, {}, seats, since, since + MCMcoSeats::ArriveWait).empty());
+}
+
+/// <summary>
 /// Port-only (Redux HD): a guest's word of its seat counts only for a seat that came to the room after the guest was told
 /// the room, or one there as the host first heard it (a game rolled over): a modified guest can't name a waiting MCO
 /// player's seat as its own, to hide them, have them kicked by its REMOVE, or be handed the room.

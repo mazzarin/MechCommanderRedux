@@ -59,6 +59,9 @@ struct MCMcoSetup
     /// </summary>
     static constexpr std::chrono::milliseconds DefaultRoomLostAfter{10000};
     std::chrono::milliseconds RoomLostAfter = DefaultRoomLostAfter;
+    /// <summary>How long a guest waits before trying again a match the relay or its host wasn't ready for.</summary>
+    static constexpr std::chrono::milliseconds DefaultMatchRetryEvery{3000};
+    std::chrono::milliseconds MatchRetryEvery = DefaultMatchRetryEvery;
 };
 
 /// <summary>
@@ -284,6 +287,11 @@ public:
     void StartBoth(bool battle);
     /// <summary>The internet game's match is over (its scenario ended): MCO's session closed, the room waiting again.</summary>
     void BothMatchOver();
+    /// <summary>
+    /// Port-only (Redux HD): the host's LET IN came to nothing, none of MCO's players let in having joined the game
+    /// (MCMcoSeats::ArriveWait): MCO's match called off, the room waiting again, and LET IN said to have failed.
+    /// </summary>
+    void CallOffBoth();
     /// <summary>
     /// The internet game's room takes the player <paramref name="clientId"/> out (kick_peer: the host's REMOVE, and again
     /// should they come back while kept out). MCO's refusal is only logged.

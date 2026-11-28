@@ -658,6 +658,51 @@ TEST_CASE("mco rooms: an internet game's room never takes its host's own seat ou
     CHECK_EQ(mco.LastFields("kick_peer")["target_client_id"], clanner);
 }
 
+/// <summary>
+/// Review #17: a guest whose every try at its host's match fails (the relay unreachable) is told it couldn't connect,
+/// never left reading that it waits for the host to start; the host's next START is tried afresh.
+/// </summary>
+TEST_CASE("mco rooms: a guest whose every try at its host's match fails is told it couldn't connect, and tries the "
+          "host's next match afresh")
+{
+    constexpr int Tries = 5;
+    constexpr auto RetryEvery = std::chrono::milliseconds(20);
+    MCService mco;
+    const std::string roomId(32, '1');
+    mco.AddRoom(OthersRoom(roomId, "Solaris Night"));
+    mco.AddPlayer(roomId, "BOB", true, true);
+    const auto dials = std::make_shared<std::atomic<int>>(0);
+    MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
+    setup.MatchRetryEvery = RetryEvery;
+    setup.Dial = [dials](const MCMcoApi::MCMatch&) -> MCMcoBridge::MCDial
+    {
+        return [dials]() -> std::expected<std::unique_ptr<MCMcoBridge::MCStream>, std::string>
+        {
+            (*dials)++;
+            return std::unexpected(std::string("the stand-in relay can't be reached"));
+        };
+    };
+
+    MCMcoRooms guest(std::move(setup));
+    guest.OpenLobby("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Rooms.size() == 1; }));
+    guest.Join(roomId, "");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Room.has_value(); }));
+
+    mco.StartMatch(roomId);
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Refusal == MCMcoRooms::NoMatchText; }));
+    CHECK_EQ(dials->load(), Tries);
+    CHECK_EQ(guest.Seen().Match, MCMcoMatchStage::None);
+    std::this_thread::sleep_for(RetryEvery * 4);
+    CHECK_EQ(dials->load(), Tries);
+
+    // The host's next START: tried afresh, its last refusal gone as it is.
+    mco.StartMatch(roomId);
+    REQUIRE(Within(HeardMs, [&] { return dials->load() > Tries; }));
+    REQUIRE(Within(HeardMs, [&] { return dials->load() == 2 * Tries; }));
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Refusal == MCMcoRooms::NoMatchText; }));
+}
+
 TEST_CASE("mco rooms: an internet game's guest sits quietly in its host's room, READY, plays none of its matches, and "
           "goes without a word")
 {

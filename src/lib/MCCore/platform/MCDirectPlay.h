@@ -481,7 +481,9 @@ public:
     void SetJoinName(JoinName name);
     /// <summary>
     /// Port-only (Redux HD), a host: <paramref name="places"/> held for players coming another way (an internet game's
-    /// MCO players waiting: network/MCMcoSeats.h), taken at its door: a join past the most is refused as full.
+    /// MCO players waiting, or let in and on their way: network/MCMcoSeats.h), taken at its door: a join past the most
+    /// is refused as full, but one told the session under another name (<see cref="SetJoinName"/>: MCO's relay's, for
+    /// whom they're held) may take a held place.
     /// </summary>
     void SetReserved(uint32_t places);
     /// <summary>

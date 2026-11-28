@@ -850,7 +850,8 @@ void MCRoomScreen::ShowFoot(const std::vector<MCRoomModel::MCPlayer>& players,
     const bool letsIn = room.LetsIn();
     _LetsIn = letsIn;
     _CanLetIn = room.CanLetIn();
-    _CanBegin = !letsIn && room.Hosting() && room.CanStart && game != nullptr;
+    // Port-only (Redux HD): off while those let in are on their way (MCRoomModel::Admitting).
+    _CanBegin = !letsIn && !room.Admitting() && room.Hosting() && room.CanStart && game != nullptr;
     Keep("start_word", _StartWord, std::string(letsIn ? LetInWord : BeginWord));
     Keep("start_on", _StartOn, letsIn ? _CanLetIn : _CanBegin);
 }

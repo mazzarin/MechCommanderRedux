@@ -493,6 +493,11 @@ namespace
         uint32_t Machine = 0;
         MCSocket::Address From;
         /// <summary>
+        /// Port-only (Redux HD), host side: a joiner told the session under another name (SetJoinName: MCO's relay's,
+        /// let in), for whom the held places are (SetReserved): its join and its player may take one.
+        /// </summary>
+        bool TakesHeld = false;
+        /// <summary>
         /// Port-only (Redux HD), a new hub's: a slot with no connection yet, kept until then for a machine of the
         /// session to come back to (its players' messages held in <see cref="Output"/> meanwhile).
         /// </summary>
@@ -941,8 +946,14 @@ struct MCDirectPlay::Impl
 
     // ---- shared state --------------------------------------------------------------------------------------------
 
-    /// <summary>Port-only (Redux HD), a host: whether its session takes no more players, its reserved places taken.</summary>
-    bool Full() const { return PlayerCount() + Reserved >= Session.Desc.dwMaxPlayers; }
+    /// <summary>
+    /// Port-only (Redux HD), a host: whether its session takes no more players, its reserved places taken (but by a
+    /// joiner they're held for: <paramref name="takesHeld"/>).
+    /// </summary>
+    bool Full(bool takesHeld = false) const
+    {
+        return PlayerCount() + (takesHeld ? 0 : Reserved) >= Session.Desc.dwMaxPlayers;
+    }
 
     uint32_t PlayerCount() const
     {
@@ -1438,13 +1449,19 @@ struct MCDirectPlay::Impl
             }
 
             uint32_t result = DP_OK;
+            // Port-only (Redux HD): a joiner may be told the session under another name (SetJoinName): MCO's relay's,
+            // for whom the places held at the door are.
+            const std::optional<std::string> shownName =
+                NameForJoiner ? NameForJoiner(link.From.Ip) : std::optional<std::string>();
+            link.TakesHeld = shownName.has_value();
 
             if (!requestOk || magic != ProtocolMagic || !MCSameGuid(application, Session.Desc.guidApplication) ||
                 !MCSameGuid(instance, Session.Desc.guidInstance))
             {
                 result = DPERR_NOSESSIONS;
             }
-            else if ((Session.Desc.dwFlags & (DPSESSION_NEWPLAYERSDISABLED | DPSESSION_JOINDISABLED)) != 0 || Full())
+            else if ((Session.Desc.dwFlags & (DPSESSION_NEWPLAYERSDISABLED | DPSESSION_JOINDISABLED)) != 0 ||
+                     Full(link.TakesHeld))
             {
                 result = DPERR_NONEWPLAYERS;
             }
@@ -1461,9 +1478,6 @@ struct MCDirectPlay::Impl
                 link.Machine = NextMachine++;
                 joiner.Id = link.Machine;
                 Machines.push_back(joiner);
-                // Port-only (Redux HD): a joiner may be told the session under another name (SetJoinName).
-                const std::optional<std::string> shownName =
-                    NameForJoiner ? NameForJoiner(link.From.Ip) : std::optional<std::string>();
                 WriteSessionState(reply, link.Machine, shownName);
                 link.Joined = true;
             }
@@ -1505,7 +1519,7 @@ struct MCDirectPlay::Impl
 
                 // Issue #25: one machine's player, not as many as the room has places (MaxJoinerPlayers).
                 if (result == DP_OK && entity.Type == DPPLAYERTYPE_PLAYER &&
-                    ((Session.Desc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) != 0 || Full() ||
+                    ((Session.Desc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) != 0 || Full(Joiners[index].TakesHeld) ||
                      std::ranges::count_if(
                          Entities, [&](const auto& item)
                          { return item.second.Type == DPPLAYERTYPE_PLAYER && item.second.Owner == index; }) >=

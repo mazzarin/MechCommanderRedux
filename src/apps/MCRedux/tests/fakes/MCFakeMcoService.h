@@ -16,6 +16,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -85,6 +87,9 @@ namespace MCFakeMcoService
     inline constexpr int HttpUnavailable = 503;
     /// <summary>A relay's ticket's least length (the launcher's), each role's its own letter.</summary>
     inline constexpr size_t TicketLength = 64;
+    /// <summary>The form field of the request MCService::HoldSessions holds, and how often it looks to let it go.</summary>
+    inline constexpr std::string_view HeldAction = "action=create_session";
+    inline constexpr std::chrono::milliseconds HoldStep{2};
     /// <summary>The room's chat lines a poll brings at most (as room_poll's limit asks).</summary>
     inline constexpr size_t MessagesPerPoll = 50;
     /// <summary>The name MCO's own chat lines carry.</summary>
@@ -223,6 +228,12 @@ namespace MCFakeMcoService
         /// </summary>
         std::atomic<int> UpdateRoomBusy = 0;
         std::atomic<int> UpdateRoomRetryAfter = 0;
+        /// <summary>
+        /// A host's create_session waits while this is set (its START under way, as MCO takes its time), then is
+        /// refused while <see cref="SessionRefused"/> is.
+        /// </summary>
+        std::atomic<bool> HoldSessions = false;
+        std::atomic<bool> SessionRefused = false;
 
         /// <summary><paramref name="username"/> in <paramref name="roomId"/> says <paramref name="text"/> (a text line).</summary>
         void Say(std::string_view roomId, std::string_view username, std::string text)
@@ -384,6 +395,12 @@ namespace MCFakeMcoService
         std::expected<void, MCHttpSource::MCGetError> Post(const std::string& url, const MCHttpSource::MCPost& post,
                                                            MCHttpSource::MCReply& reply) override
         {
+            // Held outside the lock, so the test can change MCO meanwhile.
+            while (HoldSessions && post.Body.contains(HeldAction))
+            {
+                std::this_thread::sleep_for(HoldStep);
+            }
+
             const std::scoped_lock lock(_Lock);
 
             if (Unreachable)
@@ -901,6 +918,11 @@ namespace MCFakeMcoService
                                          {"request_id", fields["request_id"]},
                                          {"type", "text"}});
                 return {HttpOk, Success()};
+            }
+
+            if (action == "create_session" && SessionRefused)
+            {
+                return Error(HttpUnavailable, "session_failed", "The match couldn't be made. Try again.");
             }
 
             if (action == "create_session")

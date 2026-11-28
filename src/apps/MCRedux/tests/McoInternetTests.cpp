@@ -928,3 +928,58 @@ TEST_CASE_ISOLATED("game: an internet game whose MechCommander Online room is lo
     CHECK_EQ(ChatLinesWith(UnreachableLine), size_t{1});
     standIns.Mco.Unreachable = false;
 }
+
+/// <summary>
+/// Port-only (Redux HD; review #16, #17): LET IN holds the places of MCO's players let in, BEGIN PLANNING off, while MCO
+/// starts their match; MCO refusing it brings their cards back with LET IN's failure said, and the next LET IN asks again.
+/// </summary>
+TEST_CASE_ISOLATED("game: LET IN holds the MechCommander Online players' places while their match starts, and its "
+                   "failure brings their cards back, said")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view KerenskyFailed = "Couldn't let KERENSKY in. Try again.";
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    HostFrom(screen);
+    const std::string roomId = OwnMcoRoom(standIns.Mco);
+    REQUIRE(!roomId.empty());
+    standIns.Mco.AddPlayer(roomId, "KERENSKY", true);
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    MCRoomModel& room = GlobalLog()->Room;
+    REQUIRE(room.CanLetIn());
+
+    // LET IN, MCO taking its time over the match: KERENSKY's card goes, his place still held and BEGIN PLANNING off.
+    standIns.Mco.HoldSessions = true;
+    room.LetIn();
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().empty(); }));
+    CHECK(room.Admitting());
+    MCServiceRoom listed{.Max = MCTestGuest::HostedPlayers, .Players = {"host"}};
+    MCMcoSeats::FillRoom(listed);
+    CHECK((listed.Players == std::vector<std::string>{"host", "KERENSKY"}));
+    Settle();
+    REQUIRE(RoomScreen());
+    CHECK(!RoomScreen()->Seen().CanBegin);
+
+    // MCO refuses it: KERENSKY waits again, LET IN on, and its failure said.
+    standIns.Mco.SessionRefused = true;
+    standIns.Mco.HoldSessions = false;
+    REQUIRE(SettleUntil([&] { return room.LetInFailed(); }));
+    CHECK(!room.Admitting());
+    CHECK_EQ(MCMcoSeats::Waiting().size(), size_t{1});
+    CHECK(room.CanLetIn());
+    REQUIRE(SettleUntil([&] { return RoomScreen()->Seen().Status == KerenskyFailed; }));
+
+    // The next LET IN asks MCO again.
+    const size_t asked = standIns.Mco.Asked("create_session");
+    room.LetIn();
+    REQUIRE(SettleUntil([&] { return standIns.Mco.Asked("create_session") == asked + 1; }));
+    REQUIRE(SettleUntil([&] { return room.LetInFailed(); }));
+    standIns.Mco.SessionRefused = false;
+}

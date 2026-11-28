@@ -8,6 +8,7 @@
 #include "fakes/MCFakeMcoRelay.h"
 #include "fakes/MCFakeMcoService.h"
 #include "fakes/MCServiceScript.h"
+#include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCLogChat.h"
@@ -21,6 +22,7 @@
 #include "network/MCMcoSeats.h"
 #include "network/MCMcoSwitch.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
 #include "ui/MCRmlDialog.h"
 
@@ -927,4 +929,59 @@ TEST_CASE_ISOLATED("game: an internet game whose MechCommander Online room is lo
     Settle();
     CHECK_EQ(ChatLinesWith(UnreachableLine), size_t{1});
     standIns.Mco.Unreachable = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "The rematch"): an internet game's host's REMATCH keeps the game's MCO room
+/// through the match's session's end, and the room hosted again in its place on the service takes it over: the same MCO
+/// room, neither left nor hosted afresh, and KERENSKY, who waited in it, waits in the rematch's room for LET IN. Left as
+/// the match's session ended, it closed with him in it, and the room hosted again was a new one he wasn't in.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host's REMATCH keeps its MechCommander Online room, its waiting player waiting "
+                   "in the room hosted again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    HostFrom(screen);
+    const std::string roomId = OwnMcoRoom(standIns.Mco);
+    REQUIRE(!roomId.empty());
+    standIns.Mco.AddPlayer(roomId, "KERENSKY", true);
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    GlobalLog()->Room.LoadMission("ARENA");
+    REQUIRE(SettleUntil([] { return DialogText().empty(); }));
+    // The match's session, kept: the rematch's room is another. Hosting an MCO room, and leaving one, register again.
+    const std::shared_ptr<MCFidpSession> firstRoom = manager.CurrentSession();
+    const size_t registered = standIns.Mco.Asked("register_peer");
+
+    // The match starts (its lock and its hook) and ends; the host's REMATCH at its results.
+    REQUIRE(manager.LockSession());
+    MCRoomEnd::MatchStarts();
+    MCRoomEnd::Rematch();
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            return InRoom() && manager.CurrentSession() != nullptr && manager.CurrentSession() != firstRoom &&
+                   manager.HostedInternetCode().has_value();
+        }));
+    Settle();
+
+    // The same MCO room, KERENSKY waiting in it for the rematch: LET IN in BEGIN PLANNING's place.
+    CHECK(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    CHECK(GlobalLog()->Room.LetsIn());
+    const std::optional<MCMcoRoomSeen> room = MCMcoRooms::Now().Seen().Room;
+    REQUIRE(room.has_value());
+    CHECK_EQ(room->RoomId, roomId);
+    CHECK(room->Both);
+    CHECK(std::ranges::none_of(standIns.Mco.Closed(), [&](const auto& closed) { return closed.first == roomId; }));
+    CHECK_EQ(standIns.Mco.Asked("register_peer"), registered);
+    Shot("mco internet 13 rematch keeps the room");
 }

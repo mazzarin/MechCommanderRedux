@@ -133,6 +133,20 @@ namespace
 
     MCHostSide Host;
     MCGuestSide Guest;
+
+    /// <summary>
+    /// Port-only (Redux HD): the host's MCO room kept through its REMATCH's leave (MCMcoSeats::KeepForRematch): for the
+    /// internet game of that code hosted again, until when.
+    /// </summary>
+    struct MCKeptRoom
+    {
+        std::string Code;
+        Clock::time_point Until;
+    };
+
+    /// <summary>The internet game's next end keeps its MCO room (MCMcoSeats::KeepForRematch).</summary>
+    bool KeepNext = false;
+    std::optional<MCKeptRoom> Kept;
     /// <summary>The players the host removed, kept out of its MCO room a while (past one internet game: its host's).</summary>
     std::vector<MCMcoSeats::MCKeptOut> KeptOut;
     bool HostsSwitch = false;
@@ -544,6 +558,25 @@ namespace
         return mixed;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): the MCO room kept through the host's REMATCH tied to <paramref name="internet"/>, its room
+    /// hosted again: MCO's guests come in on its session's port and links; what each guest said of its seat, by its id in
+    /// the match's session, is forgotten (the new session numbers its players afresh), and its door's places held anew.
+    /// </summary>
+    void TieKept(MCSessionManager& manager, MCInternetGame& internet)
+    {
+        const uint16_t port = manager.DirectPlay != nullptr ? manager.DirectPlay->HostPort() : uint16_t{0};
+        SDL_Log("MCO seats: game %s hosted again for its rematch keeps its MechCommander Online room (port %u)",
+                internet.Code().c_str(), port);
+        Host.For = &internet;
+        Host.Told.clear();
+        Host.Seats.clear();
+        Host.ToldWaiting.clear();
+        Host.Reserved = 0;
+        Host.TendedFrom = 0;
+        MCMcoRooms::Now().RetieBoth(port, internet.Carrier());
+    }
+
     void TendHost(MCMultiPlayer& game, MCSessionManager& manager)
     {
         MCInternetGame& internet = *manager.Internet;
@@ -556,7 +589,25 @@ namespace
 
         if (Host.For != &internet)
         {
-            Host = {.For = &internet};
+            // Port-only (Redux HD): the room kept through the host's REMATCH is the room hosted again's, in its place on
+            // the service (the same code): MCO's players wait on in it.
+            if (Kept.has_value() && Kept->Code == internet.Code() && !Host.RoomId.empty())
+            {
+                TieKept(manager, internet);
+            }
+            else
+            {
+                if (Kept.has_value() && Host.Asked)
+                {
+                    SDL_Log("MCO seats: the room kept for game %s's rematch isn't this game's; leaving it",
+                            Kept->Code.c_str());
+                    MCMcoRooms::Now().LeaveBoth();
+                }
+
+                Host = {.For = &internet};
+            }
+
+            Kept.reset();
         }
 
         HearRoom();
@@ -754,6 +805,15 @@ namespace
 
 void MCMcoSeats::Frame()
 {
+    // Port-only (Redux HD): a room kept for a rematch that no room hosted again took in time (its reopening failed) is
+    // left.
+    if (Kept.has_value() && Clock::now() >= Kept->Until)
+    {
+        SDL_Log("MCO seats: game %s's room wasn't hosted again in time for its rematch; leaving its MCO room",
+                Kept->Code.c_str());
+        Ended();
+    }
+
     const std::shared_ptr<MCMultiPlayer> game = InternetGame();
 
     if (game == nullptr)
@@ -875,6 +935,20 @@ void MCMcoSeats::GuestSaidSeat(uint32_t fromId, std::span<const uint8_t> bytes)
 
 void MCMcoSeats::Ended()
 {
+    // Port-only (Redux HD): the host's REMATCH keeps its MCO room for the room hosted again (TendHost ties it), MCO's
+    // match ended. Left, MCO's players waiting in it couldn't be let into the rematch.
+    if (std::exchange(KeepNext, false) && MCMcoRooms::Available() && Host.For != nullptr && !Host.RoomId.empty())
+    {
+        SDL_Log("MCO seats: game %s's MechCommander Online room kept for its rematch", Host.For->Code().c_str());
+        Kept = MCKeptRoom{.Code = Host.For->Code(), .Until = Clock::now() + RematchKeep};
+        Host.For = nullptr;
+        Guest = {};
+        MCMcoRooms::Now().BothMatchOver();
+        return;
+    }
+
+    Kept.reset();
+
     if (MCMcoRooms::Available())
     {
         if (Host.Asked)
@@ -890,6 +964,11 @@ void MCMcoSeats::Ended()
 
     Host = {};
     Guest = {};
+}
+
+void MCMcoSeats::KeepForRematch()
+{
+    KeepNext = true;
 }
 
 void MCMcoSeats::HandOn(uint32_t successor)

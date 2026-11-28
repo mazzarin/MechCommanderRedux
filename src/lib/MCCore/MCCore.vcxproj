@@ -282,12 +282,21 @@
     <ClCompile Include="network\MCInternetLobby.cpp" />
     <ClCompile Include="network\MCIntroNote.cpp" />
     <ClCompile Include="network\MCLobbyUpdate.cpp" />
+    <ClCompile Include="network\MCMcoApi.cpp" />
+    <ClCompile Include="network\MCMcoBridge.cpp" />
+    <ClCompile Include="network\MCMcoContent.cpp" />
+    <ClCompile Include="network\MCMcoKeys.cpp" />
+    <ClCompile Include="network\MCMcoRelay.cpp" />
+    <ClCompile Include="network\MCMcoRooms.cpp" />
+    <ClCompile Include="network\MCMcoSeats.cpp" />
+    <ClCompile Include="network\MCMcoSwitch.cpp" />
     <ClCompile Include="network\MCMechHandover.cpp" />
     <ClCompile Include="network\MCMPGameConfiguration.cpp" />
     <ClCompile Include="network\MCMultiPlayer.cpp" />
     <ClCompile Include="network\MCMultiPlayerHandlers.cpp" />
     <ClCompile Include="network\MCMultiPlayerSend.cpp" />
     <ClCompile Include="network\MCRejoinNote.cpp" />
+    <ClCompile Include="network\MCRemove.cpp" />
     <ClCompile Include="network\MCRoomEnd.cpp" />
     <ClCompile Include="network\MCWorldStateChunk.cpp" />
     <ClCompile Include="object\MCAIControl.cpp" />
@@ -446,6 +455,7 @@
            header. -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="platform\MCTlsLink.cpp" />
     <ClCompile Include="platform\MCTlsThreading.cpp" />
     <ClCompile Include="platform\MCUiDraws.cpp" />
     <ClCompile Include="platform\MCUiGpu.cpp" />
@@ -792,12 +802,21 @@
     <ClInclude Include="network\MCInternetPlace.h" />
     <ClInclude Include="network\MCIntroNote.h" />
     <ClInclude Include="network\MCLobbyUpdate.h" />
+    <ClInclude Include="network\MCMcoApi.h" />
+    <ClInclude Include="network\MCMcoBridge.h" />
+    <ClInclude Include="network\MCMcoContent.h" />
+    <ClInclude Include="network\MCMcoKeys.h" />
+    <ClInclude Include="network\MCMcoRelay.h" />
+    <ClInclude Include="network\MCMcoRooms.h" />
+    <ClInclude Include="network\MCMcoSeats.h" />
+    <ClInclude Include="network\MCMcoSwitch.h" />
     <ClInclude Include="network\MCMechHandover.h" />
     <ClInclude Include="network\MCMPGameConfiguration.h" />
     <ClInclude Include="network\MCMultiPlayer.h" />
     <ClInclude Include="network\MCMultiPlayerHandlers.h" />
     <ClInclude Include="network\MCMultiPlayerMessages.h" />
     <ClInclude Include="network\MCRejoinNote.h" />
+    <ClInclude Include="network\MCRemove.h" />
     <ClInclude Include="network\MCRoomEnd.h" />
     <ClInclude Include="network\MCWorldStateChunk.h" />
     <ClInclude Include="object\MCAIControl.h" />
@@ -937,6 +956,7 @@
     <ClInclude Include="platform\MCSoftwareRenderer.h" />
     <ClInclude Include="platform\MCStringTable.h" />
     <ClInclude Include="platform\MCThreadPriority.h" />
+    <ClInclude Include="platform\MCTlsLink.h" />
     <ClInclude Include="platform\MCTlsThreading.h" />
     <ClInclude Include="platform\MCUiDraws.h" />
     <ClInclude Include="platform\MCUiGpu.h" />

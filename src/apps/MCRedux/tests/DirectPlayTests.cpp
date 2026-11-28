@@ -1,13 +1,18 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "fakes/MCFakeMcoRelay.h"
 #include "fakes/MCFakeSignaling.h"
+#include "fakes/MCFakeSplitNet.h"
 #include "fakes/MCLoopbackTransport.h"
 #include "lib/MCOptionalRef.h"
 #include "linkup/MCSessionManager.h"
 #include "main/MCGameContext.h"
+#include "network/MCMcoBridge.h"
+#include "network/MCMultiPlayer.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCIceTransport.h"
 #include "platform/MCSocket.h"
+#include <cstring>
 
 // The port's DirectPlay stand-in, driven the way linkup drives DirectPlay 3, with a host and a joiner in one process
 // talking over the loopback. The expected behaviour is DirectPlay's: a session is found by enumerating, joined with
@@ -60,12 +65,12 @@ namespace
 
     /// <summary>Hosts a session named <paramref name="name"/> for up to <paramref name="maxPlayers"/>.</summary>
     uint32_t Host(MCDirectPlay& directPlay, std::string_view name, uint32_t maxPlayers,
-                  uint32_t flags = GameSessionFlags)
+                  uint32_t flags = GameSessionFlags, const _GUID& application = TestApplication)
     {
         DPSESSIONDESC2 desc{};
         desc.dwSize = sizeof(desc);
         desc.dwFlags = flags;
-        desc.guidApplication = TestApplication;
+        desc.guidApplication = application;
         desc.dwMaxPlayers = maxPlayers;
         desc.SessionName = name;
         return directPlay.Open(desc, DPOPEN_CREATE | DPOPEN_RETURNSTATUS);
@@ -119,7 +124,7 @@ namespace
 
     /// <summary>The sessions an enumeration reports.</summary>
     std::vector<DPSESSIONDESC2> Enumerate(MCDirectPlay& directPlay, MCDirectPlay& host, uint32_t flags,
-                                          int attempts = SearchAttempts)
+                                          int attempts = SearchAttempts, const _GUID& application = TestApplication)
     {
         struct Found
         {
@@ -129,7 +134,7 @@ namespace
 
         DPSESSIONDESC2 desc{};
         desc.dwSize = sizeof(desc);
-        desc.guidApplication = TestApplication;
+        desc.guidApplication = application;
 
         // DirectPlay's enumeration is asynchronous: the host answers when it next pumps, and a later call lists it.
         for (int attempt = 0; attempt < attempts && found.Sessions.empty(); attempt++)
@@ -830,6 +835,8 @@ TEST_CASE("directplay: the host's link cut, the session rolls over to the earlie
     ThreeMachines session(":28961");
     const std::vector<DPSESSIONDESC2> before = Enumerate(session.CatMachine, *session.Host, 0);
     REQUIRE_EQ(before.size(), size_t{1});
+    // The host knows whose machine takes over, as the joiners pick it (its MCO room goes to that player's seat).
+    CHECK(session.Host->SuccessorPlayer() == std::optional(session.Ann));
     session.Host.reset();
 
     const std::vector<Received> ann = Drain(session.AnnMachine, {session.CatMachine});
@@ -1089,6 +1096,84 @@ TEST_CASE("directplay: an older build's joiner loses the session as its host goe
 /// so such a copy joins over the loopback, and its hub shares it as 127.0.0.1: a third computer reaching for it there
 /// reached for itself (8 Nov's playtest: the laptop's game lost the session).
 /// </summary>
+TEST_CASE("directplay: a joiner the host names the session for is told it under that name, as MCO's relay helper "
+          "reads a stock game's join, and the session keeps its own")
+{
+    constexpr uint16_t port = 28986;
+    const std::string address = std::format("127.0.0.1:{}", port);
+    MCDirectPlay host;
+    MCDirectPlay finder;
+    REQUIRE_EQ(Connect(host, address), DP_OK);
+    REQUIRE_EQ(Host(host, "Falcon's game", 6), DP_OK);
+    uint32_t hostPlayer = 0;
+    REQUIRE_EQ(NewPlayer(host, "Falcon", hostPlayer), DP_OK);
+    constexpr std::string_view matchName = "MCO 0123456789ab";
+    std::vector<uint32_t> asked;
+    host.SetJoinName(
+        [&asked, matchName](uint32_t ip) -> std::optional<std::string>
+        {
+            asked.push_back(ip);
+            return std::string(matchName);
+        });
+    REQUIRE_EQ(Connect(finder, address), DP_OK);
+    const std::vector<DPSESSIONDESC2> sessions = Enumerate(finder, host, 0);
+    REQUIRE_EQ(sessions.size(), size_t{1});
+
+    // A stock game's join, as upstream's 0.2.1.61 sends it.
+    const MCSocket::Handle stock = MCSocket::ConnectTcp({MCSocket::LoopbackIp, port}, 1000);
+    REQUIRE(stock != MCSocket::InvalidHandle);
+    std::vector<uint8_t> join;
+    PutU32(join, RawMagic);
+    PutGuid(join, TestApplication);
+    PutGuid(join, sessions[0].guidInstance);
+    PutBlob(join, {});
+    MCSocket::Send(stock, RawFrame(JoinRequestFrame, join));
+    const auto joined = RawRead(stock, {host});
+    REQUIRE(joined.has_value());
+    CHECK(asked == std::vector<uint32_t>{MCSocket::LoopbackIp});
+
+    // The helper's check of the join reply: the result, the session's and the application's GUIDs, and the name's
+    // length and bytes where it reads them.
+    constexpr size_t instanceAt = 0x8;
+    constexpr size_t applicationAt = 0x18;
+    constexpr size_t nameSizeAt = 0x48;
+    constexpr size_t nameAt = 0x4c;
+    const std::vector<uint8_t>& reply = joined->second;
+    CHECK_EQ(int{joined->first}, int{JoinReplyFrame});
+    REQUIRE(reply.size() >= nameAt + matchName.size());
+    CHECK_EQ(ReplyResult(reply), uint32_t{DP_OK});
+    CHECK_EQ(std::memcmp(reply.data() + instanceAt, join.data() + sizeof(uint32_t) + sizeof(_GUID), sizeof(_GUID)), 0);
+    CHECK_EQ(std::memcmp(reply.data() + applicationAt, join.data() + sizeof(uint32_t), sizeof(_GUID)), 0);
+    CHECK_EQ(ReplyResult(reply, nameSizeAt), uint32_t(matchName.size()));
+    CHECK_EQ(std::string_view(reinterpret_cast<const char*>(reply.data() + nameAt), matchName.size()), matchName);
+
+    // Its player: the reply the helper waits on, its token back, no error, an id.
+    constexpr uint32_t token = 7;
+    std::vector<uint8_t> create;
+    PutU32(create, token);
+    PutU32(create, 0);
+    PutU32(create, DPPLAYERTYPE_PLAYER);
+    PutU32(create, 0);
+    PutU32(create, 0);
+    PutBlob(create, Bytes("Hitman"));
+    PutBlob(create, {});
+    PutBlob(create, {});
+    PutU32(create, 0);
+    MCSocket::Send(stock, RawFrame(CreatePlayerFrame, create));
+    const auto created = RawRead(stock, {host});
+    REQUIRE(created.has_value());
+    CHECK_EQ(int{created->first}, int{CreateReplyFrame});
+    CHECK_EQ(ReplyResult(created->second), token);
+    CHECK_EQ(ReplyResult(created->second, 4), uint32_t{DP_OK});
+    CHECK(ReplyResult(created->second, 8) != 0);
+
+    // The session is found under its own name still.
+    const std::vector<DPSESSIONDESC2> again = Enumerate(finder, host, 0);
+    REQUIRE_EQ(again.size(), size_t{1});
+    CHECK(again[0].SessionName == std::optional<std::string>("Falcon's game"));
+    MCSocket::Close(stock);
+}
+
 TEST_CASE("directplay: a rollover reaches the machine taking over where its host was, for one the host saw on its own "
           "computer or over an internet link")
 {
@@ -1132,6 +1217,7 @@ TEST_CASE("directplay: guests that never take over leave their host no successor
     Drain(ann, {*host, cat});
     Drain(cat, {*host, ann});
     CHECK(!host->HasSuccessor());
+    CHECK(!host->SuccessorPlayer().has_value());
 
     host.reset();
     const std::vector<uint32_t> annHeard = SystemTypes(Drain(ann, {cat}));
@@ -1221,4 +1307,173 @@ TEST_CASE("directplay: a search that doesn't wait comes back at once, the host's
         Enumerate(joiner, host, DPENUMSESSIONS_AVAILABLE | MCENUMSESSIONS_NOWAIT);
     REQUIRE_EQ(sessions.size(), size_t{1});
     CHECK(sessions[0].SessionName == std::optional<std::string>("Solaris VII"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a session through MechCommander Online's match relay, carried by the bridges as MCO's helper
+/// carries it (network/MCMcoBridge.h; tests/fakes/MCFakeMcoRelay.h the relay): the host's game on its port, found by
+/// MechCommander's own session query as MCO's launcher waits for it; the joiner's game typing the guest bridge's address
+/// on this computer (`-join 127.0.0.1:port`), its search, join and play passing through both bridges.
+/// </summary>
+TEST_CASE(
+    "directplay: a session through MechCommander Online's relay, carried by the bridges, is found, joined and played")
+{
+    constexpr uint16_t port = 28991;
+    // Each search's answer crosses both bridges and the relay after the host's next pump.
+    constexpr int relaySearchAttempts = 60;
+    constexpr int hostGameWaitMs = 5000;
+    MCFakeMcoRelay::MCRelay relay;
+    MCDirectPlay host;
+    REQUIRE_EQ(Connect(host, std::format("127.0.0.1:{}", port)), DP_OK);
+    REQUIRE_EQ(Host(host, "Through the relay", 6, GameSessionFlags, MultiPlayerAppGuid), DP_OK);
+    uint32_t hostPlayer = 0;
+    REQUIRE_EQ(NewPlayer(host, "Commander", hostPlayer), DP_OK);
+    const std::atomic<bool> going = false;
+    CHECK_EQ(WithHostRunning(host, [&] { return uint32_t{MCMcoBridge::WaitForHostGame(port, hostGameWaitMs, going)}; }),
+             1u);
+
+    auto hostBridge = MCMcoBridge::MCHost::Start(relay.Dial(), "host-ticket", port, {});
+    REQUIRE(hostBridge.has_value());
+    auto guestBridge = MCMcoBridge::MCGuest::Start(relay.Dial(), "join-ticket", {});
+    REQUIRE(guestBridge.has_value());
+
+    MCDirectPlay joiner;
+    REQUIRE_EQ(Connect(joiner, std::format("127.0.0.1:{}", (*guestBridge)->Port())), DP_OK);
+    const std::vector<DPSESSIONDESC2> sessions =
+        Enumerate(joiner, host, DPENUMSESSIONS_AVAILABLE, relaySearchAttempts, MultiPlayerAppGuid);
+    REQUIRE_EQ(sessions.size(), size_t{1});
+    CHECK(sessions[0].SessionName == std::optional<std::string>("Through the relay"));
+    CHECK_EQ(sessions[0].dwCurrentPlayers, 1u);
+
+    DPSESSIONDESC2 join = sessions[0];
+    REQUIRE_EQ(WithHostRunning(host, [&] { return joiner.Open(join, DPOPEN_JOIN | DPOPEN_RETURNSTATUS); }), DP_OK);
+    CHECK((*guestBridge)->Connected());
+    uint32_t guestPlayer = 0;
+    REQUIRE_EQ(WithHostRunning(host, [&] { return NewPlayer(joiner, "Guest", guestPlayer); }), DP_OK);
+    std::optional<Received> created = Next(host);
+    REQUIRE(created.has_value());
+    CHECK_EQ(created->SystemType(), uint32_t{DPSYS_CREATEPLAYERORGROUP});
+    CHECK_EQ(created->As<DPMSG_CREATEPLAYERORGROUP>().dpId, guestPlayer);
+    CHECK(Listed(joiner, false) ==
+          (std::map<uint32_t, std::string>{{hostPlayer, "Commander"}, {guestPlayer, "Guest"}}));
+
+    REQUIRE_EQ(joiner.Send(guestPlayer, hostPlayer, 0, Bytes("hello")), DP_OK);
+    std::optional<Received> hello = Next(host);
+    REQUIRE(hello.has_value());
+    CHECK_EQ(hello->Text(), std::string("hello"));
+    REQUIRE_EQ(host.Send(hostPlayer, DPID_ALLPLAYERS, 0, Bytes("all")), DP_OK);
+    std::optional<Received> all = Next(joiner, host);
+    REQUIRE(all.has_value());
+    CHECK_EQ(all->Text(), std::string("all"));
+    CHECK_EQ(relay.Pairs(), size_t{1});
+    CHECK((*hostBridge)->Carried().BytesIn > 0);
+    CHECK((*guestBridge)->Carried().BytesIn > 0);
+
+    // The joiner leaving reaches the host through the relay: its player is destroyed there.
+    joiner.Close();
+    std::optional<Received> destroyed = Next(host);
+    REQUIRE(destroyed.has_value());
+    CHECK_EQ(destroyed->SystemType(), uint32_t{DPSYS_DESTROYPLAYERORGROUP});
+    CHECK_EQ(destroyed->As<DPMSG_DESTROYPLAYERORGROUP>().dpId, guestPlayer);
+}
+
+/// <summary>
+/// Port-only (Redux HD): an internet game hosted on both (SPEC-mco-hosting.md): one guest over the game's own links,
+/// another from MechCommander Online through its relay, the host's bridge carrying it into the game's network as a link
+/// of its own (MCCarriedLink). The MCO guest's game plays on this computer's sockets, as upstream's does; the two guests
+/// meet in one session through its host.
+/// </summary>
+TEST_CASE("directplay: an internet game takes one guest over its links and one through MCO's relay, carried into its "
+          "network, in one session")
+{
+    constexpr uint16_t gamePort = 28881;
+    constexpr int linkSearchAttempts = 250;
+    constexpr int relaySearchAttempts = 60;
+    MCTestContextScope scope;
+    MCFakeSignalBoard board;
+    board.Host("K7QF", "this game");
+    const auto ice = std::make_shared<MCIceTransport>(board.Endpoint("this game"));
+    auto split = std::make_unique<MCFakeSplitNet>(std::make_unique<MCSocketTransport>(), ice);
+    MCFakeSplitNet& net = *split;
+    scope.Context().SetNet(std::move(split));
+
+    net.OpenOnInternet(true);
+    MCDirectPlay host;
+    REQUIRE_EQ(Connect(host, std::format("K7QF:{}", gamePort)), DP_OK);
+    REQUIRE_EQ(Host(host, "On both", 6, GameSessionFlags, MultiPlayerAppGuid), DP_OK);
+    uint32_t hostPlayer = 0;
+    REQUIRE_EQ(NewPlayer(host, "Commander", hostPlayer), DP_OK);
+
+    MCFakeMcoRelay::MCRelay relay;
+    auto hostBridge =
+        MCMcoBridge::MCHost::Start(relay.Dial(), "host-ticket", gamePort, [ice] { return ice->Carry(); }, {});
+    REQUIRE(hostBridge.has_value());
+    auto guestBridge = MCMcoBridge::MCGuest::Start(relay.Dial(), "join-ticket", {});
+    REQUIRE(guestBridge.has_value());
+
+    // MCO's guest: its game on this computer's sockets, joining the guest bridge's address.
+    net.OpenOnInternet(false);
+    MCDirectPlay mcoGuest;
+    REQUIRE_EQ(Connect(mcoGuest, std::format("127.0.0.1:{}", (*guestBridge)->Port())), DP_OK);
+    const std::vector<DPSESSIONDESC2> found =
+        Enumerate(mcoGuest, host, DPENUMSESSIONS_AVAILABLE, relaySearchAttempts, MultiPlayerAppGuid);
+    REQUIRE_EQ(found.size(), size_t{1});
+    CHECK(found[0].SessionName == std::optional<std::string>("On both"));
+    DPSESSIONDESC2 join = found[0];
+    REQUIRE_EQ(WithHostRunning(host, [&] { return mcoGuest.Open(join, DPOPEN_JOIN | DPOPEN_RETURNSTATUS); }), DP_OK);
+    CHECK((*guestBridge)->Connected());
+    CHECK((*hostBridge)->Carried().Through);
+    uint32_t mcoPlayer = 0;
+    REQUIRE_EQ(WithHostRunning(host, [&] { return NewPlayer(mcoGuest, "Clanner", mcoPlayer); }), DP_OK);
+    std::optional<Received> mcoCreated = Next(host);
+    REQUIRE(mcoCreated.has_value());
+    CHECK_EQ(mcoCreated->SystemType(), uint32_t{DPSYS_CREATEPLAYERORGROUP});
+    CHECK_EQ(mcoCreated->As<DPMSG_CREATEPLAYERORGROUP>().dpId, mcoPlayer);
+
+    // The guest over the game's own links.
+    net.OpenOnInternet(true);
+    MCDirectPlay linkGuest;
+    REQUIRE_EQ(Connect(linkGuest, std::format("K7QF:{}", gamePort)), DP_OK);
+    const std::vector<DPSESSIONDESC2> sessions =
+        Enumerate(linkGuest, host, DPENUMSESSIONS_AVAILABLE, linkSearchAttempts, MultiPlayerAppGuid);
+    REQUIRE_EQ(sessions.size(), size_t{1});
+    CHECK_EQ(sessions[0].dwCurrentPlayers, 2u);
+    REQUIRE_EQ(WithHostRunning(host, [&] { return linkGuest.Open(sessions[0], DPOPEN_JOIN | DPOPEN_RETURNSTATUS); }),
+               DP_OK);
+    uint32_t linkPlayer = 0;
+    REQUIRE_EQ(WithHostRunning(host, [&] { return NewPlayer(linkGuest, "Bob", linkPlayer); }), DP_OK);
+    std::optional<Received> linkCreated = Next(host);
+    REQUIRE(linkCreated.has_value());
+    CHECK_EQ(linkCreated->As<DPMSG_CREATEPLAYERORGROUP>().dpId, linkPlayer);
+    std::optional<Received> seenByMco = Next(mcoGuest, host);
+    REQUIRE(seenByMco.has_value());
+    CHECK_EQ(seenByMco->SystemType(), uint32_t{DPSYS_CREATEPLAYERORGROUP});
+    CHECK_EQ(seenByMco->As<DPMSG_CREATEPLAYERORGROUP>().dpId, linkPlayer);
+    const std::map<uint32_t, std::string> everyone{
+        {hostPlayer, "Commander"}, {mcoPlayer, "Clanner"}, {linkPlayer, "Bob"}};
+    CHECK(Listed(host, false) == everyone);
+    CHECK(Listed(linkGuest, false) == everyone);
+
+    // Each guest's messages reach the other through the host.
+    REQUIRE_EQ(mcoGuest.Send(mcoPlayer, linkPlayer, 0, Bytes("from mco")), DP_OK);
+    std::optional<Received> fromMco = Next(linkGuest, host);
+    REQUIRE(fromMco.has_value());
+    CHECK_EQ(fromMco->From, mcoPlayer);
+    CHECK_EQ(fromMco->Text(), std::string("from mco"));
+    REQUIRE_EQ(linkGuest.Send(linkPlayer, DPID_ALLPLAYERS, 0, Bytes("from the link")), DP_OK);
+    std::optional<Received> fromLink = Next(mcoGuest, host);
+    REQUIRE(fromLink.has_value());
+    CHECK_EQ(fromLink->From, linkPlayer);
+    CHECK_EQ(fromLink->Text(), std::string("from the link"));
+    std::optional<Received> hostsCopy = Next(host);
+    REQUIRE(hostsCopy.has_value());
+    CHECK_EQ(hostsCopy->Text(), std::string("from the link"));
+    CHECK_EQ(relay.Pairs(), size_t{1});
+
+    // The MCO guest leaving reaches the host through the relay and the carried link: its player is destroyed there.
+    mcoGuest.Close();
+    std::optional<Received> destroyed = Next(host);
+    REQUIRE(destroyed.has_value());
+    CHECK_EQ(destroyed->SystemType(), uint32_t{DPSYS_DESTROYPLAYERORGROUP});
+    CHECK_EQ(destroyed->As<DPMSG_DESTROYPLAYERORGROUP>().dpId, mcoPlayer);
 }

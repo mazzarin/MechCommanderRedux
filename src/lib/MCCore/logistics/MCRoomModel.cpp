@@ -22,8 +22,10 @@
 #include "network/MCInternetGame.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMPGameConfiguration.h"
+#include "network/MCMcoRooms.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
+#include "network/MCMcoSeats.h"
 #include "network/MCRoomEnd.h"
 #include "sound/MCSoundSystem.h"
 
@@ -69,6 +71,8 @@ namespace
     constexpr int32_t LightCheckingIn = 2;
     /// <summary>Betty's "launch" as the match starts.</summary>
     constexpr uint32_t StartSample = 0x19;
+    /// <summary>How long the file check's wait stays once every player has the file (the original's second).</summary>
+    constexpr int32_t FilesCheckedCloseMs = 1000;
 
     /// <summary>Port: names the players whose game data differ from the host's (as good as without the mission).</summary>
     constexpr std::string_view DiffersText = "These players' game data differs from yours: {}";
@@ -362,12 +366,23 @@ auto MCRoomModel::Where() const -> MCWhere
         return MCWhere::Launcher;
     }
 
+    // MCO's match is an internet game, listed in MCO's lobby as INTERNET lists it, though its link is the bridge's.
+    if (MCMcoRooms::InMatch())
+    {
+        return MCWhere::Internet;
+    }
+
     const MCOptionalRef<MCSessionManager> manager = Manager();
     return manager.has_value() && manager->get().Internet != nullptr ? MCWhere::Internet : MCWhere::Lan;
 }
 
 auto MCRoomModel::Public() const -> bool
 {
+    if (MCMcoRooms::InMatch())
+    {
+        return true;
+    }
+
     const MCOptionalRef<MCSessionManager> manager = Manager();
     return manager.has_value() && manager->get().Internet != nullptr && manager->get().Internet->Public();
 }
@@ -458,10 +473,39 @@ auto MCRoomModel::ChooseMission(std::string_view mission) -> void
 
 auto MCRoomModel::BeginPlanning() -> void
 {
-    if (Made() && Hosting() && CanStart)
+    if (Made() && Hosting() && CanStart && !LetsIn())
     {
         Begin();
     }
+}
+
+auto MCRoomModel::Waiting() const -> std::vector<MCMcoSeats::MCWaiting>
+{
+    return Made() ? MCMcoSeats::Waiting() : std::vector<MCMcoSeats::MCWaiting>();
+}
+
+auto MCRoomModel::LetsIn() const -> bool
+{
+    return Hosting() && !Waiting().empty();
+}
+
+auto MCRoomModel::CanLetIn() const -> bool
+{
+    return LetsIn() && std::ranges::all_of(Waiting(), &MCMcoSeats::MCWaiting::Ready);
+}
+
+auto MCRoomModel::LetIn() -> void
+{
+    if (CanLetIn())
+    {
+        _LetInPressed = true;
+        MCMcoSeats::LetIn();
+    }
+}
+
+auto MCRoomModel::LetInFailed() const -> bool
+{
+    return _LetInPressed && LetsIn() && MCMcoSeats::LetInFailed();
 }
 
 auto MCRoomModel::Tend() -> void
@@ -469,6 +513,12 @@ auto MCRoomModel::Tend() -> void
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
     {
         game->UpdateMatchOptions();
+    }
+
+    // MCO's refusal stays until LET IN asks again: its failure is said only while anyone still waits.
+    if (_LetInPressed && Waiting().empty())
+    {
+        _LetInPressed = false;
     }
 }
 
@@ -573,6 +623,8 @@ auto MCRoomModel::Activate(bool refresh) -> void
     PingUntil = MCPort::Milliseconds() + PingMs;
     Pinging = true;
     CanStart = false;
+    // Port-only (Redux HD): a room opened afresh says no LET IN's failure of before.
+    _LetInPressed = false;
     // The view's tabs and buttons a new room's (SPEC-menus.md's stage 2: EXIT goes back one screen, as Escape does), and
     // its names hidden, each at its row.
     ToView([](MCRoomView& view) { view.Opening(); });
@@ -1330,9 +1382,9 @@ auto MCRoomModel::FilesAnswered() -> void
             return;
         }
 
-        // Everyone has it: the waiting dialog closes itself.
+        // Everyone has it: the waiting dialog closes itself (at once when none was said: the host alone).
         MCMenuDialog& dialog = *GlobalLog()->Message;
-        dialog.CloseIn(1000);
+        dialog.CloseIn(dialog.IsShowing() ? FilesCheckedCloseMs : 0);
         dialog.Ok.Exec = nullptr;
         CheckGoodToGo();
         return;
@@ -1565,9 +1617,21 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
                     }
                 }
 
-                ShowDialog(LoadGameString(0xac, 0xfe), MPCancel, "bh_cancl.tga", "bg_cancl.tga", MPLoadWorked);
                 // Port-only (the personal build): with no ready room the host may be alone in the room, and then nobody
-                // answers: the check is done at once.
+                // answers: the check is done at once. Port-only (Redux HD): nothing said then ("Checking for game file
+                // on all machines..." with no other machine), the load going on at once as the closed wait's would.
+                const bool others = std::ranges::any_of(Seats, [serverId](const MCSeat& seat)
+                                                        { return seat.Id != NoPlayer && seat.Id != serverId; });
+
+                if (others)
+                {
+                    ShowDialog(LoadGameString(0xac, 0xfe), MPCancel, "bh_cancl.tga", "bg_cancl.tga", MPLoadWorked);
+                }
+                else
+                {
+                    GlobalLog()->Message->Callback = MPLoadWorked;
+                }
+
                 FilesAnswered();
             }
             else
@@ -1636,8 +1700,10 @@ auto MCRoomModel::PublishMatchState() -> void
     ToView([](MCRoomView& view) { view.TakeTypedPoints(); });
     match.Team1Points = std::atoi(PointsText[0].c_str());
     match.Team2Points = std::atoi(PointsText[1].c_str());
-    // Port-only (Redux HD): the room the match is played from, which its end goes back to (network/MCRoomEnd.h).
+    // Port-only (Redux HD): the room the match is played from, which its end goes back to (network/MCRoomEnd.h); an
+    // internet game's room on MCO shown in game there (network/MCMcoSeats.h).
     MCRoomEnd::MatchStarts();
+    MCMcoSeats::MatchStarts();
 }
 
 auto MCRoomModel::CheckGoodToGo() -> void

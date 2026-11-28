@@ -2,6 +2,7 @@
 #include "network/MCInternetLobby.h"
 
 #include "lib/MCThreadKeeper.h"
+#include "network/MCMcoApi.h"
 #include "platform/MCServices.h"
 
 #include <nlohmann/json.hpp>
@@ -19,6 +20,11 @@ namespace
     using Clock = std::chrono::steady_clock;
 
     constexpr std::string_view ListPath = "/list";
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-in-game-lobby.md's "A private game on the list"): the list's private games asked for
+    /// too, each by its key (older builds' lists hold the public games alone).
+    /// </summary>
+    constexpr std::string_view PrivateAsk = "&private=1";
     constexpr std::string_view CountPath = "/count";
     /// <summary>The service's sockets' scheme and the plain requests' that go with it.</summary>
     constexpr std::array<std::pair<std::string_view, std::string_view>, 2> Schemes{{
@@ -29,6 +35,7 @@ namespace
 
     /// <summary>The service's limits (its protocol.js and list.js): what's past them isn't the service's.</summary>
     constexpr size_t MostListed = 100;
+    constexpr size_t MostMcoRooms = MCInternetListing::MostMcoRooms;
     constexpr size_t MostPlayers = 6;
     constexpr int32_t FewestPlayers = 2;
     constexpr size_t MostGameName = MCServiceGameNameMost;
@@ -113,7 +120,40 @@ namespace
         return found != message.end() ? CountIn(*found) : std::nullopt;
     }
 
-    /// <summary>A listed game as the service sends it; none when it isn't one.</summary>
+    /// <summary>
+    /// Port-only (Redux HD): whether a listed game is a private one (<c>"private": true</c>); none when the field isn't
+    /// the service's.
+    /// </summary>
+    std::optional<bool> PrivateIn(const Json& entry)
+    {
+        const auto found = entry.find("private");
+
+        if (found == entry.end())
+        {
+            return false;
+        }
+
+        return found->is_boolean() ? std::optional(found->get<bool>()) : std::nullopt;
+    }
+
+    /// <summary>A private game's key as the service sends it: lowercase hex of its length; none otherwise.</summary>
+    std::optional<std::string> PrivateKeyIn(const Json& entry)
+    {
+        const std::optional<std::string> key = ShownField(entry, "key", MCInternetListing::PrivateKeyDigits);
+
+        if (!key || !MCMcoApi::IsHex(*key, MCInternetListing::PrivateKeyDigits) ||
+            std::ranges::any_of(*key, [](char c) { return std::isupper(static_cast<unsigned char>(c)) != 0; }))
+        {
+            return std::nullopt;
+        }
+
+        return key;
+    }
+
+    /// <summary>
+    /// A listed game as the service sends it: a public one by its code, a private one by its key (any code it carried
+    /// left unread); none when it isn't one.
+    /// </summary>
     std::optional<MCInternetListing::Game> GameIn(const Json& entry)
     {
         if (!entry.is_object())
@@ -122,7 +162,10 @@ namespace
         }
 
         MCInternetListing::Game game;
-        const std::optional<std::string> code = ShownField(entry, "code", MostType);
+        const std::optional<bool> isPrivate = PrivateIn(entry);
+        const std::optional<std::string> code =
+            isPrivate == false ? ShownField(entry, "code", MostType) : std::optional<std::string>();
+        const std::optional<std::string> key = isPrivate == true ? PrivateKeyIn(entry) : std::optional<std::string>();
         const std::optional<std::string> name = ShownField(entry, "name", MostGameName);
         const std::optional<int64_t> max = CountField(entry, "max");
         const std::optional<std::string> region = ShownField(entry, "region", MostRegion);
@@ -131,9 +174,11 @@ namespace
         const auto mission = entry.find("mission");
         const auto battle = entry.find("battleSeconds");
 
-        if (!code || !MCIsGameCode(*code) || !name || !max || *max < FewestPlayers ||
-            *max > static_cast<int64_t>(MostPlayers) || !region || !version || players == entry.end() ||
-            !players->is_array() || players->size() > MostPlayers || mission == entry.end() || battle == entry.end())
+        const bool named = isPrivate == true ? key.has_value() : isPrivate == false && code && MCIsGameCode(*code);
+
+        if (!named || !name || !max || *max < FewestPlayers || *max > static_cast<int64_t>(MostPlayers) || !region ||
+            !version || players == entry.end() || !players->is_array() || players->size() > MostPlayers ||
+            mission == entry.end() || battle == entry.end())
         {
             return std::nullopt;
         }
@@ -173,12 +218,56 @@ namespace
             }
         }
 
-        game.Code = *code;
+        game.Private = *isPrivate;
+        game.Code = game.Private ? std::string() : *code;
+        game.Key = game.Private ? *key : std::string();
         game.Name = *name;
         game.Max = static_cast<int32_t>(*max);
         game.Region = *region;
         game.Version = *version;
         return game;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "On MCO"): the live games' MCO rooms in a list message, each its id (32
+    /// lowercase hex digits, as MCO's) and the game's name; none when it has none or they aren't the service's (said in
+    /// the log), a room that isn't one left out.
+    /// </summary>
+    std::vector<MCInternetListing::McoRoom> McoRoomsIn(const Json& message)
+    {
+        std::vector<MCInternetListing::McoRoom> rooms;
+        const auto found = message.find("mcoRooms");
+
+        if (found == message.end())
+        {
+            return rooms;
+        }
+
+        if (!found->is_array() || found->size() > MostMcoRooms)
+        {
+            SDL_Log("MCInternetList: the service's MCO rooms aren't its; MCO's listing is shown whole");
+            return rooms;
+        }
+
+        for (const Json& entry : *found)
+        {
+            const std::optional<std::string> id =
+                entry.is_object() ? ShownField(entry, "id", MCMcoApi::ClientIdDigits) : std::nullopt;
+            const std::optional<std::string> name =
+                entry.is_object() ? ShownField(entry, "name", MostGameName) : std::nullopt;
+
+            if (!id || !MCMcoApi::IsHex(*id, MCMcoApi::ClientIdDigits) ||
+                std::ranges::any_of(*id, [](char c) { return std::isupper(static_cast<unsigned char>(c)) != 0; }) ||
+                !name)
+            {
+                SDL_Log("MCInternetList: the service passed on an MCO room that isn't one; it's left out");
+                continue;
+            }
+
+            rooms.push_back(MCInternetListing::McoRoom{.Id = *id, .Name = *name});
+        }
+
+        return rooms;
     }
 
     /// <summary>The list in a "list" message; none when it isn't one (a game that isn't one is left out, logged).</summary>
@@ -207,6 +296,7 @@ namespace
             }
         }
 
+        listing.McoRooms = McoRoomsIn(message);
         return listing;
     }
 
@@ -239,6 +329,32 @@ namespace
         }
 
         return hours;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "The switch"): MCO's switch in a list message, {"rooms", "hosts"} each
+    /// true or false; none when it has none, or it isn't one (said in the log).
+    /// </summary>
+    std::optional<MCMcoSwitchSaid> McoSwitchIn(const Json& message)
+    {
+        const auto found = message.find("mco");
+
+        if (found == message.end())
+        {
+            return std::nullopt;
+        }
+
+        const auto rooms = found->is_object() ? found->find("rooms") : found->end();
+        const auto hosts = found->is_object() ? found->find("hosts") : found->end();
+
+        if (!found->is_object() || rooms == found->end() || hosts == found->end() || !rooms->is_boolean() ||
+            !hosts->is_boolean())
+        {
+            SDL_Log("MCInternetList: the service's MCO switch isn't one; the last is kept");
+            return std::nullopt;
+        }
+
+        return MCMcoSwitchSaid{.Rooms = rooms->get<bool>(), .Hosts = hosts->get<bool>()};
     }
 
     /// <summary>The mean of the values present; none when none is.</summary>
@@ -445,8 +561,8 @@ std::unique_ptr<MCInternetList> MCInternetList::Open()
         return nullptr;
     }
 
-    return std::make_unique<MCInternetList>(Key{}, setup.Open,
-                                            std::format("{}{}?proto={}", setup.Service, ListPath, MCServiceProtocol));
+    return std::make_unique<MCInternetList>(
+        Key{}, setup.Open, std::format("{}{}?proto={}{}", setup.Service, ListPath, MCServiceProtocol, PrivateAsk));
 }
 
 MCInternetList::MCInternetList(Key, MCWebSocketOpener open, std::string url)
@@ -593,6 +709,12 @@ bool MCInternetList::Hear(const MCWebSocket::Message& message)
         if (std::optional<MCBusiestHours> busiest = BusiestIn(parsed); busiest.has_value() && *busiest != _Busiest)
         {
             _Busiest = std::move(*busiest);
+            changed = true;
+        }
+
+        if (const std::optional<MCMcoSwitchSaid> mco = McoSwitchIn(parsed); mco.has_value() && mco != _McoSwitch)
+        {
+            _McoSwitch = mco;
             changed = true;
         }
 

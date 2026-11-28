@@ -5,6 +5,7 @@
 // update messages (mover, turret, weapon fire, hits, world state) are arrays of packed chunks and are built in place.
 
 #include "linkup/MCLinkupMessages.h"
+#include <array>
 
 /// <summary>
 /// The game's message types (bits 0-9 of the linkup header), handled by MultiPlayerApplicationCallback. 6, 9 and 12
@@ -100,7 +101,28 @@ enum class MCMPMessageType : uint16_t
     /// closes it (its EXIT), or hosts it again for a rematch (REMATCH at the results), which its guests join again
     /// (network/MCRoomEnd.h). Sent to everyone; a build without MCMatchRule::Rematch ignores it.
     /// </summary>
-    RoomEnds = 55
+    RoomEnds = 55,
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md): the host's internet game is an MCO room too
+    /// (<c>MCMPMcoRoomMessage</c>), to each guest whose build has MCMatchRule::Rematch (Redux HD's), which sits in it
+    /// quietly (network/MCMcoSeats.h). A build without seats ignores it.
+    /// </summary>
+    McoRoom = 56,
+    /// <summary>
+    /// Port-only (Redux HD): a guest's seat in its host's MCO room (<c>MCMPMcoSeatMessage</c>), to the host: asked for
+    /// as the room's word comes, then taken (its MCO id) or not as MCO answers.
+    /// </summary>
+    McoSeat = 57,
+    /// <summary>
+    /// Port-only (Redux HD): MCO's players waiting in the host's internet game's room (<c>MCMPMcoWaitingMessage</c>), to
+    /// each guest told the room as they change: the room's WAITING cards.
+    /// </summary>
+    McoWaiting = 58,
+    /// <summary>
+    /// Port-only (Redux HD): a line of the host's MCO room in its session's chat (<c>MCMPMcoChatMessage</c>), to each
+    /// Redux HD guest: a waiting player's line, or MCO's own about one (SPEC-mco-hosting.md's "The chat").
+    /// </summary>
+    McoChat = 59
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -147,6 +169,65 @@ struct MCMPPlayerSetupMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPPlayerSetupMessage) == 0x14);
+
+/// <summary>
+/// Port-only (Redux HD): MCMPMessageType::McoRoom: the MCO room's id, its name, password (a private game's code) and
+/// most players, as the host hosted it; each text zero-terminated in its field.
+/// </summary>
+/// <remarks>Fixed layout.</remarks>
+struct MCMPMcoRoomMessage : public MCFIGuaranteedMessageHeader
+{
+    std::array<char, 33> RoomId{};
+    std::array<char, 25> Name{};
+    std::array<char, 9> Password{};
+    int8_t MaxPlayers = 0;
+};
+
+static_assert(sizeof(MCMPMcoRoomMessage) == 0x4c);
+
+/// <summary>
+/// Port-only (Redux HD): MCMPMessageType::McoSeat: the guest's seat (an <c>MCMcoSeats::MCSeat</c>) and, taken, its MCO
+/// id, zero-terminated.
+/// </summary>
+/// <remarks>Fixed layout.</remarks>
+struct MCMPMcoSeatMessage : public MCFIGuaranteedMessageHeader
+{
+    uint8_t Seat = 0;
+    std::array<char, 33> ClientId{};
+};
+
+static_assert(sizeof(MCMPMcoSeatMessage) == 0x2a);
+
+/// <summary>
+/// Port-only (Redux HD): MCMPMessageType::McoWaiting: how many of MCO's players wait, each its MCO name (zero-terminated)
+/// and whether it's READY.
+/// </summary>
+/// <remarks>Fixed layout.</remarks>
+struct MCMPMcoWaitingMessage : public MCFIGuaranteedMessageHeader
+{
+    struct Player
+    {
+        std::array<char, 17> Name{};
+        uint8_t Ready = 0;
+    };
+
+    uint8_t Count = 0;
+    std::array<Player, 6> Players{};
+};
+
+static_assert(sizeof(MCMPMcoWaitingMessage) == 0x75);
+
+/// <summary>
+/// Port-only (Redux HD): MCMPMessageType::McoChat: the line as the chat holds it (the 1998 bytes, no SMUTI codes),
+/// zero-terminated: the chat's longest (MCLogChat::MaxLength) and its zero.
+/// </summary>
+/// <remarks>Fixed layout.</remarks>
+struct MCMPMcoChatMessage : public MCFIGuaranteedMessageHeader
+{
+    std::array<char, 256> Line{};
+};
+
+static_assert(sizeof(MCMPMcoChatMessage) == 0x108);
 
 /// <summary>Check-in receipt (guaranteed, to the server): the check-in id; also end scenario: the result.</summary>
 /// <remarks>Fixed layout.</remarks>

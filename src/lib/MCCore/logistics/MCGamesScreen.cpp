@@ -2,14 +2,18 @@
 #include "logistics/MCGamesScreen.h"
 #include "gui/MCScreenChange.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCIdleCheck.h"
 #include "logistics/MCInternetMenu.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCLogistics.h"
 #include "network/MCInternetGame.h"
 #include "network/MCLobbyUpdate.h"
+#include "network/MCMcoRooms.h"
+#include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -19,12 +23,20 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <algorithm>
+#include <cctype>
 
 namespace
 {
     constexpr const char* InternetDocument = "internet.rml";
     constexpr const char* LanDocument = "lan.rml";
     constexpr const char* HostDocument = "host_game.rml";
+    constexpr const char* PasswordDocument = "join_password.rml";
+    /// <summary>Port-only (Redux HD): a private game's code's window (SPEC-in-game-lobby.md), the password's shape.</summary>
+    constexpr const char* CodeDocument = "join_code.rml";
+    /// <summary>The locked game's windows' box: the password's, or the code's.</summary>
+    constexpr const char* PasswordBoxId = "password";
+    constexpr const char* CodeBoxId = "code";
     constexpr const char* InternetName = "internet";
     constexpr const char* LanName = "lan";
     constexpr const char* InternetPlace = "Internet";
@@ -44,6 +56,17 @@ namespace
     constexpr std::string_view NoLanGamesText = "No games on this network.";
     constexpr std::string_view PublicLine = "Public";
     constexpr std::string_view PublicHostedFormat = "Public, hosted in {}";
+    /// <summary>Port-only (Redux HD; SPEC-in-game-lobby.md): a private game's line, as a public one's.</summary>
+    constexpr std::string_view PrivateLine = "Private";
+    constexpr std::string_view PrivateHostedFormat = "Private, hosted in {}";
+    /// <summary>MCO's rooms (SPEC-mco-rooms.md): a locked one's line, its players' column, and whom the room waits for.</summary>
+    constexpr std::string_view LockedLine = "Needs a password";
+    constexpr std::string_view ReadyText = "Ready";
+    constexpr std::string_view NotReadyText = "Not ready";
+    constexpr std::string_view WaitingFormat = "Waiting for {} to start.";
+    /// <summary>MCO's room's chat box (INTERNET's only).</summary>
+    constexpr const char* RoomSayId = "room-say";
+    constexpr std::string_view SomeHost = "the host";
     constexpr std::string_view LanLine = "On this network";
     constexpr std::string_view OnMissionFormat = "{}, on {}";
     constexpr std::string_view NeedsFormat = "Needs version {}";
@@ -68,6 +91,8 @@ namespace
     constexpr const char* ListId = "list";
     /// <summary>RETRY's button, under the list's line while it's offline or not answering.</summary>
     constexpr const char* RetryId = "retry";
+    /// <summary>PLAYER NAME's box.</summary>
+    constexpr const char* NameId = "name";
     /// <summary>The look's class for a button that's off.</summary>
     constexpr const char* OffClass = "off";
     constexpr const char* ValueAttribute = "value";
@@ -88,10 +113,41 @@ namespace
         return upper;
     }
 
-    /// <summary>The player's name for the games screens: the one remembered, else "Player".</summary>
-    std::string RememberedName()
+    /// <summary>A code as typed (the CODE box's, a private game's window's): upper-cased, its spaces gone.</summary>
+    std::string CodeAsTyped(std::string_view typed)
     {
+        std::string code = Upper(typed);
+        std::erase(code, ' ');
+        return code;
+    }
+
+    /// <summary>
+    /// Whether INTERNET shows MCO's room <paramref name="seen"/> is in: never the internet game's own (hosted on both),
+    /// which is the room screen's, not even as it's let go after LEAVE.
+    /// </summary>
+    bool ShowsMcoRoom(const MCMcoSeen& seen)
+    {
+        return seen.Room.has_value() && !seen.Room->Both;
+    }
+
+    /// <summary>
+    /// The player's name as a games screen opens: LAN's the one remembered, else the computer's account name (as the
+    /// original), else "Player"; INTERNET's only the one remembered, never the account name, so it never goes online.
+    /// </summary>
+    std::string RememberedName(MCGamesWhere where)
+    {
+        if (where == MCGamesWhere::Internet)
+        {
+            return SavedPlayerName().value_or(std::string());
+        }
+
         return MyGetUserName().value_or(std::string(NoPlayerName));
+    }
+
+    /// <summary>Whether <paramref name="name"/> has more than spaces.</summary>
+    bool Named(std::string_view name)
+    {
+        return std::ranges::any_of(name, [](char c) { return std::isspace(static_cast<unsigned char>(c)) == 0; });
     }
 
     /// <summary>Whether the element is a button that's off (its click goes no further).</summary>
@@ -121,6 +177,25 @@ namespace
     MCScreenFlow::MCScreenId IdOf(MCGamesWhere where)
     {
         return where == MCGamesWhere::Internet ? MCMenuScreens::Internet() : MCMenuScreens::Lan();
+    }
+
+    /// <summary>The chat of the MCO match joined given its room's lines (<paramref name="seen"/>'s), as INTERNET showed them.</summary>
+    void CarryRoomChat(const MCMcoSeen& seen)
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+        if (!seen.Room.has_value() || logistics == nullptr || logistics->Chat == nullptr)
+        {
+            return;
+        }
+
+        for (const std::string& line : MCMcoSeats::RoomLinesOf(seen.Room->Chat))
+        {
+            if (const std::string bytes = MCChatView::AsChatBytes(line); !bytes.empty())
+            {
+                logistics->Chat->AddLine(bytes);
+            }
+        }
     }
 }
 
@@ -239,12 +314,132 @@ void MCHostWindow::PressHost()
     }
 }
 
+// ---- a locked game's password or code ----
+
+MCPasswordWindow::MCPasswordWindow(MCAsks asks) : _Asks(asks)
+{
+    SetDocument(asks == MCAsks::Code ? CodeDocument : PasswordDocument);
+    Modal = true;
+    Keys = {{"ENTER", "Join game"}, {"ESC", "Cancel"}};
+    Back = [this]
+    {
+        SetTyped({});
+        Hide();
+    };
+}
+
+void MCPasswordWindow::OnLoaded(Rml::ElementDocument& /*document*/)
+{
+    OnClick("cancel", [this] { Back(); });
+    OnClick("join", [this] { PressJoin(); });
+    // A code's JOIN GAME follows what's typed, a letter at a time.
+    Listen(_Asks == MCAsks::Code ? CodeBoxId : PasswordBoxId, Rml::EventId::Change,
+           [this](Rml::Event&) { ShowJoin(); });
+}
+
+void MCPasswordWindow::OpenFor(std::string roomName)
+{
+    _RoomName = std::move(roomName);
+
+    if (!Document().has_value())
+    {
+        if (const auto opened = Open(); !opened)
+        {
+            MCRmlFlow::Broken(std::format("the {}'s window can't open: {}",
+                                          _Asks == MCAsks::Code ? CodeBoxId : PasswordBoxId, opened.error()));
+            return;
+        }
+    }
+    else
+    {
+        Show();
+    }
+
+    if (Rml::Element* room = Document()->get().GetElementById("room"); room != nullptr)
+    {
+        room->SetInnerRML(MCRmlDialog::Escape(_RoomName));
+    }
+
+    SetTyped({});
+}
+
+std::string MCPasswordWindow::Typed() const
+{
+    if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
+    {
+        if (Rml::Element* box = document->get().GetElementById(_Asks == MCAsks::Code ? CodeBoxId : PasswordBoxId);
+            box != nullptr)
+        {
+            return ValueOf(*box);
+        }
+    }
+
+    return {};
+}
+
+bool MCPasswordWindow::CanJoin() const
+{
+    return _Asks == MCAsks::Password || CodeAsTyped(Typed()).size() == CodeLength;
+}
+
+void MCPasswordWindow::ShowJoin()
+{
+    if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
+    {
+        if (Rml::Element* join = document->get().GetElementById("join"); join != nullptr)
+        {
+            join->SetClass(OffClass, !CanJoin());
+        }
+    }
+}
+
+void MCPasswordWindow::SetTyped(std::string_view typed)
+{
+    if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
+    {
+        if (Rml::Element* box = document->get().GetElementById(_Asks == MCAsks::Code ? CodeBoxId : PasswordBoxId);
+            box != nullptr)
+        {
+            box->SetAttribute(ValueAttribute, std::string(typed));
+        }
+    }
+
+    ShowJoin();
+}
+
+void MCPasswordWindow::PressJoin()
+{
+    if (!CanJoin())
+    {
+        return;
+    }
+
+    std::string typed = Typed();
+    SetTyped({});
+    Hide();
+
+    if (Joining)
+    {
+        Joining(std::move(typed));
+    }
+}
+
 // ---- INTERNET and LAN ----
 
 MCGamesScreen::MCGamesScreen(MCGamesWhere where) : _Where(where), _List(where)
 {
     SetDocument(where == MCGamesWhere::Internet ? InternetDocument : LanDocument);
-    Back = [] { MCScreenFlow::Back(); };
+    // In MCO's room, ESC leaves it (the list again), never the screen with the player still in the room.
+    Back = [this]
+    {
+        if (_InRoom)
+        {
+            PressLeave();
+            return;
+        }
+
+        MCScreenFlow::Back();
+    };
 }
 
 MCGamesScreen::~MCGamesScreen() = default;
@@ -263,6 +458,13 @@ void MCGamesScreen::MakeModels(Rml::Context& context)
                std::pair{"needs", &MCRow::Needs});
     model.List("pick_lines", _PickLines, std::pair{"text", &MCLine::Text});
     model.List("pick_players", _PickPlayers, std::pair{"text", &MCPlayer::Text});
+    model.List("room_players", _RoomPlayers, std::pair{"name", &MCRoomRow::Name}, std::pair{"now", &MCRoomRow::Now},
+               std::pair{"ready", &MCRoomRow::Ready}, std::pair{"host", &MCRoomRow::Host});
+    model.List("room_chat", _RoomChat, std::pair{"name", &MCRoomChatLine::Name},
+               std::pair{"text", &MCRoomChatLine::Text}, std::pair{"event", &MCRoomChatLine::Event});
+    model.Value("in_room", _InRoom);
+    model.Value("room_name", _RoomName);
+    model.Value("room_line", _RoomLine);
     model.Value("counts", _Counts);
     model.Value("empty", _Empty);
     model.Value("retry", _Retry);
@@ -286,7 +488,7 @@ void MCGamesScreen::MakeModels(Rml::Context& context)
     model.Event("update", [this](const Rml::VariantList&) { PressUpdate(); });
 }
 
-void MCGamesScreen::OnLoaded(Rml::ElementDocument& /*document*/)
+void MCGamesScreen::OnLoaded(Rml::ElementDocument& document)
 {
     OnClick("back",
             [this]
@@ -312,6 +514,36 @@ void MCGamesScreen::OnLoaded(Rml::ElementDocument& /*document*/)
                     PressHost();
                 }
             });
+
+    // LEAVE and the room's chat: INTERNET's only (MCO's room); LAN has neither.
+    if (document.GetElementById("leave") != nullptr)
+    {
+        OnClick("leave", [this] { PressLeave(); });
+    }
+
+    if (document.GetElementById(RoomSayId) != nullptr)
+    {
+        OnText(RoomSayId,
+               [this](const std::string& typed, bool enter)
+               {
+                   if (!enter)
+                   {
+                       return;
+                   }
+
+                   if (MCMcoRooms::Available())
+                   {
+                       MCMcoRooms::Now().Say(typed);
+                   }
+
+                   const MCOptionalRef<Rml::ElementDocument> shown = Document();
+
+                   if (Rml::Element* box = shown.has_value() ? shown->get().GetElementById(RoomSayId) : nullptr)
+                   {
+                       box->SetAttribute(ValueAttribute, std::string());
+                   }
+               });
+    }
 }
 
 MCOptionalRef<Rml::Element> MCGamesScreen::FirstFocus(Rml::ElementDocument& document)
@@ -326,6 +558,22 @@ MCOptionalRef<Rml::Element> MCGamesScreen::FirstFocus(Rml::ElementDocument& docu
     }
 
     std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(); });
+
+    // In MCO's room: its chat's box, what a player waiting for the host does (as the room screen's; LEAVE is ESC).
+    // Laid out by the context's next update: until it shows, none (FocusFirstRow tries again).
+    if (_InRoom)
+    {
+        Rml::Element* say = document.GetElementById(RoomSayId);
+        return say != nullptr && say->IsVisible(true) ? MCOptionalRef<Rml::Element>(*say) : std::nullopt;
+    }
+
+    // INTERNET with no name yet: its box, which HOST GAME and JOIN GAME wait on.
+    if (_Where == MCGamesWhere::Internet && !Named(_PlayerName))
+    {
+        Rml::Element* name = document.GetElementById(NameId);
+        return name != nullptr ? MCOptionalRef<Rml::Element>(*name) : std::nullopt;
+    }
+
     const size_t picked = _PickedRow >= 0 ? static_cast<size_t>(_PickedRow) : 0;
 
     if (_List.State() == MCGamesState::Listed && picked < rows.size() && !_Rows.empty())
@@ -347,7 +595,8 @@ void MCGamesScreen::OnShow()
 {
     SDL_Log("%s: shown", Place().c_str());
     MCRmlDialogs::SetPlace(Place());
-    _PlayerName = RememberedName();
+    _PlayerName = RememberedName(_Where);
+    _List.SetGuestName(_PlayerName);
     _Code.clear();
     _PickedKey.reset();
     _Entered = false;
@@ -367,6 +616,9 @@ void MCGamesScreen::OnShow()
     }
 
     _List.Open();
+    // MCO read afresh: back from its match, the player is in its room again.
+    _McoRevision = 0;
+    TendMco();
     ShowList();
 
     if (_Model != nullptr)
@@ -438,6 +690,8 @@ void MCGamesScreen::OnFrame()
         Ended(_Join.Tend());
     }
 
+    TendMco();
+
     if (_FocusFirstRow)
     {
         FocusFirstRow();
@@ -450,7 +704,7 @@ void MCGamesScreen::FocusFirstRow()
 {
     const MCOptionalRef<Rml::ElementDocument> document = Document();
 
-    if (!document.has_value() || (_Rows.empty() && !_Retry))
+    if (!document.has_value() || (_Rows.empty() && !_Retry && !_InRoom))
     {
         _FocusFirstRow = false;
         return;
@@ -469,9 +723,10 @@ void MCGamesScreen::FocusFirstRow()
     Rml::Context* context = document->get().GetContext();
     Rml::Element* focused = context != nullptr ? context->GetFocusElement() : nullptr;
 
-    // Only from where the screen put it (HOST GAME, with no games): a box the player is typing in keeps it. The ring
-    // as it was: a keys player sees it move to the game, a mouse player sees none.
-    if (focused == nullptr || focused == host || focused == &document->get())
+    // Only from where the screen put it (HOST GAME, with no games) or from what no longer shows (JOIN GAME, the list's
+    // rows, once in MCO's room): a box the player is typing in keeps it. The ring as it was: a keys player sees it move
+    // to the game, a mouse player sees none.
+    if (focused == nullptr || focused == host || focused == &document->get() || !focused->IsVisible(true))
     {
         first->get().Focus(focused != nullptr && focused->IsPseudoClassSet(FocusVisible));
     }
@@ -585,18 +840,26 @@ void MCGamesScreen::ShowList()
     // The keys the hint line names, as the list stands.
     std::vector<MCRmlKeyHint> keys;
 
-    if (!_Rows.empty())
+    if (_InRoom)
     {
-        keys.push_back({"↑ ↓", "Pick a game"});
-        keys.push_back({"ENTER", "Join game"});
+        keys.push_back({"ENTER", "Say"});
+        keys.push_back({"ESC", "Leave"});
     }
-    else if (retry)
+    else
     {
-        keys.push_back({"ENTER", "Retry"});
-    }
+        if (!_Rows.empty())
+        {
+            keys.push_back({"↑ ↓", "Pick a game"});
+            keys.push_back({"ENTER", "Join game"});
+        }
+        else if (retry)
+        {
+            keys.push_back({"ENTER", "Retry"});
+        }
 
-    keys.push_back({"TAB", "Next box"});
-    keys.push_back({"ESC", "Back"});
+        keys.push_back({"TAB", "Next box"});
+        keys.push_back({"ESC", "Back"});
+    }
 
     const auto same = [](const MCRmlKeyHint& a, const MCRmlKeyHint& b) { return a.Key == b.Key && a.Does == b.Does; };
 
@@ -629,8 +892,17 @@ void MCGamesScreen::ShowPick()
         }
         else
         {
-            lines.push_back(
-                {game->Region.empty() ? std::string(PublicLine) : std::format(PublicHostedFormat, game->Region)});
+            if (game->Private)
+            {
+                lines.push_back(
+                    {game->Region.empty() ? std::string(PrivateLine) : std::format(PrivateHostedFormat, game->Region)});
+            }
+            else
+            {
+                const std::string_view open = game->Locked ? LockedLine : PublicLine;
+                lines.push_back(
+                    {game->Region.empty() ? std::string(open) : std::format(PublicHostedFormat, game->Region)});
+            }
         }
 
         if (game->InBattle)
@@ -670,8 +942,7 @@ std::optional<std::string> MCGamesScreen::TypedCode() const
         return std::nullopt;
     }
 
-    std::string code = Upper(_Code);
-    std::erase(code, ' ');
+    std::string code = CodeAsTyped(_Code);
     return code.size() == CodeLength ? std::optional(code) : std::nullopt;
 }
 
@@ -685,9 +956,12 @@ void MCGamesScreen::ShowButtons()
     const MCGamesState state = _List.State();
     const std::optional<MCListedGame> picked = Picked();
     const bool joinable = picked.has_value() && (picked->Joinable() || (picked->NeedsNewer && !picked->InBattle));
-    const bool canJoin = !_Join.Pending() && (TypedCode().has_value() || joinable);
-    const bool canHost = !_Join.Pending() && (_Where == MCGamesWhere::Lan || state == MCGamesState::Listed ||
-                                              state == MCGamesState::Looking);
+    // INTERNET's HOST GAME and JOIN GAME wait for a name (it starts with none, never the computer's account name).
+    const bool named = _Where == MCGamesWhere::Lan || Named(_PlayerName);
+    const bool canJoin = named && !_Join.Pending() && (TypedCode().has_value() || joinable);
+    const bool canHost =
+        named && !_Join.Pending() &&
+        (_Where == MCGamesWhere::Lan || state == MCGamesState::Listed || state == MCGamesState::Looking);
     const bool changedJoin = Keep(_CanJoin, canJoin);
     const bool changedHost = Keep(_CanHost, canHost);
 
@@ -726,12 +1000,28 @@ MCGamesScreen::MCSeen MCGamesScreen::Seen() const
         shown.PickPlayers.push_back(player.Text);
     }
 
+    shown.InRoom = _InRoom;
+    shown.RoomName = _RoomName;
+    shown.RoomLine = _RoomLine;
+
+    for (const MCRoomRow& player : _RoomPlayers)
+    {
+        shown.RoomPlayers.push_back(player.Host ? std::format("{} | HOST | {}", player.Name, player.Now)
+                                                : std::format("{} | {}", player.Name, player.Now));
+    }
+
+    for (const MCRoomChatLine& line : _RoomChat)
+    {
+        shown.RoomChat.push_back(line.Event ? line.Text : std::format("{}: {}", line.Name, line.Text));
+    }
+
     return shown;
 }
 
 void MCGamesScreen::SetPlayerName(std::string name)
 {
     _PlayerName = std::move(name);
+    _List.SetGuestName(_PlayerName);
 
     if (_Model != nullptr)
     {
@@ -806,6 +1096,17 @@ void MCGamesScreen::PressJoin()
     }
     else if (const std::optional<MCListedGame> picked = Picked(); picked.has_value())
     {
+        // A private game: its code asked first (the list doesn't carry it), a newer one's update after.
+        if (picked->Private)
+        {
+            if (!picked->InBattle && !picked->Full())
+            {
+                AskCode(*picked);
+            }
+
+            return;
+        }
+
         if (picked->NeedsNewer && !picked->InBattle)
         {
             SayNeedsNewer(*picked);
@@ -814,6 +1115,19 @@ void MCGamesScreen::PressJoin()
 
         if (!picked->Joinable())
         {
+            return;
+        }
+
+        // MCO's room: joined through MCO, its password asked first when it's locked.
+        if (!picked->McoRoom.empty())
+        {
+            if (picked->Locked)
+            {
+                AskPassword(*picked);
+                return;
+            }
+
+            JoinMco(*picked, {});
             return;
         }
 
@@ -895,9 +1209,12 @@ void MCGamesScreen::Begin(MCGameJoin::MCAsk ask)
     // fades out and the room opens dark.
     const MCGameJoin::MCAsk& asked = *_Join.Asked();
     const std::weak_ptr<MCRmlScreen> self = weak_from_this();
+    // MCO's match: "Connecting to the match..." as MCO's own launcher's game connects.
+    const std::string waiting = asked.Where == MCGamesWhere::Mco ? std::string(MCMcoRooms::ConnectingText)
+                                : asked.Hosting                  ? std::string(MCGameJoin::HostingText)
+                                                                 : std::format(MCGameJoin::JoiningFormat, asked.Shown);
     MCRmlDialogs::Show(MCRmlDialog::MCSay{.Eyebrow = Place(),
-                                          .Text = asked.Hosting ? std::string(MCGameJoin::HostingText)
-                                                                : std::format(MCGameJoin::JoiningFormat, asked.Shown),
+                                          .Text = waiting,
                                           .Main = {},
                                           .Other = std::string(CancelWord),
                                           .OnOther = [self]
@@ -952,6 +1269,14 @@ void MCGamesScreen::Ended(MCGameJoin::MCEnd end)
             return;
         case MCGameJoin::MCEnd::Joined:
         {
+            // MCO's match: the game is in it (its room polled saying so, as MCO's launcher's), and what was said in MCO's
+            // room carries on in the match's chat, which its room and briefing show, as a Redux HD room's does.
+            if (_Join.Asked()->Where == MCGamesWhere::Mco && MCMcoRooms::Available())
+            {
+                MCMcoRooms::Now().GameInMatch();
+                CarryRoomChat(MCMcoRooms::Now().Seen());
+            }
+
             // The room set up at once (what the host says next lands in it); shown once the list is dark, by the join's
             // change, or with none (no display, a LAN game) through a change of its own.
             if (MCScreenChange::Name() == JoiningChange && MCScreenChange::Running())
@@ -971,6 +1296,14 @@ void MCGamesScreen::Ended(MCGameJoin::MCEnd end)
             if (MCScreenChange::Name() == JoiningChange && MCScreenChange::Running())
             {
                 MCScreenChange::Cancel();
+            }
+
+            // MCO's match not joined: MCO's room says so (TendMco), the player left in it.
+            if (_Join.Asked()->Where == MCGamesWhere::Mco && MCMcoRooms::Available())
+            {
+                MCRmlDialogs::Close();
+                MCMcoRooms::Now().GameFailed();
+                return;
             }
 
             SayRefusal();
@@ -1043,8 +1376,11 @@ void MCGamesScreen::OpenUpdate(std::optional<MCListedGame> joinAfter)
 
     if (joinAfter.has_value())
     {
-        after = MCLobbyUpdate::MCJoinAfter{
-            .Code = joinAfter->Key, .Name = joinAfter->Name, .PlayerName = _PlayerName, .RelayOnly = true};
+        // A listed public game takes relays only; a private one (its code typed) as the service says.
+        after = MCLobbyUpdate::MCJoinAfter{.Code = joinAfter->Key,
+                                           .Name = joinAfter->Name,
+                                           .PlayerName = _PlayerName,
+                                           .RelayOnly = !joinAfter->Private};
     }
 
     if (!MCScreenFlow::Open(MCMenuScreens::Update()))
@@ -1069,11 +1405,306 @@ void MCGamesScreen::CallOff()
     {
         _Join.CallOff();
         MCRmlDialogs::Close();
+
+        // MCO's match called off: out of its room too (the list again).
+        if (_Join.Asked()->Where == MCGamesWhere::Mco)
+        {
+            PressLeave();
+        }
     }
 
     if (MCScreenChange::Name() == JoiningChange && MCScreenChange::Running() && !MCScreenChange::Dark())
     {
         MCScreenChange::Cancel();
+    }
+}
+
+// ---- MechCommander Online's rooms ----
+
+void MCGamesScreen::AskFor(const MCListedGame& game, MCPasswordWindow::MCAsks asks,
+                           MCGuiHandle<MCPasswordWindow>& window,
+                           void (MCGamesScreen::*join)(const MCListedGame&, std::string))
+{
+    _Locked = game;
+
+    if (!window)
+    {
+        const std::weak_ptr<MCRmlScreen> self = weak_from_this();
+        window = Layer().CreateChild<MCPasswordWindow>(
+            [self, join](MCPasswordWindow& made)
+            {
+                made.Joining = [self, join](std::string typed)
+                {
+                    const std::shared_ptr<MCRmlScreen> screen = self.lock();
+
+                    if (screen == nullptr)
+                    {
+                        return;
+                    }
+
+                    auto& games = static_cast<MCGamesScreen&>(*screen);
+
+                    if (const std::optional<MCListedGame> locked = std::exchange(games._Locked, std::nullopt))
+                    {
+                        (games.*join)(*locked, std::move(typed));
+                    }
+                };
+            },
+            asks);
+    }
+
+    window->OpenFor(game.Name);
+}
+
+void MCGamesScreen::AskPassword(const MCListedGame& game)
+{
+    AskFor(game, MCPasswordWindow::MCAsks::Password, _PasswordWindow, &MCGamesScreen::JoinMco);
+}
+
+void MCGamesScreen::AskCode(const MCListedGame& game)
+{
+    AskFor(game, MCPasswordWindow::MCAsks::Code, _CodeWindow, &MCGamesScreen::JoinPrivate);
+}
+
+void MCGamesScreen::JoinPrivate(const MCListedGame& game, std::string typed)
+{
+    if (_Join.Pending())
+    {
+        return;
+    }
+
+    const std::string code = CodeAsTyped(typed);
+
+    // The window's JOIN GAME waits for a code's length: anything else is no code to try.
+    if (code.size() != CodeLength)
+    {
+        SDL_Log("%s: the private game %s's code isn't a code's length (%zu characters); not joined", Place().c_str(),
+                game.Name.c_str(), code.size());
+        return;
+    }
+
+    // A newer game: the update first, its restart joining it by the code typed.
+    if (game.NeedsNewer)
+    {
+        MCListedGame byCode = game;
+        byCode.Key = code;
+        SayNeedsNewer(byCode);
+        return;
+    }
+
+    SDL_Log("%s: joining the private game %s by the code typed", Place().c_str(), game.Name.c_str());
+    // The code typed, as the CODE box's: a private game's links go direct where they can (the service says if not).
+    Begin(
+        MCGameJoin::MCAsk{.Where = _Where, .Shown = game.Name, .Key = code, .Typed = true, .PlayerName = _PlayerName});
+}
+
+void MCGamesScreen::JoinMco(const MCListedGame& game, std::string password)
+{
+    if (!MCMcoRooms::Available())
+    {
+        return;
+    }
+
+    SDL_Log("INTERNET: joining MechCommander Online's room %s", game.Name.c_str());
+    _McoAsked = true;
+    _McoRefusalSaid.clear();
+    MCMcoRooms::Now().Join(game.McoRoom, std::move(password), _PlayerName);
+    ShowMcoWait(std::format(MCMcoRooms::JoiningFormat, game.Name));
+}
+
+void MCGamesScreen::PressLeave()
+{
+    if (!MCMcoRooms::Available())
+    {
+        return;
+    }
+
+    SDL_Log("INTERNET: leaving MechCommander Online's room");
+    _McoAsked = false;
+    MCMcoRooms::Now().Leave();
+}
+
+void MCGamesScreen::ShowMcoWait(std::string text)
+{
+    const std::weak_ptr<MCRmlScreen> self = weak_from_this();
+    _McoWaiting = true;
+    MCRmlDialogs::Show(MCRmlDialog::MCSay{.Eyebrow = Place(),
+                                          .Text = std::move(text),
+                                          .Main = {},
+                                          .Other = std::string(CancelWord),
+                                          .OnOther = [self]
+                                          {
+                                              if (const std::shared_ptr<MCRmlScreen> screen = self.lock();
+                                                  screen != nullptr)
+                                              {
+                                                  auto& games = static_cast<MCGamesScreen&>(*screen);
+                                                  games._McoWaiting = false;
+                                                  games.PressLeave();
+                                              }
+                                          }});
+}
+
+void MCGamesScreen::TendMco()
+{
+    if (_Where != MCGamesWhere::Internet || !MCMcoRooms::Available() || MCMcoRooms::Now().Revision() == _McoRevision)
+    {
+        return;
+    }
+
+    const MCMcoSeen seen = MCMcoRooms::Now().Seen();
+    _McoRevision = seen.Revision;
+
+    if (ShowsMcoRoom(seen))
+    {
+        _McoAsked = true;
+    }
+
+    ShowMcoRoom(seen);
+    TendMcoMatch(seen);
+
+    // A join's or a match's wait ends with the room, or with why not.
+    if (_McoWaiting && !seen.Busy && (seen.Match == MCMcoMatchStage::None || !seen.Room.has_value()))
+    {
+        _McoWaiting = false;
+        MCRmlDialogs::Close();
+    }
+
+    // Only what the player asked of MCO is said: its lobby's trouble stays out of INTERNET's way (its rooms just
+    // aren't listed).
+    if (!_McoAsked)
+    {
+        return;
+    }
+
+    if (seen.Refusal.empty())
+    {
+        _McoRefusalSaid.clear();
+    }
+    else if (!seen.Busy && seen.Refusal != _McoRefusalSaid)
+    {
+        _McoRefusalSaid = seen.Refusal;
+        _McoAsked = seen.Room.has_value();
+        MCRmlDialogs::Show(MCRmlDialog::MCSay{.Eyebrow = Place(), .Text = seen.Refusal, .Main = std::string(OkWord)});
+    }
+
+    if (seen.Left.empty())
+    {
+        _McoLeftSaid.clear();
+    }
+    else if (seen.Left != _McoLeftSaid)
+    {
+        _McoLeftSaid = seen.Left;
+        _McoAsked = false;
+        MCRmlDialogs::Show(MCRmlDialog::MCSay{.Eyebrow = Place(),
+                                              .Text = seen.Left,
+                                              .Main = std::string(OkWord),
+                                              .OnMain = []
+                                              {
+                                                  if (MCMcoRooms::Available())
+                                                  {
+                                                      MCMcoRooms::Now().ClearLeft();
+                                                  }
+                                              }});
+    }
+}
+
+void MCGamesScreen::ShowMcoRoom(const MCMcoSeen& seen)
+{
+    std::vector<MCRoomRow> players;
+    std::vector<MCRoomChatLine> chat;
+    std::string name;
+    std::string line;
+    const bool shown = ShowsMcoRoom(seen);
+
+    if (shown)
+    {
+        for (const MCMcoChatLine& said : seen.Room->Chat)
+        {
+            chat.push_back(MCRoomChatLine{.Name = said.Name, .Text = said.Text, .Event = said.Name.empty()});
+        }
+
+        name = MCMcoApi::Printable(seen.Room->Name);
+        const std::string host = MCMcoApi::Printable(seen.Room->Host);
+        line = std::format(WaitingFormat, host.empty() ? SomeHost : std::string_view(host));
+
+        for (const MCMcoApi::MCRoomPlayer& player : seen.Room->Players)
+        {
+            players.push_back(MCRoomRow{.Name = MCMcoApi::Printable(player.Username),
+                                        .Now = std::string(player.Ready ? ReadyText : NotReadyText),
+                                        .Ready = player.Ready,
+                                        .Host = player.Host});
+        }
+    }
+
+    const bool entered = Keep(_InRoom, shown);
+    bool changed = entered;
+    changed |= Keep(_RoomName, std::move(name));
+    changed |= Keep(_RoomLine, std::move(line));
+    changed |= Keep(_RoomPlayers, std::move(players));
+    changed |= Keep(_RoomChat, std::move(chat));
+
+    if (changed && _Model != nullptr)
+    {
+        _Model->Changed("in_room");
+        _Model->Changed("room_name");
+        _Model->Changed("room_line");
+        _Model->Changed("room_players");
+        _Model->Changed("room_chat");
+    }
+
+    // In or out of the room: the hint line and the focus follow (the chat's box, or the list's first game).
+    if (entered)
+    {
+        _FocusFirstRow = true;
+        ShowList();
+    }
+}
+
+void MCGamesScreen::TendMcoMatch(const MCMcoSeen& seen)
+{
+    switch (seen.Match)
+    {
+        case MCMcoMatchStage::None:
+        {
+            _McoMatchPort = 0;
+            return;
+        }
+        case MCMcoMatchStage::Starting:
+        {
+            if (!_McoWaiting && !_Join.Pending())
+            {
+                ShowMcoWait(std::string(MCMcoRooms::ConnectingText));
+            }
+
+            return;
+        }
+        case MCMcoMatchStage::JoinGame:
+        {
+            if (_Join.Pending() || _McoMatchPort == seen.GamePort || !seen.Room.has_value())
+            {
+                return;
+            }
+
+            // The game joins the guest's bridge as a launcher's game joins, under the name MCO's launcher gives it.
+            _McoMatchPort = seen.GamePort;
+
+            if (_McoWaiting)
+            {
+                _McoWaiting = false;
+                MCRmlDialogs::Close();
+            }
+
+            Begin(MCGameJoin::MCAsk{.Where = MCGamesWhere::Mco,
+                                    .Shown = MCMcoApi::Printable(seen.Room->Name),
+                                    .PlayerName = seen.MatchName,
+                                    .Port = seen.GamePort});
+            return;
+        }
+
+        // Join-only for now: MCO's rooms are hosted by its own launcher (SPEC-mco-rooms.md).
+        case MCMcoMatchStage::HostGame:
+        case MCMcoMatchStage::Playing:
+            return;
     }
 }
 

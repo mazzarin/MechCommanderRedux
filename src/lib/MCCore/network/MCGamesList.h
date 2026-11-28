@@ -9,6 +9,8 @@
 
 #include "network/MCInternetLobby.h"
 
+class MCSessionManager;
+
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -21,7 +23,10 @@
 /// <summary>A game in the list, as LAN and INTERNET show it.</summary>
 struct MCListedGame
 {
-    /// <summary>The service's code for an internet game; a LAN session's instance, as text.</summary>
+    /// <summary>
+    /// The service's code for a public internet game (a private one's key on the list, which joins nothing); a LAN
+    /// session's instance, as text.
+    /// </summary>
     std::string Key;
     /// <summary>Its name as its host typed it.</summary>
     std::string Name;
@@ -41,15 +46,32 @@ struct MCListedGame
     std::optional<int64_t> BattleSeconds;
     /// <summary>Its host plays a newer release than this game's (it can't be joined without the update).</summary>
     bool NeedsNewer = false;
+    /// <summary>
+    /// MechCommander Online's room (SPEC-mco-rooms.md), listed with the service's games like any other: its room id,
+    /// joined through MCO (network/MCMcoRooms); empty for the service's games and this network's.
+    /// </summary>
+    std::string McoRoom;
+    /// <summary>JOIN GAME asks for something first: MCO's room's password, or a private game's code.</summary>
+    bool Locked = false;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-in-game-lobby.md): a private internet game, listed without its code (locked): JOIN GAME
+    /// asks for it and joins by it.
+    /// </summary>
+    bool Private = false;
+    /// <summary>How many play, when only that is known (MCO's rooms name their host alone until joined).</summary>
+    std::optional<int32_t> Count;
 
+    /// <summary>How many play in it.</summary>
+    int32_t PlayerCount() const { return Count.value_or(static_cast<int32_t>(Players.size())); }
     /// <summary>Whether every place is taken.</summary>
-    bool Full() const { return Max > 0 && static_cast<int32_t>(Players.size()) >= Max; }
+    bool Full() const { return Max > 0 && PlayerCount() >= Max; }
     /// <summary>Whether it can be joined as it stands: open, a place free, on a version this game plays.</summary>
     bool Joinable() const { return !InBattle && !Full() && !NeedsNewer; }
     /// <summary>Its players as the list shows them: "2/6".</summary>
     std::string PlayersText() const;
     /// <summary>
-    /// What it's doing, the list's last column: "Open", "Full", "In battle", "In battle for 12 min", "Needs version 0.7.2".
+    /// What it's doing, the list's last column: "Open", "Locked", "Full", "In battle", "In battle for 12 min", "Needs
+    /// version 0.7.2".
     /// </summary>
     std::string NowText() const;
     /// <summary>The host's release alone ("0.7.2" of "0.7.2 (901)").</summary>
@@ -63,8 +85,13 @@ enum class MCGamesWhere
 {
     /// <summary>On this network (DirectPlay's sessions, over TCP/IP).</summary>
     Lan,
-    /// <summary>The service's public games.</summary>
-    Internet
+    /// <summary>The service's games, public and private.</summary>
+    Internet,
+    /// <summary>
+    /// MechCommander Online's match (SPEC-mco-rooms.md): its game on this computer as a launcher's, the bridge
+    /// (network/MCMcoBridge) carrying it over MCO's relay. A join's kind only: INTERNET lists MCO's rooms.
+    /// </summary>
+    Mco
 };
 
 /// <summary>What the list has to show.</summary>
@@ -106,6 +133,12 @@ bool MCSocketOffline(std::string_view whyClosed);
 class MCGamesList
 {
 public:
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "On MCO"): how long INTERNET's MCO rooms wait for the service's first
+    /// list (its games' own MCO rooms, and the switch, are in it) before they show without it.
+    /// </summary>
+    static constexpr std::chrono::seconds McoListWait{3};
+
     explicit MCGamesList(MCGamesWhere where);
     ~MCGamesList();
     MCGamesList(const MCGamesList&) = delete;
@@ -113,8 +146,10 @@ public:
 
     MCGamesWhere Where() const { return _Where; }
 
-    /// <summary>Starts listening; the list starts again empty.</summary>
+    /// <summary>Starts listening (INTERNET: MCO's lobby too, its player a guest under the name set); the list starts again empty.</summary>
     void Open();
+    /// <summary>INTERNET: the player's name, under which MCO's lobby is joined as a guest.</summary>
+    void SetGuestName(std::string name) { _GuestName = std::move(name); }
     /// <summary>Stops listening; the games stay as last heard.</summary>
     void Close();
     bool IsOpen() const { return _Open; }
@@ -139,13 +174,37 @@ public:
 private:
     /// <summary>This network's games read again from the session manager (each with its players).</summary>
     bool ReadLanGames();
-    /// <summary>The service's games as the list shows them.</summary>
+    /// <summary>The service's games as the list shows them, with MCO's rooms.</summary>
     bool ReadInternetGames();
+    /// <summary>
+    /// MCO's rooms as the list shows them, when it has listed them; those of the service's games (the same id and name
+    /// passed on in its list) left out, as listed already.
+    /// </summary>
+    std::vector<MCListedGame> McoGames() const;
+    /// <summary>
+    /// Whether MCO's rooms show: with the service's list, or before its first since <see cref="Open"/> once
+    /// <see cref="McoListWait"/> has passed (never while a list heard since comes back after a drop).
+    /// </summary>
+    bool McoWaitOver() const;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "The switch"): INTERNET in MCO's lobby while the switch shows MCO's
+    /// rooms (MCMcoSwitch::RoomsOn), out of it otherwise; whether that changed.
+    /// </summary>
+    bool KeepMcoLobby();
 
     MCGamesWhere _Where;
     bool _Open = false;
     std::vector<MCListedGame> _Games;
     std::unique_ptr<MCInternetList> _List;
+    std::string _GuestName;
+    /// <summary>INTERNET: MCO's rooms as last read (its revision), read again as they change.</summary>
+    uint64_t _McoRevision = 0;
+    /// <summary>INTERNET: whether this list opened MCO's lobby, and MCO's switch as it last applied it.</summary>
+    bool _McoLobby = false;
+    std::optional<MCMcoSwitchSaid> _McoSwitch;
+    /// <summary>INTERNET: when it opened, and whether the service's list has come since.</summary>
+    std::chrono::steady_clock::time_point _OpenedAt;
+    bool _ListHeard = false;
     /// <summary>LAN: whether this network has been asked and its answers read once (Looking until then).</summary>
     bool _LanListed = false;
     /// <summary>LAN: the next time this network's games are read (its answers come in between).</summary>
@@ -176,6 +235,8 @@ public:
         std::string GameName;
         int32_t MaxPlayers = 6;
         bool Public = true;
+        /// <summary>MCO's match: its guest's bridge's port on this computer, which the game joins.</summary>
+        uint16_t Port = 0;
     };
 
     /// <summary>How it ended.</summary>
@@ -220,13 +281,24 @@ public:
     static constexpr std::string_view JoiningFormat = "Joining {}...";
     static constexpr std::string_view HostingText = "Setting up your game...";
     static constexpr std::string_view CodeGameFormat = "the game {}";
+    /// <summary>A code typed that no game has ("No game has the code K7QX."), the CODE box's and a private game's.</summary>
+    static constexpr std::string_view NoCodeFormat = "No game has the code {}.";
 
 private:
     void Refuse(std::string text, bool canRetry = false, bool needsUpdate = false);
-    /// <summary>The service's refusal (or nothing answering) in the screens' words.</summary>
-    void RefuseFor(std::optional<MCServiceRefusal> refusal);
+    /// <summary>
+    /// The service's refusal (or nothing answering) in the screens' words; a removed player's with the time it's still
+    /// kept out (<paramref name="keptOut"/>).
+    /// </summary>
+    void RefuseFor(std::optional<MCServiceRefusal> refusal, std::optional<std::chrono::seconds> keptOut = std::nullopt);
     MCEnd TendInternet();
     MCEnd TendLan();
+    MCEnd TendMco();
+    /// <summary>
+    /// A guest's search for its host's room over the link, every JoinEvery, then the room joined; refused with
+    /// <paramref name="unreachable"/> when nothing answers or the room can't be joined.
+    /// </summary>
+    MCEnd FindAndJoin(MCSessionManager& manager, const std::string& unreachable, bool canRetry);
 
     std::optional<MCAsk> _Ask;
     MCEnd _End = MCEnd::None;

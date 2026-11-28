@@ -726,7 +726,7 @@ namespace MCTestGuest
 
             // The admission runs on the listener, which owns the connection once it is open.
             _DirectPlay.SetAdmission(
-                [this](std::string_view, std::span<const uint8_t> data) -> std::optional<std::string>
+                [this](std::string_view, std::span<const uint8_t> data, uint32_t) -> std::optional<std::string>
                 {
                     const std::lock_guard lock(_Mutex);
                     _Cards.push_back(MCJoinCardRules(data));
@@ -1253,9 +1253,10 @@ namespace MCTestGuest
 
     /// <summary>
     /// A player's click on the middle of <paramref name="element"/> of a remade screen: SDL's mouse move, button down
-    /// and up in the window's points (the menus' context is in its pixels), a frame after each.
+    /// and up in the window's points (the menus' context is in its pixels), a frame after each; the left button, or
+    /// <paramref name="mouseButton"/> (SDL's: the room's REMOVE is a right-click).
     /// </summary>
-    inline void RealClickOn(Rml::Element& element)
+    inline void RealClickOn(Rml::Element& element, uint8_t mouseButton = SDL_BUTTON_LEFT)
     {
         SDL_Window& window = MCInput::Display()->Window();
         const float density = std::max(SDL_GetWindowPixelDensity(&window), 1.0f);
@@ -1275,7 +1276,7 @@ namespace MCTestGuest
             SDL_Event button{};
             button.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
             button.button.windowID = SDL_GetWindowID(&window);
-            button.button.button = SDL_BUTTON_LEFT;
+            button.button.button = mouseButton;
             button.button.down = down;
             button.button.clicks = 1;
             button.button.x = x;
@@ -1328,6 +1329,22 @@ namespace MCTestGuest
     inline void PressLan()
     {
         ClickOn(MCMainPanel::Multiplayer, "lan");
+    }
+
+    /// <summary>The most players INTERNET's games are hosted for in the tests.</summary>
+    inline constexpr int32_t HostedPlayers = 4;
+
+    /// <summary>INTERNET's HOST GAME, then its window's HOST GAME for <see cref="HostedPlayers"/>: the room. The game's name.</summary>
+    inline std::string HostFrom(MCGamesScreen& screen)
+    {
+        screen.PressHost();
+        REQUIRE(screen.HostWindow());
+        MCHostWindow::MCHost host = screen.HostWindow()->Choices();
+        host.MaxPlayers = HostedPlayers;
+        screen.HostWindow()->SetChoices(host);
+        screen.HostWindow()->PressHost();
+        REQUIRE(SettleUntil(InRoom));
+        return host.GameName;
     }
 
     /// <summary>

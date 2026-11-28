@@ -76,8 +76,11 @@ namespace
         MCFrameLog::Note(std::format("logistics: the {} screen", name));
     }
 
-    /// <summary>Port (Redux HD): the room's chat line telling an internet game's host the code its players join by.</summary>
-    constexpr std::string_view InternetCodeFormat = "FRIENDS CAN JOIN WITH CODE {}.";
+    /// <summary>
+    /// Port (Redux HD): the room's chat line telling an internet game's host the code its players join by, as a sentence
+    /// already, so the code keeps its capitals (the remade chat makes a line all in capitals a sentence).
+    /// </summary>
+    constexpr std::string_view InternetCodeFormat = "Friends can join with code {}.";
 
     /// <summary>The chat's history, in pixels (its lines' wrapped heights times the width), as the original's.</summary>
     constexpr int32_t ChatHistorySize = 100000;
@@ -861,16 +864,30 @@ auto MCLogistics::ReIndexInventory() const -> int32_t
     return row;
 }
 
+namespace
+{
+    /// <summary>The name buffers on the multiplayer screens hold 63 characters.</summary>
+    constexpr uint32_t NameBufferSize = 0x3f;
+}
+
+auto SavedPlayerName() -> std::optional<std::string>
+{
+    // The name last entered on the multiplayer screens (HKLM\Software\FASA Interactive\MechCommander Expansion,
+    // "Player Name"; the port's registry file).
+    if (std::optional<std::string> saved =
+            MCRegistry::Read("Software\\FASA Interactive\\MechCommander Expansion", "Player Name");
+        saved.has_value() && saved->size() + 1 <= NameBufferSize)
+    {
+        return saved;
+    }
+
+    return std::nullopt;
+}
+
 auto MyGetUserName() -> std::optional<std::string>
 {
-    // The name buffers on the multiplayer screens hold 63 characters.
-    constexpr uint32_t bufferSize = 0x3f;
-
-    // The name last entered on the multiplayer screens (HKLM\Software\FASA Interactive\MechCommander Expansion,
-    // "Player Name"; the port's registry file), else the logged-in user's name.
-    if (const std::optional<std::string> saved =
-            MCRegistry::Read("Software\\FASA Interactive\\MechCommander Expansion", "Player Name");
-        saved.has_value() && saved->size() + 1 <= bufferSize)
+    // The name last entered on the multiplayer screens, else the logged-in user's name.
+    if (std::optional<std::string> saved = SavedPlayerName(); saved.has_value())
     {
         return saved;
     }
@@ -880,7 +897,7 @@ auto MyGetUserName() -> std::optional<std::string>
     // GetUserNameA failed when the name and its terminator didn't fit.
     std::optional<std::string> name = MCPort::GetUserName();
 
-    if (!name.has_value() || name->size() + 1 > bufferSize)
+    if (!name.has_value() || name->size() + 1 > NameBufferSize)
     {
         return std::nullopt;
     }

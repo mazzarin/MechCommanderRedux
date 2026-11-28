@@ -131,12 +131,6 @@ namespace
     constexpr uint64_t LanRolloverTryEveryMs = 500;
     /// <summary>Port-only (Redux HD): the bytes of the key a machine proves itself with as it resumes.</summary>
     constexpr size_t MachineKeyBytes = 32;
-    /// <summary>
-    /// Port-only (Redux HD): the addresses of an internet game's links (0.0.0.0/8, platform/MCIceTransport): a machine
-    /// seen at one is reached by the game's own name, where its hub was (<see cref="MCDirectPlay::RolloverIp"/>).
-    /// </summary>
-    constexpr uint32_t LinkAddressMask = 0xff000000u;
-
     using MachineKey = std::array<uint8_t, MachineKeyBytes>;
 
     /// <summary>The connection data EnumConnections hands out and InitializeConnection takes (the port's own layout).</summary>
@@ -272,7 +266,11 @@ namespace
         std::string Name;
         std::string Password;
 
-        void Write(Writer& out, bool withPassword) const
+        /// <summary>
+        /// The description, its name <paramref name="shownName"/> when one is given (Port-only, Redux HD: a joiner
+        /// told another name, MCDirectPlay::SetJoinName).
+        /// </summary>
+        void Write(Writer& out, bool withPassword, std::optional<std::string_view> shownName = std::nullopt) const
         {
             out.U32(Desc.dwFlags);
             out.Guid(Desc.guidInstance);
@@ -285,7 +283,7 @@ namespace
             out.U32(Desc.dwUser2);
             out.U32(Desc.dwUser3);
             out.U32(Desc.dwUser4);
-            out.String(Name);
+            out.String(shownName.value_or(std::string_view(Name)));
             out.String(withPassword ? Password : std::string());
         }
 
@@ -497,6 +495,8 @@ namespace
         /// session to come back to (its players' messages held in <see cref="Output"/> meanwhile).
         /// </summary>
         std::optional<uint64_t> ResumeBy;
+        /// <summary>Port-only (Redux HD), host side: the host removed its player: the machine is dropped then.</summary>
+        std::optional<uint64_t> DropBy;
     };
 
     /// <summary>A session that answered a query.</summary>
@@ -624,6 +624,10 @@ struct MCDirectPlay::Impl
     uint32_t NextToken = 1;
     /// <summary>Host: its say on a joiner's players (MCDirectPlay::SetAdmission).</summary>
     MCDirectPlay::Admission Admit;
+    /// <summary>Port-only (Redux HD), a host: the session's name a joiner is told, by its address (SetJoinName).</summary>
+    MCDirectPlay::JoinName NameForJoiner;
+    /// <summary>Port-only (Redux HD), a host: places held for players coming another way (SetReserved).</summary>
+    uint32_t Reserved = 0;
     /// <summary>Joiner: why the host refused its last player (MCDirectPlay::LastRefusal).</summary>
     std::string Refusal;
 
@@ -902,6 +906,9 @@ struct MCDirectPlay::Impl
 
     // ---- shared state --------------------------------------------------------------------------------------------
 
+    /// <summary>Port-only (Redux HD), a host: whether its session takes no more players, its reserved places taken.</summary>
+    bool Full() const { return PlayerCount() + Reserved >= Session.Desc.dwMaxPlayers; }
+
     uint32_t PlayerCount() const
     {
         uint32_t count = 0;
@@ -987,10 +994,10 @@ struct MCDirectPlay::Impl
     /// group, then (Port-only, Redux HD: after what an older joiner reads) the rollover this hub plays, the joiner's
     /// machine <paramref name="machine"/>, and each player's and group's machine in the same order.
     /// </summary>
-    void WriteSessionState(Writer& out, uint32_t machine)
+    void WriteSessionState(Writer& out, uint32_t machine, std::optional<std::string_view> shownName = std::nullopt)
     {
         Session.Desc.dwCurrentPlayers = PlayerCount();
-        Session.Write(out, false);
+        Session.Write(out, false, shownName);
         out.U32(static_cast<uint32_t>(Entities.size()));
 
         for (const auto& [id, entity] : Entities)
@@ -1402,8 +1409,7 @@ struct MCDirectPlay::Impl
             {
                 result = DPERR_NOSESSIONS;
             }
-            else if ((Session.Desc.dwFlags & (DPSESSION_NEWPLAYERSDISABLED | DPSESSION_JOINDISABLED)) != 0 ||
-                     PlayerCount() >= Session.Desc.dwMaxPlayers)
+            else if ((Session.Desc.dwFlags & (DPSESSION_NEWPLAYERSDISABLED | DPSESSION_JOINDISABLED)) != 0 || Full())
             {
                 result = DPERR_NONEWPLAYERS;
             }
@@ -1420,7 +1426,10 @@ struct MCDirectPlay::Impl
                 link.Machine = NextMachine++;
                 joiner.Id = link.Machine;
                 Machines.push_back(joiner);
-                WriteSessionState(reply, link.Machine);
+                // Port-only (Redux HD): a joiner may be told the session under another name (SetJoinName).
+                const std::optional<std::string> shownName =
+                    NameForJoiner ? NameForJoiner(link.From.Ip) : std::optional<std::string>();
+                WriteSessionState(reply, link.Machine, shownName);
                 link.Joined = true;
             }
             else
@@ -1461,8 +1470,7 @@ struct MCDirectPlay::Impl
 
                 // Issue #25: one machine's player, not as many as the room has places (MaxJoinerPlayers).
                 if (result == DP_OK && entity.Type == DPPLAYERTYPE_PLAYER &&
-                    ((Session.Desc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) != 0 ||
-                     PlayerCount() >= Session.Desc.dwMaxPlayers ||
+                    ((Session.Desc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) != 0 || Full() ||
                      std::ranges::count_if(
                          Entities, [&](const auto& item)
                          { return item.second.Type == DPPLAYERTYPE_PLAYER && item.second.Owner == index; }) >=
@@ -1476,7 +1484,7 @@ struct MCDirectPlay::Impl
 
                 if (result == DP_OK && entity.Type == DPPLAYERTYPE_PLAYER && Admit)
                 {
-                    refusal = Admit(entity.ShortName, entity.Data);
+                    refusal = Admit(entity.ShortName, entity.Data, Joiners[index].From.Ip);
                     result = refusal.has_value() ? DPERR_CANTCREATEPLAYER : DP_OK;
                 }
 
@@ -1668,6 +1676,17 @@ struct MCDirectPlay::Impl
                 SDL_Log("MCDirectPlay: machine %u never came back to \"%s\"", Joiners[i].Machine, Session.Name.c_str());
                 DropJoiner(i);
                 continue;
+            }
+
+            // Port-only (Redux HD): a machine whose player the host removed, still here once its time is up: told the
+            // session ends for it, so it never takes the session over, its link closing once that's sent.
+            if (Joiners[i].DropBy.has_value() && NowMs() >= *Joiners[i].DropBy &&
+                Joiners[i].Socket != MCSocket::InvalidHandle)
+            {
+                SDL_Log("MCDirectPlay: machine %u removed from \"%s\"", Joiners[i].Machine, Session.Name.c_str());
+                Joiners[i].DropBy.reset();
+                Queue(Joiners[i], FrameType::Ending, Writer{});
+                Joiners[i].CloseWhenFlushed = true;
             }
 
             if (Joiners[i].Socket == MCSocket::InvalidHandle)
@@ -2831,6 +2850,11 @@ std::optional<std::string> MCDirectPlay::JoinedAddress() const
                : std::nullopt;
 }
 
+uint16_t MCDirectPlay::HostPort() const
+{
+    return _Impl->State == Impl::Mode::Host ? _Impl->Port : uint16_t{0};
+}
+
 uint32_t MCDirectPlay::Close()
 {
     if (_Impl->State == Impl::Mode::None)
@@ -2876,7 +2900,7 @@ uint32_t MCDirectPlay::RolloverIp(uint32_t sharedIp, uint32_t hubIp)
     // An internet game's machine is reached by the game's name, as its hub was (MCIceTransport); a machine on the hub's
     // own computer (the hub saw it on its loopback: a LAN search finds a host on the same computer there too) at that
     // computer's address, unless this machine is on it too.
-    if ((sharedIp & LinkAddressMask) == 0 || (MCSocket::IsLoopback(sharedIp) && !MCSocket::IsLoopback(hubIp)))
+    if (MCSocket::IsLinkIp(sharedIp) || (MCSocket::IsLoopback(sharedIp) && !MCSocket::IsLoopback(hubIp)))
     {
         return hubIp;
     }
@@ -2911,6 +2935,71 @@ std::string MCDirectPlay::LastRefusal() const
 void MCDirectPlay::SetAdmission(Admission admission)
 {
     _Impl->Admit = std::move(admission);
+}
+
+void MCDirectPlay::SetJoinName(JoinName name)
+{
+    _Impl->NameForJoiner = std::move(name);
+}
+
+void MCDirectPlay::SetReserved(uint32_t places)
+{
+    _Impl->Reserved = places;
+}
+
+std::optional<uint32_t> MCDirectPlay::PlayerIp(uint32_t playerID) const
+{
+    const Impl& impl = *_Impl;
+    const auto found = impl.Entities.find(playerID);
+
+    if (impl.State != Impl::Mode::Host || found == impl.Entities.end() || found->second.Owner < 0 ||
+        std::cmp_greater_equal(found->second.Owner, impl.Joiners.size()))
+    {
+        return std::nullopt;
+    }
+
+    return impl.Joiners[found->second.Owner].From.Ip;
+}
+
+std::optional<uint32_t> MCDirectPlay::SuccessorPlayer() const
+{
+    const Impl& impl = *_Impl;
+
+    if (impl.State != Impl::Mode::Host || (impl.Session.Desc.dwFlags & DPSESSION_MIGRATEHOST) == 0)
+    {
+        return std::nullopt;
+    }
+
+    // The joiners' own pick (StartRollover): the machines in the order the hub shared them, its own left out.
+    const auto successor = std::ranges::find_if(impl.Machines, [&](const auto& machine)
+                                                { return machine.Id != impl.SelfMachine && machine.TakesOver(); });
+
+    if (successor == impl.Machines.end())
+    {
+        return std::nullopt;
+    }
+
+    const auto player = std::ranges::find_if(
+        impl.Entities, [&](const auto& entity)
+        { return entity.second.Type == DPPLAYERTYPE_PLAYER && entity.second.Machine == successor->Id; });
+    return player != impl.Entities.end() ? std::optional(player->first) : std::nullopt;
+}
+
+bool MCDirectPlay::RemovePlayer(uint32_t playerID, std::chrono::milliseconds grace)
+{
+    Impl& impl = *_Impl;
+    const auto found = impl.Entities.find(playerID);
+
+    if (impl.State != Impl::Mode::Host || found == impl.Entities.end() || found->second.Type != DPPLAYERTYPE_PLAYER ||
+        found->second.Owner < 0 || std::cmp_greater_equal(found->second.Owner, impl.Joiners.size()))
+    {
+        return false;
+    }
+
+    Link& joiner = impl.Joiners[found->second.Owner];
+    const uint64_t by = NowMs() + static_cast<uint64_t>(std::max<int64_t>(grace.count(), 0));
+    joiner.DropBy = std::min(joiner.DropBy.value_or(by), by);
+    return true;
 }
 
 uint32_t MCDirectPlay::CreatePlayer(uint32_t& playerID, const DPNAME& name, std::span<const uint8_t> data,

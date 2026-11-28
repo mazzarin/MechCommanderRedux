@@ -413,6 +413,12 @@ public:
     std::deque<std::shared_ptr<MCFidpMessage>> PreIDServerMessages;
     /// <summary>The kind of the current connection.</summary>
     MCNetProtocol CurrentConnection = MCNetProtocol::None;
+    /// <summary>
+    /// Port-only (Redux HD): the connection is to MechCommander Online's match, through its bridge on this computer
+    /// (network/MCGamesList's MCO join, SPEC-mco-rooms.md): its end goes back to MCO's room, though the room has gone
+    /// (the player taken out mid-match). Each new connection clears it.
+    /// </summary>
+    bool McoMatch = false;
     /// <summary>This machine's player's DPID (0 when none).</summary>
     uint32_t MyPlayerID = 0;
     /// <summary>The server's DPID.</summary>
@@ -432,10 +438,16 @@ public:
     /// </summary>
     std::vector<uint8_t> PlayerData;
     /// <summary>
-    /// Port: the game's say, as host, on each player joining (an MCDirectPlay::Admission), set on the stand-in as a
-    /// session is hosted; none: every player comes in.
+    /// Port: the game's say, as host, on each player joining (an MCDirectPlay::Admission: its name, data and its
+    /// machine's IPv4 address), set on the stand-in as a session is hosted; none: every player comes in.
     /// </summary>
-    std::function<std::optional<std::string>(std::string_view name, std::span<const uint8_t> data)> Admission;
+    std::function<std::optional<std::string>(std::string_view name, std::span<const uint8_t> data, uint32_t ip)>
+        Admission;
+    /// <summary>
+    /// Port-only (Redux HD), the host: the session's name a joiner from an IPv4 address is told (an
+    /// MCDirectPlay::JoinName), set on the stand-in with <see cref="Admission"/>; none: the session's own.
+    /// </summary>
+    std::function<std::optional<std::string>(uint32_t ip)> JoinName;
     /// <summary>Whether this machine's player has a player number (set at once on the host).</summary>
     bool HasPlayerNumber = false;
     /// <summary>Guards the player list and the outgoing queues.</summary>

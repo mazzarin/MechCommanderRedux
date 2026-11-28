@@ -5,7 +5,11 @@
 #include "linkup/MCSessionManager.h"
 #include "main/MCUpdater.h"
 #include "network/MCInternetGame.h"
+#include "network/MCMcoRooms.h"
+#include "network/MCMcoSwitch.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRemove.h"
+#include "platform/MCDirectPlay.h"
 
 #include <charconv>
 
@@ -49,10 +53,17 @@ namespace
     /// <summary>A guest's search for its host's room over the link: every half second, for ten seconds.</summary>
     constexpr auto JoinEvery = std::chrono::milliseconds(500);
     constexpr int32_t JoinTries = 20;
+    /// <summary>Where an MCO match's guest's bridge listens: this computer.</summary>
+    constexpr std::string_view LoopbackHost = "127.0.0.1";
     constexpr int64_t SecondsPerMinute = 60;
 
     constexpr std::string_view OpenText = "Open";
     constexpr std::string_view FullText = "Full";
+    constexpr std::string_view LockedText = "Locked";
+    /// <summary>MCO's rooms' keys, kept apart from the service's codes.</summary>
+    constexpr std::string_view McoKeyPrefix = "mco:";
+    /// <summary>A private game's key in the list, never a code (which joins it): its key on the service's list.</summary>
+    constexpr std::string_view PrivateKeyPrefix = "private:";
     constexpr std::string_view InBattleText = "In battle";
     constexpr std::string_view InBattleForFormat = "In battle for {} min";
     constexpr std::string_view NeedsFormat = "Needs version {}";
@@ -62,7 +73,6 @@ namespace
     constexpr std::string_view FullFormat = "{} is full.";
     constexpr std::string_view StartedFormat = "{} has started.";
     constexpr std::string_view ClosedFormat = "{} has closed.";
-    constexpr std::string_view NoCodeFormat = "No game has the code {}.";
     constexpr std::string_view UnreachableFormat = "Couldn't connect to {}.";
     constexpr std::string_view NotHostedText = "Couldn't set up your game.";
     constexpr std::string_view UpdateText = "Update to play online.";
@@ -149,11 +159,21 @@ namespace
         std::erase_if(named, [](unsigned char c) { return c < ' ' || c > '~'; });
         return std::format(LacksFormat, named.empty() ? std::string(LacksNothing) : named);
     }
+
+    /// <summary>
+    /// What a join to <paramref name="game"/> says of its host's refusal at the door <paramref name="refusal"/>: kept out
+    /// since the host removed this game's player (SPEC-mco-hosting.md's "REMOVE"), else the options it lacks.
+    /// </summary>
+    std::string DoorText(std::string_view refusal, std::string_view game)
+    {
+        const std::optional<std::chrono::seconds> left = MCRemove::DoorLeft(refusal);
+        return left.has_value() ? MCRemove::KeptOutLine(game, *left) : LacksText(refusal);
+    }
 }
 
 std::string MCListedGame::PlayersText() const
 {
-    return std::format(PlayersFormat, Players.size(), Max);
+    return std::format(PlayersFormat, PlayerCount(), Max);
 }
 
 std::string MCListedGame::Release() const
@@ -174,7 +194,12 @@ std::string MCListedGame::NowText() const
         return minutes > 0 ? std::format(InBattleForFormat, minutes) : std::string(InBattleText);
     }
 
-    return std::string(Full() ? FullText : OpenText);
+    if (Full())
+    {
+        return std::string(FullText);
+    }
+
+    return std::string(Locked ? LockedText : OpenText);
 }
 
 namespace
@@ -220,6 +245,11 @@ void MCGamesList::Open()
     if (_Where == MCGamesWhere::Internet)
     {
         _List = MCInternetList::Open();
+        _McoRevision = 0;
+        _McoSwitch.reset();
+        _OpenedAt = Clock::now();
+        _ListHeard = false;
+        KeepMcoLobby();
         return;
     }
 
@@ -232,8 +262,38 @@ void MCGamesList::Open()
 void MCGamesList::Close()
 {
     _Open = false;
-    // Its socket's close takes it off the service's count.
+    // Its socket's close takes it off the service's count; MCO's lobby is left (a room the player is in stays).
     _List.reset();
+
+    if (_McoLobby && MCMcoRooms::Available())
+    {
+        MCMcoRooms::Now().CloseLobby();
+    }
+
+    _McoLobby = false;
+}
+
+bool MCGamesList::KeepMcoLobby()
+{
+    const bool wanted = _Open && MCMcoRooms::Available() && MCMcoSwitch::RoomsOn();
+
+    if (wanted == _McoLobby)
+    {
+        return false;
+    }
+
+    _McoLobby = wanted;
+
+    if (wanted)
+    {
+        MCMcoRooms::Now().OpenLobby(_GuestName.empty() ? std::string(MCMcoRooms::GuestNameNone) : _GuestName);
+    }
+    else if (MCMcoRooms::Available())
+    {
+        MCMcoRooms::Now().CloseLobby();
+    }
+
+    return true;
 }
 
 void MCGamesList::Retry()
@@ -264,7 +324,24 @@ bool MCGamesList::Update()
 
     if (_Where == MCGamesWhere::Internet)
     {
-        const bool changed = _List != nullptr && _List->Update();
+        bool changed = _List != nullptr && _List->Update();
+        _ListHeard |= _List != nullptr && _List->Listing().has_value();
+
+        // MCO's switch as the service says it: MCO's rooms shown or not, INTERNET's games hosted there or not.
+        if (_List != nullptr && _List->McoSwitch().has_value() && _List->McoSwitch() != _McoSwitch)
+        {
+            _McoSwitch = _List->McoSwitch();
+            MCMcoSwitch::Heard(*_McoSwitch);
+            changed |= KeepMcoLobby();
+        }
+
+        if (const uint64_t revision = MCMcoRooms::Available() ? MCMcoRooms::Now().Revision() : 0;
+            revision != _McoRevision)
+        {
+            _McoRevision = revision;
+            changed = true;
+        }
+
         return ReadInternetGames() || changed;
     }
 
@@ -346,18 +423,31 @@ bool MCGamesList::ReadInternetGames()
 
         for (const MCInternetListing::Game& listed : _List->Listing()->Games)
         {
-            games.push_back(MCListedGame{.Key = listed.Code,
-                                         .Name = listed.Name,
-                                         .Players = listed.Players,
-                                         .Max = listed.Max,
-                                         .Region = std::string(MCRegionName(listed.Region)),
-                                         .Mission = listed.Mission,
-                                         .Version = listed.Version,
-                                         .InBattle = listed.BattleSeconds.has_value(),
-                                         .BattleSeconds = listed.BattleSeconds,
-                                         .NeedsNewer = NewerThan(listed.Version, ours)});
+            games.push_back(
+                MCListedGame{.Key = listed.Private ? std::format("{}{}", PrivateKeyPrefix, listed.Key) : listed.Code,
+                             .Name = listed.Name,
+                             .Players = listed.Players,
+                             .Max = listed.Max,
+                             .Region = std::string(MCRegionName(listed.Region)),
+                             .Mission = listed.Mission,
+                             .Version = listed.Version,
+                             .InBattle = listed.BattleSeconds.has_value(),
+                             .BattleSeconds = listed.BattleSeconds,
+                             .NeedsNewer = NewerThan(listed.Version, ours),
+                             .Locked = listed.Private,
+                             .Private = listed.Private});
         }
     }
+
+    // MCO's rooms among them, the service's order kept: MCO's open rooms before the first game in battle, its rooms
+    // in battle last (each in MCO's order).
+    std::vector<MCListedGame> mco = McoGames();
+    const auto mcoInBattle =
+        std::ranges::stable_partition(mco, [](const MCListedGame& game) { return !game.InBattle; }).begin();
+    const auto firstInBattle = std::ranges::find_if(games, [](const MCListedGame& game) { return game.InBattle; });
+    const std::ptrdiff_t at = firstInBattle - games.begin();
+    games.insert(games.begin() + at, std::make_move_iterator(mco.begin()), std::make_move_iterator(mcoInBattle));
+    games.insert(games.end(), std::make_move_iterator(mcoInBattle), std::make_move_iterator(mco.end()));
 
     if (games == _Games)
     {
@@ -366,6 +456,51 @@ bool MCGamesList::ReadInternetGames()
 
     _Games = std::move(games);
     return true;
+}
+
+std::vector<MCListedGame> MCGamesList::McoGames() const
+{
+    std::vector<MCListedGame> games;
+
+    if (!MCMcoRooms::Available() || !MCMcoSwitch::RoomsOn() || !McoWaitOver())
+    {
+        return games;
+    }
+
+    const MCMcoSeen seen = MCMcoRooms::Now().Seen();
+    // The service's games' own MCO rooms: each MCO room with the same id and name is one of them, listed already (a game
+    // naming another's room hides nothing, the names differing).
+    const std::span<const MCInternetListing::McoRoom> ours = _List != nullptr && _List->Listing().has_value()
+                                                                 ? std::span(_List->Listing()->McoRooms)
+                                                                 : std::span<const MCInternetListing::McoRoom>();
+
+    for (const MCMcoApi::MCRoom& room : seen.Listed ? seen.Rooms : std::vector<MCMcoApi::MCRoom>())
+    {
+        if (std::ranges::any_of(ours, [&](const MCInternetListing::McoRoom& our)
+                                { return our.Id == room.RoomId && our.Name == room.Name; }))
+        {
+            continue;
+        }
+
+        games.push_back(MCListedGame{.Key = std::format("{}{}", McoKeyPrefix, room.RoomId),
+                                     .Name = MCMcoApi::Printable(room.Name),
+                                     .Players = {MCMcoApi::Printable(room.Host)},
+                                     .Max = room.MaxPlayers,
+                                     .InBattle = room.InGame || room.AdmissionClosed,
+                                     .McoRoom = room.RoomId,
+                                     .Locked = room.Locked,
+                                     .Count = room.Players});
+    }
+
+    return games;
+}
+
+bool MCGamesList::McoWaitOver() const
+{
+    // Before the list, MCO's copies of its games would show; past the wait (the service slow, or not answering), MCO's
+    // rooms show anyway, and the copies go as the list comes.
+    return (_List != nullptr && _List->Listing().has_value()) ||
+           (!_ListHeard && Clock::now() - _OpenedAt >= McoListWait);
 }
 
 MCGamesState MCGamesList::State() const
@@ -385,7 +520,8 @@ MCGamesState MCGamesList::State() const
         return *refusal == MCServiceRefusal::Update ? MCGamesState::Update : MCGamesState::Blocked;
     }
 
-    if (_List->Listing().has_value())
+    // MCO's rooms shown without the service's list (McoWaitOver): listed, whatever the list's trouble.
+    if (_List->Listing().has_value() || !_Games.empty())
     {
         return MCGamesState::Listed;
     }
@@ -439,6 +575,24 @@ bool MCGameJoin::Begin(MCAsk ask)
         return true;
     }
 
+    // MCO's match: the game joins its guest's bridge on this computer, as a launcher's game joins, and never takes the
+    // session over (the bridge reaches only the host: SPEC-mco-rooms.md's "No rollover").
+    if (_Ask->Where == MCGamesWhere::Mco)
+    {
+        MCSessionManager& manager = *multiPlayer->SessionManager;
+        manager.ConnectTcp(std::format("{}:{}", LoopbackHost, _Ask->Port));
+        manager.McoMatch = true;
+
+        if (manager.DirectPlay != nullptr)
+        {
+            manager.DirectPlay->NeverTakeOver();
+        }
+
+        SDL_Log("Games: joining %s's match through MechCommander Online (port %u)", _Ask->Shown.c_str(),
+                static_cast<unsigned>(_Ask->Port));
+        return true;
+    }
+
     // The connection is chosen first (choosing it again would leave the session, and the game with it); a guest's
     // address is its game's code, as the links name it. A public game (a host's choice, or a guest's game from the
     // service's list) takes relays only.
@@ -473,7 +627,7 @@ void MCGameJoin::Refuse(std::string text, bool canRetry, bool needsUpdate)
     }
 }
 
-void MCGameJoin::RefuseFor(std::optional<MCServiceRefusal> refusal)
+void MCGameJoin::RefuseFor(std::optional<MCServiceRefusal> refusal, std::optional<std::chrono::seconds> keptOut)
 {
     const MCAsk& ask = *_Ask;
 
@@ -516,6 +670,13 @@ void MCGameJoin::RefuseFor(std::optional<MCServiceRefusal> refusal)
             return;
         }
 
+        // Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): its host removed this game's player a while ago.
+        case MCServiceRefusal::Removed:
+        {
+            Refuse(MCRemove::KeptOutLine(ask.Shown, keptOut.value_or(MCRemove::KeptOutFor)));
+            return;
+        }
+
         // Anything else the service refused reads as the game not reached or not set up.
         default:
         {
@@ -532,7 +693,19 @@ auto MCGameJoin::Tend() -> MCEnd
         return _End;
     }
 
-    _End = _Ask->Where == MCGamesWhere::Lan ? TendLan() : TendInternet();
+    switch (_Ask->Where)
+    {
+        case MCGamesWhere::Lan:
+            _End = TendLan();
+            break;
+        case MCGamesWhere::Internet:
+            _End = TendInternet();
+            break;
+        case MCGamesWhere::Mco:
+            _End = TendMco();
+            break;
+    }
+
     return _End;
 }
 
@@ -586,7 +759,7 @@ auto MCGameJoin::TendLan() -> MCEnd
     // The host refused this game at the door, saying why, or the room can't be joined.
     if (const std::string refusal = manager.RefusalReason(); !refusal.empty())
     {
-        Refuse(LacksText(refusal));
+        Refuse(DoorText(refusal, ask.Shown));
         return _End;
     }
 
@@ -621,7 +794,7 @@ auto MCGameJoin::TendInternet() -> MCEnd
 
     if (stage == MCInternetGame::Stage::Failed)
     {
-        RefuseFor(manager.Internet->Refusal());
+        RefuseFor(manager.Internet->Refusal(), manager.Internet->KeptOut());
         return _End;
     }
 
@@ -644,6 +817,26 @@ auto MCGameJoin::TendInternet() -> MCEnd
     }
 
     // A guest's link is open: its host's room is looked for over it, then joined.
+    return FindAndJoin(manager, std::format(UnreachableFormat, ask.Shown), true);
+}
+
+auto MCGameJoin::TendMco() -> MCEnd
+{
+    const std::shared_ptr<MCMultiPlayer> multiPlayer = ManagedGame();
+
+    if (multiPlayer == nullptr)
+    {
+        Refuse(std::string(MCMcoRooms::NoMatchText));
+        return _End;
+    }
+
+    // The bridge carries the session query to the match's host and its answer back.
+    return FindAndJoin(*multiPlayer->SessionManager, std::string(MCMcoRooms::NoMatchText), false);
+}
+
+auto MCGameJoin::FindAndJoin(MCSessionManager& manager, const std::string& unreachable, bool canRetry) -> MCEnd
+{
+    const MCAsk& ask = *_Ask;
     const Clock::time_point now = Clock::now();
 
     if (now < _NextSearch)
@@ -655,7 +848,7 @@ auto MCGameJoin::TendInternet() -> MCEnd
 
     if (++_Searches > JoinTries)
     {
-        RefuseFor(std::nullopt);
+        Refuse(unreachable, canRetry);
         return _End;
     }
 
@@ -682,7 +875,7 @@ auto MCGameJoin::TendInternet() -> MCEnd
 
     // The host refused this game at the door, saying why, or the room can't be joined.
     const std::string refusal = manager.RefusalReason();
-    Refuse(!refusal.empty() ? LacksText(refusal) : std::format(UnreachableFormat, ask.Shown), refusal.empty());
+    Refuse(!refusal.empty() ? DoorText(refusal, ask.Shown) : unreachable, refusal.empty() && canRetry);
     return _End;
 }
 

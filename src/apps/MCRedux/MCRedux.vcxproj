@@ -96,6 +96,12 @@
     <CopyFileToFolders Include="..\..\res\ui\internet.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\join_code.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\join_password.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\lan.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
@@ -308,6 +314,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="MCFirstStart.cpp" />
+    <ClCompile Include="MCGameCopy.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="MCGameFolder.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -315,6 +324,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="MCIceTrial.cpp" />
+    <ClCompile Include="MCMcoClient.cpp" />
+    <ClCompile Include="MCMcoMatch.cpp" />
+    <ClCompile Include="MCMcoProbe.cpp" />
     <ClCompile Include="MCMemorySystemWin.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(ProjectDir)..\..\lib\SDL-release-3.4.12\src\video\khronos;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -323,6 +335,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="MCSetupRunWin.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="MCSystemTrustWin.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="MCTelemetryWin.cpp">
@@ -338,12 +353,17 @@
     <ClInclude Include="MCContentAtStart.h" />
     <ClInclude Include="MCCrashTrace.h" />
     <ClInclude Include="MCFirstStart.h" />
+    <ClInclude Include="MCGameCopy.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCIceTrial.h" />
+    <ClInclude Include="MCMcoClient.h" />
+    <ClInclude Include="MCMcoMatch.h" />
+    <ClInclude Include="MCMcoProbe.h" />
     <ClInclude Include="MCMemorySystem.h" />
     <ClInclude Include="MCRestart.h" />
     <ClInclude Include="MCSetupRun.h" />
+    <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />

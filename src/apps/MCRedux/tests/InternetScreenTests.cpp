@@ -14,11 +14,13 @@
 #include "gui/MCScreenFlow.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCIdleCheck.h"
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCRegistrySettings.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
 #include "gui/MCGuiStartup.h"
@@ -51,6 +53,7 @@
 using namespace MCScreenInput;
 using MCTestGuest::DialogText;
 using MCTestGuest::ElementOf;
+using MCTestGuest::HostFrom;
 using MCTestGuest::InRoom;
 using MCTestGuest::OnAccess;
 using MCTestGuest::OnInternet;
@@ -107,19 +110,6 @@ namespace
         MCGamesScreen& screen = Internet();
         screen.SetPlayerName("Commander");
         return screen;
-    }
-
-    /// <summary>HOST GAME, then its window's HOST GAME for 4 players: the room. The game's name.</summary>
-    std::string HostFrom(MCGamesScreen& screen)
-    {
-        screen.PressHost();
-        REQUIRE(screen.HostWindow());
-        MCHostWindow::MCHost host = screen.HostWindow()->Choices();
-        host.MaxPlayers = 4;
-        screen.HostWindow()->SetChoices(host);
-        screen.HostWindow()->PressHost();
-        REQUIRE(SettleUntil(InRoom));
-        return host.GameName;
     }
 
     /// <summary>No games, 3 players online, and the week's hours busiest on Saturday evening (the service's time).</summary>
@@ -189,6 +179,18 @@ namespace
         constexpr int32_t SpotX = 100;
         constexpr int32_t SpotY = 100;
         SendMouse(MCGuiEventType::MouseMove, SpotX, SpotY, false);
+        Settle();
+    }
+
+    /// <summary>The window the private game's shots are drawn at, as a player's 16:9 one.</summary>
+    constexpr MCWindowSize ShotWindow{1280, 720};
+
+    /// <summary>What the menus show now, drawn on the software path; --shots saves it as <paramref name="name"/>.</summary>
+    void DrawnShot(std::string_view name)
+    {
+        // The hash isn't checked: these frames are for the eye. The game's next frames lay the menus out at its window
+        // again, where the clicks after go.
+        static_cast<void>(MenusDrawnAt(ShotWindow, name));
         Settle();
     }
 
@@ -390,6 +392,64 @@ TEST_CASE_ISOLATED("game: MULTIPLAYER offers INTERNET, with how many are online,
 }
 
 /// <summary>
+/// INTERNET never starts with the computer's account name, the original's default (LAN keeps it), so the account name
+/// never goes online: with no name entered before, its box is empty and has the focus, and HOST GAME and JOIN GAME wait
+/// for a name (spaces aren't one); a name entered before is the one it starts with.
+/// </summary>
+TEST_CASE_ISOLATED("game: INTERNET starts with the name entered before, never the computer's account name, and waits "
+                   "for one to host or join")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    REQUIRE(MCTestGame::StartLogistics());
+    // No name entered before (the worker's user folder may hold an earlier test's).
+    SaveUserName("");
+    const auto openInternet = [&list]() -> MCGamesScreen&
+    {
+        MCMainMenuScreens::ShowNow(MCMainPanel::Multiplayer);
+        Settle();
+        MCTestGuest::PressInternet();
+        REQUIRE(SettleUntil([] { return OnInternet(); }));
+        list.Send(Listing(Json::array(), 1, 0));
+        REQUIRE(SettleUntil(CountsAre("1 online, 0 in games")));
+        return Internet();
+    };
+
+    MCGamesScreen& screen = openInternet();
+    CHECK(screen.PlayerName().empty());
+    CHECK(!screen.Seen().CanHost);
+    const Rml::Element* focused = screen.Layer().Context().GetFocusElement();
+    REQUIRE(focused != nullptr);
+    CHECK_EQ(focused->GetId(), std::string("name"));
+    // The empty box asks for the name, in dim, until one is typed.
+    CHECK_EQ(focused->GetAttribute<Rml::String>("placeholder", ""), std::string("Type your name"));
+    CHECK(focused->IsPseudoClassSet("placeholder-shown"));
+    SaveWindowShot("internet no name");
+
+    // A code typed: JOIN GAME still waits for the name; spaces aren't one.
+    screen.SetCode(std::string(MCFakeGames::GameCode));
+    screen.SetPlayerName("   ");
+    Settle();
+    CHECK(!screen.Seen().CanHost);
+    CHECK(!screen.Seen().CanJoin);
+    screen.SetPlayerName("Commander");
+    Settle();
+    CHECK(screen.Seen().CanHost);
+    CHECK(screen.Seen().CanJoin);
+    CHECK(!focused->IsPseudoClassSet("placeholder-shown"));
+
+    // A name entered before: INTERNET starts with it.
+    SaveUserName("Falcon");
+    CHECK_EQ(openInternet().PlayerName(), std::string("Falcon"));
+}
+
+/// <summary>
 /// INTERNET from the keys alone: the arrows through the games (each picked as it's reached), Enter on one joins it (its
 /// wait over the list, CANCEL on Escape), Tab to the player's name and the code, Enter on HOST GAME opens its window, and
 /// Escape closes it, then goes back to MULTIPLAYER ACCESS.
@@ -406,6 +466,8 @@ TEST_CASE_ISOLATED("game: INTERNET plays from the keys")
     const MCServicesScope scope(list, service);
     LinksOnLoopback(SlowOpen);
     REQUIRE(MCTestGame::StartLogistics());
+    // A player who entered a name before (the worker's user folder may hold none, or an earlier test's).
+    SaveUserName("Commander");
     MCGamesScreen& screen = OpenInternetScreen(list);
     list.Send(EveryKindOfGame(37, 12));
     REQUIRE(SettleUntil(CountsAre("37 online, 12 in games")));
@@ -497,6 +559,9 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     MCFakeGames::MCFakeGamesService service;
     const MCServicesScope scope(list, service);
     REQUIRE(MCTestGame::StartLogistics());
+    // A player who entered a name before, so the box doesn't open with the focus (the worker's user folder may hold
+    // none, or an earlier test's).
+    SaveUserName("Commander");
     MCMainMenuScreens::ShowNow(MCMainPanel::Multiplayer);
     Settle();
     MCTestGuest::PressInternet();
@@ -507,25 +572,25 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     // No internet (before the list answers), then RETRY: the games, one picked.
     list.Drop("The Internet connection appears to be offline.");
     REQUIRE(SettleUntil([&] { return screen.Seen().Empty == "No internet connection."; }));
-    CheckMenusFrames("internet offline", {0xd0627c57, 0x0c4bfeb3, 0x0b3e3d20});
+    CheckMenusFrames("internet offline", {0x80c9b96d, 0x01e8cae0, 0xbd3a01ed});
     screen.PressRetry();
     REQUIRE(SettleUntil([&] { return list.Opened.size() == 2; }));
     list.Send(EveryKindOfGame(37, 12));
     REQUIRE(SettleUntil(CountsAre("37 online, 12 in games")));
     screen.PickKey("K7QF");
     Settle();
-    CheckMenusFrames("internet", {0x622e7ce4, 0x02d244a0, 0xd778e6ab});
+    CheckMenusFrames("internet", {0xe9164f52, 0xbd3f1a7b, 0x8ebf1472});
 
     // From the keys: the focus's ring on the game picked.
     RealKey(SDL_SCANCODE_DOWN);
     RealKey(SDL_SCANCODE_UP);
     Settle();
-    CheckMenusFrames("internet keys", {0x8158c9e4, 0x8e0b1180, 0x623afe2b});
+    CheckMenusFrames("internet keys", {0x08409c52, 0x2a2e551b, 0xa556f6f2});
 
     screen.PressHost();
     Settle();
     REQUIRE(screen.HostWindow());
-    CheckMenusFrames("internet host", {0xd1231097, 0x13ad1c68, 0xa6fbbf42});
+    CheckMenusFrames("internet host", {0x578ddcc4, 0xc7a0069a, 0x523b2ef6});
     screen.HostWindow()->Hide();
     Settle();
 
@@ -534,18 +599,18 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     screen.PressJoin();
     Settle();
     REQUIRE_EQ(DialogHeading(), "Needs version 0.7.0");
-    CheckMenusFrames("internet join update", {0xe9b629b6, 0x81ef53bc, 0xe5945793});
+    CheckMenusFrames("internet join update", {0x9a42b31d, 0x94d929b6, 0x83dbffe7});
     PressDialogCancel();
 
     MCRmlDialogs::Message("No game has the code M3VD.");
     Settle();
-    CheckMenusFrames("internet message", {0x072194db, 0x8be6c178, 0x2d4d5699});
+    CheckMenusFrames("internet message", {0xd1941330, 0xe38dedea, 0xda03b9e5});
     PressDialogOk();
 
     // No games: "No open games." alone, the week's busiest hours heard but not drawn.
     list.Send(EmptyListingBusySaturday());
     REQUIRE(SettleUntil(CountsAre("3 online, 0 in games")));
-    CheckMenusFrames("internet empty", {0x4e99e1a7, 0x39062e24, 0x2c916e4b});
+    CheckMenusFrames("internet empty", {0x9170ef65, 0x5ae0e67f, 0xb5d7b31e});
     CHECK_EQ(MenusProblems(), "");
 
     // LAN: no games on this network, then its HOST GAME's window.
@@ -582,6 +647,8 @@ TEST_CASE_ISOLATED("game: INTERNET says why it can't list games, and RETRY tries
     MCServiceScript::SetupScope scope(MCServiceScript::ListOpener(list),
                                       MCServiceScript::Answering(R"({"online":1})", asked), Service, Version);
     REQUIRE(MCTestGame::StartLogistics());
+    // A player who entered a name before (the worker's user folder may hold none, or an earlier test's).
+    SaveUserName("Commander");
     MCMainMenuScreens::ShowNow(MCMainPanel::Multiplayer);
     Settle();
     MCTestGuest::PressInternet();
@@ -733,9 +800,11 @@ TEST_CASE_ISOLATED("game: INTERNET hosts a game into its room, its EXIT comes ba
     CHECK(manager.HostedInternetCode() == std::optional<std::string>(MCFakeGames::GameCode));
     CHECK(DialogText().empty());
     CHECK(!OnInternet());
-    const std::string codeLine = std::format("FRIENDS CAN JOIN WITH CODE {}.", MCFakeGames::GameCode);
+    const std::string codeLine = std::format("Friends can join with code {}.", MCFakeGames::GameCode);
     CHECK(std::ranges::any_of(GlobalLog()->Chat->Lines,
                               [&](const MCLogChat::HistoryLine& line) { return line.Text.contains(codeLine); }));
+    // As the room's chat shows it: the code in its capitals.
+    CHECK(std::ranges::contains(MCChatView::Read(*GlobalLog()->Chat), codeLine, &MCChatView::MCLine::Text));
 
     // The service has the room as the list will show it: public (the window's default), its name, its players.
     REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
@@ -805,6 +874,16 @@ TEST_CASE_ISOLATED("game: INTERNET hosts a game into its room, its EXIT comes ba
     CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
     PressDialogOk();
     CHECK(DialogText().empty());
+
+    // Port-only (SPEC-mco-hosting.md's "REMOVE"): the game's host removed this copy a while ago: when to try again.
+    service.RefuseJoinsWith = "removed";
+    service.RefusalSeconds = 421;
+    screen.PressJoin();
+    constexpr std::string_view KeptOut = "You were removed from the game M3VD. Try again in 8 minutes.";
+    CHECK(SettleUntil([&] { return DialogText() == KeptOut; }));
+    CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
+    PressDialogOk();
+    CHECK(DialogText().empty());
 }
 
 /// <summary>
@@ -853,11 +932,21 @@ TEST_CASE_ISOLATED("game: a player away from an internet game is asked STILL THE
     Settle();
     CHECK(InRoom());
 
-    // Asked again, and no answer: the player leaves, the game ends on the service, and the games say why.
+    // Asked again, and no answer: the player leaves, the game ends on the service, and the games say why; the room,
+    // shown while it's left, never asks once more.
     now += MCIdleCheck::AwayTime;
     REQUIRE(SettleUntil([] { return DialogText() == "Are you still there?"; }));
     now += MCIdleCheck::AnswerTime;
-    REQUIRE(SettleUntil([] { return OnInternet(); }));
+    bool askedAgain = false;
+    bool left = false;
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            askedAgain |= left && MCIdleCheck::Asking();
+            left = left || !MCIdleCheck::Asking();
+            return OnInternet();
+        }));
+    CHECK(!askedAgain);
     REQUIRE(SettleUntil([] { return !DialogText().empty(); }));
     CHECK_EQ(DialogText(), "You were away too long and were taken out of the game.");
     CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
@@ -1186,6 +1275,121 @@ TEST_CASE_ISOLATED("game: a game joined from INTERNET's list takes relays only, 
     PressDialogCancel();
     CHECK(manager.Internet == nullptr);
     CHECK(OnInternet());
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-in-game-lobby.md): a private game in INTERNET's list, without its code: "Locked", picked
+/// "Private, hosted in Europe"; JOIN GAME asks for its code in a window (JOIN GAME off until a code's four characters),
+/// a wrong code is said as the CODE box says it, and the right one, typed in either case, joins by it, its link direct.
+/// From the keys too: Enter on the row asks, Enter in the box joins.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a private game in INTERNET's list is locked, and its JOIN GAME asks for its code and joins by it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    service.JoinedPublic = false;
+    const MCServicesScope scope(list, service);
+    LinksOnLoopback(SlowOpen);
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenInternetScreen(list);
+    MCBobsGame bob;
+    constexpr std::string_view Key = "0123456789abcdef";
+    const std::string picked = std::format("private:{}", Key);
+    list.Send(
+        Listing(Json::array({MCServiceScript::ListedGame("PXYL", "Steel rain", {"Ann"}, 6, nullptr, Version),
+                             MCServiceScript::PrivateGame(Key, "Friends only", {"Bob", "Cat"}, 4, nullptr, Version)}),
+                5, 3));
+    REQUIRE(SettleUntil(CountsAre("5 online, 3 in games")));
+    CHECK((screen.Seen().Rows == Rows{"Steel rain | 1/6 | Europe | Open", "Friends only | 2/4 | Europe | Locked"}));
+
+    // Picked: its line says it's private, and JOIN GAME is on.
+    screen.PickKey(picked);
+    Settle();
+    CHECK_EQ(screen.Seen().PickName, "Friends only");
+    CHECK((screen.Seen().PickLines == Rows{"Private, hosted in Europe"}));
+    CHECK((screen.Seen().PickPlayers == Rows{"Bob", "Cat"}));
+    REQUIRE(screen.Seen().CanJoin);
+    DrawnShot("internet private 0 listed");
+
+    // JOIN GAME: the code's window, its JOIN GAME off until a code's length is in.
+    RealClickOn(*ElementOf(screen, "join"));
+    Settle();
+    REQUIRE(screen.CodeWindow());
+    MCPasswordWindow& window = *screen.CodeWindow();
+    CHECK(window.Shown());
+    CHECK(window.Asks() == MCPasswordWindow::MCAsks::Code);
+    CHECK(!window.CanJoin());
+    window.PressJoin();
+    Settle();
+    CHECK(window.Shown());
+    CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
+    DrawnShot("internet private 1 code asked");
+    window.SetTyped("k7");
+    CHECK(!window.CanJoin());
+
+    // A wrong code: said as the CODE box says it, over the list.
+    window.SetTyped("m3vd");
+    REQUIRE(window.CanJoin());
+    DrawnShot("internet private 2 code typed");
+    window.PressJoin();
+    REQUIRE(SettleUntil([] { return DialogText() == "No game has the code M3VD."; }));
+    CHECK(!window.Shown());
+    CHECK(service.Paths.back().starts_with("/join/M3VD"));
+    CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
+    DrawnShot("internet private 3 wrong code");
+    PressDialogOk();
+    CHECK(DialogText().empty());
+    CHECK(OnInternet());
+
+    // From the keys: Enter on its row asks again, the box empty and the focus in it; the right code typed in small
+    // letters, then Enter, joins by it, the link direct (a private game's).
+    Rml::Context& context = screen.Layer().Context();
+    std::vector<Rml::Element*> rows = RowsOf(screen);
+    REQUIRE(rows.size() == 2);
+    rows[1]->Focus();
+    RealKey(SDL_SCANCODE_RETURN);
+    Settle();
+    REQUIRE(window.Shown());
+    CHECK(!window.CanJoin());
+    REQUIRE(window.Document().has_value());
+    CHECK(context.GetFocusElement() == window.Document()->get().GetElementById("code"));
+    RealType("k7qf");
+    Settle();
+    CHECK(window.CanJoin());
+    RealKey(SDL_SCANCODE_RETURN);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            bob.Game->Update();
+            return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
+        }));
+    CHECK(!window.Shown());
+    CHECK(service.Paths.back().starts_with(std::format("/join/{}?", MCFakeGames::GameCode)));
+    CHECK(!manager.Internet->Public());
+    CHECK(service.GuestOfferedOwnAddress());
+    CHECK_EQ(DialogText(), "Joining Friends only...");
+    PressDialogCancel();
+    CHECK(manager.Internet == nullptr);
+    CHECK(OnInternet());
+
+    // In battle or full, JOIN GAME is off and asks nothing.
+    list.Send(Listing(Json::array({MCServiceScript::PrivateGame(Key, "Friends only", {"Bob", "Cat"}, 4, 600, Version)}),
+                      5, 3));
+    REQUIRE(
+        SettleUntil([&] { return screen.Seen().Rows == Rows{"Friends only | 2/4 | Europe | In battle for 10 min"}; }));
+    screen.PickKey(picked);
+    Settle();
+    CHECK(!screen.Seen().CanJoin);
+    screen.PressJoin();
+    Settle();
+    CHECK(!window.Shown());
 }
 
 /// <summary>

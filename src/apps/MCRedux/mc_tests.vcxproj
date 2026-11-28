@@ -95,6 +95,12 @@
     <CopyFileToFolders Include="..\..\res\ui\internet.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\join_code.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\join_password.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\lan.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
@@ -313,6 +319,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(ProjectDir)..\..\lib\SDL-release-3.4.12\src\video\khronos;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="MCSystemTrustWin.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="MCTelemetryWin.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -390,6 +399,11 @@
     <ClCompile Include="tests\LogisticsTests.cpp" />
     <ClCompile Include="tests\LogisticsViewTests.cpp" />
     <ClCompile Include="tests\MainMenuTests.cpp" />
+    <ClCompile Include="tests\McoApiTests.cpp" />
+    <ClCompile Include="tests\McoInternetTests.cpp" />
+    <ClCompile Include="tests\McoRelayTests.cpp" />
+    <ClCompile Include="tests\McoRoomsTests.cpp" />
+    <ClCompile Include="tests\McoSeatsTests.cpp" />
     <ClCompile Include="tests\MCTest.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -414,6 +428,7 @@
     <ClCompile Include="tests\PurchaseTests.cpp" />
     <ClCompile Include="tests\ReleaseCopyTests.cpp" />
     <ClCompile Include="tests\RemadeDialogTests.cpp" />
+    <ClCompile Include="tests\RemoveTests.cpp" />
     <ClCompile Include="tests\ResultsMenuTests.cpp" />
     <ClCompile Include="tests\RoomEndTests.cpp" />
     <ClCompile Include="tests\SavesTests.cpp" />
@@ -456,13 +471,17 @@
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCMemorySystem.h" />
+    <ClInclude Include="MCSystemTrust.h" />
     <ClInclude Include="MCTelemetryBackend.h" />
     <ClInclude Include="MCWebSocketOpen.h" />
     <ClInclude Include="MCWinHttp.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
+    <ClInclude Include="tests\fakes\MCFakeMcoRelay.h" />
+    <ClInclude Include="tests\fakes\MCFakeMcoService.h" />
     <ClInclude Include="tests\fakes\MCFakeMemorySystem.h" />
     <ClInclude Include="tests\fakes\MCFakeSignaling.h" />
+    <ClInclude Include="tests\fakes\MCFakeSplitNet.h" />
     <ClInclude Include="tests\fakes\MCLoopbackTransport.h" />
     <ClInclude Include="tests\fakes\MCManualClock.h" />
     <ClInclude Include="tests\fakes\MCMemoryFileSource.h" />

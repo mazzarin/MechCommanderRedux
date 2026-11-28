@@ -10,8 +10,11 @@
 #games > * { flex: 0 0 auto; }
 #games > .scroll-box { flex: 1 1 0; }
 #games > .empty { flex: 1 1 0; }  /* nothing in the list: its line in the list's room */
+#room-players { flex: 2 1 0; }  /* in MCO's room: its players where the games were */
+#room-players > * { flex: 0 0 auto; }
 #pick { flex: 1 1 0; padding-left: 12dp; border-left: 1dp #2a3742; }
 #pick > * { flex: 0 0 auto; }
+#pick > #room-talk { flex: 1 1 0; margin-top: 12dp; }  /* MCO's room's chat: the column under whom it waits for */
 .c-players { flex: 0 0 52dp; }
 .c-where { flex: 0 0 88dp; }
 .c-now { flex: 0 0 136dp; }

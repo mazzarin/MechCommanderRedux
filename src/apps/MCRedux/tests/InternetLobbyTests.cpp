@@ -3,8 +3,12 @@
 #include "fakes/MCServiceScript.h"
 #include "lib/MCThreadKeeper.h"
 #include "network/MCInternetLobby.h"
+#include "network/MCMcoApi.h"
+#include "platform/MCServiceSignaling.h"
 
 #include <nlohmann/json.hpp>
+
+#include <format>
 
 // The INTERNET screens' view of the games service (network/MCInternetLobby): the list's socket fed by a script of the
 // service's messages (its protocol as tools/cloudflare/games/README.md in the workspace has it), the count's request
@@ -17,7 +21,7 @@ namespace
     using Clock = std::chrono::steady_clock;
 
     constexpr std::string_view Service = "wss://games.test";
-    constexpr std::string_view ListUrl = "wss://games.test/list?proto=1";
+    constexpr std::string_view ListUrl = "wss://games.test/list?proto=1&private=1";
     constexpr std::string_view CountUrl = "https://games.test/count";
     constexpr std::string_view Version = "0.6.0 (812)";
     /// <summary>A dropped list is back within its first try's spread (MCServiceComebackTries).</summary>
@@ -112,6 +116,52 @@ TEST_CASE("internet lobby: the busiest hours are said in the player's own time, 
     CHECK(MCBusiestText(MCBusiestHours(DayHours, 3.0), UtcAlone).empty());
 }
 
+/// <summary>
+/// Port-only (Redux HD; SPEC-in-game-lobby.md's "A private game on the list"): a private game listed by its key, never a
+/// code (one it carries anyway left unread); one whose key or private mark isn't the service's left out.
+/// </summary>
+TEST_CASE("internet lobby: a private game in the list by its key alone, one that isn't the service's left out")
+{
+    ListScript script;
+    LobbySetupScope scope(script, nullptr);
+    std::unique_ptr<MCInternetList> list = MCInternetList::Open();
+    REQUIRE(list != nullptr);
+
+    constexpr std::string_view Key = "0123456789abcdef";
+    const Json friends = MCServiceScript::PrivateGame(Key, "FRIENDS", {"BOB"}, 4, nullptr, Version);
+    Json withCode = MCServiceScript::PrivateGame("fedcba9876543210", "WITH A CODE", {"ANN"}, 4, nullptr, Version);
+    withCode["code"] = "K7QF";
+    Json upperKey = friends;
+    upperKey["key"] = "0123456789ABCDEF";
+    Json shortKey = friends;
+    shortKey["key"] = "0123";
+    Json noKey = friends;
+    noKey.erase("key");
+    Json notABool = ListedGame("PXYL", "NOT A MARK", nullptr);
+    notABool["private"] = "yes";
+    Json publicOne = ListedGame("Q4RT", "PUBLIC", nullptr);
+    publicOne["private"] = false;
+    script.Send(Json{{"t", "list"},
+                     {"online", 9},
+                     {"inGames", 5},
+                     {"games", {friends, withCode, upperKey, shortKey, noKey, notABool, publicOne}}});
+    CHECK(list->Update());
+    REQUIRE(list->Listing().has_value());
+    const std::vector<MCInternetListing::Game>& games = list->Listing()->Games;
+    REQUIRE(games.size() == 3);
+    CHECK(games[0].Private);
+    CHECK(games[0].Key == Key);
+    CHECK(games[0].Code.empty());
+    CHECK(games[0].Name == "FRIENDS");
+    CHECK(games[0].Max == 4);
+    CHECK(games[1].Private);
+    CHECK(games[1].Code.empty());
+    CHECK(games[1].Key == "fedcba9876543210");
+    CHECK(!games[2].Private);
+    CHECK(games[2].Code == "Q4RT");
+    CHECK(games[2].Key.empty());
+}
+
 TEST_CASE("internet lobby: the list as the service sends it, a game that isn't one left out, and back after a drop")
 {
     ListScript script;
@@ -199,6 +249,109 @@ TEST_CASE("internet lobby: the list as the service sends it, a game that isn't o
     CHECK(!script.ClosedByGame);
     again.reset();
     CHECK(script.ClosedByGame);
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "The switch"): MCO's switch comes with a socket's first list and stays
+/// through the lists after it; one that isn't one leaves the last.
+/// </summary>
+TEST_CASE("internet lobby: MCO's switch as the service says it with its first list, kept through the lists after it")
+{
+    ListScript script;
+    LobbySetupScope scope(script, nullptr);
+    std::unique_ptr<MCInternetList> list = MCInternetList::Open();
+    REQUIRE(list != nullptr);
+    const auto listed = [](int online, Json mco)
+    {
+        Json message{{"t", "list"}, {"online", online}, {"inGames", 0}, {"games", Json::array()}};
+
+        if (!mco.is_null())
+        {
+            message["mco"] = std::move(mco);
+        }
+
+        return message;
+    };
+
+    const std::optional<MCMcoSwitchSaid> roomsOff = MCMcoSwitchSaid{.Rooms = false, .Hosts = true};
+
+    // Nothing said yet; then the first list's.
+    script.Send(listed(3, nullptr));
+    CHECK(list->Update());
+    CHECK(!list->McoSwitch().has_value());
+    script.Send(listed(4, {{"rooms", false}, {"hosts", true}}));
+    CHECK(list->Update());
+    CHECK(list->McoSwitch() == roomsOff);
+
+    // The lists after it say none: it's kept. One that isn't one (a part not true or false, not an object) is ignored.
+    script.Send(listed(5, nullptr));
+    script.Send(listed(6, {{"rooms", "yes"}, {"hosts", true}}));
+    script.Send(listed(7, {{"rooms", true}}));
+    script.Send(listed(8, true));
+    CHECK(list->Update());
+    CHECK_EQ(list->Listing()->Online, 8);
+    CHECK(list->McoSwitch() == roomsOff);
+
+    // Each part as said.
+    script.Send(listed(9, {{"rooms", true}, {"hosts", false}}));
+    CHECK(list->Update());
+    CHECK(list->McoSwitch() == std::optional(MCMcoSwitchSaid{.Rooms = true, .Hosts = false}));
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "On MCO"): the live games' MCO rooms ride on each list, each its id and the
+/// game's name; one that isn't one is left out, and rooms that aren't the service's (too many, not a list) leave none.
+/// </summary>
+TEST_CASE("internet lobby: the live games' MCO rooms as each list passes them on, one that isn't one left out")
+{
+    ListScript script;
+    LobbySetupScope scope(script, nullptr);
+    std::unique_ptr<MCInternetList> list = MCInternetList::Open();
+    REQUIRE(list != nullptr);
+    using McoRooms = std::vector<MCInternetListing::McoRoom>;
+    const auto listed = [](Json mcoRooms)
+    {
+        return Json{
+            {"t", "list"}, {"online", 1}, {"inGames", 0}, {"games", Json::array()}, {"mcoRooms", std::move(mcoRooms)}};
+    };
+
+    const auto room = [](std::string id, std::string name)
+    { return Json{{"id", std::move(id)}, {"name", std::move(name)}}; };
+    const std::string solaris(MCMcoApi::ClientIdDigits, 'a');
+    const std::string bunker(MCMcoApi::ClientIdDigits, '2');
+
+    // Each room as passed on; one with an id that isn't MCO's (capitals, short), a name too long, no name, or not a room
+    // at all, left out.
+    script.Send(
+        listed(Json::array({room(solaris, "Solaris Night"), room(std::string(MCMcoApi::ClientIdDigits, 'A'), "Caps"),
+                            room(solaris.substr(1), "Short"), room(bunker, std::string(MCServiceGameNameMost + 1, 'x')),
+                            Json{{"id", bunker}}, "Bunker", room(bunker, "Bunker")})));
+    CHECK(list->Update());
+    REQUIRE(list->Listing().has_value());
+    CHECK((list->Listing()->McoRooms ==
+           McoRooms{{.Id = solaris, .Name = "Solaris Night"}, {.Id = bunker, .Name = "Bunker"}}));
+
+    // More than the service passes on, or not a list: none.
+    Json tooMany = Json::array();
+
+    for (size_t i = 0; i <= MCInternetListing::MostMcoRooms; i++)
+    {
+        tooMany.push_back(room(solaris, std::format("Game {}", i)));
+    }
+
+    script.Send(listed(tooMany));
+    CHECK(list->Update());
+    CHECK(list->Listing()->McoRooms.empty());
+
+    for (const Json& notList : {room(solaris, "Solaris Night"), Json("rooms")})
+    {
+        script.Send(listed(Json::array({room(solaris, "Solaris Night")})));
+        CHECK(list->Update());
+        CHECK_EQ(list->Listing()->McoRooms.size(), size_t{1});
+        script.Send(listed(notList));
+        CHECK(list->Update());
+        CHECK(list->Listing()->McoRooms.empty());
+    }
 }
 
 TEST_CASE("internet lobby: the count asked once by the service's plain request, a failure saying nothing")

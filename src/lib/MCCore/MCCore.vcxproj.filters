@@ -775,6 +775,30 @@
     <ClCompile Include="network\MCLobbyUpdate.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMcoApi.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMcoBridge.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMcoContent.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMcoKeys.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMcoRelay.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMcoRooms.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMcoSeats.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMcoSwitch.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMechHandover.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -791,6 +815,9 @@
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCRejoinNote.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCRemove.cpp">
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCRoomEnd.cpp">
@@ -1220,6 +1247,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCThreadPriority.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCTlsLink.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCTlsThreading.cpp">
@@ -2214,6 +2244,30 @@
     <ClInclude Include="network\MCLobbyUpdate.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCMcoApi.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMcoBridge.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMcoContent.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMcoKeys.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMcoRelay.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMcoRooms.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMcoSeats.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMcoSwitch.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCMechHandover.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2230,6 +2284,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCRejoinNote.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCRemove.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCRoomEnd.h">
@@ -2647,6 +2704,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCThreadPriority.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCTlsLink.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCTlsThreading.h">

@@ -49,6 +49,7 @@
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "network/MCLobbyUpdate.h"
+#include "network/MCMcoSeats.h"
 #include "network/MCRoomEnd.h"
 #include "network/MCMultiPlayer.h"
 #include "main/MCGameContext.h"
@@ -727,6 +728,7 @@ auto MCMission::Run() -> int32_t
             MCLobbyUpdate::Frame();
             MCIdleCheck::Frame();
             MCRoomEnd::Frame();
+            MCMcoSeats::Frame();
             ShowDueArtNotice();
 
             EscapedSmackerMovie = 0;
@@ -770,6 +772,7 @@ auto MCMission::Run() -> int32_t
 
             // Port-only (Redux HD): the room's end from the results (network/MCRoomEnd.h).
             MCRoomEnd::Frame();
+            MCMcoSeats::Frame();
             break;
         }
         case MCMissionState::Scenario:
@@ -1939,7 +1942,10 @@ auto MCMission::BackToLogistics() -> void
     MCScreenFlow::Land({MCMenuScreens::Main()});
     MCScreenFlow::Noted();
 
-    // Port-only (Redux HD): a game the menus took to its room goes back to its games screen (network/MCRoomEnd.h).
+    // Port-only (Redux HD): an internet game's MCO session closed (network/MCMcoSeats.h); a game the menus took to its
+    // room goes back to its games screen (network/MCRoomEnd.h).
+    MCMcoSeats::MatchOver();
+
     if (MCRoomEnd::AfterMatch())
     {
         return;

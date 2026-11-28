@@ -10,6 +10,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
 #include "network/MCInternetGame.h"
+#include "network/MCMcoSeats.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCInput.h"
 #include "platform/MCNetSwitch.h"
@@ -481,6 +482,7 @@ int32_t MCSessionManager::SetCurrentConnection(MCNetProtocol type)
 
     // Port-only (Redux HD): a goodbye riding an internet game ends first (the sockets opened from now on would be its).
     EndInternetGoodbye();
+    McoMatch = false;
     // Port fix: recreating the DirectPlay object below re-enumerates the connections, which frees the data just found
     // (the original went on using it); a copy is kept.
     std::vector<uint8_t> copy = (*found)->ConnectionBuffer;
@@ -510,6 +512,8 @@ void MCSessionManager::ConnectIpx()
 
 void MCSessionManager::ConnectTcp(std::string_view ipAddress)
 {
+    McoMatch = false;
+
     if (CurrentConnection == MCNetProtocol::TcpIp)
     {
         DestroyDirectPlayInterface();
@@ -850,6 +854,9 @@ void MCSessionManager::EndInternet(std::chrono::milliseconds wait)
         return;
     }
 
+    // Port-only (Redux HD; SPEC-mco-hosting.md): the game's MCO room (a host's) or seat (a guest's) goes with it.
+    MCMcoSeats::Ended();
+
     // DirectPlay lets go of its sockets first: they're on the game's links. (Port-only, Redux HD: a host's session rolls
     // over to another machine, unless its game restarts into an update, its place kept: its guests wait for it.)
     if (DirectPlay != nullptr)
@@ -911,6 +918,8 @@ void MCSessionManager::TendInternet()
         room.Players.push_back(player->Name);
     }
 
+    // Port-only (Redux HD; SPEC-mco-hosting.md): its MCO room's id, MCO's waiting players counted.
+    MCMcoSeats::FillRoom(room);
     Internet->SetRoom(std::move(room));
 }
 
@@ -1149,8 +1158,9 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
         return -1;
     }
 
-    // Port: the game's say on each player who joins, at the door.
+    // Port: the game's say on each player who joins, at the door, and (Port-only, Redux HD) the name it's told.
     DirectPlay->SetAdmission(Admission);
+    DirectPlay->SetJoinName(JoinName);
 
     _CurrentSession = Sessions.emplace_back(std::make_shared<MCFidpSession>(session));
 
@@ -1180,6 +1190,7 @@ int32_t MCSessionManager::JoinSession(const _GUID& sessionGUID, std::string_view
     _CurrentSession = session;
     // Port-only (Redux HD): the game's say at the door too, should the session roll over to this machine.
     DirectPlay->SetAdmission(Admission);
+    DirectPlay->SetJoinName(JoinName);
     int32_t result = static_cast<int32_t>(DirectPlay->Open(session->SessionDesc, DPOPEN_JOIN | DPOPEN_RETURNSTATUS));
 
     if (result == 0)
@@ -1245,6 +1256,15 @@ bool MCSessionManager::ForgetSession()
 bool MCSessionManager::LeaveSession()
 {
     const bool handOn = std::exchange(HandsOn, true);
+
+    // Port-only (Redux HD; SPEC-mco-hosting.md): an internet game's MCO room goes with the session to its new host.
+    if (handOn && IsHost && Internet != nullptr && !Internet->KeepsPlace() && DirectPlay != nullptr)
+    {
+        if (const std::optional<uint32_t> successor = DirectPlay->SuccessorPlayer(); successor.has_value())
+        {
+            MCMcoSeats::HandOn(*successor);
+        }
+    }
 
     if (!ForgetSession())
     {

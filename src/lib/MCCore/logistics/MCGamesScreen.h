@@ -12,6 +12,7 @@
 #include "ui/MCRmlScreen.h"
 
 class MCRmlModel;
+struct MCMcoSeen;
 
 /// <summary>The change of screen a join or a host runs in while it connects (the tests wait on it).</summary>
 inline constexpr std::string_view JoiningChange = "joining";
@@ -54,6 +55,53 @@ private:
     MCGamesWhere _Where;
 };
 
+/// <summary>
+/// JOIN GAME on a locked game in INTERNET's list, a window over the list in HOST GAME's shape: the game's name over
+/// PASSWORD (MechCommander Online's locked room: SPEC-mco-rooms.md) or CODE (a private game: SPEC-in-game-lobby.md),
+/// CANCEL and JOIN GAME. A code's JOIN GAME is off until a code's length is typed.
+/// </summary>
+class MCPasswordWindow final : public MCRmlScreen
+{
+public:
+    /// <summary>What the window asks for.</summary>
+    enum class MCAsks
+    {
+        /// <summary>MCO's locked room's password.</summary>
+        Password,
+        /// <summary>Port-only (Redux HD): a private game's code.</summary>
+        Code
+    };
+
+    explicit MCPasswordWindow(MCAsks asks = MCAsks::Password);
+
+    MCAsks Asks() const { return _Asks; }
+
+    /// <summary>Opens over the list for the game named <paramref name="roomName"/>, its box empty.</summary>
+    void OpenFor(std::string roomName);
+
+    /// <summary>What JOIN GAME does with what was typed (a code as typed: <see cref="MCGamesScreen"/> reads it).</summary>
+    std::function<void(std::string typed)> Joining;
+
+    /// <summary>The password or code, as a player would type it (the tests').</summary>
+    void SetTyped(std::string_view typed);
+    /// <summary>JOIN GAME, as a click would (nothing while it's off): the box emptied as what was typed goes.</summary>
+    void PressJoin();
+    /// <summary>Whether JOIN GAME is on: always for a password, once a code's length is typed for a code.</summary>
+    bool CanJoin() const;
+
+protected:
+    void OnLoaded(Rml::ElementDocument& document) override;
+
+private:
+    /// <summary>What's typed in the box as it stands.</summary>
+    std::string Typed() const;
+    /// <summary>JOIN GAME on or off as what's typed stands.</summary>
+    void ShowJoin();
+
+    MCAsks _Asks;
+    std::string _RoomName;
+};
+
 /// <summary>INTERNET or LAN (<c>ui/internet.rml</c>, <c>ui/lan.rml</c>), the games list's view.</summary>
 class MCGamesScreen final : public MCRmlScreen
 {
@@ -83,6 +131,13 @@ public:
         std::vector<std::string> PickPlayers;
         bool CanJoin = false;
         bool CanHost = false;
+        /// <summary>In MCO's room: its name, the line under it ("Waiting for Bob to start."), and each player's row.</summary>
+        bool InRoom = false;
+        std::string RoomName;
+        std::string RoomLine;
+        std::vector<std::string> RoomPlayers;
+        /// <summary>The room's chat: "BOB: gl hf", or MCO's own line ("CLANNER joined the room.").</summary>
+        std::vector<std::string> RoomChat;
     };
 
     MCSeen Seen() const;
@@ -101,6 +156,13 @@ public:
     void PressHost();
     void PressRetry();
     void PressUpdate();
+    /// <summary>LEAVE in MCO's room (ESC does it too): back to the list.</summary>
+    void PressLeave();
+
+    /// <summary>The locked room's password window (none before a locked room was first joined).</summary>
+    MCGuiHandle<MCPasswordWindow> PasswordWindow() const { return _PasswordWindow; }
+    /// <summary>A private game's code window (none before a private game was first joined).</summary>
+    MCGuiHandle<MCPasswordWindow> CodeWindow() const { return _CodeWindow; }
 
     /// <summary>HOST GAME's window (none before HOST GAME first opened it).</summary>
     MCGuiHandle<MCHostWindow> HostWindow() const { return _HostWindow; }
@@ -176,6 +238,36 @@ private:
     /// <summary>CANCEL on the wait: the join called off, the list staying up.</summary>
     void CallOff();
 
+    // MechCommander Online's rooms (SPEC-mco-rooms.md), in the list like any other game.
+
+    /// <summary>
+    /// The window that asks <paramref name="asks"/> for the locked game <paramref name="game"/> (made at its first use,
+    /// kept in <paramref name="window"/>), its JOIN GAME joining it as <paramref name="join"/> says with what was typed.
+    /// </summary>
+    void AskFor(const MCListedGame& game, MCPasswordWindow::MCAsks asks, MCGuiHandle<MCPasswordWindow>& window,
+                void (MCGamesScreen::*join)(const MCListedGame&, std::string));
+    /// <summary>The password's window for MCO's locked room <paramref name="game"/>, its JOIN GAME joining it.</summary>
+    void AskPassword(const MCListedGame& game);
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-in-game-lobby.md): the code's window for the private game <paramref name="game"/>, its
+    /// JOIN GAME joining by the code typed.
+    /// </summary>
+    void AskCode(const MCListedGame& game);
+    /// <summary>
+    /// A private game <paramref name="game"/> joined by the code <paramref name="typed"/> as the CODE box joins (a
+    /// newer game's update first); a wrong code is said as the CODE box's is ("No game has the code K7QX.").
+    /// </summary>
+    void JoinPrivate(const MCListedGame& game, std::string typed);
+    /// <summary>JOIN GAME on MCO's room <paramref name="game"/>, with its password when it's locked.</summary>
+    void JoinMco(const MCListedGame& game, std::string password);
+    /// <summary>Each frame: what MCO says, as it changes: the room, its waits, its match, its refusals.</summary>
+    void TendMco();
+    /// <summary>The room's players and line, or the list again once out of it.</summary>
+    void ShowMcoRoom(const MCMcoSeen& seen);
+    /// <summary>A wait over the list (<paramref name="text"/>) whose CANCEL leaves MCO's room.</summary>
+    void ShowMcoWait(std::string text);
+    /// <summary>MCO's match: the game joins it through the guest's bridge (its join's wait over the room).</summary>
+    void TendMcoMatch(const MCMcoSeen& seen);
     MCGamesWhere _Where;
     MCGamesList _List;
     MCGameJoin _Join;
@@ -188,6 +280,40 @@ private:
     std::optional<std::string> _PickedKey;
     MCGuiHandle<MCHostWindow> _HostWindow;
     MCHostWindow::MCHost _LastHost;
+    MCGuiHandle<MCPasswordWindow> _PasswordWindow;
+    MCGuiHandle<MCPasswordWindow> _CodeWindow;
+    /// <summary>The locked game picked for the password's or the code's window's JOIN GAME.</summary>
+    std::optional<MCListedGame> _Locked;
+
+    /// <summary>A room of the list in MCO's game.</summary>
+    struct MCRoomRow
+    {
+        std::string Name;
+        std::string Now;
+        bool Ready = false;
+        bool Host = false;
+
+        bool operator==(const MCRoomRow&) const = default;
+    };
+
+    /// <summary>A line of MCO's room's chat: who said it (none for MCO's own line) and what.</summary>
+    struct MCRoomChatLine
+    {
+        std::string Name;
+        std::string Text;
+        bool Event = false;
+
+        bool operator==(const MCRoomChatLine&) const = default;
+    };
+
+    // MCO, as last heard: its revision; the player has joined (or is joining) a room, so what it says is said; the wait
+    // shown; the match port the game joined; the refusal and the room's end last said (each once).
+    uint64_t _McoRevision = 0;
+    bool _McoAsked = false;
+    bool _McoWaiting = false;
+    uint16_t _McoMatchPort = 0;
+    std::string _McoRefusalSaid;
+    std::string _McoLeftSaid;
 
     // What the document binds (the model's values at its top level).
     std::unique_ptr<MCRmlModel> _Model;
@@ -205,6 +331,11 @@ private:
     std::string _Code;
     bool _CanJoin = false;
     bool _CanHost = true;
+    bool _InRoom = false;
+    std::string _RoomName;
+    std::string _RoomLine;
+    std::vector<MCRoomRow> _RoomPlayers;
+    std::vector<MCRoomChatLine> _RoomChat;
 };
 
 /// <summary>INTERNET's and LAN's kinds in the screen flow (logistics/MCMenuScreens registers them).</summary>

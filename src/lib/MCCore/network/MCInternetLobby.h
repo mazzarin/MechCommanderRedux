@@ -16,13 +16,39 @@
 #include <thread>
 #include <vector>
 
-/// <summary>The service's list of public games and its counts, as the INTERNET screen shows them.</summary>
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "The switch"): MechCommander Online in INTERNET, as the service's list says
+/// it to a screen as it opens: <see cref="Rooms"/> shows MCO's rooms in INTERNET, <see cref="Hosts"/> hosts INTERNET's
+/// games on MCO too.
+/// </summary>
+struct MCMcoSwitchSaid
+{
+    bool Rooms = true;
+    bool Hosts = true;
+
+    bool operator==(const MCMcoSwitchSaid&) const = default;
+};
+
+/// <summary>The service's list of games and its counts, as the INTERNET screen shows them.</summary>
 struct MCInternetListing
 {
-    /// <summary>A public game: open ones come first, then those in battle.</summary>
+    /// <summary>
+    /// The hex digits of a private game's key on the list (the service's game.js, LIST_KEY_DIGITS).
+    /// </summary>
+    static constexpr size_t PrivateKeyDigits = 16;
+
+    /// <summary>A game, public or private: open ones come first, then those in battle.</summary>
     struct Game
     {
+        /// <summary>A public game's code; empty for a private one (the list never carries it).</summary>
         std::string Code;
+        /// <summary>
+        /// Port-only (Redux HD; SPEC-in-game-lobby.md's "A private game on the list"): a private game, joined by the
+        /// code its player types; listed by <see cref="Key"/>, which joins nothing.
+        /// </summary>
+        bool Private = false;
+        /// <summary>A private game's key on the list (lowercase hex, <see cref="PrivateKeyDigits"/>); empty for a public one.</summary>
+        std::string Key;
         std::string Name;
         /// <summary>Its players' names, the host first.</summary>
         std::vector<std::string> Players;
@@ -40,11 +66,28 @@ struct MCInternetListing
         bool operator==(const Game&) const = default;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "On MCO"): a live game's MCO room as the service passes it on, its
+    /// id and the game's name as its host sent it (MCServiceGameName, which its MCO room is named by too).
+    /// </summary>
+    struct McoRoom
+    {
+        std::string Id;
+        std::string Name;
+
+        bool operator==(const McoRoom&) const = default;
+    };
+
+    /// <summary>The most MCO rooms the service passes on (its list.js, MOST_MCO_ROOMS).</summary>
+    static constexpr size_t MostMcoRooms = 100;
+
     /// <summary>Every copy connected to the service: on the INTERNET screen or in an internet game.</summary>
     int32_t Online = 0;
     /// <summary>Those of them in a game.</summary>
     int32_t InGames = 0;
     std::vector<Game> Games;
+    /// <summary>Every live game's MCO room, public or not: INTERNET leaves MCO's own listing of each out.</summary>
+    std::vector<McoRoom> McoRooms;
 
     bool operator==(const MCInternetListing&) const = default;
 };
@@ -97,6 +140,11 @@ public:
     const std::optional<MCInternetListing>& Listing() const { return _Listing; }
     /// <summary>The week's busiest hours, as the service sent them with its first list (empty before).</summary>
     const MCBusiestHours& Busiest() const { return _Busiest; }
+    /// <summary>
+    /// Port-only (Redux HD): MCO's switch, as the service last said it (with its first list to each socket); none until
+    /// it has.
+    /// </summary>
+    const std::optional<MCMcoSwitchSaid>& McoSwitch() const { return _McoSwitch; }
     /// <summary>Why the service turned it away for good (another protocol, a ban): none while it lives.</summary>
     std::optional<MCServiceRefusal> Refusal() const { return _Refusal; }
     /// <summary>
@@ -119,6 +167,7 @@ private:
     std::unique_ptr<MCWebSocket> _Ws;
     std::optional<MCInternetListing> _Listing;
     MCBusiestHours _Busiest;
+    std::optional<MCMcoSwitchSaid> _McoSwitch;
     std::optional<MCServiceRefusal> _Refusal;
     std::optional<std::string> _Trouble;
     Clock::time_point _LastPing;

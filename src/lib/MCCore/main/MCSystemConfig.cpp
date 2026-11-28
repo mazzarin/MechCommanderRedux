@@ -198,7 +198,7 @@ void ReadPreferences(MCFitIniFile& file)
     GShowFps = showFps ? 1 : GShowFps;
     // Port-only: DEPLOY's briefing map shown, as the player last left it.
     DeployMapShown = file.Read<bool>("DeployMap").value_or(MCPrefsDefaults::DeployMap);
-    // Port-only: the HD settings, from HDArt to MoreUnits (main/MCHdSettings.h).
+    // Port-only: the HD settings, from HDArt to RepairWalkOut (main/MCHdSettings.h).
     MCHdSettings::Read(file);
 
     // Port-only: "vulkan" (the default) or "software". The command line's -renderer wins.

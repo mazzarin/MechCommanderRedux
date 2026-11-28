@@ -97,7 +97,7 @@ namespace
     /// <summary>The test user's PREFS.</summary>
     std::filesystem::path PrefsPath()
     {
-        return MCFileSystem::UserRoot() / "prefs.cfg";
+        return MCTestGame::PrefsPath();
     }
 
     /// <summary>The player's LIGHTS key.</summary>
@@ -379,7 +379,7 @@ TEST_CASE_ISOLATED("game: PREFS keeps the changed keys and reads them back")
     }
 
     REQUIRE(MCTestGame::StartLogistics());
-    const std::filesystem::path prefsPath = MCFileSystem::UserRoot() / "prefs.cfg";
+    const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     std::filesystem::remove(prefsPath);
 
     // PREFS keeps the player's keys, as the preferences' ACCEPT makes them the player's and writes it

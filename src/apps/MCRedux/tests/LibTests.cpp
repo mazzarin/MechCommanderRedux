@@ -601,6 +601,8 @@ TEST_CASE("file: the player's own settings are read and saved in their folder wh
     scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
     MCFileSystem::SetGameRoot(folder.Path() / "install");
     MCFileSystem::SetUserRoot(launcher);
+    // No settings folder, as a plain start has, in place of the test's own (MCTest::SettingsFolder).
+    MCFileSystem::SetSettingsRoot({});
     CHECK_EQ(MCFileSystem::SettingsToRead("prefs.cfg"), "prefs.cfg");
     CHECK_EQ(MCFileSystem::SettingsToWrite("prefs.cfg"), "prefs.cfg");
     REQUIRE(MCFileSystem::SetSettingsRoot(player));
@@ -662,6 +664,8 @@ TEST_CASE("file: a copy without prefs.cfg gets one where it's saved: the folder'
     scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
     MCFileSystem::SetGameRoot(install);
     MCFileSystem::SetUserRoot(user);
+    // No settings folder, as a plain start has, in place of the test's own (MCTest::SettingsFolder).
+    MCFileSystem::SetSettingsRoot({});
 
     // None anywhere (a new install): the defaults, in the user folder; the install untouched.
     REQUIRE(EnsurePrefs());
@@ -714,6 +718,38 @@ TEST_CASE("file: a copy without prefs.cfg gets one where it's saved: the folder'
     CHECK(std::filesystem::is_regular_file(player / "prefs.cfg"));
     CHECK(!std::filesystem::exists(user / "prefs.cfg"));
     CHECK_EQ(MCFileSystem::SettingsToRead("prefs.cfg"), MCFileSystem::ToUtf8(player / "prefs.cfg"));
+}
+
+/// <summary>
+/// The runner gives each test a settings folder of its own (MCTest::SettingsFolder), in its process's temporary folder:
+/// what the game saves goes there, never into the game's folder (which other runs read at the same time) or the
+/// working folder. This one leaves a PREFS there; the test after it starts without it.
+/// </summary>
+TEST_CASE("tests: a test's settings are saved in a folder of its own, in its process's temporary folder")
+{
+    const std::filesystem::path folder = MCTest::SettingsFolder();
+    REQUIRE(std::filesystem::is_directory(folder));
+    CHECK(std::filesystem::equivalent(folder.parent_path(), std::filesystem::temp_directory_path()));
+    CHECK_EQ(MCFileSystem::SettingsToWrite("prefs.cfg"), MCFileSystem::ToUtf8(folder / "prefs.cfg"));
+
+    {
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Create(MCFileSystem::SettingsToWrite("prefs.cfg")), 0);
+        prefs.WriteBlock("MechCommander");
+        prefs.WriteIdLong("Difficulty", 2);
+    }
+
+    CHECK(std::filesystem::is_regular_file(folder / "prefs.cfg"));
+    CHECK_EQ(MCFileSystem::SettingsToRead("prefs.cfg"), MCFileSystem::ToUtf8(folder / "prefs.cfg"));
+}
+
+/// <summary>The test after the one above: its settings folder is empty, the PREFS that one saved gone.</summary>
+TEST_CASE("tests: each test's settings folder starts empty, what the test before saved gone")
+{
+    const std::filesystem::path folder = MCTest::SettingsFolder();
+    REQUIRE(std::filesystem::is_directory(folder));
+    CHECK(std::filesystem::is_empty(folder));
+    CHECK(MCFileSystem::SettingsToRead("prefs.cfg") != MCFileSystem::ToUtf8(folder / "prefs.cfg"));
 }
 
 /// <summary>

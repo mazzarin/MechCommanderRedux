@@ -27,6 +27,7 @@
 #include "lib/MCFatal.h"
 #include "logistics/MCCampaignMenu.h"
 #include "platform/MCAllocator.h"
+#include "platform/MCFileSystem.h"
 #include "platform/MCUtf8Path.h"
 
 namespace
@@ -523,6 +524,47 @@ namespace
 
     /// <summary>The peers started so far, which names each one's temporary folder.</summary>
     std::atomic<int32_t> PeersStarted = 0;
+
+    /// <summary>The folder of this process's temporary folder that keeps the running test's settings.</summary>
+    constexpr std::string_view SettingsFolderName = "mc_tests_settings";
+
+    /// <summary>MCTest::SettingsFolder: set once this process's temporary folder is (main's options read).</summary>
+    std::filesystem::path& SettingsPath()
+    {
+        static std::filesystem::path path;
+        return path;
+    }
+
+    /// <summary>
+    /// Empties this process's settings folder and makes it the game's (MCFileSystem::SetSettingsRoot), as a test is
+    /// about to start: what the last one saved, or one of another run, is gone, and a test that set another folder
+    /// leaves the next one this.
+    /// </summary>
+    /// <returns>Why it couldn't be, or nothing.</returns>
+    std::optional<std::string> FreshSettings()
+    {
+        const std::filesystem::path& folder = SettingsPath();
+        std::error_code error;
+        std::filesystem::remove_all(folder, error);
+
+        if (error)
+        {
+            return std::format("can't empty the tests' settings folder {}: {}", MCFileSystem::ToUtf8(folder),
+                               error.message());
+        }
+
+        if (!MCFileSystem::SetSettingsRoot(folder))
+        {
+            return std::format("can't make {} the game's settings folder", MCFileSystem::ToUtf8(folder));
+        }
+
+        return std::nullopt;
+    }
+}
+
+std::filesystem::path MCTest::SettingsFolder()
+{
+    return SettingsPath();
 }
 
 std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
@@ -558,8 +600,9 @@ std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
 /// <c>--list</c> prints the names instead, and <c>--only &lt;name&gt;</c> runs the one test of exactly that name in this
 /// process (how isolated tests are run). <c>--jobs &lt;n&gt;</c> runs the isolated tests n at a time, each worker's in a
 /// temporary folder of its own (its own user folder: a test that reads what earlier ones saved there may see less), and
-/// the others beside them, in one process of their own (<c>--in-process</c>). Any other <c>--name value</c> is an option
-/// the tests read (<see cref="MCTest::Option"/>). Exits 0 when every selected test passed.
+/// the others beside them, in one process of their own (<c>--in-process</c>). Each test starts with a settings folder of
+/// its own, empty (<see cref="MCTest::SettingsFolder"/>). Any other <c>--name value</c> is an option the tests read
+/// (<see cref="MCTest::Option"/>). Exits 0 when every selected test passed.
 /// </summary>
 #ifdef _WIN32
 // Windows hands main the command line in the ANSI code page, which can't spell every folder; wmain gets it whole.
@@ -670,6 +713,17 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    {
+        std::error_code error;
+        SettingsPath() = std::filesystem::temp_directory_path(error) / SettingsFolderName;
+
+        if (error)
+        {
+            std::cerr << "no temporary folder for the tests' settings: " << error.message() << "\n";
+            return 1;
+        }
+    }
+
     RunState& state = State();
     std::vector<std::reference_wrapper<const MCTest::TestCase>> failed;
     // The isolated tests run by the workers, and the tests run here.
@@ -722,6 +776,11 @@ int main(int argc, char** argv)
 
         try
         {
+            if (const std::optional<std::string> problem = FreshSettings())
+            {
+                FAIL(*problem);
+            }
+
             test.Body();
         }
         catch (const MCTest::RequireFailed&)

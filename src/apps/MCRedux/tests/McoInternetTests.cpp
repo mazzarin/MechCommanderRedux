@@ -526,8 +526,9 @@ TEST_CASE_ISOLATED("game: MCO's switch and the device's seed are kept in two fil
         return;
     }
 
+    // The test's settings folder plays the user folder, which keeps both files in a plain start.
     const MCSwitchRestore restore;
-    const std::filesystem::path user = MCFileSystem::UserRoot();
+    const std::filesystem::path user = MCTest::SettingsFolder();
     REQUIRE(!user.empty());
     const auto seed = MCMcoDeviceSeed(user);
     REQUIRE(seed.has_value());

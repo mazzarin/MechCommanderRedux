@@ -2,6 +2,7 @@
 
 #include <concepts>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <future>
@@ -75,6 +76,15 @@ namespace MCTest
 
     /// <summary>The name of the test running in this process, or an empty string between tests.</summary>
     std::string_view CurrentTestName();
+
+    /// <summary>
+    /// The folder the game keeps the running test's settings in (MCFileSystem::SetSettingsRoot: PREFS.CFG, the reports'
+    /// state, MCO's switch): its process's own, in its temporary folder (an isolated test's worker's, a peer's, the
+    /// run's), emptied and set before each test starts. So nothing a test saves lands in the game's folder, which other
+    /// runs read at the same time, or the working folder, nor reaches another test; until a test saves one, the game
+    /// reads the user folder's or the install's, as in play. A test may set another meanwhile.
+    /// </summary>
+    std::filesystem::path SettingsFolder();
 
     /// <summary>Adds a test to <see cref="Registry"/> from a static initialiser; <c>TEST_CASE</c> declares one.</summary>
     struct Registrar

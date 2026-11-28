@@ -16,6 +16,7 @@
 #include "object/MCMasterComponent.h"
 #include "platform/MCInput.h"
 #include "sprite/MCHdArt.h"
+#include "ui/MCRmlLayer.h"
 
 int32_t CurDeployTonnage = 0;
 int32_t MaxDeployTonnage = 0;
@@ -25,6 +26,8 @@ namespace
     /// <summary>The keys held with the right button to send a unit to group 1, 2 or 3, and the held bit of their state.</summary>
     constexpr std::array<int32_t, MCDeploy::Groups> GroupKeys = {'1', '2', '3'};
     constexpr int32_t KeyHeld = 0x8000;
+    /// <summary>The same keys as SDL names them, for the remade menus, which take them from the game (MCRmlLayer::Held).</summary>
+    constexpr std::array<SDL_Keycode, MCDeploy::Groups> GroupKeycodes = {SDLK_1, SDLK_2, SDLK_3};
     /// <summary>The original's strings: a unit too heavy, a damaged engine, a destroyed location, the units' limit.</summary>
     constexpr uint32_t TooHeavyString = 0x4c;
     constexpr uint32_t EngineDamagedString = 0x35d;
@@ -143,6 +146,40 @@ namespace
     }
 
     /// <summary>
+    /// The player's unit in slot <paramref name="slot"/> (which holds one) out of the drop: the slot empty, the unit
+    /// and a 'Mech's pilot out of it, the 'Mech's HD art let go, the drop's tons counted again from its slots, the
+    /// other players told. Every way out of the drop but a swap's (MCDeploy::TakeOut, MCDeploy::LeaveDrop).
+    /// </summary>
+    void Empty(size_t slot)
+    {
+        MCLogistics& logistics = Logistics();
+        MCLogistics::DeploySlot& deploy = DeploySlotOf(slot);
+        TheRevision++;
+
+        if (deploy.Unit < 0)
+        {
+            std::shared_ptr<MCLogVehicle> vehicle;
+            logistics.ForceVehicleList->GetVehicleInfo(deploy.Vehicle, vehicle);
+            vehicle->Deployed = false;
+            deploy.Vehicle = -1;
+        }
+        else
+        {
+            std::shared_ptr<MCLogMech> mech;
+            logistics.ForceMechList->GetMechInfo(deploy.Unit, mech);
+            mech->Deployed = false;
+            deploy.Unit = -1;
+            logistics.AssignedWarriorList->SetDeployed(mech->PilotIndex, false);
+            // Port-only (SPEC-memory.md's "The GPU from the briefing"): the mission's no more until it's put in a slot again.
+            MCHdArt::MechTakenOff(mech->HdFolders);
+        }
+
+        MCDeploy::CountTons();
+        logistics.SendRemoveForceMessage(static_cast<int>(slot / MCDeploy::GroupSlots),
+                                         static_cast<int>(slot % MCDeploy::GroupSlots));
+    }
+
+    /// <summary>
     /// The original's PlaceInEmptySlot: <paramref name="part"/> into the empty slot <paramref name="slot"/> when it fits
     /// (or the limit is lifted); false when it doesn't.
     /// </summary>
@@ -213,6 +250,11 @@ namespace
             occupant->Deployed = false;
             deploy.Vehicle = -1;
         }
+
+        // OB-199 (fixed): the one there is out of the drop whatever comes next, and the other players are told so as it
+        // goes. Refused as too heavy, the original told them nothing: their games kept it in the slot and wrote it into
+        // the match's mission, which each game writes from its own slots, so the games started with different forces.
+        logistics.SendRemoveForceMessage(group, place);
 
         if (!MCDeploy::Fits(part))
         {
@@ -480,7 +522,7 @@ auto MCDeploy::HeldGroup() -> std::optional<size_t>
 {
     for (size_t group = 0; group < GroupKeys.size(); group++)
     {
-        if ((MCInput::GetAsyncKeyState(GroupKeys[group]) & KeyHeld) != 0)
+        if ((MCInput::GetAsyncKeyState(GroupKeys[group]) & KeyHeld) != 0 || MCRmlLayer::Held(GroupKeycodes[group]))
         {
             return group;
         }
@@ -564,39 +606,25 @@ auto MCDeploy::TakeOut(size_t slot) -> bool
         return false;
     }
 
-    MCLogistics& logistics = Logistics();
-    MCLogistics::DeploySlot& deploy = DeploySlotOf(slot);
-
-    if (deploy.Unit < 0 && deploy.Vehicle < 0)
+    if (const MCLogistics::DeploySlot& deploy = DeploySlotOf(slot); deploy.Unit < 0 && deploy.Vehicle < 0)
     {
         return false;
     }
 
-    TheRevision++;
-
-    if (deploy.Unit < 0)
-    {
-        std::shared_ptr<MCLogVehicle> vehicle;
-        logistics.ForceVehicleList->GetVehicleInfo(deploy.Vehicle, vehicle);
-        vehicle->Deployed = false;
-        deploy.Vehicle = -1;
-        CurDeployTonnage = TonsWith(*vehicle, -1.0f);
-    }
-    else
-    {
-        std::shared_ptr<MCLogMech> mech;
-        logistics.ForceMechList->GetMechInfo(deploy.Unit, mech);
-        mech->Deployed = false;
-        deploy.Unit = -1;
-        CurDeployTonnage = TonsWith(*mech, -1.0f);
-        logistics.AssignedWarriorList->SetDeployed(mech->PilotIndex, false);
-        // Port-only (SPEC-memory.md's "The GPU from the briefing"): the mission's no more until it's put in a slot again.
-        MCHdArt::MechTakenOff(mech->HdFolders);
-    }
-
-    CountTons();
-    logistics.SendRemoveForceMessage(static_cast<int>(slot / GroupSlots), static_cast<int>(slot % GroupSlots));
+    Empty(slot);
     return true;
+}
+
+auto MCDeploy::LeaveDrop(MCLogPart& part) -> void
+{
+    if (const std::optional<size_t> slot = SlotOf(part); slot.has_value())
+    {
+        Empty(*slot);
+        return;
+    }
+
+    // In no slot (marked as it was carried): it and its pilot unmarked.
+    Unlift(part);
 }
 
 auto MCDeploy::CanBegin() -> bool

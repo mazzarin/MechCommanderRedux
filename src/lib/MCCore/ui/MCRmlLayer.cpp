@@ -9,7 +9,7 @@
 namespace
 {
     /// <summary>SDL's keys the menus use, as RmlUi names them (the rest are the game's).</summary>
-    constexpr std::array<std::pair<SDL_Keycode, Rml::Input::KeyIdentifier>, 23> Keys = {{
+    constexpr std::array<std::pair<SDL_Keycode, Rml::Input::KeyIdentifier>, 26> Keys = {{
         {SDLK_UP, Rml::Input::KI_UP},
         {SDLK_DOWN, Rml::Input::KI_DOWN},
         {SDLK_LEFT, Rml::Input::KI_LEFT},
@@ -33,12 +33,53 @@ namespace
         {SDLK_V, Rml::Input::KI_V},
         {SDLK_X, Rml::Input::KI_X},
         {SDLK_Z, Rml::Input::KI_Z},
+        // DEPLOY's groups (SPEC-menus.md's cards): the unit the ring shows sent to group 1, 2 or 3, or one held while
+        // the right button sends a unit there.
+        {SDLK_1, Rml::Input::KI_1},
+        {SDLK_2, Rml::Input::KI_2},
+        {SDLK_3, Rml::Input::KI_3},
     }};
+
+    /// <summary>
+    /// Which of the menus' keys are down now (Keys' order): the keyboard's, whichever layer's events say so, its screens
+    /// shown or not (a key let go as the screens change still counts).
+    /// </summary>
+    std::array<bool, Keys.size()> TheHeld{};
+
+    /// <summary>Where SDL's key <paramref name="key"/> is in <see cref="Keys"/>; none for a key the menus don't use.</summary>
+    std::optional<size_t> KeyAt(SDL_Keycode key)
+    {
+        const auto found = std::ranges::find(Keys, key, &std::pair<SDL_Keycode, Rml::Input::KeyIdentifier>::first);
+        return found != Keys.end() ? std::optional(static_cast<size_t>(found - Keys.begin())) : std::nullopt;
+    }
 
     Rml::Input::KeyIdentifier KeyOf(SDL_Keycode key)
     {
-        const auto found = std::ranges::find(Keys, key, &std::pair<SDL_Keycode, Rml::Input::KeyIdentifier>::first);
-        return found != Keys.end() ? found->second : Rml::Input::KI_UNKNOWN;
+        const std::optional<size_t> at = KeyAt(key);
+        return at.has_value() ? Keys[*at].second : Rml::Input::KI_UNKNOWN;
+    }
+
+    /// <summary>A key event of the menus' keys noted in <see cref="TheHeld"/>: down or let go.</summary>
+    void NoteHeld(const SDL_Event& event)
+    {
+        if (event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP)
+        {
+            return;
+        }
+
+        if (const std::optional<size_t> at = KeyAt(event.key.key); at.has_value())
+        {
+            TheHeld[*at] = event.type == SDL_EVENT_KEY_DOWN;
+        }
+    }
+
+    /// <summary>
+    /// DEPLOY's group keys, 1, 2 and 3: held for the right button as well as pressed, so a press goes once, not once a
+    /// repeat, and doesn't show the focus's ring (a mouse player's hold sends nothing of its own).
+    /// </summary>
+    bool GroupKey(Rml::Input::KeyIdentifier key)
+    {
+        return key == Rml::Input::KI_1 || key == Rml::Input::KI_2 || key == Rml::Input::KI_3;
     }
 
     int ModifiersOf(SDL_Keymod modifiers)
@@ -270,8 +311,16 @@ bool MCRmlLayer::TakeKeyOn(MCRmlScreen& screen, int key, int modifiers)
     }
 }
 
+bool MCRmlLayer::Held(SDL_Keycode key)
+{
+    const std::optional<size_t> at = KeyAt(key);
+    return at.has_value() && TheHeld[*at];
+}
+
 bool MCRmlLayer::HandleEvent(const SDL_Event& event)
 {
+    NoteHeld(event);
+
     if (!Showing())
     {
         return false;
@@ -337,16 +386,17 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             }
 
             // A held Escape, Enter or Space goes back or presses once, not once a repeat (a held arrow keeps moving):
-            // Space still held from Space + click never presses the OK of the notice it brought up.
+            // Space still held from Space + click never presses the OK of the notice it brought up. A group key too.
             if (event.key.repeat && (key == Rml::Input::KI_ESCAPE || key == Rml::Input::KI_RETURN ||
-                                     key == Rml::Input::KI_NUMPADENTER || key == Rml::Input::KI_SPACE))
+                                     key == Rml::Input::KI_NUMPADENTER || key == Rml::Input::KI_SPACE || GroupKey(key)))
             {
                 return true;
             }
 
-            // A key shows where the focus is: its ring from the first key on (the mouse's first move takes it away).
+            // A key shows where the focus is: its ring from the first key on (the mouse's first move takes it away),
+            // but a group key's, which may be the mouse's hold.
             if (Rml::Element* focus = _Context.GetFocusElement();
-                focus != nullptr && focus != focus->GetOwnerDocument())
+                focus != nullptr && focus != focus->GetOwnerDocument() && !GroupKey(key))
             {
                 focus->SetPseudoClass(FocusVisible, true);
             }

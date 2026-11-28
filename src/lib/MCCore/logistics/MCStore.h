@@ -154,7 +154,8 @@ namespace MCStore
 
     /// <summary>
     /// Sells <paramref name="sold"/> for <paramref name="price"/>: its undamaged weapons and equipment go to the spare
-    /// parts, the mech leaves the player's lists and the resource points take the price.
+    /// parts, the mech leaves the player's lists (a force mech the force first, as the 'MECH BAY takes it out: out of
+    /// the drop, its pilot freed) and the resource points take the price.
     /// </summary>
     void SellMech(MCLogMech& sold, int32_t price);
 
@@ -168,6 +169,9 @@ namespace MCStore
     /// <returns>Whether none are left (the inventory is listed again).</returns>
     bool SellParts(MCLogInventoryItem& sold, int32_t quantity, int32_t each);
 
-    /// <summary>Sells <paramref name="sold"/> for <paramref name="price"/>: it leaves the player's lists.</summary>
+    /// <summary>
+    /// Sells <paramref name="sold"/> for <paramref name="price"/>: it leaves the player's lists (a force vehicle the force
+    /// first, as the 'MECH BAY takes it out of the drop).
+    /// </summary>
     void SellVehicle(MCLogVehicle& sold, int32_t price);
 }

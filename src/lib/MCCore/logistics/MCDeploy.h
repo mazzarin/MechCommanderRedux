@@ -107,7 +107,8 @@ namespace MCDeploy
     /// Puts <paramref name="part"/> (in READY AREA, or just taken out of a slot) into slot <paramref name="slot"/>: an
     /// empty one, or one filled, whose unit leaves the drop first (OB-166 kept: its pilot stays marked deployed). It
     /// goes in if it fits what is free then (else <see cref="MCRefusal::TooHeavy"/>, the slot's unit out all the same,
-    /// as the original's); its HD art is held from then, the other players told.
+    /// as the original's); its HD art is held from then. The other players are told of each: the slot's unit out, then
+    /// the new one in.
     /// </summary>
     MCRefusal Place(MCLogPart& part, size_t slot);
 
@@ -122,6 +123,14 @@ namespace MCDeploy
     /// its HD art let go, the other players told; false when the slot holds none of the player's.
     /// </summary>
     bool TakeOut(size_t slot);
+
+    /// <summary>
+    /// The player's <paramref name="part"/> out of the drop wherever it is in it, as <see cref="TakeOut"/> takes a
+    /// slot's (its tons off, counted again from the slots; its HD art let go; the other players told): every way out
+    /// of the drop off DEPLOY (the 'MECH BAY's repairs, refits, fits and moves, a sale). In no slot, it and its pilot
+    /// are unmarked.
+    /// </summary>
+    void LeaveDrop(MCLogPart& part);
 
     /// <summary>What BEGIN MISSION does now.</summary>
     enum class MCBegin : uint8_t

@@ -1,6 +1,6 @@
 #include "stdafx.h"
+#include "logistics/MCDeploy.h"
 #include "main/MCLogistics.h"
-#include "network/MCMultiPlayer.h"
 #include "vfx/MCAgShape.h"
 #include "vfx/MCVfxFunctions.h"
 
@@ -103,35 +103,24 @@ auto MCLogistics::UndeployMech(MCLogMech& mech) -> void
         return;
     }
 
-    for (int32_t lance = 0; lance < 3; ++lance)
-    {
-        for (int32_t slot = 0; slot < 4; ++slot)
-        {
-            int32_t& unit = DeploySlots[lance][slot].Unit;
-
-            if (unit < 0 || unit != mech.SlotIndex)
-            {
-                continue;
-            }
-
-            if (MultiPlayer() != nullptr)
-            {
-                SendRemoveForceMessage(lance, slot);
-            }
-
-            // (The original also took the mech's briefing block off the screen; the briefing screen shows the slots
-            // again from the deploy data.)
-            unit = -1;
-            mech.Deployed = false;
-            return;
-        }
-    }
-
-    mech.Deployed = false;
+    // Out of its slot as DEPLOY takes it out, its tons off the drop's (1998's left the tons as they were, and counted
+    // them again from the slots as its briefing screen showed; the remade DEPLOY, a tab away, doesn't show again), its
+    // HD art let go, the other players told. (The original also took the mech's briefing block off the screen; DEPLOY
+    // shows the slots from the deploy data.)
+    MCDeploy::LeaveDrop(mech);
 }
 
 auto MCLogistics::RemoveVehicleFromSlots(int32_t forceIndex) -> void
 {
+    // The vehicle out of the drop first, with the force's rows as they stand (its tons counted again from the slots),
+    // as UndeployMech takes a 'Mech out. OB-198 (fixed): in a match the original told the other players of a 'Mech
+    // leaving the drop this way, never of a vehicle, so their games kept it in its slot and in the mission they wrote.
+    if (std::shared_ptr<MCLogVehicle> vehicle;
+        ForceVehicleList->GetVehicleInfo(forceIndex, vehicle) == 0 && vehicle->Deployed)
+    {
+        MCDeploy::LeaveDrop(*vehicle);
+    }
+
     for (auto& lance : DeploySlots)
     {
         for (auto& slot : lance)

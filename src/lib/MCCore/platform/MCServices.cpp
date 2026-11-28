@@ -107,6 +107,16 @@ namespace MCSocket
         return Net().ConnectTcp(to, timeoutMs);
     }
 
+    Handle BeginConnectTcp(const Address& to)
+    {
+        return Net().BeginConnectTcp(to);
+    }
+
+    Connection ConnectedTcp(Handle socket)
+    {
+        return Net().ConnectedTcp(socket);
+    }
+
     void KeepAlive(Handle socket)
     {
         Net().KeepAlive(socket);

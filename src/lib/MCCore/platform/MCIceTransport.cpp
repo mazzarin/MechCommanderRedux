@@ -547,60 +547,96 @@ MCSocket::Handle MCIceTransport::AcceptTcp(MCSocket::Handle listener, MCSocket::
 MCSocket::Handle MCIceTransport::ConnectTcp(const MCSocket::Address& to, int timeoutMs)
 {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-    MCSocket::Handle handle = MCSocket::InvalidHandle;
+    const MCSocket::Handle handle = BeginConnectTcp(to);
 
+    if (handle == MCSocket::InvalidHandle)
     {
-        const std::scoped_lock lock(_Lock);
-        Pump();
-        const std::optional<uint32_t> id = LinkToGame(to.Ip);
-
-        if (!id.has_value())
-        {
-            return MCSocket::InvalidHandle;
-        }
-
-        Link& link = _Links.at(*id);
-        // The connection keeps the link from now (a link Reach opened was kept for it).
-        link.Reached = false;
-        handle = Open(Kind::Stream, 0);
-        Socket& stream = _Sockets.at(handle);
-        stream.Link = *id;
-        stream.Stream = link.NextStream++;
-        stream.PeerPort = to.Port;
-        std::vector<uint8_t> head = StreamHead(stream.Stream);
-        PutU16(head, to.Port);
-        PutU16(head, stream.Port);
-        SendFrame(link, ConnectFrame, head);
+        return MCSocket::InvalidHandle;
     }
 
     for (;;)
     {
+        const MCSocket::Connection state = ConnectedTcp(handle);
+
+        if (state == MCSocket::Connection::Made)
+        {
+            return handle;
+        }
+
+        const bool late = state == MCSocket::Connection::Pending && std::chrono::steady_clock::now() >= deadline;
+
+        if (late)
         {
             const std::scoped_lock lock(_Lock);
-            Pump();
-            const MCOptionalRef<Socket> stream = Find(handle, Kind::Stream);
+            ConnectFailed(handle, "no answer in time");
+        }
 
-            // Taken by the host, even if closed since: its bytes, then its close, are the caller's to read, as TCP's.
-            if (stream && stream->get().Accepted)
-            {
-                return handle;
-            }
-
-            if (!stream || stream->get().State != StreamState::Asked || std::chrono::steady_clock::now() >= deadline)
-            {
-                SDL_Log("MCIceTransport: connecting to game \"%s\" (port %u) failed: %s",
-                        _GameNames.contains(to.Ip) ? _GameNames.at(to.Ip).c_str() : "?", to.Port,
-                        stream && stream->get().State == StreamState::Refused ? "its host refused it"
-                        : stream && stream->get().State == StreamState::Asked ? "no answer in time"
-                                                                              : "its link failed");
-                CloseLocked(handle);
-                DropUnused();
-                return MCSocket::InvalidHandle;
-            }
+        if (late || state == MCSocket::Connection::Failed)
+        {
+            Close(handle);
+            return MCSocket::InvalidHandle;
         }
 
         std::this_thread::sleep_for(ConnectStep);
     }
+}
+
+MCSocket::Handle MCIceTransport::BeginConnectTcp(const MCSocket::Address& to)
+{
+    const std::scoped_lock lock(_Lock);
+    Pump();
+    const std::optional<uint32_t> id = LinkToGame(to.Ip);
+
+    if (!id.has_value())
+    {
+        return MCSocket::InvalidHandle;
+    }
+
+    Link& link = _Links.at(*id);
+    // The connection keeps the link from now (a link Reach opened was kept for it).
+    link.Reached = false;
+    const MCSocket::Handle handle = Open(Kind::Stream, 0);
+    Socket& stream = _Sockets.at(handle);
+    stream.Link = *id;
+    stream.Stream = link.NextStream++;
+    stream.PeerPort = to.Port;
+    stream.PeerIp = to.Ip;
+    std::vector<uint8_t> head = StreamHead(stream.Stream);
+    PutU16(head, to.Port);
+    PutU16(head, stream.Port);
+    SendFrame(link, ConnectFrame, head);
+    return handle;
+}
+
+MCSocket::Connection MCIceTransport::ConnectedTcp(MCSocket::Handle socket)
+{
+    const std::scoped_lock lock(_Lock);
+    Pump();
+    const MCOptionalRef<Socket> stream = Find(socket, Kind::Stream);
+
+    // Taken by the host, even if closed since: its bytes, then its close, are the caller's to read, as TCP's.
+    if (stream && stream->get().Accepted)
+    {
+        return MCSocket::Connection::Made;
+    }
+
+    if (stream && stream->get().State == StreamState::Asked)
+    {
+        return MCSocket::Connection::Pending;
+    }
+
+    ConnectFailed(socket,
+                  stream && stream->get().State == StreamState::Refused ? "its host refused it" : "its link failed");
+    return MCSocket::Connection::Failed;
+}
+
+void MCIceTransport::ConnectFailed(MCSocket::Handle handle, std::string_view why)
+{
+    const MCOptionalRef<Socket> stream = Find(handle, Kind::Stream);
+    const auto name = stream ? _GameNames.find(stream->get().PeerIp) : _GameNames.end();
+    SDL_Log("MCIceTransport: connecting to game \"%s\" (port %u) failed: %.*s",
+            name != _GameNames.end() ? name->second.c_str() : "?", stream ? stream->get().PeerPort : 0u,
+            static_cast<int>(why.size()), why.data());
 }
 
 void MCIceTransport::KeepAlive(MCSocket::Handle)

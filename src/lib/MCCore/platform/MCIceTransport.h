@@ -271,6 +271,12 @@ public:
     /// isn't, and for its host to take the connection.
     /// </summary>
     MCSocket::Handle ConnectTcp(const MCSocket::Address& to, int timeoutMs) override;
+    /// <summary>
+    /// Begins connecting to a game's address (Resolve's), its link opened if it isn't; made once the game's host takes
+    /// the connection (<see cref="ConnectedTcp"/>).
+    /// </summary>
+    MCSocket::Handle BeginConnectTcp(const MCSocket::Address& to) override;
+    MCSocket::Connection ConnectedTcp(MCSocket::Handle socket) override;
     /// <summary>Nothing to ask: ICE checks the path every few seconds and fails the link once the other end is gone.</summary>
     void KeepAlive(MCSocket::Handle socket) override;
     int Send(MCSocket::Handle socket, std::span<const uint8_t> data) override;
@@ -313,10 +319,14 @@ private:
     {
         Kind Type = Kind::Udp;
         uint16_t Port = 0;
-        /// <summary>A stream: its link (this transport's number), its number on it, the other end's port.</summary>
+        /// <summary>
+        /// A stream: its link (this transport's number), its number on it, the other end's port, and (a guest's) the
+        /// game's address it was made to.
+        /// </summary>
         uint32_t Link = 0;
         uint32_t Stream = 0;
         uint16_t PeerPort = 0;
+        uint32_t PeerIp = 0;
         StreamState State = StreamState::Asked;
         /// <summary>A guest's stream: its host took it (it may have closed since).</summary>
         bool Accepted = false;
@@ -416,6 +426,8 @@ private:
     bool PortTaken(Kind type, uint16_t port) const;
     MCOptionalRef<Socket> Find(MCSocket::Handle handle, Kind type);
     void CloseLocked(MCSocket::Handle handle);
+    /// <summary>Says why the connection <paramref name="handle"/> to a game failed (under the lock).</summary>
+    void ConnectFailed(MCSocket::Handle handle, std::string_view why);
 
     std::shared_ptr<MCIceSignaling> _Signaling;
     Deadlines _Deadlines;

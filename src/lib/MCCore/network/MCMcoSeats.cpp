@@ -345,22 +345,48 @@ namespace
     }
 
     /// <summary>
-    /// The seat of MCO's player let in that the session's player <paramref name="name"/> is (MCO's launcher names its
-    /// game's player as its account): a seat let in only, never another MCO player of the name.
+    /// Port-only (Redux HD): whether the session's player <paramref name="id"/> came over MCO's relay, its link naming
+    /// no guest of our service (MCInternetGame::GuestAt), as MCO's players let in come.
     /// </summary>
-    std::optional<std::string> LetInSeat(std::string_view name)
+    bool CameByRelay(MCSessionManager& manager, uint32_t id)
     {
-        const auto seat =
-            std::ranges::find_if(Host.RoomSeats, [&](const MCMcoApi::MCRoomPlayer& one)
-                                 { return !one.Host && Host.LetIn.contains(one.ClientId) && one.Username == name; });
+        const std::optional<uint32_t> ip =
+            manager.DirectPlay != nullptr ? manager.DirectPlay->PlayerIp(id) : std::optional<uint32_t>();
+        const std::optional<std::string> guest =
+            ip.has_value() && manager.Internet != nullptr ? manager.Internet->GuestAt(*ip) : std::nullopt;
+        return guest.has_value() && guest->empty();
+    }
+
+    /// <summary>
+    /// The seat of MCO's player let in that the session's player <paramref name="id"/> is (MCO's launcher names its
+    /// game's player as its account): a seat let in only, never another MCO player of the name. Port-only (Redux HD):
+    /// only for a player come over MCO's relay (a Redux HD guest of the name is no MCO player), and none another player
+    /// was matched to first (<paramref name="claimed"/>: MCO names its new guests alike).
+    /// </summary>
+    std::optional<std::string> LetInSeat(MCSessionManager& manager, uint32_t id,
+                                         const std::set<std::string>& claimed = {})
+    {
+        const std::shared_ptr<MCFidpPlayer> player = manager.GetPlayer(id);
+
+        if (player == nullptr || !CameByRelay(manager, id))
+        {
+            return std::nullopt;
+        }
+
+        const auto seat = std::ranges::find_if(Host.RoomSeats,
+                                               [&](const MCMcoApi::MCRoomPlayer& one)
+                                               {
+                                                   return !one.Host && Host.LetIn.contains(one.ClientId) &&
+                                                          !claimed.contains(one.ClientId) &&
+                                                          one.Username == player->Name;
+                                               });
         return seat != Host.RoomSeats.end() ? std::optional(seat->ClientId) : std::nullopt;
     }
 
     /// <summary>Whether <paramref name="guest"/> is one of MCO's players let in: its seat is MCO's own.</summary>
     bool FromMco(MCSessionManager& manager, uint32_t guest)
     {
-        const std::shared_ptr<MCFidpPlayer> player = manager.GetPlayer(guest);
-        return player != nullptr && LetInSeat(player->Name).has_value();
+        return LetInSeat(manager, guest).has_value();
     }
 
     /// <summary>The seats guest <paramref name="guest"/> may say is its own (MCMcoSeats::SeatsFor).</summary>
@@ -654,7 +680,7 @@ namespace
                 continue;
             }
 
-            if (const std::optional<std::string> letIn = LetInSeat(player->Name))
+            if (const std::optional<std::string> letIn = LetInSeat(manager, guest, inSession))
             {
                 inSession.insert(*letIn);
                 continue;
@@ -669,6 +695,13 @@ namespace
             {
                 joining.insert(MCMcoRooms::GuestName(player->Name));
             }
+        }
+
+        // Port-only (Redux HD): with MCO's match over, those let in are only those still in the game; one whose game left
+        // waits again as any MCO player.
+        if (!Host.Live)
+        {
+            std::erase_if(Host.LetIn, [&](const std::string& id) { return !inSession.contains(id); });
         }
 
         // A removed player back in the room is taken out again (once a poll), and never waits.
@@ -979,12 +1012,24 @@ void MCMcoSeats::HandOn(uint32_t successor)
     MCMcoRooms::Now().HandOnBoth(*seat);
 }
 
-bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name)
+bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name, std::string_view seat)
 {
+    // The waiting player of the card: its seat when the card has one, else by name.
+    const auto theirs = [&](const MCWaiting& waiting)
+    { return seat.empty() ? waiting.Name == name : waiting.ClientId == seat; };
+
     // The tests' MCO: its waiting player goes.
     if (TestsMco.has_value())
     {
-        return std::erase_if(TestsMco->Waiting, [&](const MCWaiting& waiting) { return waiting.Name == name; }) != 0;
+        const auto waiting = std::ranges::find_if(TestsMco->Waiting, theirs);
+
+        if (waiting == TestsMco->Waiting.end())
+        {
+            return false;
+        }
+
+        TestsMco->Waiting.erase(waiting);
+        return true;
     }
 
     // Port-only (Redux HD): its seat by MCO id alone: a guest's as its word and the room have it, MCO's player let in
@@ -995,14 +1040,12 @@ bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name
     {
         clientId = SeatOfGuest(*playerId);
 
-        if (!clientId.has_value())
+        if (const std::shared_ptr<MCMultiPlayer> game = InternetGame(); !clientId.has_value() && game != nullptr)
         {
-            clientId = LetInSeat(name);
+            clientId = LetInSeat(*game->SessionManager, *playerId);
         }
     }
-    else if (const auto waiting =
-                 std::ranges::find_if(Host.Waiting, [&](const MCWaiting& one) { return one.Name == name; });
-             waiting != Host.Waiting.end())
+    else if (const auto waiting = std::ranges::find_if(Host.Waiting, theirs); waiting != Host.Waiting.end())
     {
         clientId = waiting->ClientId;
     }

@@ -94,10 +94,12 @@ namespace MCMcoSeats
     /// <summary>
     /// The host (SPEC-mco-hosting.md's "REMOVE"): a removed player out of the MCO room for MCRemove::KeptOutFor, its
     /// seat kicked (kick_peer) now and whenever it comes back, and never waiting: guest <paramref name="playerId"/>'s
-    /// seat as it said, or the seat named <paramref name="name"/> (MCO's waiting players, and those let in).
+    /// seat as it said (or, one come over MCO's relay, the seat let in named as its account), or MCO's waiting player
+    /// <paramref name="name"/>: Port-only (Redux HD), the seat <paramref name="seat"/> (its card's MCO id) when given,
+    /// never another of the name.
     /// </summary>
     /// <returns>Whether the room had its seat.</returns>
-    bool KeepOut(std::optional<uint32_t> playerId, std::string_view name);
+    bool KeepOut(std::optional<uint32_t> playerId, std::string_view name, std::string_view seat = {});
 
     /// <summary>The host's LET IN: MCO's waiting players come into the game (MCO's START).</summary>
     void LetIn();

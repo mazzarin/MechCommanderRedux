@@ -80,7 +80,8 @@
                             <div class="button small" data-if="can_teams" data-class-off="full2" data-event-click="join(card.id, 2)" data-hint="To team 2">Team 2</div>
                         </div>
                         <div class="person waiting" data-for="wait : waiting" data-class-removable="hosting"
-                             data-attr-data-remove-name="wait.name" data-attr-data-hint-right="hosting ? 'Remove' : ''">
+                             data-attr-data-remove-name="wait.name" data-attr-data-remove-seat="wait.seat"
+                             data-attr-data-hint-right="hosting ? 'Remove' : ''">
                             <div class="name grey">{{wait.name}}</div>
                             <div class="note">{{wait.mark}}</div>
                             <div class="grow"></div>

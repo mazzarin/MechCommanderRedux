@@ -75,6 +75,7 @@ namespace
     constexpr const char* RemovableClass = "removable";
     constexpr const char* RemoveAttribute = "data-remove";
     constexpr const char* RemoveNameAttribute = "data-remove-name";
+    constexpr const char* RemoveSeatAttribute = "data-remove-seat";
     /// <summary>REMOVE's question names the player and how long they're kept out (MCRemove::KeptOutFor, every side's).</summary>
     constexpr std::string_view RemoveQuestionFormat = "Remove {} from the game? They can't come back for {} minutes.";
     static_assert(MCRemove::KeptOutFor > std::chrono::minutes(1), "REMOVE's question says the minutes in the plural");
@@ -250,7 +251,8 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
     slotFields("slots2", _Slots2);
     model.List("pool", _Pool, std::pair{"id", &MCCard::Id}, std::pair{"name", &MCCard::Name},
                std::pair{"colour", &MCCard::Colour}, std::pair{"host", &MCCard::Host}, std::pair{"me", &MCCard::Me});
-    model.List("waiting", _Waiting, std::pair{"name", &MCWaitingCard::Name}, std::pair{"mark", &MCWaitingCard::Mark});
+    model.List("waiting", _Waiting, std::pair{"name", &MCWaitingCard::Name}, std::pair{"mark", &MCWaitingCard::Mark},
+               std::pair{"seat", &MCWaitingCard::Seat});
     model.Value("has_map", _HasMap);
     model.Value("map_title", _MapTitle);
     model.Value("map_picture", _MapPicture);
@@ -476,18 +478,20 @@ void MCRoomScreen::PressRemove(uint32_t playerId)
               });
 }
 
-void MCRoomScreen::PressRemoveWaiting(const std::string& name)
+void MCRoomScreen::PressRemoveWaiting(const std::string& name, const std::string& seat)
 {
-    if (std::ranges::none_of(_Waiting, [&name](const MCWaitingCard& card) { return card.Name == name; }))
+    // Port-only (Redux HD): by its seat when the card has one, so another waiting player of the name is let be.
+    if (std::ranges::none_of(_Waiting, [&](const MCWaitingCard& card)
+                             { return card.Name == name && (seat.empty() || card.Seat == seat); }))
     {
         SDL_Log("Room: REMOVE on %s, who isn't waiting here", name.c_str());
         return;
     }
 
     AskRemove(name,
-              [name]
+              [name, seat]
               {
-                  if (!MCRemove::Waiting(name))
+                  if (!MCRemove::Waiting(name, seat))
                   {
                       SDL_Log("Room: %s couldn't be removed (no longer in MCO's room)", name.c_str());
                   }
@@ -510,7 +514,7 @@ void MCRoomScreen::RemoveCard(const Rml::Element& card)
 {
     if (const std::string name = card.GetAttribute<Rml::String>(RemoveNameAttribute, ""); !name.empty())
     {
-        PressRemoveWaiting(name);
+        PressRemoveWaiting(name, card.GetAttribute<Rml::String>(RemoveSeatAttribute, ""));
         return;
     }
 
@@ -694,8 +698,9 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
 
     for (const MCMcoSeats::MCWaiting& player : waiting)
     {
-        cards.push_back(
-            MCWaitingCard{.Name = player.Name, .Mark = std::string(player.Ready ? WaitingMark : NotReadyMark)});
+        cards.push_back(MCWaitingCard{.Name = player.Name,
+                                      .Mark = std::string(player.Ready ? WaitingMark : NotReadyMark),
+                                      .Seat = player.ClientId});
     }
 
     Keep("waiting", _Waiting, std::move(cards));

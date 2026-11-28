@@ -100,9 +100,9 @@ bool MCRemove::Player(uint32_t playerId)
     return true;
 }
 
-bool MCRemove::Waiting(std::string_view name)
+bool MCRemove::Waiting(std::string_view name, std::string_view seat)
 {
-    return HostInRoom() != nullptr && MCMcoSeats::KeepOut(std::nullopt, name);
+    return HostInRoom() != nullptr && MCMcoSeats::KeepOut(std::nullopt, name, seat);
 }
 
 std::optional<std::string> MCRemove::AtDoor(uint32_t ip)

@@ -216,8 +216,14 @@ public:
     void SetUp(MCTab tab);
 
     MCTab Tab() const { return static_cast<MCTab>(_Tab); }
-    /// <summary>A tab pressed (Q and E, a click).</summary>
+    /// <summary>
+    /// A tab pressed (Q and E, a click). Port-only (the WIP 14 review): one whose pictures aren't in yet (pressed as
+    /// BRIEFING shows) has them read ahead, the tab shown until then kept; it shows once they are
+    /// (<see cref="WantedTab"/>).
+    /// </summary>
     void ChooseTab(MCTab tab);
+    /// <summary>Port-only: the tab pressed whose pictures are being read, shown once they're in; none.</summary>
+    std::optional<MCTab> WantedTab() const { return _WantedTab; }
 
     /// <summary>What shows (the tests read it).</summary>
     const std::string& Eyebrow() const { return _Eyebrow; }
@@ -325,6 +331,16 @@ protected:
 private:
     friend class MCEvents;
 
+    /// <summary>
+    /// Port-only (the WIP 14 review): the pictures tab <paramref name="tab"/> draws: its part of the document's, and on
+    /// PURCHASING and the 'MECH BAY their lists' other choices' (<see cref="LaterPictures"/>).
+    /// </summary>
+    std::vector<std::string> TabPictures(MCTab tab);
+    /// <summary>Tab <paramref name="tab"/> shown (ChooseTab's, once it can draw).</summary>
+    void ShowTab(MCTab tab);
+    /// <summary>The tab pressed shown once its pictures are in, or once it has waited too long (the frame's).</summary>
+    void ShowWantedTab();
+
     /// <summary>A unit carried: where from (a READY AREA card, a slot), and by what.</summary>
     struct MCCarry
     {
@@ -403,6 +419,13 @@ private:
     std::unique_ptr<MCEvents> _Events;
     std::unique_ptr<MCLogisticsTabs> _Logistics;
     int _Tab = 0;
+    /// <summary>
+    /// Port-only (the WIP 14 review): the tab pressed while its pictures are read, since when; the pictures read ahead
+    /// for the tab last pressed (kept until RmlUi takes them at their first draw).
+    /// </summary>
+    std::optional<MCTab> _WantedTab;
+    std::chrono::steady_clock::time_point _WantedAt;
+    std::shared_ptr<MCRmlArt::MCPicturesAhead> _TabPictures;
     /// <summary>The units READY AREA's cards stand for, in the cards' order.</summary>
     std::vector<std::weak_ptr<MCLogPart>> _ReadyUnits;
     std::optional<MCCarry> _Carry;

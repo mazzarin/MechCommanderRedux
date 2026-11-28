@@ -125,6 +125,50 @@ namespace
     constexpr std::string_view BriefingName = "the briefing";
 
     /// <summary>
+    /// Port-only (the WIP 14 review): each tab's parts of the document (campaign.rml's ids), whose pictures it draws.
+    /// </summary>
+    constexpr std::array<const char*, 1> BriefingParts = {"briefing"};
+    constexpr std::array<const char*, 3> PurchasingParts = {"inventory", "store", "info"};
+    constexpr std::array<const char*, 3> MechBayParts = {"inventory", "units", "lab"};
+    constexpr std::array<const char*, 1> DeployParts = {"deploy"};
+
+    std::span<const char* const> TabParts(MCCampaignScreen::MCTab tab)
+    {
+        switch (tab)
+        {
+            case MCCampaignScreen::MCTab::Briefing:
+                return BriefingParts;
+            case MCCampaignScreen::MCTab::Purchasing:
+                return PurchasingParts;
+            case MCCampaignScreen::MCTab::MechBay:
+                return MechBayParts;
+            case MCCampaignScreen::MCTab::Deploy:
+                return DeployParts;
+        }
+
+        return {};
+    }
+
+    /// <summary>
+    /// Port-only (the WIP 14 review): the longest a tab pressed waits for its pictures before it shows anyway (their
+    /// reads then finished on the game's thread): a reader stalled never holds the player on a tab.
+    /// </summary>
+    constexpr std::chrono::seconds MostTabWait{3};
+
+    /// <summary>
+    /// The log's line for tab <paramref name="tab"/> pressed and waiting for <paramref name="pictures"/>: how many aren't
+    /// in yet, and the first.
+    /// </summary>
+    void LogTabWait(MCCampaignScreen::MCTab tab, std::span<const std::string> pictures, bool hd)
+    {
+        const auto notIn = [hd](const std::string& picture) { return !MCRmlArt::Drawable(std::span(&picture, 1), hd); };
+        const auto waiting = std::ranges::count_if(pictures, notIn);
+        const auto first = std::ranges::find_if(pictures, notIn);
+        SDL_Log("Menus: the campaign's tab %d waits for %lld of its %zu pictures, %s first", static_cast<int>(tab),
+                static_cast<long long>(waiting), pictures.size(), first != pictures.end() ? first->c_str() : "none");
+    }
+
+    /// <summary>
     /// A drop zone tag's picture (tools/upscale/zone_tags.py, its zone_tags.json): the corner its tail leaves from, as
     /// the files name it, and its box's size and the tail's tip in 1998 map pixels (art/hd's pictures are 4x that,
     /// art's 1x). F1 to F3 share each corner's.
@@ -475,6 +519,9 @@ void MCCampaignScreen::OnHide()
     }
 
     _ReadyUnits.clear();
+    // A tab pressed and not shown yet goes with the screen, and the pictures read for it.
+    _WantedTab.reset();
+    _TabPictures.reset();
 }
 
 MCOptionalRef<Rml::Element> MCCampaignScreen::FirstFocus(Rml::ElementDocument& document)
@@ -495,6 +542,7 @@ void MCCampaignScreen::SetUp(MCTab tab)
 {
     _Carry.reset();
     _WhyCard.reset();
+    _WantedTab.reset();
     _Tab = static_cast<int>(tab);
     _Multiplayer = MultiPlayer() != nullptr;
     _DeployMap = DeployMapShown;
@@ -1104,6 +1152,89 @@ void MCCampaignScreen::Sound(uint32_t sample)
 }
 
 void MCCampaignScreen::ChooseTab(MCTab tab)
+{
+    // Back to the tab shown while another waits: the wait called off, the tab as it is.
+    if (_WantedTab.has_value() && tab == Tab())
+    {
+        _WantedTab.reset();
+        MarkTab();
+        return;
+    }
+
+    _WantedTab.reset();
+
+    // Port-only (the WIP 14 review): a tab whose pictures aren't all in (pressed as BRIEFING shows, before its hidden
+    // pictures were): those not being read read ahead, and waited for with the tab shown kept, so its first frame never
+    // reads one on the game's thread.
+    if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); menus.has_value() && tab != Tab())
+    {
+        const std::vector<std::string> pictures = TabPictures(tab);
+        const bool hd = menus->get().Hd();
+
+        if (!MCRmlArt::Drawable(pictures, hd))
+        {
+            _TabPictures = MCRmlArt::ReadAhead(pictures, hd, menus->get().Files());
+
+            if (!MCRmlArt::Drawable(pictures, hd))
+            {
+                _WantedTab = tab;
+                _WantedAt = std::chrono::steady_clock::now();
+                LogTabWait(tab, pictures, hd);
+                return;
+            }
+        }
+    }
+
+    ShowTab(tab);
+}
+
+std::vector<std::string> MCCampaignScreen::TabPictures(MCTab tab)
+{
+    std::vector<std::string> pictures;
+
+    for (const char* const id : TabParts(tab))
+    {
+        if (const MCOptionalRef<Rml::Element> part = ElementById(id); part.has_value())
+        {
+            std::ranges::move(MCRmlArt::SourcesOf(*part), std::back_inserter(pictures));
+            std::ranges::move(MCRmlArt::HiddenSourcesOf(*part), std::back_inserter(pictures));
+        }
+    }
+
+    if (tab == MCTab::Purchasing || tab == MCTab::MechBay)
+    {
+        std::ranges::move(LaterPictures(), std::back_inserter(pictures));
+    }
+
+    return pictures;
+}
+
+void MCCampaignScreen::ShowWantedTab()
+{
+    if (!_WantedTab.has_value())
+    {
+        return;
+    }
+
+    const MCTab wanted = *_WantedTab;
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    if (menus.has_value() && !MCRmlArt::Drawable(TabPictures(wanted), menus->get().Hd()))
+    {
+        if (std::chrono::steady_clock::now() - _WantedAt < MostTabWait)
+        {
+            return;
+        }
+
+        SDL_Log("Menus: the campaign's tab %d waited %lld s for its pictures: shown now", static_cast<int>(wanted),
+                static_cast<long long>(MostTabWait.count()));
+    }
+
+    _WantedTab.reset();
+    ShowTab(wanted);
+}
+
+void MCCampaignScreen::ShowTab(MCTab tab)
 {
     if (_Carry.has_value())
     {
@@ -1804,6 +1935,8 @@ void MCCampaignScreen::OnFrame()
     {
         return;
     }
+
+    ShowWantedTab();
 
     // 1998's AutoPlay (the campaign file's, on each operation's first mission): the operation's video plays by itself
     // once BRIEFING shows whole (the change's fade in over, nothing said over it), once: the flag cleared as it starts,

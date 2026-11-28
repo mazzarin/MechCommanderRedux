@@ -2072,8 +2072,9 @@ TEST_CASE_ISOLATED("game: a newcomer whose game seats in place is given the room
     dan.Watch(MCMPMessageType::SwitchScreen);
     REQUIRE(dan.Join(*manager.DirectPlay, NewcomersHostAddress));
     REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(dan.Id()); }));
+    // Each guest's own delivery: Dan's can land a frame after Ann's under load.
     CHECK(SettleUntil([&] { return !ann.Watched(MCMPMessageType::SwitchScreen).empty(); }));
-    CHECK(!dan.Watched(MCMPMessageType::SwitchScreen).empty());
+    CHECK(SettleUntil([&] { return !dan.Watched(MCMPMessageType::SwitchScreen).empty(); }));
 
     dan.Leave();
     cal.Leave();

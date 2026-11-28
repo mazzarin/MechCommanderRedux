@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "ScreenInput.h"
 #include "TestGame.h"
 #include "fakes/MCNullAudioDevice.h"
 #include "MCScratchFolder.h"
@@ -11,6 +12,7 @@
 #include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCPauseScreen.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -612,10 +614,11 @@ namespace
     /// </summary>
     constexpr auto CampaignLoadMarks = std::to_array<std::string_view>({".log.tga"});
     /// <summary>
-    /// What a menus' file's first use names (SPEC-menus.md: no stutter): its file read on the game's thread
-    /// (MCRmlFiles).
+    /// What a menus' document's first use names (SPEC-menus.md: no stutter): its file read on the game's thread
+    /// (MCRmlFiles), or the document read or styled there (MCRmlScreen).
     /// </summary>
     constexpr auto MenusFileMarks = std::to_array<std::string_view>({"menus' file"});
+    constexpr auto DocumentMarks = std::to_array<std::string_view>({"menus' file", "menus' document"});
 
     /// <summary>Whether <paramref name="use"/> names any of <paramref name="marks"/>, in any case.</summary>
     bool UseNames(const MCFirstUse& use, std::span<const std::string_view> marks)
@@ -873,6 +876,51 @@ TEST_CASE_ISOLATED("menus: Preferences and the campaign's screens read their doc
             return campaign.has_value() && campaign->get().Document().has_value();
         });
     CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: no stutter): the pause, read and laid out under the mission's loading bar
+/// (MCPauseScreen::ReadAhead) and kept hidden between its opens, opens in a battle (and again after RESUME) reading,
+/// styling and laying out no document and reading no file or picture on the game's thread (9.0-9.6 ms there on the M4
+/// Pro before, 28 Nov). With the player's pack when there (GuardPack), else the 1998 art.
+/// </summary>
+TEST_CASE_ISOLATED("game: the pause key in a battle reads no document, file or picture on the game's thread")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestContextScope scope;
+    StartAsPlayer(scope, ResultsMission, GuardPack(), true);
+    MCFirstUses::Take();
+
+    for (int32_t open = 0; open < 2; ++open)
+    {
+        MCPauseScreen::OpenOverMission();
+        REQUIRE(MCPauseScreen::Shows());
+
+        for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+        {
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        REQUIRE(!MCPauseScreen::Shows());
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    const std::vector<MCFirstUse> uses = MCFirstUses::Take();
+
+    for (const MCFirstUse& use : uses)
+    {
+        std::cout << std::format("  as the pause opened: {}\n", UseLine(use));
+    }
+
+    RequireNoGaps(
+        uses, [](const MCFirstUse& use) { return !UseNames(use, PictureMarks) && !UseNames(use, DocumentMarks); },
+        "as the pause opened in the battle");
+    MCPauseScreen::MissionEnding();
 }
 
 /// <summary>

@@ -12,10 +12,22 @@
 /// Beside them the settings players change mid-battle (the settings model's quick rows), each taking effect as it
 /// moves and kept (PREFS.CFG) as the pause closes.
 /// </summary>
+/// <remarks>
+/// Port-only (SPEC-menus.md: no stutter): its document is read once a mission, under the loading bar
+/// (<see cref="ReadAhead"/>), and kept hidden between its opens, so the pause key reads and lays out nothing (9.0-9.6
+/// ms on the game's thread in a battle on the M4 Pro before, 28 Nov).
+/// </remarks>
 class MCPauseScreen final : public MCSettingsScreen
 {
 public:
     explicit MCPauseScreen(bool multiplayer);
+
+    /// <summary>
+    /// Port-only: as a mission's load starts, the pause's files read on the menus' readers (MCRmlFiles::ReadAhead);
+    /// under its loading bar (MCMission::StartInterface), its document read and laid out, hidden until the pause key.
+    /// </summary>
+    static void ReadFilesAhead();
+    static void ReadAhead();
 
     /// <summary>
     /// Escape in a mission: the pause opened, the keys held down let go (their release would never reach the battle).
@@ -24,14 +36,20 @@ public:
     static void OpenOverMission();
     /// <summary>Whether the pause (or Preferences from it) shows: the battle's edges don't scroll under it.</summary>
     static bool Shows();
-    /// <summary>The mission ends (its results come, a match's other players won): the pause goes, its changes kept.</summary>
+    /// <summary>
+    /// The mission ends (its results come, a match's other players won): the pause goes, its changes kept, and with
+    /// it the mission's pause read ahead.
+    /// </summary>
     static void MissionEnding();
 
-    /// <summary>RESUME, and Escape: back to the battle, the changes kept.</summary>
+    /// <summary>
+    /// RESUME, and Escape: back to the battle, the changes kept; the pause hidden, kept for the next.
+    /// </summary>
     void Resume();
 
 protected:
     void OnLoaded(Rml::ElementDocument& document) override;
+    void OnShow() override;
     void OnDestroy() override;
     void Changed() override { _Changed = true; }
 
@@ -53,6 +71,8 @@ private:
     void Unpause();
 
     bool _Multiplayer;
+    /// <summary>Opened over the mission (OpenOverMission) and not resumed: it shows, or Preferences from it.</summary>
+    bool _Open = false;
     bool _Changed = false;
     /// <summary>
     /// Whether this pause paused the mission (single player, once it opened): one that never opened leaves the mission's

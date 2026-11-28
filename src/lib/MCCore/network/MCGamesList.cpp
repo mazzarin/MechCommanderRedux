@@ -12,6 +12,9 @@
 #include "platform/MCDirectPlay.h"
 
 #include <charconv>
+#include <set>
+#include <string_view>
+#include <utility>
 
 namespace
 {
@@ -346,7 +349,8 @@ bool MCGamesList::Update()
             changed |= KeepMcoLobby();
         }
 
-        if (const uint64_t revision = MCMcoRooms::Available() ? MCMcoRooms::Now().Revision() : 0;
+        // Port-only (Redux HD): MCO's lobby's own revision, changed only as its rooms do (not each of its polls).
+        if (const uint64_t revision = MCMcoRooms::Available() ? MCMcoRooms::Now().LobbyRevision() : 0;
             revision != _McoRevision)
         {
             _McoRevision = revision;
@@ -495,17 +499,22 @@ std::vector<MCListedGame> MCGamesList::McoGames() const
         return games;
     }
 
-    const MCMcoSeen seen = MCMcoRooms::Now().Seen();
     // The service's games' own MCO rooms: each MCO room with the same id and name is one of them, listed already (a game
-    // naming another's room hides nothing, the names differing).
-    const std::span<const MCInternetListing::McoRoom> ours = _List != nullptr && _List->Listing().has_value()
-                                                                 ? std::span(_List->Listing()->McoRooms)
-                                                                 : std::span<const MCInternetListing::McoRoom>();
+    // naming another's room hides nothing, the names differing). Port-only (Redux HD): by a set of them, never each
+    // room against every one.
+    std::set<std::pair<std::string_view, std::string_view>> ours;
 
-    for (const MCMcoApi::MCRoom& room : seen.Listed ? seen.Rooms : std::vector<MCMcoApi::MCRoom>())
+    if (_List != nullptr && _List->Listing().has_value())
     {
-        if (std::ranges::any_of(ours, [&](const MCInternetListing::McoRoom& our)
-                                { return our.Id == room.RoomId && our.Name == room.Name; }))
+        for (const MCInternetListing::McoRoom& our : _List->Listing()->McoRooms)
+        {
+            ours.emplace(our.Id, our.Name);
+        }
+    }
+
+    for (const MCMcoApi::MCRoom& room : MCMcoRooms::Now().ListedRooms())
+    {
+        if (ours.contains({room.RoomId, room.Name}))
         {
             continue;
         }

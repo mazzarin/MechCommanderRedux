@@ -732,11 +732,13 @@ void MCMcoRooms::Forget()
         [](MCMcoSeen& seen)
         {
             const uint64_t revision = seen.Revision;
+            const uint64_t lobbyRevision = seen.LobbyRevision;
             const std::string refusal = seen.Refusal;
             // A quiet seat's room stays named, so its game tells its host the seat has gone (MCMcoSeats).
             const std::string seatRoom = seen.SeatRoom;
             seen = {};
             seen.Revision = revision;
+            seen.LobbyRevision = lobbyRevision + 1;
             seen.Refusal = refusal;
             seen.SeatRoom = seatRoom;
         });
@@ -840,6 +842,7 @@ void MCMcoRooms::CloseLobby()
                 {
                     seen.Listed = false;
                     seen.Rooms.clear();
+                    seen.LobbyRevision++;
                 });
         });
 }
@@ -920,6 +923,16 @@ void MCMcoRooms::PollLobby()
         }
     }
 
+    // Port-only (Redux HD): the lobby as it was is nothing new for the screens (INTERNET's list isn't made again).
+    {
+        const std::scoped_lock lock(_Lock);
+
+        if (_Seen.Listed && _Seen.Rooms == rooms && _Seen.Online == lobby->Players && _Seen.LobbyTrouble.empty())
+        {
+            return;
+        }
+    }
+
     Show(
         [&](MCMcoSeen& seen)
         {
@@ -927,6 +940,7 @@ void MCMcoRooms::PollLobby()
             seen.Rooms = std::move(rooms);
             seen.Online = lobby->Players;
             seen.LobbyTrouble.clear();
+            seen.LobbyRevision++;
         });
 }
 
@@ -2384,6 +2398,30 @@ uint64_t MCMcoRooms::Revision() const
 {
     const std::scoped_lock lock(_Lock);
     return _Seen.Revision;
+}
+
+uint64_t MCMcoRooms::LobbyRevision() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _Seen.LobbyRevision;
+}
+
+std::vector<MCMcoApi::MCRoom> MCMcoRooms::ListedRooms() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _Seen.Listed ? _Seen.Rooms : std::vector<MCMcoApi::MCRoom>();
+}
+
+std::string MCMcoRooms::Refusal() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _Seen.Refusal;
+}
+
+std::string MCMcoRooms::SessionName() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _Seen.SessionName;
 }
 
 void MCMcoRooms::Refused(const MCMcoApi::MCError& error)

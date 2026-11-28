@@ -164,6 +164,11 @@ struct MCMcoSeen
     std::vector<MCMcoApi::MCRoom> Rooms;
     /// <summary>The players online, as the lobby's poll counts them.</summary>
     size_t Online = 0;
+    /// <summary>
+    /// Port-only (Redux HD): changed only as <see cref="Listed"/>, <see cref="Rooms"/> or <see cref="Online"/> do, so
+    /// INTERNET's list is made again only then (<see cref="MCMcoRooms::LobbyRevision"/>).
+    /// </summary>
+    uint64_t LobbyRevision = 0;
     /// <summary>The lobby's last poll failed: why, in the screens' words (the list keeps what it had).</summary>
     std::string LobbyTrouble;
     /// <summary>The room the player is in.</summary>
@@ -325,6 +330,14 @@ public:
     MCMcoSeen Seen() const;
     /// <summary>The revision of what <see cref="Seen"/> would give (cheap: a screen asks each frame).</summary>
     uint64_t Revision() const;
+    /// <summary>Port-only (Redux HD): <see cref="MCMcoSeen::LobbyRevision"/> alone, without the copy.</summary>
+    uint64_t LobbyRevision() const;
+    /// <summary>Port-only (Redux HD): MCO's Redux rooms once the lobby is listed (none before), without the rest's copy.</summary>
+    std::vector<MCMcoApi::MCRoom> ListedRooms() const;
+    /// <summary>Port-only (Redux HD): <see cref="MCMcoSeen::Refusal"/> alone, read each frame by the room.</summary>
+    std::string Refusal() const;
+    /// <summary>Port-only (Redux HD): <see cref="MCMcoSeen::SessionName"/> alone, asked at the door.</summary>
+    std::string SessionName() const;
 
     /// <summary>What the room's host START needs: two players at least, every guest READY (MCO's launcher's rule).</summary>
     static bool Startable(const MCMcoRoomSeen& room);

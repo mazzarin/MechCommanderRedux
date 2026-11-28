@@ -261,12 +261,15 @@ namespace
             Host.Chat = ours ? seen.Room->Chat : std::vector<MCMcoChatLine>();
 
             // Each seat as first heard; one gone and back (a guest that left the game and came again) heard anew.
-            std::erase_if(Host.Heard,
-                          [&](const auto& heard)
-                          {
-                              return std::ranges::none_of(Host.RoomSeats, [&](const MCMcoApi::MCRoomPlayer& seat)
-                                                          { return seat.ClientId == heard.first; });
-                          });
+            // Port-only (Redux HD): by a set of the seats, never each heard against every seat.
+            std::set<std::string> seated;
+
+            for (const MCMcoApi::MCRoomPlayer& seat : Host.RoomSeats)
+            {
+                seated.insert(seat.ClientId);
+            }
+
+            std::erase_if(Host.Heard, [&](const auto& heard) { return !seated.contains(heard.first); });
 
             for (const MCMcoApi::MCRoomPlayer& seat : Host.RoomSeats)
             {
@@ -1380,7 +1383,7 @@ std::optional<std::string> MCMcoSeats::JoinName(uint32_t ip)
         return std::nullopt;
     }
 
-    std::string name = MCMcoRooms::Now().Seen().SessionName;
+    std::string name = MCMcoRooms::Now().SessionName();
     return name.empty() ? std::nullopt : std::optional(std::move(name));
 }
 
@@ -1402,10 +1405,11 @@ bool MCMcoSeats::LetInFailed()
         return TestsMco->Failed;
     }
 
-    // MCO's refusal stays until its next ask, and LET IN's ask clears it at once (MCMcoRooms::StartBoth).
+    // MCO's refusal stays until its next ask, and LET IN's ask clears it at once (MCMcoRooms::StartBoth). Port-only
+    // (Redux HD): the refusal alone read, as the room asks each frame.
     const std::shared_ptr<MCMultiPlayer> game = InternetGame();
     return game != nullptr && game->SessionManager->IsHost &&
-           MCMcoRooms::Now().Seen().Refusal == MCMcoRooms::LetInFailedText;
+           MCMcoRooms::Now().Refusal() == MCMcoRooms::LetInFailedText;
 }
 
 void MCMcoSeats::MatchStarts()

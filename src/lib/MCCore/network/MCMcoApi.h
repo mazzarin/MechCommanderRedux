@@ -43,6 +43,12 @@ namespace MCMcoApi
     inline constexpr size_t MessagesKept = 100;
     inline constexpr size_t MessageTextMost = 1024;
     inline constexpr size_t MessageFieldMost = 64;
+    /// <summary>
+    /// Port-only (Redux HD): the most rooms a lobby's answer gives (MCO's lobby lists a few dozen), and the most players a
+    /// room's (it seats RoomMost): an answer listing more costs the game no more than these.
+    /// </summary>
+    inline constexpr size_t RoomsKept = 500;
+    inline constexpr size_t PlayersKept = 64;
     /// <summary>The digits of a client id, and of an account's and a peer's token (hex).</summary>
     inline constexpr size_t ClientIdDigits = 32;
     inline constexpr size_t TokenDigits = 64;
@@ -126,6 +132,7 @@ namespace MCMcoApi
         bool InGame = false;
         bool Locked = false;
         bool AdmissionClosed = false;
+        bool operator==(const MCRoom&) const = default;
     };
 
     /// <summary>The lobby as one poll found it.</summary>

@@ -659,6 +659,31 @@ TEST_CASE("mco rooms: an internet game's room never takes its host's own seat ou
 }
 
 /// <summary>
+/// Port-only (Redux HD; review's MCO 3): the lobby's revision changes only as its rooms do, so INTERNET's list isn't
+/// made again at each of MCO's polls.
+/// </summary>
+TEST_CASE("mco rooms: an unchanged lobby leaves its revision as it was; a room more changes it")
+{
+    MCService mco;
+    const std::string roomId(32, '1');
+    mco.AddRoom(OthersRoom(roomId, "Solaris Night"));
+    mco.AddPlayer(roomId, "BOB", true, true);
+    MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    rooms.OpenLobby("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Rooms.size() == 1; }));
+    const uint64_t listed = rooms.LobbyRevision();
+    const size_t polls = mco.Asked("lobby_poll");
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("lobby_poll") >= polls + 3; }));
+    CHECK_EQ(rooms.LobbyRevision(), listed);
+    CHECK_EQ(rooms.Seen().LobbyRevision, listed);
+
+    mco.AddRoom(OthersRoom(std::string(32, '2'), "Bunker"));
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Rooms.size() == 2; }));
+    CHECK(rooms.LobbyRevision() != listed);
+    CHECK_EQ(rooms.ListedRooms().size(), size_t{2});
+}
+
+/// <summary>
 /// Review #17: a guest whose every try at its host's match fails (the relay unreachable) is told it couldn't connect,
 /// never left reading that it waits for the host to start; the host's next START is tried afresh.
 /// </summary>

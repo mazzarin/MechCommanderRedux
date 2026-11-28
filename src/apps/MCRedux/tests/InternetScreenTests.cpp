@@ -1470,6 +1470,20 @@ TEST_CASE_ISOLATED(
     screen.PressJoin();
     Settle();
     CHECK(!window.Shown());
+
+    // Full on a newer version: JOIN GAME off as well, as its press asks nothing (no code, no update).
+    list.Send(Listing(Json::array({MCServiceScript::PrivateGame(Key, "Friends only", {"Bob", "Cat", "Dan", "Eve"}, 4,
+                                                                nullptr, NewerVersion)}),
+                      5, 4));
+    REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 1 && screen.Seen().Rows[0].contains("| 4/4 |"); }));
+    screen.PickKey(picked);
+    Settle();
+    REQUIRE_EQ(screen.Seen().PickName, "Friends only");
+    CHECK(!screen.Seen().CanJoin);
+    screen.PressJoin();
+    Settle();
+    CHECK(!window.Shown());
+    CHECK(DialogText().empty());
 }
 
 /// <summary>

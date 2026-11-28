@@ -1028,11 +1028,38 @@ std::optional<MCListedGame> MCGamesScreen::Picked() const
     return _PickedKey.has_value() ? _List.Find(*_PickedKey) : std::nullopt;
 }
 
+auto MCGamesScreen::ActionOf(const MCListedGame& game) -> MCPickAction
+{
+    // A private game: its code asked first (the list doesn't carry it), a newer one's update after.
+    if (game.Private)
+    {
+        return !game.InBattle && !game.Full() ? MCPickAction::AskCode : MCPickAction::None;
+    }
+
+    if (game.NeedsNewer && !game.InBattle)
+    {
+        return MCPickAction::SayNeedsNewer;
+    }
+
+    if (!game.Joinable())
+    {
+        return MCPickAction::None;
+    }
+
+    // MCO's room: joined through MCO, its password asked first when it's locked.
+    if (!game.McoRoom.empty())
+    {
+        return game.Locked ? MCPickAction::AskPassword : MCPickAction::JoinMco;
+    }
+
+    return MCPickAction::Join;
+}
+
 void MCGamesScreen::ShowButtons()
 {
     const MCGamesState state = _List.State();
     const std::optional<MCListedGame> picked = Picked();
-    const bool joinable = picked.has_value() && (picked->Joinable() || (picked->NeedsNewer && !picked->InBattle));
+    const bool joinable = picked.has_value() && ActionOf(*picked) != MCPickAction::None;
     // INTERNET's HOST GAME and JOIN GAME wait for a name (it starts with none, never the computer's account name).
     const bool named = _Where == MCGamesWhere::Lan || Named(_PlayerName);
     const bool canJoin = named && !_Join.Pending() && (TypedCode().has_value() || joinable);
@@ -1173,39 +1200,32 @@ void MCGamesScreen::PressJoin()
     }
     else if (const std::optional<MCListedGame> picked = Picked(); picked.has_value())
     {
-        // A private game: its code asked first (the list doesn't carry it), a newer one's update after.
-        if (picked->Private)
+        switch (ActionOf(*picked))
         {
-            if (!picked->InBattle && !picked->Full())
+            case MCPickAction::None:
+                return;
+            case MCPickAction::AskCode:
             {
                 AskCode(*picked);
+                return;
             }
-
-            return;
-        }
-
-        if (picked->NeedsNewer && !picked->InBattle)
-        {
-            SayNeedsNewer(*picked);
-            return;
-        }
-
-        if (!picked->Joinable())
-        {
-            return;
-        }
-
-        // MCO's room: joined through MCO, its password asked first when it's locked.
-        if (!picked->McoRoom.empty())
-        {
-            if (picked->Locked)
+            case MCPickAction::SayNeedsNewer:
+            {
+                SayNeedsNewer(*picked);
+                return;
+            }
+            case MCPickAction::AskPassword:
             {
                 AskPassword(*picked);
                 return;
             }
-
-            JoinMco(*picked, {});
-            return;
+            case MCPickAction::JoinMco:
+            {
+                JoinMco(*picked, {});
+                return;
+            }
+            case MCPickAction::Join:
+                break;
         }
 
         ask.Key = picked->Key;

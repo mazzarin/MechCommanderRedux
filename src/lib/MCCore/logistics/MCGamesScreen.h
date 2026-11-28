@@ -211,6 +211,28 @@ private:
         bool operator==(const MCPlayer&) const = default;
     };
 
+    /// <summary>
+    /// What JOIN GAME does with a picked game (<see cref="ActionOf"/>). Port-only (the WIP 14 review): the button and
+    /// the press each decided it, and disagreed (a full private game a newer version plays lit JOIN, which did nothing).
+    /// </summary>
+    enum class MCPickAction : uint8_t
+    {
+        /// <summary>Nothing: JOIN is off (in battle, full, a private game that is).</summary>
+        None,
+        /// <summary>A private game's code asked (its window), a newer one's update after.</summary>
+        AskCode,
+        /// <summary>A newer game's dialog, its UPDATE.</summary>
+        SayNeedsNewer,
+        /// <summary>MCO's locked room's password asked.</summary>
+        AskPassword,
+        /// <summary>MCO's room joined through MCO.</summary>
+        JoinMco,
+        /// <summary>The game joined.</summary>
+        Join,
+    };
+
+    /// <summary>What JOIN GAME does with the picked game <paramref name="game"/>.</summary>
+    static MCPickAction ActionOf(const MCListedGame& game);
     /// <summary>The list as the model last heard it, copied into what the document binds.</summary>
     void ShowList();
     /// <summary>The picked game's players and lines.</summary>

@@ -335,6 +335,11 @@ private:
     uint64_t Fingerprint() const;
     /// <summary>The thing a card at <paramref name="place"/> <paramref name="index"/> stands for.</summary>
     std::optional<MCThing> ThingAt(MCPlace place, size_t index) const;
+    /// <summary>
+    /// <paramref name="thing"/> where it is now: a FORCE or INVENTORY unit picked or shown on PURCHASING stays picked as
+    /// the 'MECH BAY moves it between the two, so its place is read again from the force's and the INVENTORY's lists.
+    /// </summary>
+    static MCThing Now(const MCThing& thing);
     /// <summary>The card the element is in (its id: force3, store0), if any.</summary>
     static std::optional<std::pair<MCPlace, size_t>> CardOf(MCOptionalRef<const Rml::Element> element);
     /// <summary>Where a drag is let go: the column, and the card under it if any (its index in its list).</summary>
@@ -354,8 +359,11 @@ private:
     /// (pixels): its edge cyan while held there, as DEPLOY's open slot.
     /// </summary>
     std::optional<size_t> LandingAt(float x, float y) const;
-    /// <summary>The deal window opened for <paramref name="thing"/>: a buy from the store, else a sale.</summary>
-    void OfferDeal(const MCThing& thing);
+    /// <summary>
+    /// The deal window opened for <paramref name="offered"/> where it is now (<see cref="Now"/>): a buy from the store,
+    /// else a sale.
+    /// </summary>
+    void OfferDeal(const MCThing& offered);
     /// <summary>
     /// A force card's unit out of the force to the INVENTORY, a stored one into it (and picked): the 'MECH BAY's right
     /// button and drags.

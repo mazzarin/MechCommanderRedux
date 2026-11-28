@@ -143,6 +143,40 @@ namespace
     }
 
     /// <summary>
+    /// The player's unit in slot <paramref name="slot"/> (which holds one) out of the drop: the slot empty, the unit
+    /// and a 'Mech's pilot out of it, the 'Mech's HD art let go, the drop's tons counted again from its slots, the
+    /// other players told. Every way out of the drop but a swap's (MCDeploy::TakeOut, MCDeploy::LeaveDrop).
+    /// </summary>
+    void Empty(size_t slot)
+    {
+        MCLogistics& logistics = Logistics();
+        MCLogistics::DeploySlot& deploy = DeploySlotOf(slot);
+        TheRevision++;
+
+        if (deploy.Unit < 0)
+        {
+            std::shared_ptr<MCLogVehicle> vehicle;
+            logistics.ForceVehicleList->GetVehicleInfo(deploy.Vehicle, vehicle);
+            vehicle->Deployed = false;
+            deploy.Vehicle = -1;
+        }
+        else
+        {
+            std::shared_ptr<MCLogMech> mech;
+            logistics.ForceMechList->GetMechInfo(deploy.Unit, mech);
+            mech->Deployed = false;
+            deploy.Unit = -1;
+            logistics.AssignedWarriorList->SetDeployed(mech->PilotIndex, false);
+            // Port-only (SPEC-memory.md's "The GPU from the briefing"): the mission's no more until it's put in a slot again.
+            MCHdArt::MechTakenOff(mech->HdFolders);
+        }
+
+        MCDeploy::CountTons();
+        logistics.SendRemoveForceMessage(static_cast<int>(slot / MCDeploy::GroupSlots),
+                                         static_cast<int>(slot % MCDeploy::GroupSlots));
+    }
+
+    /// <summary>
     /// The original's PlaceInEmptySlot: <paramref name="part"/> into the empty slot <paramref name="slot"/> when it fits
     /// (or the limit is lifted); false when it doesn't.
     /// </summary>
@@ -564,39 +598,25 @@ auto MCDeploy::TakeOut(size_t slot) -> bool
         return false;
     }
 
-    MCLogistics& logistics = Logistics();
-    MCLogistics::DeploySlot& deploy = DeploySlotOf(slot);
-
-    if (deploy.Unit < 0 && deploy.Vehicle < 0)
+    if (const MCLogistics::DeploySlot& deploy = DeploySlotOf(slot); deploy.Unit < 0 && deploy.Vehicle < 0)
     {
         return false;
     }
 
-    TheRevision++;
-
-    if (deploy.Unit < 0)
-    {
-        std::shared_ptr<MCLogVehicle> vehicle;
-        logistics.ForceVehicleList->GetVehicleInfo(deploy.Vehicle, vehicle);
-        vehicle->Deployed = false;
-        deploy.Vehicle = -1;
-        CurDeployTonnage = TonsWith(*vehicle, -1.0f);
-    }
-    else
-    {
-        std::shared_ptr<MCLogMech> mech;
-        logistics.ForceMechList->GetMechInfo(deploy.Unit, mech);
-        mech->Deployed = false;
-        deploy.Unit = -1;
-        CurDeployTonnage = TonsWith(*mech, -1.0f);
-        logistics.AssignedWarriorList->SetDeployed(mech->PilotIndex, false);
-        // Port-only (SPEC-memory.md's "The GPU from the briefing"): the mission's no more until it's put in a slot again.
-        MCHdArt::MechTakenOff(mech->HdFolders);
-    }
-
-    CountTons();
-    logistics.SendRemoveForceMessage(static_cast<int>(slot / GroupSlots), static_cast<int>(slot % GroupSlots));
+    Empty(slot);
     return true;
+}
+
+auto MCDeploy::LeaveDrop(MCLogPart& part) -> void
+{
+    if (const std::optional<size_t> slot = SlotOf(part); slot.has_value())
+    {
+        Empty(*slot);
+        return;
+    }
+
+    // In no slot (marked as it was carried): it and its pilot unmarked.
+    Unlift(part);
 }
 
 auto MCDeploy::CanBegin() -> bool

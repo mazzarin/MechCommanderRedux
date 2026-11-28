@@ -4209,32 +4209,36 @@ TEST_CASE_ISOLATED("game: a MechWarrior boards the MECH BAY's 'Mech after it lef
 
 namespace
 {
-    /// <summary>The card of <paramref name="unit"/> in the INVENTORY's MECHS: its id.</summary>
-    std::string StoredCardId(const MCLogisticsTabs& tabs, const std::shared_ptr<MCLogPart>& unit)
+    /// <summary>
+    /// The card of <paramref name="unit"/> in the FORCE or (<paramref name="place"/> Stored) the INVENTORY's MECHS or
+    /// VEHICLES: its index.
+    /// </summary>
+    size_t UnitCardOf(const MCLogisticsTabs& tabs, MCLogisticsTabs::MCPlace place,
+                      const std::shared_ptr<MCLogPart>& unit)
     {
+        const size_t cards =
+            place == MCLogisticsTabs::MCPlace::Force ? tabs.ForceCards().size() : tabs.StoredCards().size();
         size_t card = 0;
 
-        while (card < tabs.StoredCards().size() && tabs.UnitAt(MCLogisticsTabs::MCPlace::Stored, card) != unit)
+        while (card < cards && tabs.UnitAt(place, card) != unit)
         {
             card++;
         }
 
-        REQUIRE(card < tabs.StoredCards().size());
-        return std::format("stored{}", card);
+        REQUIRE(card < cards);
+        return card;
+    }
+
+    /// <summary>The card of <paramref name="unit"/> in the INVENTORY's MECHS: its id.</summary>
+    std::string StoredCardId(const MCLogisticsTabs& tabs, const std::shared_ptr<MCLogPart>& unit)
+    {
+        return std::format("stored{}", UnitCardOf(tabs, MCLogisticsTabs::MCPlace::Stored, unit));
     }
 
     /// <summary>The card of <paramref name="unit"/> in the FORCE: its index.</summary>
     size_t ForceCardOf(const MCLogisticsTabs& tabs, const std::shared_ptr<MCLogPart>& unit)
     {
-        size_t card = 0;
-
-        while (card < tabs.ForceCards().size() && tabs.UnitAt(MCLogisticsTabs::MCPlace::Force, card) != unit)
-        {
-            card++;
-        }
-
-        REQUIRE(card < tabs.ForceCards().size());
-        return card;
+        return UnitCardOf(tabs, MCLogisticsTabs::MCPlace::Force, unit);
     }
 
     /// <summary>
@@ -4343,6 +4347,174 @@ namespace
     constexpr std::string_view PhotoHint = "Drag the MechWarrior";
     /// <summary>Tab presses enough to walk the 'MECH BAY's controls round to any of them.</summary>
     constexpr int32_t MostTabs = 80;
+}
+
+namespace
+{
+    /// <summary>
+    /// DEPLOY on, <paramref name="unit"/> (in READY AREA) sent into the drop by its card's right button, the drop's limit
+    /// made the tons in it and its own; the slot it went to.
+    /// </summary>
+    size_t DeployByRightButton(MCCampaignScreen& screen, const std::shared_ptr<MCLogPart>& unit)
+    {
+        screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+        MCTestGame::RunFrame(FlowFrame);
+        const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+        const auto at = std::ranges::find(ready, unit);
+        REQUIRE(at != ready.end());
+        MaxDeployTonnage = CurDeployTonnage + static_cast<int32_t>(unit->CurTonnage);
+        ClickOn(ElementOf(screen, std::format("ready{}", at - ready.begin())), SDL_BUTTON_RIGHT);
+        const std::optional<size_t> slot = MCDeploy::SlotOf(*unit);
+        REQUIRE(slot.has_value());
+        return *slot;
+    }
+}
+
+/// <summary>
+/// A 'Mech picked in PURCHASING's INVENTORY that the 'MECH BAY then puts back in the force (its MechWarrior aboard again)
+/// and DEPLOY in the drop is the force's when DEAL is pressed: no sale opens, and it keeps its slot and the drop its tons
+/// (WIP 13 sold it as stored, its slot left naming a 'Mech gone, and the next frame's tons read a null one). A force
+/// 'Mech sold all the same (MCStore's sale, which 1998's made from the force) leaves the force as the 'MECH BAY takes it
+/// out: its slot empty, its tons off the drop's, its MechWarrior free.
+/// </summary>
+TEST_CASE_ISOLATED("game: PURCHASING doesn't sell a picked 'Mech the MECH BAY has since put in the drop")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    REQUIRE(!logistics->ForceMechList->Mechs.empty());
+    const std::shared_ptr<MCLogMech> mech = logistics->ForceMechList->Mechs.front();
+    const std::shared_ptr<MCLogWarrior> own = PilotOf(*mech);
+    REQUIRE(own != nullptr);
+
+    // Out to the INVENTORY by the 'MECH BAY's right button, its MechWarrior freed; picked there on PURCHASING, where it
+    // sells.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, ForceCardOf(tabs, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::contains(logistics->MechList->Mechs, mech));
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Stored, UnitCardOf(tabs, MCLogisticsTabs::MCPlace::Stored, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.PressDeal();
+    REQUIRE(tabs.DealOpen());
+    tabs.DealCancel();
+
+    // Back into the force by the 'MECH BAY's right button, its MechWarrior aboard again, then into the drop.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Send(MCLogisticsTabs::MCPlace::Stored, UnitCardOf(tabs, MCLogisticsTabs::MCPlace::Stored, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::contains(logistics->ForceMechList->Mechs, mech));
+    REQUIRE(tabs.LabUnit() == mech);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Send(MCLogisticsTabs::MCPlace::Stock, WarriorCard(own));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(PilotOf(*mech) == own);
+    const size_t slot = DeployByRightButton(screen, mech);
+    const int32_t tons = CurDeployTonnage;
+
+    // PURCHASING: picked still, a FORCE card now. DEAL opens no sale (not confirmed if it did: the sale crashed), and
+    // nothing moves.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.PressDeal();
+    CHECK(!tabs.DealOpen());
+
+    if (tabs.DealOpen())
+    {
+        tabs.DealCancel();
+    }
+
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(std::ranges::contains(logistics->ForceMechList->Mechs, mech));
+    CHECK(MCDeploy::SlotOf(*mech) == std::optional(slot));
+    CHECK_EQ(CurDeployTonnage, tons);
+
+    // A force 'Mech sold all the same, by MCStore's own sale: out of the force as the 'MECH BAY takes it out.
+    MCStore::SellMech(*mech, 0);
+    const MCLogistics::DeploySlot& deploy =
+        logistics->DeploySlots[slot / MCDeploy::GroupSlots][slot % MCDeploy::GroupSlots];
+    CHECK_EQ(deploy.Unit, -1);
+    CHECK(!std::ranges::contains(logistics->ForceMechList->Mechs, mech));
+    CHECK(!std::ranges::contains(logistics->MechList->Mechs, mech));
+    CHECK_EQ(CurDeployTonnage, tons - static_cast<int32_t>(mech->CurTonnage));
+    CHECK(!own->Assigned);
+    screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(MCDeploy::SlotUnit(slot) == nullptr);
+}
+
+/// <summary>
+/// A 'Mech the 'MECH BAY takes out of the drop takes its tons with it: REPAIR ALL on the deployed 'Mech, then its
+/// MechWarrior out. DEPLOY weighs the drop without it: BEGIN MISSION dark with the drop empty, and the 'Mech fits again
+/// under a limit of its own tons (WIP 13 kept its tons: a full drop refused every unit as too heavy, the weight bar
+/// counted the 'Mech, and BEGIN MISSION could start with nothing in the drop). DEPLOY also counts the drop from its slots
+/// as it shows, as 1998's briefing did each time it showed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a 'Mech the MECH BAY takes out of the drop takes its tons with it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogMech> mech = GlobalLog()->ForceMechList->Mechs.front();
+    REQUIRE(PilotOf(*mech) != nullptr);
+    ResourcePoints = RepairPoints;
+    // The first briefing's drop starts empty.
+    const int32_t before = CurDeployTonnage;
+    REQUIRE_EQ(before, 0);
+    const auto tonsOf = static_cast<int32_t>(mech->CurTonnage);
+
+    // REPAIR ALL on the deployed 'Mech (its armour halved): out of the drop, its tons with it.
+    HalveArmor(*mech);
+    DeployByRightButton(screen, mech);
+    CHECK_EQ(CurDeployTonnage, before + tonsOf);
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, ForceCardOf(tabs, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+    ClickOn(ElementOf(screen, "repair-all"));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!MCMechBay::StructureDamaged(*mech));
+    CHECK(!MCDeploy::SlotOf(*mech).has_value());
+    CHECK(mech->Deployed == 0);
+    CHECK_EQ(CurDeployTonnage, before);
+    CHECK(!MCDeploy::CanBegin());
+
+    // On DEPLOY again it fits under a limit of the drop's tons and its own.
+    DeployByRightButton(screen, mech);
+    CHECK_EQ(CurDeployTonnage, before + tonsOf);
+
+    // Its MechWarrior out by the lab's photo's right button: out of the drop too.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(PilotOf(*mech) == nullptr);
+    CHECK(!MCDeploy::SlotOf(*mech).has_value());
+    CHECK_EQ(CurDeployTonnage, before);
+
+    // DEPLOY counts the drop from its slots as it shows, whatever the count said.
+    CurDeployTonnage = before + tonsOf;
+    screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(CurDeployTonnage, before);
 }
 
 /// <summary>

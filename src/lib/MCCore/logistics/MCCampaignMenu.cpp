@@ -1119,7 +1119,9 @@ void MCCampaignScreen::ChooseTab(MCTab tab)
     else if (tab == MCTab::Deploy)
     {
         // DEPLOY's cards made from the units as they stand: a repair or a refit on the 'MECH BAY changes how a unit looks,
-        // not the deploy data the frame watches.
+        // not the deploy data the frame watches. The drop's tons counted from its slots, as 1998's briefing counted
+        // them each time it showed (CalcTonnages), whatever the other tabs took out of it.
+        MCDeploy::CountTons();
         FillCards();
     }
 

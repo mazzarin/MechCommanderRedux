@@ -1304,7 +1304,8 @@ void MCLogisticsTabs::FillDetails()
         return;
     }
 
-    const MCThing& thing = *shown;
+    // A unit where it is now, not where it was picked (a sale only from the INVENTORY).
+    const MCThing thing = Now(*shown);
     _InfoShown = true;
 
     if (const std::shared_ptr<MCPurMech> purMech = thing.StoreMech.lock(); purMech != nullptr)
@@ -1715,6 +1716,31 @@ std::optional<MCLogisticsTabs::MCSpot> MCLogisticsTabs::SpotAt(float x, float y)
     }
 
     return std::nullopt;
+}
+
+MCLogisticsTabs::MCThing MCLogisticsTabs::Now(const MCThing& thing)
+{
+    const std::shared_ptr<MCLogPart> unit = thing.Unit.lock();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (unit == nullptr || logistics == nullptr || (thing.Place != MCPlace::Force && thing.Place != MCPlace::Stored))
+    {
+        return thing;
+    }
+
+    MCThing now = thing;
+    const bool mech = unit->PartType == 1;
+
+    if (mech ? In(logistics->ForceMechList->Mechs, *unit) : In(logistics->ForceVehicleList->Vehicles, *unit))
+    {
+        now.Place = MCPlace::Force;
+    }
+    else if (mech ? In(logistics->MechList->Mechs, *unit) : In(logistics->VehicleList->Vehicles, *unit))
+    {
+        now.Place = MCPlace::Stored;
+    }
+
+    return now;
 }
 
 std::optional<MCLogisticsTabs::MCThing> MCLogisticsTabs::ThingAt(MCPlace place, size_t index) const
@@ -2810,8 +2836,11 @@ void MCLogisticsTabs::RefitFromSpares(const std::vector<std::shared_ptr<MCLogMec
 
 // The deal window
 
-void MCLogisticsTabs::OfferDeal(const MCThing& thing)
+void MCLogisticsTabs::OfferDeal(const MCThing& offered)
 {
+    // A unit picked in the INVENTORY that the 'MECH BAY has since put in the force (and DEPLOY in the drop) is the
+    // force's: it doesn't sell.
+    const MCThing thing = Now(offered);
     MCDeal deal{.Thing = thing};
     std::string what;
     std::string picture(MCCampaignScreen::NoPicture);

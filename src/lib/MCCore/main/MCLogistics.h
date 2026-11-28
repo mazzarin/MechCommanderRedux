@@ -384,14 +384,15 @@ public:
     void SetPilot(int32_t mechIndex, int32_t pilotIndex) const;
 
     /// <summary>
-    /// Takes a deployed <paramref name="mech"/> off its drop zone slot (telling the other players in a multiplayer
-    /// game); it is no longer deployed.
+    /// Takes a deployed <paramref name="mech"/> out of the drop as DEPLOY does (MCDeploy::LeaveDrop: its slot emptied,
+    /// the drop's tons counted again, the other players told); it is no longer deployed.
     /// </summary>
     void UndeployMech(MCLogMech& mech);
 
     /// <summary>
-    /// Updates the drop zone slots for force vehicle <paramref name="forceIndex"/> leaving the force list: its slot is
-    /// cleared and the slots of the vehicles after it move up one place with them.
+    /// Updates the drop zone slots for force vehicle <paramref name="forceIndex"/> leaving the force list: a deployed one
+    /// leaves the drop as DEPLOY takes it out (MCDeploy::LeaveDrop), and the slots of the vehicles after it move up one
+    /// place with them.
     /// </summary>
     void RemoveVehicleFromSlots(int32_t forceIndex);
 

@@ -123,6 +123,14 @@ namespace MCDeploy
     /// </summary>
     bool TakeOut(size_t slot);
 
+    /// <summary>
+    /// The player's <paramref name="part"/> out of the drop wherever it is in it, as <see cref="TakeOut"/> takes a
+    /// slot's (its tons off, counted again from the slots; its HD art let go; the other players told): every way out
+    /// of the drop off DEPLOY (the 'MECH BAY's repairs, refits, fits and moves, a sale). In no slot, it and its pilot
+    /// are unmarked.
+    /// </summary>
+    void LeaveDrop(MCLogPart& part);
+
     /// <summary>What BEGIN MISSION does now.</summary>
     enum class MCBegin : uint8_t
     {

@@ -281,7 +281,17 @@ void MCStore::BuyVehicles(MCPurVehicle& purVehicle, int32_t quantity, int32_t ea
 
 void MCStore::SellMech(MCLogMech& sold, int32_t price)
 {
-    MCInventoryList& spares = *GlobalLog()->ComponentInventory;
+    // A force 'Mech (the original's sale found it there, where its drag had put it) leaves the force first as the
+    // 'MECH BAY takes one out: out of the drop, its MechWarrior freed, the drop's slots numbered again.
+    const MCLogistics& logistics = *GlobalLog();
+
+    if (const auto mech = std::static_pointer_cast<const MCLogMech>(sold.shared_from_this());
+        logistics.ForceMechList->GetMechIndex(mech) >= 0 && MCMechBay::LeaveForce(sold))
+    {
+        logistics.NumberPilots();
+    }
+
+    MCInventoryList& spares = *logistics.ComponentInventory;
 
     for (const std::shared_ptr<MCLogInventoryItem>& item : sold.Inventory->Items)
     {
@@ -312,7 +322,6 @@ void MCStore::SellMech(MCLogMech& sold, int32_t price)
         }
     }
 
-    const MCLogistics& logistics = *GlobalLog();
     TakeOut(
         sold, *logistics.ForceMechList, *logistics.MechList,
         [](const MCLogMechList& list, const std::shared_ptr<const MCLogMech>& mech) { return list.GetMechIndex(mech); },
@@ -350,6 +359,14 @@ bool MCStore::SellParts(MCLogInventoryItem& sold, int32_t quantity, int32_t each
 void MCStore::SellVehicle(MCLogVehicle& sold, int32_t price)
 {
     const MCLogistics& logistics = *GlobalLog();
+
+    // A force vehicle leaves the force first as the 'MECH BAY takes one out (as SellMech's 'Mech).
+    if (const auto vehicle = std::static_pointer_cast<const MCLogVehicle>(sold.shared_from_this());
+        logistics.ForceVehicleList->GetVehicleIndex(vehicle) >= 0)
+    {
+        MCMechBay::LeaveForce(sold);
+    }
+
     TakeOut(
         sold, *logistics.ForceVehicleList, *logistics.VehicleList,
         [](const MCLogVehicleList& list, const std::shared_ptr<const MCLogVehicle>& vehicle)

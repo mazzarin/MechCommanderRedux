@@ -146,7 +146,10 @@ public:
 
     MCGamesWhere Where() const { return _Where; }
 
-    /// <summary>Starts listening (INTERNET: MCO's lobby too, its player a guest under the name set); the list starts again empty.</summary>
+    /// <summary>
+    /// Starts listening (INTERNET: MCO's lobby too once the switch is heard, its player a guest under the name set); the
+    /// list starts again empty.
+    /// </summary>
     void Open();
     /// <summary>INTERNET: the player's name, under which MCO's lobby is joined as a guest.</summary>
     void SetGuestName(std::string name) { _GuestName = std::move(name); }
@@ -188,7 +191,8 @@ private:
     bool McoWaitOver() const;
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "The switch"): INTERNET in MCO's lobby while the switch shows MCO's
-    /// rooms (MCMcoSwitch::RoomsOn), out of it otherwise; whether that changed.
+    /// rooms (MCMcoSwitch::RoomsOn), once the service's list has said it or <see cref="McoListWait"/> has passed without
+    /// a list (never before), out of it otherwise; whether that changed.
     /// </summary>
     bool KeepMcoLobby();
 
@@ -202,6 +206,8 @@ private:
     /// <summary>INTERNET: whether this list opened MCO's lobby, and MCO's switch as it last applied it.</summary>
     bool _McoLobby = false;
     std::optional<MCMcoSwitchSaid> _McoSwitch;
+    /// <summary>Port-only (Redux HD): INTERNET: whether MCO's lobby may open on this visit (the switch heard, or the wait over).</summary>
+    bool _McoHeard = false;
     /// <summary>INTERNET: when it opened, and whether the service's list has come since.</summary>
     std::chrono::steady_clock::time_point _OpenedAt;
     bool _ListHeard = false;

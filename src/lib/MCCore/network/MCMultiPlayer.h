@@ -577,8 +577,11 @@ public:
     /// <summary>Runs the SessionManager's message pump.</summary>
     int32_t ProcessReceiveList() const;
 
-    /// <summary>Sends chat <paramref name="text"/> to <paramref name="toID"/> (0 = everyone).</summary>
-    int32_t SendChat(uint32_t toID, std::string_view text);
+    /// <summary>
+    /// Sends chat <paramref name="text"/> to <paramref name="toID"/> (0 = everyone). Port-only (Redux HD): marked as
+    /// <paramref name="kind"/> (a player's line, or the game's notice), after its NUL (MCChatKind).
+    /// </summary>
+    int32_t SendChat(uint32_t toID, std::string_view text, MCChatKind kind = MCChatKind::Said);
 
     /// <summary>Port: first sends the server this build's rules (<see cref="SendPlayerRules"/>).</summary>
     int32_t SendPlayerCheckIn();

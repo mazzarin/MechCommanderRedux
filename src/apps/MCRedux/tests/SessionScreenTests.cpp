@@ -1098,6 +1098,139 @@ TEST_CASE_ISOLATED("game: the room's chat and points take what the 1998 room's b
 
 namespace
 {
+    /// <summary>The room's builds test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view BuiltHostAddress = "127.0.0.1:29157";
+    /// <summary>The map the room's builds test loads.</summary>
+    constexpr std::string_view BuiltMission = "CPTRBASE";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the room builds its teams' places, its map's description and its match options again only
+/// when what each shows changes (a player joins, a map is loaded, the match's options change), not every frame (each
+/// frame they cost 10-30 us); what shows is unchanged.
+/// </summary>
+TEST_CASE_ISOLATED("game: the room builds its teams, map description and options again only when they change")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(BuiltHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Quiet game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomScreen& room = *RoomScreen();
+    Settle();
+
+    // Nothing changes: nothing is built again over two seconds of frames.
+    const auto quiet = [&room]
+    {
+        const MCRoomScreen::MCBuilt before = room.Built();
+        Settle();
+        return room.Built() == before;
+    };
+
+    CHECK(quiet());
+
+    // Ann joins: the teams' places again, her card among them.
+    Guest ann("Ann", MCMatchRule::Supported);
+    MCRoomScreen::MCBuilt built = room.Built();
+    REQUIRE(ann.Join(*manager.DirectPlay, BuiltHostAddress));
+    ann.SendRules(manager.MyPlayerID, MCMatchRule::Supported);
+    REQUIRE(SettleUntil([&] { return std::ranges::contains(room.Seen().Pool, std::string("Ann")); }));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, ann.Id()));
+    Settle();
+    CHECK(room.Built().Teams > built.Teams);
+    CHECK(quiet());
+
+    // A map: its description, shown.
+    built = room.Built();
+    ann.AnswerFiles(MCMissionDataHash(GamePath(SavePath, BuiltMission, ".mpk")));
+    GlobalLog()->Room.LoadMission(BuiltMission);
+    REQUIRE(SettleUntil([&] { return ann.MissionsLoaded() == 1; }));
+    Settle();
+    CHECK_EQ(room.Seen().Map, std::string("Capture Base"));
+    CHECK(!room.Seen().MapText.empty());
+    CHECK(room.Built().MapText > built.MapText);
+    CHECK(quiet());
+
+    // The match's weather: the options again, showing it.
+    built = room.Built();
+    MultiPlayer()->MatchOptions.Weather = MCWeatherKind::Rain;
+    REQUIRE(SettleUntil([&] { return std::ranges::contains(room.Seen().Options, std::string("Weather | Rain")); }));
+    CHECK(room.Built().Options > built.Options);
+    CHECK(quiet());
+    ann.Leave();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The chat's notices test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view NoticesHostAddress = "127.0.0.1:29159";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the game's notices sent as a player's chat line ("Ann has left the game.") are marked so in
+/// the message itself (MCChatKind, after the text's NUL), not known by their text: a player who types one is shown
+/// saying it, a marked notice shows as the game's (grey, no sender) whatever it says, and an unmarked line (an earlier
+/// build's, 1998's) is read by its text as before.
+/// </summary>
+TEST_CASE_ISOLATED("game: the room's chat shows a game's notice by its mark, and a player's typed one as theirs")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(NoticesHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Notices game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomScreen& room = *RoomScreen();
+    Guest ann("Ann", MCMatchRule::Supported);
+    REQUIRE(ann.Join(*manager.DirectPlay, NoticesHostAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()); }));
+    Settle();
+    const auto said = [&room](std::string_view line)
+    { return std::ranges::contains(room.Seen().Chat, std::string(line)); };
+
+    // Ann types the departure sentence: hers, with her name.
+    ann.SendChat(manager.MyPlayerID, "Cal has left the game.", MCChatKind::Said);
+    REQUIRE(SettleUntil([&] { return said("Ann: Cal has left the game."); }));
+    CHECK(!said("Cal has left the game."));
+
+    // Her game's notice: the game's, whatever it says.
+    ann.SendChat(manager.MyPlayerID, "Ann is ready.", MCChatKind::Notice);
+    REQUIRE(SettleUntil([&] { return said("Ann is ready."); }));
+    CHECK(!said("Ann: Ann is ready."));
+
+    // An earlier build's line, unmarked: the departure sentence the game's, by its text; another line hers.
+    ann.SendChat(manager.MyPlayerID, "Dan has left the game.", std::nullopt);
+    ann.SendChat(manager.MyPlayerID, "Ann is ready too.", std::nullopt);
+    REQUIRE(SettleUntil([&] { return said("Ann: Ann is ready too."); }));
+    CHECK(said("Dan has left the game."));
+    CHECK(!said("Ann: Dan has left the game."));
+
+    // The host typing one is shown saying it too, in its own room.
+    room.Say("Eve has left the game.", false);
+    Settle();
+    CHECK(said("Bob: Eve has left the game."));
+    ann.Leave();
+    Settle();
+}
+
+namespace
+{
     /// <summary>The MCO waiting test's host's address, so it can run beside the others (--jobs).</summary>
     constexpr std::string_view WaitingHostAddress = "127.0.0.1:29011";
     /// <summary>The map the MCO waiting test's room loads, the host's and its guest's.</summary>
@@ -2917,19 +3050,20 @@ TEST_CASE_ISOLATED(
 
     // The room's messages (SPEC-menus.md's stage 9, step 2): what CAT's game was sent from ANN's, its chat and then its
     // taking the room over, in the same order and bytes as the 1998 session screen sent them (recorded from it before
-    // the room's logic left it).
+    // the room's logic left it). Port-only (Redux HD): each chat line marked after its NUL, here the game's notices
+    // (MCChatKind's "c7 4e").
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
     constexpr std::array<uint16_t, 16> CatTypes = {13, 13, 42, 49, 37, 41, 41, 44, 44, 43, 43, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigest = 0x98f12fc85f8a5d4cull;
+    constexpr uint64_t CatDigest = 0xe231d792a7d85284ull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
     // is the network's: 2 runs of 6 on one build (24 Nov), both recording this.
     constexpr std::array<uint16_t, 28> CatTypesShownTwice = {13, 13, 42, 49, 37, 41, 41, 44, 44, 43, 43, 39, 43, 43,
                                                              42, 49, 37, 41, 41, 44, 44, 43, 43, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigestShownTwice = 0xaa1cd18f02dc0233ull;
+    constexpr uint64_t CatDigestShownTwice = 0xc86f22c90422208bull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

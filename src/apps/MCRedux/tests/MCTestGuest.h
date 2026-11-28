@@ -434,6 +434,35 @@ namespace MCTestGuest
             Send(hostId, message);
         }
 
+        /// <summary>
+        /// Says <paramref name="text"/> to all in the room's chat, to player <paramref name="to"/>, as a game's chat line
+        /// is sent: marked <paramref name="kind"/> after its NUL as this build marks it (MCChatKind), or unmarked, as an
+        /// earlier build's or 1998's.
+        /// </summary>
+        void SendChat(uint32_t to, std::string_view text, std::optional<MCChatKind> kind)
+        {
+            constexpr size_t MostText = 0xff;
+
+            struct Said
+            {
+                MCMPChatMessage Chat{};
+                std::array<uint8_t, MostText + 1 + MCChatTrailerSize> Text{};
+            } message;
+
+            message.Chat.Header = PlainHeader(MCMPMessageType::Chat);
+            message.Chat.ToAll = 1;
+            const std::string_view said = text.substr(0, MostText);
+            std::ranges::copy(said, message.Text.begin());
+
+            if (kind.has_value())
+            {
+                message.Text[said.size() + 1] = MCChatTrailerMark;
+                message.Text[said.size() + 2] = static_cast<uint8_t>(*kind);
+            }
+
+            Send(to, message);
+        }
+
         /// <summary>The host's messages taking every player to the session screen (its room shown again).</summary>
         int32_t SessionScreens() const { return _SessionScreens; }
 

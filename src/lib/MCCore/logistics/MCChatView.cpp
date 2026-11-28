@@ -184,7 +184,9 @@ std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
         const std::string saidText = Uncoded(text.substr(textColourAt + 1));
 
         // The game's own sentence sent as its player's line ("FALCON: Falcon has entered the mission."): the game's.
-        if (IsGameSentence(saidText))
+        // Port-only (Redux HD): as its sender's game marked it (MCChatKind), so a player who types one is shown saying
+        // it; a line unmarked (an earlier build's, 1998's) by its text.
+        if (history.Kind.has_value() ? *history.Kind == MCChatKind::Notice : IsGameSentence(saidText))
         {
             lines.push_back(MCLine{
                 .Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(AsUtf8(saidText))});
@@ -222,8 +224,9 @@ void MCChatView::Say(std::string_view text, bool toTeam)
         return;
     }
 
-    game->SendChat(toTeam ? game->HomeTeamGroupID : 0, line);
-    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line, toTeam ? TeamColour : AllColour);
+    game->SendChat(toTeam ? game->HomeTeamGroupID : 0, line, MCChatKind::Said);
+    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line, toTeam ? TeamColour : AllColour,
+                            MCChatKind::Said);
 
     // Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): a line to all said in the internet game's MCO room too,
     // from this game's own seat there, as the session got it; a team's stays in the session.

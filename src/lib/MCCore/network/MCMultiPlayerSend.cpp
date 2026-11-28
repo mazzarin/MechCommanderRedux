@@ -62,7 +62,7 @@ std::span<uint8_t> MCMultiPlayer::Outgoing(size_t size)
     return std::span(MsgBuffer).first(size);
 }
 
-int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text)
+int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind kind)
 {
     if (SessionManager == nullptr)
     {
@@ -70,12 +70,16 @@ int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text)
     }
 
     constexpr size_t textOffset = sizeof(MCMPChatMessage);
-    text = text.substr(0, MsgBufferSize - textOffset - 1);
+    text = text.substr(0, MsgBufferSize - textOffset - 1 - MCChatTrailerSize);
     StartGuaranteedMessage(MCMPMessageType::Chat);
     MsgBuffer[textOffset - 1] = toID == 0 ? 1 : 0;
     std::memcpy(MsgBuffer.data() + textOffset, text.data(), text.size());
-    MsgBuffer[textOffset + text.size()] = 0;
-    const auto size = static_cast<uint32_t>(textOffset + text.size() + 1);
+    const size_t end = textOffset + text.size();
+    MsgBuffer[end] = 0;
+    // Port-only (Redux HD): the line's kind after its NUL (MCChatKind), which every receiver's text ends before.
+    MsgBuffer[end + 1] = MCChatTrailerMark;
+    MsgBuffer[end + 2] = static_cast<uint8_t>(kind);
+    const auto size = static_cast<uint32_t>(end + 1 + MCChatTrailerSize);
     SessionManager->SendMessageToGroup(toID, Outgoing(size));
 
     if (HandleOwnMessages)

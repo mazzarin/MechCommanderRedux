@@ -17,10 +17,11 @@ auto MCLogChat::HandleNetworkMessage(uint32_t fromPlayerId, std::span<const uint
     // Team messages are in colour 6, messages to all in 4; the text follows the 9-byte header.
     const std::span<const uint8_t> text = message.subspan(9);
     ProcessChatString(fromPlayerId, std::string_view(reinterpret_cast<const char*>(text.data()), text.size()),
-                      message[8] != 0 ? 6 : 4);
+                      message[8] != 0 ? 6 : 4, MCChatKindOf(message));
 }
 
-auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, int32_t textColor) -> void
+auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, int32_t textColor,
+                                  std::optional<MCChatKind> kind) -> void
 {
     text = text.substr(0, text.find('\0'));
     auto player = MultiPlayer()->SessionManager->GetPlayer(fromPlayerId);
@@ -34,16 +35,16 @@ auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, 
     }
 
     const int32_t playerNumber = player != nullptr ? player->PlayerNumber : 0;
-    AddLine(std::format("%fc{}{}: %fc{}{}", GlobalLog()->PlayerColors[playerNumber], name, textColor, text));
+    AddLine(std::format("%fc{}{}: %fc{}{}", GlobalLog()->PlayerColors[playerNumber], name, textColor, text), kind);
 }
 
-auto MCLogChat::AddLine(std::string_view line) -> void
+auto MCLogChat::AddLine(std::string_view line, std::optional<MCChatKind> kind) -> void
 {
     // The original moved the history picture up by the text's height, wiped the strip along the bottom and wrote the
     // text there; the history keeps the line and draws it so each frame.
     std::string text(line);
     const int32_t used = GuiSystem().TextFormatter.Process(text, std::nullopt, HistoryWidth, 0);
-    Lines.push_back(HistoryLine{std::move(text), used});
+    Lines.push_back(HistoryLine{.Text = std::move(text), .Used = used, .Kind = kind});
     LinesAdded++;
 
     // A line whose strip moved off the top shows nothing any more.

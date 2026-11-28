@@ -1119,7 +1119,7 @@ void MCMultiPlayer::SetServer(uint32_t newServerID)
     {
         const std::shared_ptr<MCFidpPlayer> me = SessionManager->MyPlayer();
         HandleOwnMessages = true;
-        SendChat(0, MCFormatPrintf(LoadGameString(0x378, 0xfe).c_str(), me->Name.c_str()));
+        SendChat(0, MCFormatPrintf(LoadGameString(0x378, 0xfe).c_str(), me->Name.c_str()), MCChatKind::Notice);
         HandleOwnMessages = false;
         PlayerCheckedIn.fill(0);
     }
@@ -1168,13 +1168,14 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
             player != nullptr && !MCLobbyUpdate::LeftToUpdate(playerID))
         {
             HandleOwnMessages = true;
-            SendChat(0, MCFormatPrintf(LoadGameString(0x382, 0xfe).c_str(), player->Name.c_str()));
+            // Port-only (Redux HD): marked the game's notice, as is the new server's line (MCChatKind).
+            SendChat(0, MCFormatPrintf(LoadGameString(0x382, 0xfe).c_str(), player->Name.c_str()), MCChatKind::Notice);
 
             // Port-only (Redux HD): the new server says so on a line of its own, the original's for a new server
             // (SetServer's, as DirectPlay's games said it), where the original ran "I have become the server." on.
             if (!wasServer)
             {
-                SendChat(0, LoadGameString(0x378, 0xfe));
+                SendChat(0, LoadGameString(0x378, 0xfe), MCChatKind::Notice);
             }
 
             HandleOwnMessages = false;

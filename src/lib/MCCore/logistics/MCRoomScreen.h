@@ -70,6 +70,21 @@ public:
 
     MCSeen Seen() const;
 
+    /// <summary>
+    /// For the tests: how many times the room built its teams' places, its map's description and its match options,
+    /// each only when what it's built from changes (<see cref="ShowRoom"/>).
+    /// </summary>
+    struct MCBuilt
+    {
+        int Teams = 0;
+        int MapText = 0;
+        int Options = 0;
+
+        bool operator==(const MCBuilt&) const = default;
+    };
+
+    MCBuilt Built() const { return _Built; }
+
     /// <summary>What a player's presses do (and the tests'): each the model's action, as a click would.</summary>
     void PressBegin();
     /// <summary>The host's LET IN (the foot's button while anyone waits on MCO, in BEGIN PLANNING's place).</summary>
@@ -229,6 +244,15 @@ private:
     bool _StartOn = false;
     /// <summary>Port-only (Redux HD): REMOVE's question while it shows (closed with the room).</summary>
     MCGuiHandle<MCQuestionWindow> _Question;
+    /// <summary>
+    /// Port-only (Redux HD): what the teams' places, the map's description and the match options were last built from
+    /// (the players and MCO's waiting ones; the description; what the match plays and who can play it, as numbers):
+    /// each is built again only when it changes, not every frame. None before the first.
+    /// </summary>
+    std::optional<std::pair<std::vector<MCRoomModel::MCPlayer>, std::vector<MCMcoSeats::MCWaiting>>> _TeamsFrom;
+    std::optional<std::vector<std::string>> _MapTextFrom;
+    std::optional<std::vector<uint32_t>> _OptionsFrom;
+    MCBuilt _Built;
 };
 
 /// <summary>

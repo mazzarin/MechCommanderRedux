@@ -5,7 +5,10 @@
 // update messages (mover, turret, weapon fire, hits, world state) are arrays of packed chunks and are built in place.
 
 #include "linkup/MCLinkupMessages.h"
+#include <algorithm>
 #include <array>
+#include <optional>
+#include <span>
 
 /// <summary>
 /// The game's message types (bits 0-9 of the linkup header), handled by MultiPlayerApplicationCallback. 6, 9 and 12
@@ -155,6 +158,46 @@ struct MCMPChatMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPChatMessage) == 9);
+
+/// <summary>
+/// Port-only (Redux HD): what a chat line is, said in two bytes after its text's NUL (<see cref="MCChatTrailerMark"/>,
+/// then the kind): a player's line, or the game's own notice sent as its player's line ("Ann has left the game."),
+/// which the room shows as the game's, with no sender. Every receiver (1998's, upstream's, earlier Redux HD's) reads
+/// the text to its NUL, so takes none of it; a line without them (from those builds) is read by its text, as before.
+/// </summary>
+enum class MCChatKind : uint8_t
+{
+    Said = 'S',
+    Notice = 'N',
+};
+
+/// <summary>The first of the two bytes after a chat line's NUL that say its kind (<see cref="MCChatKind"/>).</summary>
+inline constexpr uint8_t MCChatTrailerMark = 0xc7;
+/// <summary>The bytes after a chat line's NUL: the mark, then the kind.</summary>
+inline constexpr size_t MCChatTrailerSize = 2;
+
+/// <summary>
+/// The kind <paramref name="message"/> (a chat message, its header too) says after its text's NUL; none without it (an
+/// earlier build's or 1998's line, or bytes that aren't a kind).
+/// </summary>
+inline std::optional<MCChatKind> MCChatKindOf(std::span<const uint8_t> message)
+{
+    if (message.size() <= sizeof(MCMPChatMessage))
+    {
+        return std::nullopt;
+    }
+
+    const std::span<const uint8_t> text = message.subspan(sizeof(MCMPChatMessage));
+    const auto end = std::ranges::find(text, uint8_t{0});
+
+    if (static_cast<size_t>(text.end() - end) <= MCChatTrailerSize || end[1] != MCChatTrailerMark)
+    {
+        return std::nullopt;
+    }
+
+    const auto kind = static_cast<MCChatKind>(end[2]);
+    return kind == MCChatKind::Said || kind == MCChatKind::Notice ? std::optional(kind) : std::nullopt;
+}
 
 /// <summary>Player check-in and ready-for-battle (guaranteed): the sender's check-in id and home team.</summary>
 /// <remarks>Fixed layout.</remarks>

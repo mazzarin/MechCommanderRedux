@@ -1079,6 +1079,47 @@ TEST_CASE_ISOLATED("menus: a press that closes its own screen finishes before th
 }
 
 /// <summary>
+/// Port-only (the WIP 13 review): the kit leaves a hidden screen as it is, its hint line too, and walks it again once
+/// it shows, before it's drawn. INTERNET's, kept hidden under a room, was walked every frame (its ring, fades, lists and
+/// hint line): its hint line then said nothing once the mouse left it.
+/// </summary>
+TEST_CASE_ISOLATED("menus: a hidden screen is left as it was until it shows again")
+{
+    constexpr const char* ShownHint = "data-shown-hint";
+    constexpr const char* NoHint = "||";
+    MCHeadlessProbe probe(1280, 720);
+    REQUIRE_EQ(probe.Error, "");
+    probe.Frames();
+    Rml::Element* join = probe.Document().GetElementById("join");
+    Rml::Element* hints = probe.Document().QuerySelector(".mouse-hints");
+    REQUIRE(join != nullptr);
+    REQUIRE(hints != nullptr);
+    const auto hint = [hints] { return hints->GetAttribute<Rml::String>(ShownHint, ""); };
+
+    // The mouse over JOIN GAME: its hint.
+    const Rml::Vector2f at = join->GetAbsoluteOffset(Rml::BoxArea::Border) + join->GetBox().GetSize() / 2.0f;
+    probe.MouseTo(at.x, at.y);
+    const std::string joinHint = hint();
+    CHECK(joinHint.ends_with("|Join"));
+
+    // Another screen shown, the probe hidden, the mouse gone: its hint line as it was.
+    MCGuiHandle<MCRmlProbe> other = probe.Menus->Menus().CreateChild<MCRmlProbe>([](MCRmlProbe&) {});
+    REQUIRE(other->Open().has_value());
+    probe.Probe->Hide();
+    REQUIRE(other->Shown());
+    probe.MouseTo(0.0f, 0.0f);
+    // The menus' frames go on (the other screen's), the kit's walk with them.
+    REQUIRE(probe.Frames() != nullptr);
+    CHECK_EQ(hint(), joinHint);
+
+    // Shown again: walked before its first frame is drawn, the mouse over nothing with a hint.
+    other->Hide();
+    probe.Probe->Show();
+    probe.Frames(1);
+    CHECK_EQ(hint(), std::string(NoHint));
+}
+
+/// <summary>
 /// A screen shows its model: a list's rows made from its rows, an empty list's line, a value's words; and keeps its
 /// draws while nothing changes (the software path then keeps its picture), records new ones when something does.
 /// </summary>

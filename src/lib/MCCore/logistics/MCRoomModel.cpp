@@ -209,6 +209,9 @@ namespace
         // Port-only (the personal build): the room takes players until here (the original locked it at the ready room's
         // GO).
         MultiPlayer()->SessionManager->LockSession();
+        // Port-only (Redux HD): the room starts from where its points are typed: a change the tick hasn't sent yet goes
+        // first, so every game starts with the host's points.
+        Room().SendChangedPoints();
         SendFileName(GuaranteedHeader(MCMPMessageType::Start), missionName);
         Room().StopTick();
         MultiPlayer()->SessionManager->SendLatencyInfo();
@@ -805,6 +808,12 @@ auto MCRoomModel::Tick() -> void
         }
     }
 
+    SendChangedPoints();
+    WatchRoom();
+}
+
+auto MCRoomModel::SendChangedPoints() -> void
+{
     // Tell the others when the host changed a team's points: what it typed in the 1998 room's boxes, as they hold it.
     ToView([](MCRoomView& view) { view.TakeTypedPoints(); });
     Team1Points = ReadPoints(PointsText[0]);
@@ -829,8 +838,6 @@ auto MCRoomModel::Tick() -> void
             SendTwoLongs(GuaranteedHeader(MCMPMessageType::RPUpdate), Team2RP, 2);
         }
     }
-
-    WatchRoom();
 }
 
 auto MCRoomModel::StopTick() const -> void

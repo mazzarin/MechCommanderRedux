@@ -2928,6 +2928,80 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
 
+namespace
+{
+    /// <summary>The points-before-START test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view PointsHostAddress = "127.0.0.1:29238";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the room starts from where its points are typed: the host's last change, made within the
+/// room's tick (half a second) of BEGIN PLANNING, reaches its guests before START, so every game starts with it (the
+/// tick stops at START, and the change never went).
+/// </summary>
+TEST_CASE_ISOLATED("game: START sends the host's last points change first, though the room's tick hasn't")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    manager.ConnectTcp(PointsHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Points game", 6);
+    Settle();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
+    const MCMenuDialog& dialog = *GlobalLog()->Message;
+    constexpr std::string_view Mission = "ARENA";
+    const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, Mission, ".mpk"));
+    REQUIRE(sameData != 0);
+
+    // ANN on team 2, the host on team 1, the mission loaded on both.
+    Guest ann("ANN", MCMatchRule::Supported);
+    REQUIRE(ann.Join(*manager.DirectPlay, PointsHostAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()) && ann.SessionScreens() == 1; }));
+    REQUIRE(manager.AddPlayerToGroup(game.AllPlayerGroupID, ann.Id()));
+    ann.AnswerFiles(sameData);
+    GlobalLog()->Room.AssignPlayer(manager.MyPlayer()->Id, 1, 0, false);
+    GlobalLog()->Room.AssignPlayer(ann.Id(), 2, 0, false);
+    GlobalLog()->Room.LoadMission(Mission);
+    REQUIRE(SettleUntil([&] { return ann.MissionsLoaded() == 1 && !dialog.IsShowing(); }));
+    Settle();
+
+    // Team 1's points changed, and BEGIN PLANNING at once, before the room's next tick.
+    constexpr int32_t LastPoints = 123'000;
+    constexpr int32_t TeamOne = 1;
+    const auto start = static_cast<uint16_t>(MCMPMessageType::Start);
+    ann.RecordAll();
+    GlobalLog()->Room.SetTeam1RP(LastPoints);
+    MCTestGuest::PressInRoom("begin");
+    REQUIRE(SettleUntil([&] { return std::ranges::contains(MCTestGuest::RecordedTypes(ann.Recorded()), start); }));
+
+    const std::vector<std::vector<uint8_t>> recorded = ann.Recorded();
+    const auto started =
+        std::ranges::find_if(recorded, [&](const std::vector<uint8_t>& message)
+                             { return ReadLinkupMessage<MCFIMessageHeader>(message).Type() == start; });
+    const bool pointsFirst = std::any_of(recorded.begin(), started,
+                                         [](const std::vector<uint8_t>& message)
+                                         {
+                                             if (ReadLinkupMessage<MCFIMessageHeader>(message).Type() !=
+                                                     static_cast<uint16_t>(MCMPMessageType::RPUpdate) ||
+                                                 message.size() < sizeof(MCMPTwoLongMessage))
+                                             {
+                                                 return false;
+                                             }
+
+                                             const MCMPTwoLongMessage points =
+                                                 ReadLinkupMessage<MCMPTwoLongMessage>(message);
+                                             return points.Value1 == LastPoints && points.Value2 == TeamOne;
+                                         });
+    CHECK(pointsFirst);
+}
+
 /// <summary>
 /// The room's joiners (the personal build), checked at the door: this build's join says its rules, so the host knows
 /// them before the player is made. Before the host chooses anything a game joins whatever it lacks, the option it lacks

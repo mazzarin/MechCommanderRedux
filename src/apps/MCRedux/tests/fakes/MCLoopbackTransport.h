@@ -26,6 +26,9 @@ public:
     MCSocket::Handle ListenTcp(uint16_t port) override;
     MCSocket::Handle AcceptTcp(MCSocket::Handle listener, MCSocket::Address& from) override;
     MCSocket::Handle ConnectTcp(const MCSocket::Address& to, int timeoutMs) override;
+    /// <summary>Made at once, as <see cref="ConnectTcp"/>'s (a connection inside the process never waits).</summary>
+    MCSocket::Handle BeginConnectTcp(const MCSocket::Address& to) override;
+    MCSocket::Connection ConnectedTcp(MCSocket::Handle socket) override;
     void KeepAlive(MCSocket::Handle socket) override;
     int Send(MCSocket::Handle socket, std::span<const uint8_t> data) override;
     int Receive(MCSocket::Handle socket, std::span<uint8_t> data) override;

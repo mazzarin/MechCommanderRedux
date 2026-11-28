@@ -80,6 +80,30 @@ namespace MCSocket
     /// <returns>The connection, or <see cref="InvalidHandle"/> when it failed or timed out.</returns>
     Handle ConnectTcp(const Address& to, int timeoutMs);
 
+    /// <summary>Port-only (Redux HD): how a connection begun without waiting (<see cref="BeginConnectTcp"/>) stands.</summary>
+    enum class Connection
+    {
+        /// <summary>Not made yet, nor failed: asked again later (its caller keeps the time limit).</summary>
+        Pending,
+        /// <summary>Made: a connection as <see cref="ConnectTcp"/>'s.</summary>
+        Made,
+        /// <summary>Refused, or failed on the way: closed by its caller.</summary>
+        Failed,
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): begins connecting to <paramref name="to"/> without waiting for it, which mustn't hold the
+    /// game's thread; <see cref="ConnectedTcp"/> says when it's made. Nothing is sent or read on it before then.
+    /// </summary>
+    /// <returns>The socket, non-blocking, or <see cref="InvalidHandle"/> when it failed at once.</returns>
+    Handle BeginConnectTcp(const Address& to);
+
+    /// <summary>
+    /// Port-only (Redux HD): how the connection <paramref name="socket"/> (<see cref="BeginConnectTcp"/>'s) stands,
+    /// without waiting.
+    /// </summary>
+    Connection ConnectedTcp(Handle socket);
+
     /// <summary>
     /// How soon a connection kept alive (<see cref="KeepAlive"/>) fails once the machine at its other end has gone:
     /// switched off, asleep or off the network. The operating systems ask and answer, never the games, so a game busy
@@ -167,6 +191,10 @@ public:
     virtual MCSocket::Handle AcceptTcp(MCSocket::Handle listener, MCSocket::Address& from) = 0;
     /// <summary>See <see cref="MCSocket::ConnectTcp"/>.</summary>
     virtual MCSocket::Handle ConnectTcp(const MCSocket::Address& to, int timeoutMs) = 0;
+    /// <summary>See <see cref="MCSocket::BeginConnectTcp"/>.</summary>
+    virtual MCSocket::Handle BeginConnectTcp(const MCSocket::Address& to) = 0;
+    /// <summary>See <see cref="MCSocket::ConnectedTcp"/>.</summary>
+    virtual MCSocket::Connection ConnectedTcp(MCSocket::Handle socket) = 0;
     /// <summary>See <see cref="MCSocket::KeepAlive"/>.</summary>
     virtual void KeepAlive(MCSocket::Handle socket) = 0;
     /// <summary>See <see cref="MCSocket::Send"/>.</summary>
@@ -196,6 +224,8 @@ public:
     MCSocket::Handle ListenTcp(uint16_t port) override;
     MCSocket::Handle AcceptTcp(MCSocket::Handle listener, MCSocket::Address& from) override;
     MCSocket::Handle ConnectTcp(const MCSocket::Address& to, int timeoutMs) override;
+    MCSocket::Handle BeginConnectTcp(const MCSocket::Address& to) override;
+    MCSocket::Connection ConnectedTcp(MCSocket::Handle socket) override;
     void KeepAlive(MCSocket::Handle socket) override;
     int Send(MCSocket::Handle socket, std::span<const uint8_t> data) override;
     int Receive(MCSocket::Handle socket, std::span<uint8_t> data) override;

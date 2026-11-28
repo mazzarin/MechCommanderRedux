@@ -50,6 +50,18 @@ public:
         return Keep(net, net.ConnectTcp(to, timeoutMs));
     }
 
+    MCSocket::Handle BeginConnectTcp(const MCSocket::Address& to) override
+    {
+        MCNetTransport& net = Current();
+        return Keep(net, net.BeginConnectTcp(to));
+    }
+
+    MCSocket::Connection ConnectedTcp(MCSocket::Handle socket) override
+    {
+        const std::optional<Held> held = Find(socket);
+        return held.has_value() ? held->Net.ConnectedTcp(held->Inner) : MCSocket::Connection::Failed;
+    }
+
     void KeepAlive(MCSocket::Handle socket) override
     {
         if (const std::optional<Held> held = Find(socket))

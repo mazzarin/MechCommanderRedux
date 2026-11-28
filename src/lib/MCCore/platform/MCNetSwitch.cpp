@@ -131,6 +131,19 @@ MCSocket::Handle MCNetSwitch::ConnectTcp(const MCSocket::Address& to, int timeou
     return Keep(route, route.Net.ConnectTcp(to, timeoutMs));
 }
 
+MCSocket::Handle MCNetSwitch::BeginConnectTcp(const MCSocket::Address& to)
+{
+    const Route route = Current();
+    return Keep(route, route.Net.BeginConnectTcp(to));
+}
+
+MCSocket::Connection MCNetSwitch::ConnectedTcp(MCSocket::Handle socket)
+{
+    // An internet game's connection fails with its game.
+    const std::optional<Route> route = Find(socket);
+    return route.has_value() ? route->Net.ConnectedTcp(route->Inner) : MCSocket::Connection::Failed;
+}
+
 void MCNetSwitch::KeepAlive(MCSocket::Handle socket)
 {
     if (const std::optional<Route> route = Find(socket))

@@ -408,6 +408,82 @@ TEST_CASE("services: the operating system watches a kept-alive connection for th
     net.Close(listener);
 }
 
+/// <summary>
+/// Port-only (Redux HD): the operating system's sockets connect without waiting (a join's, so its frames go on): the
+/// connection begun at once, made once its listener answers, and one refused fails, the caller never held.
+/// </summary>
+TEST_CASE("services: the operating system's sockets connect without waiting, made once answered, failed when refused")
+{
+    // Windows answers a refused connection on this computer only after its tries (about a second); a call returns at
+    // once, and a look comes every millisecond.
+    constexpr auto SettleWait = std::chrono::seconds(5);
+    constexpr auto Instant = std::chrono::milliseconds(500);
+    constexpr auto Look = std::chrono::milliseconds(1);
+    using Clock = std::chrono::steady_clock;
+    MCSocketTransport net;
+    REQUIRE(net.Startup());
+    // How the connection stands once it isn't on its way any more, each call timed.
+    Clock::duration longest{};
+    const auto settled = [&](MCSocket::Handle socket)
+    {
+        const Clock::time_point until = Clock::now() + SettleWait;
+        MCSocket::Connection state = MCSocket::Connection::Pending;
+
+        while (state == MCSocket::Connection::Pending && Clock::now() < until)
+        {
+            const Clock::time_point began = Clock::now();
+            state = net.ConnectedTcp(socket);
+            longest = std::max(longest, Clock::now() - began);
+            std::this_thread::sleep_for(Look);
+        }
+
+        return state;
+    };
+
+    const MCSocket::Handle listener = net.ListenTcpOn(MCSocket::LoopbackIp, 0);
+    REQUIRE(listener != MCSocket::InvalidHandle);
+    const uint16_t port = net.LocalPort(listener);
+    const Clock::time_point began = Clock::now();
+    const MCSocket::Handle client = net.BeginConnectTcp({MCSocket::LoopbackIp, port});
+    CHECK(Clock::now() - began < Instant);
+    REQUIRE(client != MCSocket::InvalidHandle);
+    CHECK(settled(client) == MCSocket::Connection::Made);
+    CHECK(net.ConnectedTcp(client) == MCSocket::Connection::Made);
+    MCSocket::Address from;
+    const MCSocket::Handle server = AcceptWaiting([&] { return net.AcceptTcp(listener, from); });
+    REQUIRE(server != MCSocket::InvalidHandle);
+    CHECK_EQ(from.Port, net.LocalPort(client));
+    constexpr std::array<uint8_t, 2> hello{'h', 'i'};
+    CHECK_EQ(net.Send(client, hello), 2);
+    std::array<uint8_t, 2> heard{};
+    const Clock::time_point readUntil = Clock::now() + SettleWait;
+    int received = net.Receive(server, heard);
+
+    while (received == 0 && Clock::now() < readUntil)
+    {
+        std::this_thread::sleep_for(Look);
+        received = net.Receive(server, heard);
+    }
+
+    CHECK_EQ(received, 2);
+    CHECK(heard == hello);
+    net.Close(server);
+    net.Close(client);
+
+    // The listener gone, its port refuses: at once, or once the system's tries are over.
+    net.Close(listener);
+    const MCSocket::Handle refused = net.BeginConnectTcp({MCSocket::LoopbackIp, port});
+
+    if (refused != MCSocket::InvalidHandle)
+    {
+        CHECK(settled(refused) == MCSocket::Connection::Failed);
+        net.Close(refused);
+    }
+
+    CHECK(longest < Instant);
+    CHECK(net.ConnectedTcp(MCSocket::InvalidHandle) == MCSocket::Connection::Failed);
+}
+
 /// <summary>The mock helper records calls and arguments and hands out queued results.</summary>
 TEST_CASE("services: MCMock records calls and returns queued results")
 {

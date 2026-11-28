@@ -140,6 +140,48 @@ namespace
 
         return value;
     }
+
+    /// <summary>
+    /// Port-only (Redux HD): how the non-blocking connection <paramref name="socket"/> stands, waiting up to
+    /// <paramref name="waitMs"/> milliseconds for it to be made or to fail (0: not at all).
+    /// </summary>
+    MCSocket::Connection ConnectionOf(NativeSocket socket, int waitMs)
+    {
+#ifdef _WIN32
+        // Winsock says a connection failed among the sockets with exceptions, never the writable ones (and WSAPoll
+        // missed failures before Windows 10's 2004 update), so select asks for both.
+        fd_set writable;
+        fd_set failed;
+        FD_ZERO(&writable);
+        FD_ZERO(&failed);
+        FD_SET(socket, &writable);
+        FD_SET(socket, &failed);
+        timeval wait{waitMs / 1000, (waitMs % 1000) * 1000};
+        const int ready = select(0, nullptr, &writable, &failed, &wait);
+
+        if (ready < 0 || (ready > 0 && FD_ISSET(socket, &failed)))
+        {
+            return MCSocket::Connection::Failed;
+        }
+#else
+        pollfd poller{socket, POLLOUT, 0};
+        const int ready = poll(&poller, 1, waitMs);
+
+        if (ready < 0)
+        {
+            return errno == EINTR ? MCSocket::Connection::Pending : MCSocket::Connection::Failed;
+        }
+#endif
+
+        if (ready == 0)
+        {
+            return MCSocket::Connection::Pending;
+        }
+
+        // Writable, or failed (POLLERR, POLLHUP): the connection's own error says which.
+        return OptionOf(socket, SOL_SOCKET, SO_ERROR).value_or(-1) == 0 ? MCSocket::Connection::Made
+                                                                        : MCSocket::Connection::Failed;
+    }
 }
 
 namespace MCSocket
@@ -263,6 +305,19 @@ MCSocket::Handle MCSocketTransport::AcceptTcp(MCSocket::Handle listener, MCSocke
 
 MCSocket::Handle MCSocketTransport::ConnectTcp(const MCSocket::Address& to, int timeoutMs)
 {
+    const MCSocket::Handle socket = BeginConnectTcp(to);
+
+    if (socket != MCSocket::InvalidHandle && ConnectionOf(ToNative(socket), timeoutMs) != MCSocket::Connection::Made)
+    {
+        CloseNative(ToNative(socket));
+        return MCSocket::InvalidHandle;
+    }
+
+    return socket;
+}
+
+MCSocket::Handle MCSocketTransport::BeginConnectTcp(const MCSocket::Address& to)
+{
     if (!Startup())
     {
         return MCSocket::InvalidHandle;
@@ -285,50 +340,19 @@ MCSocket::Handle MCSocketTransport::ConnectTcp(const MCSocket::Address& to, int 
     setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
     const sockaddr_in remote = ToSockaddr(to);
 
-    if (connect(socket, reinterpret_cast<const sockaddr*>(&remote), sizeof(remote)) != 0)
+    // Under way (EINPROGRESS; Winsock's WSAEWOULDBLOCK), or made at once (a connection on this computer may be).
+    if (connect(socket, reinterpret_cast<const sockaddr*>(&remote), sizeof(remote)) != 0 && !WouldBlock())
     {
-        if (!WouldBlock())
-        {
-            CloseNative(socket);
-            return MCSocket::InvalidHandle;
-        }
-
-#ifdef _WIN32
-        fd_set writable;
-        fd_set failed;
-        FD_ZERO(&writable);
-        FD_ZERO(&failed);
-        FD_SET(socket, &writable);
-        FD_SET(socket, &failed);
-        timeval wait{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
-
-        if (select(0, nullptr, &writable, &failed, &wait) <= 0 || FD_ISSET(socket, &failed))
-        {
-            CloseNative(socket);
-            return MCSocket::InvalidHandle;
-        }
-#else
-        pollfd poller{socket, POLLOUT, 0};
-
-        if (poll(&poller, 1, timeoutMs) <= 0)
-        {
-            CloseNative(socket);
-            return MCSocket::InvalidHandle;
-        }
-#endif
-
-        int error = 0;
-        socklen_t errorSize = sizeof(error);
-        getsockopt(socket, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &errorSize);
-
-        if (error != 0)
-        {
-            CloseNative(socket);
-            return MCSocket::InvalidHandle;
-        }
+        CloseNative(socket);
+        return MCSocket::InvalidHandle;
     }
 
     return FromNative(socket);
+}
+
+MCSocket::Connection MCSocketTransport::ConnectedTcp(MCSocket::Handle socket)
+{
+    return socket != MCSocket::InvalidHandle ? ConnectionOf(ToNative(socket), 0) : MCSocket::Connection::Failed;
 }
 
 void MCSocketTransport::KeepAlive(MCSocket::Handle socket)

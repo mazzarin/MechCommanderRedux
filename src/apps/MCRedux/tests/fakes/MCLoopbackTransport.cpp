@@ -137,6 +137,18 @@ MCSocket::Handle MCLoopbackTransport::ConnectTcp(const MCSocket::Address& to, in
     return client;
 }
 
+MCSocket::Handle MCLoopbackTransport::BeginConnectTcp(const MCSocket::Address& to)
+{
+    return ConnectTcp(to, 0);
+}
+
+MCSocket::Connection MCLoopbackTransport::ConnectedTcp(MCSocket::Handle socket)
+{
+    std::lock_guard lock(_Lock);
+    const MCOptionalRef<Socket> self = Find(socket);
+    return self && self->get().Type == Kind::Stream ? MCSocket::Connection::Made : MCSocket::Connection::Failed;
+}
+
 void MCLoopbackTransport::KeepAlive(MCSocket::Handle socket)
 {
     std::lock_guard lock(_Lock);

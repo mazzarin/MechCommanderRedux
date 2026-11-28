@@ -10,6 +10,7 @@
 #include "fakes/MCFakeGamesService.h"
 #include "fakes/MCLoopbackTransport.h"
 #include "fakes/MCServiceScript.h"
+#include "fakes/MCUnansweredNet.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "linkup/MCFidpPlayer.h"
@@ -28,6 +29,7 @@
 #include "network/MCLobbyUpdate.h"
 #include "network/MCRejoinNote.h"
 #include "network/MCRoomEnd.h"
+#include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
 #include "network/MCInternetGame.h"
 #include "network/MCMultiPlayer.h"
@@ -1553,5 +1555,80 @@ TEST_CASE_ISOLATED("game: a LAN join waits for a slow host with the game's frame
     CHECK_EQ(manager.MyPlayer()->Name, "ANN");
     REQUIRE(SettleUntil([&] { return !bob.Joined().empty(); }));
     CHECK((bob.Joined() == std::vector<uint32_t>{manager.MyPlayerID}));
+    bob.Close();
+}
+
+/// <summary>
+/// Port-only (Redux HD): a LAN game's join whose host never answers its connection (a firewall that drops it, the host's
+/// search answers still coming) waits with the game's frames running, where the connection's wait (up to 3 s) held one
+/// frame: "Joining BOB'S GAME..." with CANCEL, which calls it off, the connection closed; and the connection given up on
+/// in its time, as before ("Couldn't connect to BOB'S GAME.").
+/// </summary>
+TEST_CASE_ISOLATED("game: a LAN join whose host never answers its connection waits with the game's frames running, "
+                   "CANCEL calls it off, and it's given up on in a connection's time")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using namespace std::chrono_literals;
+    constexpr uint16_t Port = 29022;
+    constexpr std::string_view Joining = "Joining BOB'S GAME...";
+    constexpr std::string_view NotReached = "Couldn't connect to BOB'S GAME.";
+    // A frame that waited for the connection took its 3 s (MCDirectPlay's); one that doesn't, a moment.
+    constexpr auto LongestFrame = 1s;
+    constexpr auto ConnectWait = 3s;
+    // Longer than the LAN's quiet moment before its wait shows (half a second), and the frames it runs at the least.
+    constexpr auto Moment = 1s;
+    constexpr int32_t LeastFrames = 20;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    // The game's network from here (its systems made before, on the game's own context), with the host's connections
+    // unanswered; the host goes first, its listener with it.
+    MCNetTransport& system = MCGameContext::Current().Net();
+    MCTestContextScope scope;
+    MCUnansweredNet& net = scope.Context().SetNet(std::make_unique<MCUnansweredNet>(system));
+    net.Unanswer(Port);
+    MCTestGuest::Host bob;
+    REQUIRE(bob.Open(std::to_string(Port), "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(std::format("127.0.0.1:{}", Port));
+    MCGamesScreen& lan = *MCTestGuest::Games(MCGamesWhere::Lan);
+    lan.SetPlayerName("ANN");
+    const auto pick = [&]
+    {
+        REQUIRE(SettleUntil([&] { return !lan.Seen().Rows.empty(); }));
+        lan.PickRow(0);
+        REQUIRE(lan.Seen().CanJoin);
+    };
+
+    // JOIN GAME: the frames go on, its wait shown after a moment; CANCEL calls it off, the connection closed.
+    pick();
+    const MCFramesRun waited = FramesWhile([&] { lan.PressJoin(); }, [] { return false; }, Moment);
+    CHECK(waited.Longest < LongestFrame);
+    CHECK(waited.Frames >= LeastFrames);
+    CHECK(manager.Joining());
+    CHECK_EQ(net.Waiting(), size_t{1});
+    CHECK_EQ(DialogText(), Joining);
+    PressDialogCancel();
+    CHECK(!manager.Joining());
+    CHECK_EQ(net.Waiting(), size_t{0});
+    CHECK(!MCTestGuest::InSession());
+    CHECK(DialogText().empty());
+    CHECK(OnLan());
+
+    // Left to wait: given up on after the connection's time, not the host's answer's (5 s), the frames going on.
+    pick();
+    const MCFramesRun refused =
+        FramesWhile([&] { lan.PressJoin(); }, [&] { return DialogText() == NotReached; }, ConnectWait + Moment);
+    CHECK_EQ(DialogText(), NotReached);
+    CHECK(refused.Longest < LongestFrame);
+    CHECK(refused.Took >= ConnectWait);
+    CHECK(refused.Took < ConnectWait + Moment);
+    CHECK(!manager.Joining());
+    CHECK_EQ(net.Waiting(), size_t{0});
+    CHECK(!MCTestGuest::InSession());
+    PressDialogCancel();
     bob.Close();
 }

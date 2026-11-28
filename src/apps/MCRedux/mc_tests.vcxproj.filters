@@ -460,6 +460,9 @@
     <ClInclude Include="tests\fakes\MCServiceScript.h">
       <Filter>tests\fakes</Filter>
     </ClInclude>
+    <ClInclude Include="tests\fakes\MCUnansweredNet.h">
+      <Filter>tests\fakes</Filter>
+    </ClInclude>
     <ClInclude Include="tests\fixtures\MCPakBytes.h">
       <Filter>tests\fixtures</Filter>
     </ClInclude>

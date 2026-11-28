@@ -248,10 +248,11 @@ enum : uint32_t
     DPOPEN_CREATE = 0x02,
     DPOPEN_RETURNSTATUS = 0x80,
     /// <summary>
-    /// Port-only (Redux HD): a join (DPOPEN_JOIN) doesn't wait for its host's answer, which mustn't hold the game's
-    /// thread: Open returns DPERR_CONNECTING while it's under way, and is called again with the same description, each
-    /// call moving it along, until it returns DP_OK or why not (DPERR_TIMEOUT once the host has been silent as long as
-    /// a join waits). Close calls it off.
+    /// Port-only (Redux HD): a join (DPOPEN_JOIN) doesn't wait for its connection to its host nor for its host's
+    /// answer, which mustn't hold the game's thread: Open returns DPERR_CONNECTING while it's under way, and is called
+    /// again with the same description, each call moving it along, until it returns DP_OK or why not
+    /// (DPERR_NOCONNECTION once the host couldn't be connected to in a connection's time, DPERR_TIMEOUT once it has
+    /// been silent as long as a join waits). Close calls it off.
     /// </summary>
     MCOPEN_NOWAIT = 0x10000,
 

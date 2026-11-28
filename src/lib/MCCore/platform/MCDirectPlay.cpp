@@ -626,14 +626,21 @@ struct MCDirectPlay::Impl
     uint32_t NextToken = 1;
 
     /// <summary>
-    /// Port-only (Redux HD), a joiner: its join under way (Open), its request sent: the session's instance, where its
-    /// host was reached, and when the host's answer is given up on.
+    /// Port-only (Redux HD), a joiner: its join under way (Open): the session's instance, where its host is reached,
+    /// and when the connection (while <see cref="Connecting"/>), then the host's answer to its request, is given up on.
     /// </summary>
     struct Opening
     {
         _GUID Instance{};
         MCSocket::Address Address;
         uint64_t Until = 0;
+        /// <summary>
+        /// The connection to the host is on its way (MCSocket::BeginConnectTcp, in <see cref="Server"/>), which mustn't
+        /// hold the game's thread: the request goes once it's made, from the join asked for and the session as listed.
+        /// </summary>
+        bool Connecting = false;
+        DPSESSIONDESC2 Asked;
+        DPSESSIONDESC2 Listed;
     };
 
     std::optional<Opening> Joining;
@@ -2468,11 +2475,73 @@ struct MCDirectPlay::Impl
     }
 
     /// <summary>
+    /// Port-only (Redux HD), a joiner: its connection to the host on its way (<see cref="Opening::Connecting"/>) looked
+    /// at, without waiting: DPERR_CONNECTING while it is; DPERR_NOCONNECTION once it failed, or wasn't made within
+    /// ConnectTimeoutMs (the join over); DP_OK once it's made, the join's request sent and the host's answer awaited
+    /// from then.
+    /// </summary>
+    uint32_t TendConnecting()
+    {
+        Opening& opening = *Joining;
+        const MCSocket::Connection state = MCSocket::ConnectedTcp(Server.Socket);
+
+        if (state == MCSocket::Connection::Pending && NowMs() <= opening.Until)
+        {
+            return DPERR_CONNECTING;
+        }
+
+        if (state != MCSocket::Connection::Made)
+        {
+            SDL_Log("MCDirectPlay: cannot reach %s (%s)", MCSocket::ToString(opening.Address).c_str(),
+                    state == MCSocket::Connection::Pending ? "no answer in time" : "refused");
+            MCSocket::Close(Server.Socket);
+            Server = Link{};
+            Joining.reset();
+            return DPERR_NOCONNECTION;
+        }
+
+        KeepAliveIfAsked(opening.Listed, Server.Socket);
+        ServerAddress = opening.Address;
+
+        // Port-only (Redux HD): a session that can migrate its host rolls over to a joiner, which takes connections
+        // from its join on a port of its own (so a firewall asks as it joins, never mid-battle); one that never takes it
+        // over takes none, and its join says so (port 0).
+        if ((opening.Listed.dwFlags & DPSESSION_MIGRATEHOST) != 0 && MayTakeOver)
+        {
+            Listener = MCSocket::ListenTcp(0);
+            ListenPort = Listener != MCSocket::InvalidHandle ? MCSocket::LocalPort(Listener) : uint16_t{0};
+        }
+
+        Key = NewKey();
+        State = Mode::Joiner;
+        Writer request;
+        request.U32(ProtocolMagic);
+        request.Guid(opening.Asked.guidApplication);
+        request.Guid(opening.Asked.guidInstance);
+        request.String(opening.Asked.Password.value_or(""));
+        request.U32(RolloverVersion);
+        request.U16(ListenPort);
+        request.Blob(MCSha256::Of(Key));
+        Queue(Server, FrameType::JoinRequest, request);
+        opening.Connecting = false;
+        opening.Until = NowMs() + ReplyTimeoutMs;
+        return DP_OK;
+    }
+
+    /// <summary>
     /// Port-only (Redux HD), a joiner: its join under way (<see cref="Joining"/>) moved along: DPERR_CONNECTING while its
     /// host's answer is awaited; then DP_OK, the session's state taken in, or why not (the joiner shut down).
     /// </summary>
     uint32_t TendJoining()
     {
+        if (Joining->Connecting)
+        {
+            if (const uint32_t connecting = TendConnecting(); connecting != DP_OK)
+            {
+                return connecting;
+            }
+        }
+
         std::vector<uint8_t> reply;
         const ReplyState state = LookForReply(FrameType::JoinReply, std::nullopt, Joining->Until, reply);
 
@@ -2979,7 +3048,7 @@ uint32_t MCDirectPlay::Open(const DPSESSIONDESC2& desc, uint32_t flags)
     }
 
     impl.Server = Link{};
-    impl.Server.Socket = MCSocket::ConnectTcp(found->Address, ConnectTimeoutMs);
+    impl.Server.Socket = MCSocket::BeginConnectTcp(found->Address);
 
     if (impl.Server.Socket == MCSocket::InvalidHandle)
     {
@@ -2987,31 +3056,14 @@ uint32_t MCDirectPlay::Open(const DPSESSIONDESC2& desc, uint32_t flags)
         return DPERR_NOCONNECTION;
     }
 
-    Impl::KeepAliveIfAsked(found->Info.Desc, impl.Server.Socket);
-    impl.ServerAddress = found->Address;
-
-    // Port-only (Redux HD): a session that can migrate its host rolls over to a joiner, which takes connections from
-    // its join on a port of its own (so a firewall asks as it joins, never mid-battle); one that never takes it over
-    // takes none, and its join says so (port 0).
-    if ((found->Info.Desc.dwFlags & DPSESSION_MIGRATEHOST) != 0 && impl.MayTakeOver)
-    {
-        impl.Listener = MCSocket::ListenTcp(0);
-        impl.ListenPort = impl.Listener != MCSocket::InvalidHandle ? MCSocket::LocalPort(impl.Listener) : uint16_t{0};
-    }
-
-    impl.Key = NewKey();
-    impl.State = Impl::Mode::Joiner;
-    Writer request;
-    request.U32(ProtocolMagic);
-    request.Guid(desc.guidApplication);
-    request.Guid(desc.guidInstance);
-    request.String(desc.Password.value_or(""));
-    request.U32(RolloverVersion);
-    request.U16(impl.ListenPort);
-    request.Blob(MCSha256::Of(impl.Key));
-    Impl::Queue(impl.Server, FrameType::JoinRequest, request);
-    // Port-only (Redux HD): the host's answer waited for here, or (MCOPEN_NOWAIT) over the calls that follow.
-    impl.Joining = Impl::Opening{desc.guidInstance, found->Address, NowMs() + ReplyTimeoutMs};
+    // Port-only (Redux HD): the connection made, then the host's answer, waited for here, or (MCOPEN_NOWAIT) over the
+    // calls that follow, the frames going on (a host that never answers took ConnectTimeoutMs of one).
+    impl.Joining = Impl::Opening{.Instance = desc.guidInstance,
+                                 .Address = found->Address,
+                                 .Until = NowMs() + static_cast<uint64_t>(ConnectTimeoutMs),
+                                 .Connecting = true,
+                                 .Asked = desc,
+                                 .Listed = found->Info.Desc};
     return (flags & MCOPEN_NOWAIT) != 0 ? impl.TendJoining() : impl.FinishJoining();
 }
 
@@ -3030,7 +3082,8 @@ uint16_t MCDirectPlay::HostPort() const
 
 uint32_t MCDirectPlay::Close()
 {
-    if (_Impl->State == Impl::Mode::None)
+    // Port-only (Redux HD): a join still connecting to its host (MCOPEN_NOWAIT) is in no session yet, and is called off.
+    if (_Impl->State == Impl::Mode::None && !_Impl->Joining.has_value())
     {
         return DPERR_NOSESSIONS;
     }
@@ -3054,7 +3107,7 @@ bool MCDirectPlay::Lingering() const
 
 uint32_t MCDirectPlay::Leave()
 {
-    if (_Impl->State == Impl::Mode::None)
+    if (_Impl->State == Impl::Mode::None && !_Impl->Joining.has_value())
     {
         return DPERR_NOSESSIONS;
     }

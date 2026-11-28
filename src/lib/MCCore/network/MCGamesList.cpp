@@ -251,6 +251,7 @@ void MCGamesList::Open()
         _List = MCInternetList::Open();
         _McoRevision = 0;
         _McoSwitch.reset();
+        _McoHeard = false;
         _OpenedAt = Clock::now();
         _ListHeard = false;
         _ReadDue = true;
@@ -280,7 +281,11 @@ void MCGamesList::Close()
 
 bool MCGamesList::KeepMcoLobby()
 {
-    const bool wanted = _Open && MCMcoRooms::Available() && MCMcoSwitch::RoomsOn();
+    // Port-only (Redux HD): MCO is asked nothing (its lobby's registration, a guest's profile made) before the service's
+    // list has said its switch, or the wait for the list has passed without one: a switch turned off is never crossed.
+    // Once heard, a drop of the list's socket leaves MCO's lobby as the switch last said.
+    _McoHeard = _McoHeard || _McoSwitch.has_value() || McoWaitOver();
+    const bool wanted = _Open && MCMcoRooms::Available() && MCMcoSwitch::RoomsOn() && _McoHeard;
 
     if (wanted == _McoLobby)
     {
@@ -355,6 +360,9 @@ bool MCGamesList::Update()
             _McoWaitWasOver = waitOver;
             changed = true;
         }
+
+        // MCO's lobby once the list (or the wait's end) has let it be.
+        changed |= KeepMcoLobby();
 
         if (!changed && !std::exchange(_ReadDue, false))
         {

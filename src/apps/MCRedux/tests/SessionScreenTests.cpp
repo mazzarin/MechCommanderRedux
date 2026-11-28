@@ -1637,9 +1637,10 @@ namespace
 
 /// <summary>
 /// SPEC-mco-hosting.md's "REMOVE", in the host's room: a right-click on another player's card, or Enter with the keys
-/// on it, asks "Remove Ann from the game?" first; Escape keeps them, REMOVE takes them out (MCRemove). A left click
-/// asks nothing (it's the drag's). MCO's waiting player's card the same; the host's own card has no REMOVE. While the
-/// keys are on a card the hint line says ENTER removes. Drawn at the frames' windows (--shots saves them).
+/// on it, asks "Remove Ann from the game? They can't come back for 10 minutes." first; Escape keeps them, REMOVE takes
+/// them out (MCRemove). A left click asks nothing (it's the drag's). MCO's waiting player's card the same; the host's own
+/// card has no REMOVE. While the keys are on a card the hint line says ENTER removes. Drawn at the frames' windows
+/// (--shots saves them).
 /// </summary>
 TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a right-click or Enter, then takes the "
                    "player out")
@@ -1693,7 +1694,7 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     CHECK_EQ(RemoveQuestion(), std::string());
     MCTestGuest::RealClickOn(*cardOf("data-remove", annId), SDL_BUTTON_RIGHT);
     Settle();
-    CHECK_EQ(RemoveQuestion(), std::string("Remove Ann from the game?"));
+    CHECK_EQ(RemoveQuestion(), std::string("Remove Ann from the game? They can't come back for 10 minutes."));
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     Settle();
     CHECK_EQ(RemoveQuestion(), std::string());
@@ -1714,8 +1715,8 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     CheckMenusFrames("room remove card", {0xd4b9cd6b, 0x25396bce, 0x7f8289c5});
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
-    REQUIRE_EQ(RemoveQuestion(), std::string("Remove Ann from the game?"));
-    CheckMenusFrames("room remove", {0x4c51b991, 0x9a2155ea, 0x1ef3c148});
+    REQUIRE_EQ(RemoveQuestion(), std::string("Remove Ann from the game? They can't come back for 10 minutes."));
+    CheckMenusFrames("room remove", {0x7d86ec34, 0xe5f01eec, 0x6f134a97});
     PressRemoveAnswer();
     REQUIRE(SettleUntil([&] { return ann.Lost(); }));
     Settle();
@@ -1728,7 +1729,7 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     cardOf("data-remove-name", "Clanner")->Focus(true);
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
-    REQUIRE_EQ(RemoveQuestion(), std::string("Remove Clanner from the game?"));
+    REQUIRE_EQ(RemoveQuestion(), std::string("Remove Clanner from the game? They can't come back for 10 minutes."));
     PressRemoveAnswer();
     CHECK(room.Seen().Waiting.empty());
     CHECK_EQ(RemoveQuestion(), std::string());

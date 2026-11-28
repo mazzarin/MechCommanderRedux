@@ -26,6 +26,8 @@
 
 #include <filesystem>
 #include <format>
+#include <span>
+#include <vector>
 
 // Port-only (Redux HD; SPEC-mco-rooms.md): MechCommander Online's rooms in INTERNET's list like any other game, its
 // player a guest under INTERNET's name with no sign-in: the rooms beside the service's games, JOIN GAME on an open room
@@ -200,14 +202,22 @@ namespace
         return std::ranges::find(rows, row) != rows.end();
     }
 
-    /// <summary>The row of the game named <paramref name="name"/>, picked.</summary>
+    /// <summary>
+    /// The row of the game named <paramref name="name"/>, picked as a player picks it: a click, the focus with the pick
+    /// (a window closed over INTERNET gives the focus back to its row, which picks again).
+    /// </summary>
     void PickNamed(MCGamesScreen& screen, std::string_view name)
     {
-        const auto found =
-            std::ranges::find_if(screen.List().Games(), [&](const MCListedGame& game) { return game.Name == name; });
-        REQUIRE(found != screen.List().Games().end());
-        screen.PickKey(found->Key);
         Settle();
+        const std::span<const MCListedGame> games = screen.List().Games();
+        const auto found = std::ranges::find(games, name, &MCListedGame::Name);
+        REQUIRE(found != games.end());
+        const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(screen);
+        const auto row = static_cast<size_t>(found - games.begin());
+        REQUIRE(row < rows.size());
+        MCTestGuest::RealClickOn(*rows[row]);
+        Settle();
+        REQUIRE_EQ(screen.Seen().PickName, std::string(name));
     }
 }
 
@@ -665,10 +675,11 @@ TEST_CASE_ISOLATED("game: INTERNET's MechCommander Online rooms wait for the ser
     const std::chrono::steady_clock::time_point opened = std::chrono::steady_clock::now();
     MCGamesScreen& screen = OpenInternet();
 
-    // MCO's lobby heard, the list not: nothing yet (unless the machine took the whole wait to get here).
-    REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Listed; }));
+    // The list not come: nothing yet, MCO not even asked (unless the machine took the whole wait to get here).
     Settle();
-    CHECK((screen.Seen().Rows.empty() || std::chrono::steady_clock::now() - opened >= MCGamesList::McoListWait));
+    const bool waiting = std::chrono::steady_clock::now() - opened < MCGamesList::McoListWait;
+    CHECK((screen.Seen().Rows.empty() || !waiting));
+    CHECK((standIns.Mco.Asked("register_peer") == 0 || !waiting));
 
     // The wait over: MCO's rooms alone.
     REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 3; }));
@@ -706,15 +717,56 @@ TEST_CASE_ISOLATED("game: INTERNET keeps MechCommander Online's rooms hidden pas
     MCGamesScreen& screen = OpenInternet();
     const std::chrono::steady_clock::time_point opened = std::chrono::steady_clock::now();
 
-    // Past the wait, no list: nothing.
+    // Past the wait, no list: nothing, and MCO never asked.
     REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - opened >= PastWait; }));
     CHECK(screen.Seen().Rows.empty());
+    CHECK_EQ(standIns.Mco.Asked("register_peer"), size_t{0});
 
     // The list says MCO's rooms are on: shown with its game.
     Json listing = BobsListing();
     listing["mco"] = {{"rooms", true}, {"hosts", false}};
     standIns.List.Send(listing);
     REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 4; }));
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "The switch": INTERNET asks MCO nothing (no lobby registration, no guest's profile made) until
+/// the service's list has said its switch, so a switch turned off is never crossed, even by a new install that has
+/// heard none: the list saying MCO's rooms are off, MCO is never asked.
+/// </summary>
+TEST_CASE_ISOLATED("game: INTERNET asks MechCommander Online nothing before the service's list says its switch, and "
+                   "nothing at all when it says off")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr auto WithinWait = std::chrono::milliseconds(1000);
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCMcoSwitch::RoomsOn());
+    MCGamesScreen& screen = OpenInternet();
+    const std::chrono::steady_clock::time_point opened = std::chrono::steady_clock::now();
+
+    // A moment into the wait, no list: MCO not asked.
+    REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - opened >= WithinWait; }));
+    CHECK_EQ(standIns.Mco.Asked("register_peer"), size_t{0});
+
+    // The list says MCO's rooms are off: past the wait, still never asked, the service's game alone.
+    Json listing = BobsListing();
+    listing["mco"] = {{"rooms", false}, {"hosts", false}};
+    standIns.List.Send(listing);
+    REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - opened >= PastWait; }));
+    CHECK((screen.Seen().Rows == Rows{"Bob's game | 2/6 | Europe | Open"}));
+    CHECK_EQ(standIns.Mco.Asked("register_peer"), size_t{0});
+
+    // On: MCO's lobby, and its rooms with the game.
+    listing["mco"] = {{"rooms", true}, {"hosts", false}};
+    standIns.List.Send(listing);
+    REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 4; }));
+    CHECK(standIns.Mco.Asked("register_peer") > 0);
 }
 
 namespace

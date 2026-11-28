@@ -35,6 +35,14 @@ namespace MCMcoApi
     inline constexpr size_t NameMost = 16;
     /// <summary>The most bytes an answer may have: past it, it isn't MCO's.</summary>
     inline constexpr size_t ReplyMost = size_t{4} << 20;
+    /// <summary>
+    /// Port-only (Redux HD): the most of a room's lines one poll's answer gives, its newest (MCO's own asks for 50, and
+    /// the room's chat shows 100), and the most bytes of a line's text and of its other fields (a name, an id, an event):
+    /// an answer of MCO's (or one that isn't) holding many or long lines costs the game no more than the chat shows.
+    /// </summary>
+    inline constexpr size_t MessagesKept = 100;
+    inline constexpr size_t MessageTextMost = 1024;
+    inline constexpr size_t MessageFieldMost = 64;
     /// <summary>The digits of a client id, and of an account's and a peer's token (hex).</summary>
     inline constexpr size_t ClientIdDigits = 32;
     inline constexpr size_t TokenDigits = 64;
@@ -263,6 +271,12 @@ namespace MCMcoApi
 
     /// <summary>Whether two client ids are one (MCO compares them ignoring case).</summary>
     bool SameId(std::string_view one, std::string_view other);
+
+    /// <summary>
+    /// <paramref name="text"/>'s first <paramref name="most"/> bytes at most, cut before a UTF-8 character's continuation
+    /// bytes, never inside one.
+    /// </summary>
+    std::string_view WholeCharacters(std::string_view text, size_t most);
 
     /// <summary>
     /// <paramref name="text"/> from MCO (a room's name, its error) as it may be shown at a terminal: each control

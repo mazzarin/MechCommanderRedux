@@ -354,6 +354,8 @@ public:
     static constexpr std::string_view LetInFailedText = "Couldn't let them in. Try again.";
     /// <summary>A guest's name when INTERNET's isn't one MCO takes (MCO's launcher names every new guest so).</summary>
     static constexpr std::string_view GuestNameNone = "Player";
+    /// <summary>INTERNET's <paramref name="name"/> as a guest's: MCO's own form of it, or GuestNameNone.</summary>
+    static std::string GuestName(const std::string& name);
 
 private:
     /// <summary>A request of the player's, run on the model's thread.</summary>
@@ -380,8 +382,6 @@ private:
     void Rename(const std::string& name);
     /// <summary>The guest's profile kept in the system's store (said in the log when it can't be).</summary>
     void KeepGuest();
-    /// <summary>INTERNET's <paramref name="name"/> as a guest's: MCO's own form of it, or GuestNameNone.</summary>
-    static std::string GuestName(const std::string& name);
     void DoSignOut();
     void Forget();
     bool Registered();

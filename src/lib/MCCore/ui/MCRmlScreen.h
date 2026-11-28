@@ -32,6 +32,21 @@ struct MCRmlKeyHint
     std::string Does;
 };
 
+/// <summary>When a screen's preparation (MCRmlScreen::Prepare) reads and lays out its document.</summary>
+enum class MCPrepared : uint8_t
+{
+    /// <summary>
+    /// Live from the press, a piece a frame, as the screen before fades out; its pictures waited for.
+    /// </summary>
+    Live,
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no stutter): its files read on the menus' readers from the press
+    /// (MCRmlFiles::ReadAhead), the document read and laid out once the screen before is dark, in frames no one sees;
+    /// its pictures asked for then, and waited for by its Ready (the change's dark waits on it).
+    /// </summary>
+    InTheDark,
+};
+
 /// <summary>
 /// Port-only (SPEC-menus.md, "How it's built" and "PR #59's rules on RmlUi"): a remade screen, made on its layer
 /// (<see cref="MCRmlLayer::CreateChild"/>), which owns it and hands out an <see cref="MCGuiHandle"/>; it owns its RML
@@ -62,9 +77,15 @@ public:
     /// The work that makes the screen, a piece a frame (the screen flow's Prepare): its models made and its document
     /// read, hidden; styled and laid out; its pictures read ahead (MCRmlArt::ReadAhead: off the game's thread, waited
     /// for); its first frame recorded, which sets its letters. A piece that fails leaves <see cref="Error"/> set, and the
-    /// pieces after it do nothing.
+    /// pieces after it do nothing. <paramref name="when"/>: the document read live, or in the dark (MCPrepared).
     /// </summary>
-    std::vector<MCScreenChange::MCPiece> Prepare();
+    std::vector<MCScreenChange::MCPiece> Prepare(MCPrepared when = MCPrepared::Live);
+
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no stutter): the document's files read on the menus' readers (MCRmlFiles::ReadAhead),
+    /// so its read later reads none on the game's thread; nothing once it is read.
+    /// </summary>
+    void ReadFilesAhead() const;
 
     /// <summary>Runs <see cref="Prepare"/>'s pieces now and shows the screen; why not when its document can't be read.</summary>
     std::expected<void, std::string> Open();

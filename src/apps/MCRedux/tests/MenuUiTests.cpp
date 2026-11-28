@@ -1271,6 +1271,91 @@ TEST_CASE("menus: pictures read ahead are made off the game's thread, and their 
     MCRmlArt::SetReadsAtOnce(atOnce);
 }
 
+namespace
+{
+    /// <summary>The longest the menus' readers are waited for, reading a test's few files ahead.</summary>
+    constexpr std::chrono::seconds MostFilesWait{10};
+
+    /// <summary>
+    /// The bytes RmlUi's open of <paramref name="path"/> in <paramref name="files"/> gives (none: refused).
+    /// </summary>
+    std::optional<std::string> OpenedBytes(MCRmlFiles& files, const std::string& path)
+    {
+        const Rml::FileHandle file = files.Open(path);
+
+        if (file == 0)
+        {
+            return std::nullopt;
+        }
+
+        std::string bytes(files.Length(file), '\0');
+        bytes.resize(files.Read(bytes.data(), bytes.size(), file));
+        files.Close(file);
+        return bytes;
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: no stutter): a document read ahead (MCRmlFiles::ReadAhead, a screen's at its press) and
+/// the files its head links are read on the menus' readers; RmlUi's opens of them then read nothing, each read ahead
+/// serving one open. A file RmlUi opened already (a style sheet it keeps) isn't read ahead again; one not read ahead
+/// is read at its open.
+/// </summary>
+TEST_CASE("menus: a document's files read ahead are opened without a read, a style sheet opened before left out")
+{
+    const std::string document = "<rml><head><link type=\"text/rcss\" href=\"screen.rcss\"/><link type=\"text/rcss\" "
+                                 "href=\"shared.rcss\"/></head><body></body></rml>";
+    const std::string next = "<rml><head><link type=\"text/rcss\" href=\"shared.rcss\"/></head><body></body></rml>";
+    const std::string screenSheet = "body { width: 100%; }";
+    const std::string sharedSheet = "div { height: 8px; }";
+    const std::string unread = "p { width: 4px; }";
+    const MCScratchFolder scratch("mc_menu_ui_tests", "files-ahead");
+    const std::filesystem::path& folder = scratch.Path();
+
+    for (const auto& [name, text] :
+         {std::pair{"screen.rml", document}, std::pair{"next.rml", next}, std::pair{"screen.rcss", screenSheet},
+          std::pair{"shared.rcss", sharedSheet}, std::pair{"unread.rcss", unread}})
+    {
+        std::ofstream(folder / name, std::ios::binary) << text;
+    }
+
+    MCRmlFiles files(folder);
+    // The readers' reads counted in BytesRead too: waited for until all of them are in.
+    const auto readAhead = [&files](std::string_view path, uint64_t bytes)
+    {
+        const uint64_t want = MCRmlFiles::BytesRead + bytes;
+        files.ReadAhead(path);
+        const auto until = std::chrono::steady_clock::now() + MostFilesWait;
+
+        while (MCRmlFiles::BytesRead < want && std::chrono::steady_clock::now() < until)
+        {
+            SDL_Delay(1);
+        }
+
+        CHECK_EQ(MCRmlFiles::BytesRead.load(), want);
+    };
+
+    readAhead("screen.rml", document.size() + screenSheet.size() + sharedSheet.size());
+    uint64_t read = MCRmlFiles::BytesRead;
+    CHECK_EQ(OpenedBytes(files, "screen.rml").value_or(""), document);
+    CHECK_EQ(OpenedBytes(files, "screen.rcss").value_or(""), screenSheet);
+    CHECK_EQ(OpenedBytes(files, "shared.rcss").value_or(""), sharedSheet);
+    CHECK_EQ(MCRmlFiles::BytesRead.load(), read);
+
+    // Each read ahead serves one open: the next reads again.
+    CHECK_EQ(OpenedBytes(files, "screen.rml").value_or(""), document);
+    CHECK_EQ(MCRmlFiles::BytesRead.load(), read + document.size());
+    CHECK_EQ(OpenedBytes(files, "unread.rcss").value_or(""), unread);
+    CHECK_EQ(MCRmlFiles::BytesRead.load(), read + document.size() + unread.size());
+
+    // The shared sheet RmlUi opened isn't read ahead with the next document.
+    readAhead("next.rml", next.size());
+    read = MCRmlFiles::BytesRead;
+    CHECK_EQ(OpenedBytes(files, "next.rml").value_or(""), next);
+    CHECK_EQ(MCRmlFiles::BytesRead.load(), read);
+    CHECK(!OpenedBytes(files, "../screen.rml").has_value());
+}
+
 /// <summary>
 /// Port-only (SPEC-menus.md: no late read): a document's pictures as a screen reads them ahead: those shown
 /// (MCRmlArt::SourcesOf, its fade waiting for them) apart from those it hides now (HiddenSourcesOf: another tab's, a

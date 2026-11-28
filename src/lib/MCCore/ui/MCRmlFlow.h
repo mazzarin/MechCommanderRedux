@@ -50,7 +50,10 @@ namespace MCRmlFlow
     {
         /// <summary>Made at its first preparation and kept (a list's link and pick held across a room).</summary>
         Kept,
-        /// <summary>Made at each press and closed as it hides: it reads what it shows as it is then (the settings).</summary>
+        /// <summary>
+        /// Made at each press and closed as it hides: it reads what it shows as it is then (the settings). Its
+        /// document, read at each, is read in the dark (MCPrepared::InTheDark).
+        /// </summary>
         Afresh
     };
 
@@ -172,6 +175,31 @@ namespace MCRmlFlow
         const std::shared_ptr<T> screen = MadeOnLayer(handle, what);
         return screen != nullptr && !screen->Document().has_value() ? screen->Prepare()
                                                                     : std::vector<MCScreenChange::MCPiece>{};
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no stutter): the piece that reads the document's files of the screen
+    /// <paramref name="handle"/> holds (made on the menus' layer if it isn't) on the menus' readers, for the job of a
+    /// change whose dark reads the document (MCPrepared::InTheDark); none when it is read already, or can't be made.
+    /// </summary>
+    template <class T>
+    std::vector<MCScreenChange::MCPiece> ReadFilesAhead(MCGuiHandle<T>& handle, std::string_view what)
+    {
+        const std::shared_ptr<T> screen = MadeOnLayer(handle, what);
+
+        if (screen == nullptr || screen->Document().has_value())
+        {
+            return {};
+        }
+
+        return {{.Part = "menus.files",
+                 .Run = [made = std::weak_ptr<T>(screen)]
+                 {
+                     if (const std::shared_ptr<T> ahead = made.lock(); ahead != nullptr)
+                     {
+                         ahead->ReadFilesAhead();
+                     }
+                 }}};
     }
 
     /// <summary>The screen <paramref name="handle"/> holds while it lives; none once closed.</summary>

@@ -4,6 +4,9 @@
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
 #include "lib/MCFirstUse.h"
+#include "ui/MCRmlArt.h"
+
+#include <condition_variable>
 
 namespace
 {
@@ -131,7 +134,125 @@ void MCRmlSystem::SetTextInput(SDL_Window& window, bool on)
     }
 }
 
-MCRmlFiles::MCRmlFiles(std::filesystem::path folder) : _Folder(std::move(folder))
+/// <summary>
+/// The files read ahead (MCRmlFiles::ReadAhead), by the path RmlUi opens each by: being read (none yet) or read; taken
+/// by its open. Shared by the game's thread and the menus' readers, under its lock.
+/// </summary>
+struct MCRmlFiles::MCAhead
+{
+    std::mutex Lock;
+    /// <summary>Told as each read ends.</summary>
+    std::condition_variable Read;
+    std::map<std::string, std::optional<std::expected<std::vector<char>, std::string>>, std::less<>> Files;
+    /// <summary>
+    /// The paths RmlUi has opened: a style sheet or template it keeps, which it never opens again, isn't read ahead.
+    /// </summary>
+    std::set<std::string, std::less<>> Opened;
+};
+
+namespace
+{
+    /// <summary>
+    /// A document's head's end, and the tag and attribute naming a file it links (a style sheet, a template).
+    /// </summary>
+    constexpr std::string_view HeadEnd = "</head>";
+    constexpr std::string_view LinkTag = "<link";
+    constexpr std::string_view TagEnd = ">";
+    constexpr std::string_view HrefStart = "href=\"";
+    constexpr char HrefEnd = '"';
+
+    /// <summary>
+    /// The first <paramref name="most"/> bytes of <paramref name="path"/> under <paramref name="folder"/> (MCRmlFiles'
+    /// paths: one reaching out of it refused), from any thread.
+    /// </summary>
+    std::expected<std::vector<char>, std::string> ReadUnder(const std::filesystem::path& folder, std::string_view path,
+                                                            size_t most)
+    {
+        const std::filesystem::path relative = MCFileSystem::FromUtf8(std::string(path)).lexically_normal();
+
+        if (path.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory() ||
+            std::any_of(relative.begin(), relative.end(),
+                        [](const std::filesystem::path& part) { return part == ".."; }))
+        {
+            return std::unexpected(std::format("'{}' isn't a file of the menus' own", path));
+        }
+
+        const std::filesystem::path file = folder / relative;
+        // Port-only (lib/MCFirstUse.h): a menus' file the game's thread reads in play (a screen over the battlefield).
+        MCFirstUseScope use(
+            MCFirstUseKind::Read, [&file] { return std::format("a menus' file: {}", MCFirstUses::FileName(file)); }, 0);
+        std::ifstream stream(file, std::ios::binary);
+        std::error_code error;
+        const uintmax_t size = std::filesystem::file_size(file, error);
+
+        if (!stream || error)
+        {
+            return std::unexpected(std::format("can't open {}{}", MCFileSystem::ToUtf8(file),
+                                               error ? std::format(": {}", error.message()) : std::string()));
+        }
+
+        // In one read (a byte at a time took 17 ms for the 7.75 MB HD painting on the M4 Pro).
+        std::vector<char> bytes(static_cast<size_t>(std::min<uintmax_t>(size, most)));
+        stream.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        bytes.resize(static_cast<size_t>(std::max<std::streamsize>(stream.gcount(), 0)));
+        use.Bytes = bytes.size();
+        MCRmlFiles::BytesRead += bytes.size();
+        return bytes;
+    }
+
+    /// <summary>
+    /// The files the head of document <paramref name="text"/> (at <paramref name="document"/>) links, as RmlUi opens
+    /// them: each link's href joined to the document's folder (RmlUi's JoinPath, for a relative path).
+    /// </summary>
+    std::vector<std::string> LinkedFiles(std::string_view text, std::string_view document)
+    {
+        std::vector<std::string> linked;
+        const std::string_view head = text.substr(0, text.find(HeadEnd));
+        const std::filesystem::path folder = MCFileSystem::FromUtf8(std::string(document)).parent_path();
+
+        for (size_t at = head.find(LinkTag); at != std::string_view::npos; at = head.find(LinkTag, at + LinkTag.size()))
+        {
+            const std::string_view tag = head.substr(at, head.find(TagEnd, at) - at);
+            const size_t start = tag.find(HrefStart);
+            const size_t end =
+                start != std::string_view::npos ? tag.find(HrefEnd, start + HrefStart.size()) : std::string_view::npos;
+
+            if (end != std::string_view::npos)
+            {
+                const std::string_view href = tag.substr(start + HrefStart.size(), end - start - HrefStart.size());
+                linked.push_back(
+                    MCFileSystem::ToUtf8((folder / MCFileSystem::FromUtf8(std::string(href))).lexically_normal()));
+            }
+        }
+
+        return linked;
+    }
+
+    /// <summary>
+    /// On a reader: <paramref name="path"/> read into <paramref name="ahead"/>'s entry for it (made by whoever asked),
+    /// those waiting told.
+    /// </summary>
+    std::expected<std::vector<char>, std::string> ReadInto(MCRmlFiles::MCAhead& ahead,
+                                                           const std::filesystem::path& folder, const std::string& path)
+    {
+        std::expected<std::vector<char>, std::string> bytes =
+            ReadUnder(folder, path, std::numeric_limits<size_t>::max());
+
+        {
+            const std::scoped_lock lock(ahead.Lock);
+
+            if (const auto entry = ahead.Files.find(path); entry != ahead.Files.end())
+            {
+                entry->second = bytes;
+            }
+        }
+
+        ahead.Read.notify_all();
+        return bytes;
+    }
+}
+
+MCRmlFiles::MCRmlFiles(std::filesystem::path folder) : _Folder(std::move(folder)), _Ahead(std::make_shared<MCAhead>())
 {
 }
 
@@ -157,35 +278,7 @@ std::expected<std::vector<char>, std::string> MCRmlFiles::ReadFile(std::string_v
 
 std::expected<std::vector<char>, std::string> MCRmlFiles::ReadStart(std::string_view path, size_t most) const
 {
-    const std::filesystem::path relative = MCFileSystem::FromUtf8(std::string(path)).lexically_normal();
-
-    if (path.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory() ||
-        std::any_of(relative.begin(), relative.end(), [](const std::filesystem::path& part) { return part == ".."; }))
-    {
-        return std::unexpected(std::format("'{}' isn't a file of the menus' own", path));
-    }
-
-    const std::filesystem::path file = _Folder / relative;
-    // Port-only (lib/MCFirstUse.h): a menus' file the game's thread reads in play (a screen over the battlefield).
-    MCFirstUseScope use(
-        MCFirstUseKind::Read, [&file] { return std::format("a menus' file: {}", MCFirstUses::FileName(file)); }, 0);
-    std::ifstream stream(file, std::ios::binary);
-    std::error_code error;
-    const uintmax_t size = std::filesystem::file_size(file, error);
-
-    if (!stream || error)
-    {
-        return std::unexpected(std::format("can't open {}{}", MCFileSystem::ToUtf8(file),
-                                           error ? std::format(": {}", error.message()) : std::string()));
-    }
-
-    // In one read (a byte at a time took 17 ms for the 7.75 MB HD painting on the M4 Pro).
-    std::vector<char> bytes(static_cast<size_t>(std::min<uintmax_t>(size, most)));
-    stream.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    bytes.resize(static_cast<size_t>(std::max<std::streamsize>(stream.gcount(), 0)));
-    use.Bytes = bytes.size();
-    BytesRead += bytes.size();
-    return bytes;
+    return ReadUnder(_Folder, path, most);
 }
 
 bool MCRmlFiles::Has(std::string_view path) const
@@ -195,9 +288,75 @@ bool MCRmlFiles::Has(std::string_view path) const
     return !relative.is_absolute() && std::filesystem::is_regular_file(_Folder / relative, error);
 }
 
+void MCRmlFiles::ReadAhead(std::string_view document) const
+{
+    const std::string path(document);
+
+    {
+        const std::scoped_lock lock(_Ahead->Lock);
+
+        // Read ahead already, and not opened since.
+        if (!_Ahead->Files.try_emplace(path).second)
+        {
+            return;
+        }
+    }
+
+    // The document first, then what its head links that RmlUi hasn't opened (nor is read ahead already).
+    MCRmlArt::OnReader(
+        [ahead = _Ahead, folder = _Folder, path]
+        {
+            const std::expected<std::vector<char>, std::string> text = ReadInto(*ahead, folder, path);
+
+            if (!text)
+            {
+                return;
+            }
+
+            for (const std::string& linked : LinkedFiles(std::string_view(text->data(), text->size()), path))
+            {
+                {
+                    const std::scoped_lock lock(ahead->Lock);
+
+                    if (ahead->Opened.contains(linked) || !ahead->Files.try_emplace(linked).second)
+                    {
+                        continue;
+                    }
+                }
+
+                ReadInto(*ahead, folder, linked);
+            }
+        });
+}
+
+std::optional<std::expected<std::vector<char>, std::string>> MCRmlFiles::TakeAhead(const std::string& path)
+{
+    std::unique_lock lock(_Ahead->Lock);
+    _Ahead->Opened.insert(path);
+    const auto entry = _Ahead->Files.find(path);
+
+    if (entry == _Ahead->Files.end())
+    {
+        return std::nullopt;
+    }
+
+    // Port-only (lib/MCFirstUse.h): a read ahead not done yet, waited for on the game's thread.
+    if (!entry->second.has_value())
+    {
+        MCFirstUseScope wait(
+            MCFirstUseKind::Wait, [&path] { return std::format("a menus' file being read: {}", path); }, 0);
+        _Ahead->Read.wait(lock, [&entry] { return entry->second.has_value(); });
+    }
+
+    std::expected<std::vector<char>, std::string> bytes = std::move(*entry->second);
+    _Ahead->Files.erase(entry);
+    return bytes;
+}
+
 Rml::FileHandle MCRmlFiles::Open(const Rml::String& path)
 {
-    std::expected<std::vector<char>, std::string> bytes = ReadFile(path);
+    std::optional<std::expected<std::vector<char>, std::string>> ahead = TakeAhead(path);
+    std::expected<std::vector<char>, std::string> bytes = ahead.has_value() ? std::move(*ahead) : ReadFile(path);
 
     if (!bytes)
     {

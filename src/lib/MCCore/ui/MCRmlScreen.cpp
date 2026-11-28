@@ -1,9 +1,11 @@
 #include "stdafx.h"
 #include "ui/MCRmlScreen.h"
+#include "lib/MCFirstUse.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
+#include "ui/MCRmlSystem.h"
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Core.h>
@@ -111,6 +113,9 @@ void MCRmlScreen::ReadStyle()
         return;
     }
 
+    // Port-only (lib/MCFirstUse.h): a document the game's thread reads in play (a screen over the battlefield).
+    const MCFirstUseScope use(
+        MCFirstUseKind::Build, [this] { return std::format("a menus' document styled: {}", _Path); }, 0);
     // The document read, and its style sheets into RmlUi's cache, which its read then finds: its head alone read as a
     // document of its own, closed at once (a quarter of a large screen's first read: the briefing's four sheets, 2.9 of
     // 12.3 ms on the M4 Pro).
@@ -146,6 +151,8 @@ void MCRmlScreen::Read()
         return;
     }
 
+    const MCFirstUseScope use(
+        MCFirstUseKind::Build, [this] { return std::format("a menus' document read: {}", _Path); }, 0);
     Rml::Context& context = Layer().Context();
     MakeModels(context);
     Rml::ElementDocument* const document =
@@ -205,6 +212,15 @@ void MCRmlScreen::ReadLaterPictures()
     }
 }
 
+void MCRmlScreen::ReadFilesAhead() const
+{
+    if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+        !_Destroyed && !_Document && _Error.empty() && menus.has_value())
+    {
+        menus->get().Files().ReadAhead(_Path);
+    }
+}
+
 void MCRmlScreen::Record()
 {
     // A hidden document draws nothing, so its first draw (its letters' textures and its pictures' reads) is made by
@@ -212,7 +228,7 @@ void MCRmlScreen::Record()
     _Recorded = static_cast<bool>(_Document);
 }
 
-std::vector<MCScreenChange::MCPiece> MCRmlScreen::Prepare()
+std::vector<MCScreenChange::MCPiece> MCRmlScreen::Prepare(MCPrepared when)
 {
     const std::weak_ptr<MCRmlScreen> self = weak_from_this();
     const auto step = [self](void (MCRmlScreen::*work)())
@@ -226,20 +242,43 @@ std::vector<MCScreenChange::MCPiece> MCRmlScreen::Prepare()
         };
     };
 
-    return {
-        MCScreenChange::MCPiece{.Part = "menus.style", .Run = step(&MCRmlScreen::ReadStyle)},
-        MCScreenChange::MCPiece{.Part = "menus.read", .Run = step(&MCRmlScreen::Read)},
-        MCScreenChange::MCPiece{.Part = "menus.layout", .Run = step(&MCRmlScreen::LayOut)},
-        MCScreenChange::MCPiece{.Part = "menus.pictures",
-                                .Run = step(&MCRmlScreen::ReadPictures),
-                                .Until =
-                                    [self]
-                                {
-                                    const std::shared_ptr<MCRmlScreen> screen = self.lock();
-                                    return screen == nullptr || screen->PicturesIn();
-                                }},
-        MCScreenChange::MCPiece{.Part = "menus.record", .Run = step(&MCRmlScreen::Record)},
-    };
+    std::vector<MCScreenChange::MCPiece> pieces;
+
+    // Port-only (SPEC-menus.md: no stutter): in the dark, the files read on the menus' readers from the press, and the
+    // document's read waiting for the screen before to fade out whole (at once with no change fading: a change made at
+    // once, or the job of one that fades out after it).
+    if (when == MCPrepared::InTheDark)
+    {
+        pieces.push_back({.Part = "menus.files",
+                          .Run = [self]
+                          {
+                              if (const std::shared_ptr<MCRmlScreen> screen = self.lock(); screen != nullptr)
+                              {
+                                  screen->ReadFilesAhead();
+                              }
+                          }});
+        pieces.push_back(
+            {.Part = "menus.dark", .Until = [] { return MCScreenChange::Phase() != MCScreenChange::MCPhase::Out; }});
+    }
+
+    pieces.push_back({.Part = "menus.style", .Run = step(&MCRmlScreen::ReadStyle)});
+    pieces.push_back({.Part = "menus.read", .Run = step(&MCRmlScreen::Read)});
+    pieces.push_back({.Part = "menus.layout", .Run = step(&MCRmlScreen::LayOut)});
+    // Live, the pictures read ahead as the screen before fades out, waited for; in the dark, its Ready waits for them.
+    MCScreenChange::MCPiece pictures{.Part = "menus.pictures", .Run = step(&MCRmlScreen::ReadPictures)};
+
+    if (when == MCPrepared::Live)
+    {
+        pictures.Until = [self]
+        {
+            const std::shared_ptr<MCRmlScreen> screen = self.lock();
+            return screen == nullptr || screen->PicturesIn();
+        };
+    }
+
+    pieces.push_back(std::move(pictures));
+    pieces.push_back({.Part = "menus.record", .Run = step(&MCRmlScreen::Record)});
+    return pieces;
 }
 
 std::expected<void, std::string> MCRmlScreen::Open()

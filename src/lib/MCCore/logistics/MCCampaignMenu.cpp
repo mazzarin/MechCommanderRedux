@@ -1937,7 +1937,9 @@ std::vector<std::string> MCCampaignScreen::LaterPictures() const
 
 std::vector<MCScreenChange::MCPiece> MCCampaignMenu::Ahead()
 {
-    return MCRmlFlow::ReadAhead(TheScreen(), BriefingName);
+    // Port-only (SPEC-menus.md: no stutter): live from the press only its files read, on the menus' readers; the
+    // document read in the dark (ShowPieces), where its 5.7 ms on the M4 Pro (28 Nov) held the main menu's fade.
+    return MCRmlFlow::ReadFilesAhead(TheScreen(), BriefingName);
 }
 
 void MCCampaignMenu::ComeBack()
@@ -1986,6 +1988,16 @@ void MCCampaignMenu::Show()
 
 std::vector<MCScreenChange::MCPiece> MCCampaignMenu::ShowPieces()
 {
+    // Port-only (SPEC-menus.md: no stutter): the document read first if it isn't (its files read from the press,
+    // Ahead), a piece a dark frame, its pictures asked for with those set-up puts in, waited for together below.
+    std::vector<MCScreenChange::MCPiece> pieces;
+
+    if (const std::shared_ptr<MCCampaignScreen> screen = MCRmlFlow::MadeOnLayer(TheScreen(), BriefingName);
+        screen != nullptr && !screen->Document().has_value())
+    {
+        pieces = screen->Prepare(MCPrepared::InTheDark);
+    }
+
     // Whether the first piece set the screen up: the others lay out and show only a screen it set up. A piece each, as a
     // briefing's first set-up (its text read, 2.5 ms on the M4 Pro) and layout (4.6) would hold a dark frame together.
     const auto setUp = std::make_shared<bool>(false);
@@ -2000,25 +2012,25 @@ std::vector<MCScreenChange::MCPiece> MCCampaignMenu::ShowPieces()
         };
     };
 
-    return {{.Part = "change.campaign screen",
-             .Run =
-                 [setUp]
-             {
-                 SetUpToShow();
-                 *setUp = true;
-             }},
-            {.Part = "change.campaign layout", .Run = ifSetUp(LayOut)},
-            // Port-only (SPEC-menus.md: no late read): what set-up put in (the mission's map, its pilots' faces) read
-            // off the game's thread, the dark held until it's in.
-            {.Part = "change.campaign pictures",
-             .Run = ifSetUp([](MCCampaignScreen& screen) { screen.ReadPictures(); }),
-             .Until =
-                 []
-             {
-                 const MCOptionalRef<MCCampaignScreen> screen = Screen();
-                 return !screen.has_value() || screen->get().PicturesIn();
-             }},
-            {.Part = "change.campaign shown", .Run = ifSetUp([](MCCampaignScreen& screen) { screen.Show(); })}};
+    pieces.push_back({.Part = "change.campaign screen",
+                      .Run = [setUp]
+                      {
+                          SetUpToShow();
+                          *setUp = true;
+                      }});
+    pieces.push_back({.Part = "change.campaign layout", .Run = ifSetUp(LayOut)});
+    // Port-only (SPEC-menus.md: no late read): what set-up put in (the mission's map, its pilots' faces) read off the
+    // game's thread, the dark held until it's in.
+    pieces.push_back({.Part = "change.campaign pictures",
+                      .Run = ifSetUp([](MCCampaignScreen& screen) { screen.ReadPictures(); }),
+                      .Until = []
+                      {
+                          const MCOptionalRef<MCCampaignScreen> screen = Screen();
+                          return !screen.has_value() || screen->get().PicturesIn();
+                      }});
+    pieces.push_back(
+        {.Part = "change.campaign shown", .Run = ifSetUp([](MCCampaignScreen& screen) { screen.Show(); })});
+    return pieces;
 }
 
 void MCCampaignMenu::Hide()

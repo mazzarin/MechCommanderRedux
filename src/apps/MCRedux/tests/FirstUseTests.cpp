@@ -611,6 +611,11 @@ namespace
     /// map's size (MCLogisticsCampaign's ReadZoneMarks): the game's own, listed.
     /// </summary>
     constexpr auto CampaignLoadMarks = std::to_array<std::string_view>({".log.tga"});
+    /// <summary>
+    /// What a menus' file's first use names (SPEC-menus.md: no stutter): its file read on the game's thread
+    /// (MCRmlFiles).
+    /// </summary>
+    constexpr auto MenusFileMarks = std::to_array<std::string_view>({"menus' file"});
 
     /// <summary>Whether <paramref name="use"/> names any of <paramref name="marks"/>, in any case.</summary>
     bool UseNames(const MCFirstUse& use, std::span<const std::string_view> marks)
@@ -772,6 +777,102 @@ TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no pictu
     }
 
     PressReadsNoPicture("MECH BAY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::MechBay); });
+}
+
+namespace
+{
+    /// <summary>The longest a change of screen is watched for, a frame at a time (its fades and its dark).</summary>
+    constexpr int32_t MostChangeFrames = 600;
+
+    /// <summary>
+    /// The change of screen <paramref name="press"/> starts, run a frame at a time to its end: failed when the
+    /// document of the screen <paramref name="made"/> names is read while the screen before still shows (fading out),
+    /// or when a menus' file is read on the game's thread (MCRmlFiles::ReadAhead read them), listed as
+    /// <paramref name="name"/>'s.
+    /// </summary>
+    void PressReadsDocumentInTheDark(std::string_view name, const std::function<void()>& press,
+                                     const std::function<bool()>& made)
+    {
+        MCFirstUses::PlayStarted();
+        press();
+        REQUIRE(MCScreenChange::Running());
+        bool readLive = false;
+        int32_t frames = 0;
+
+        for (; frames < MostChangeFrames && MCScreenChange::Running(); ++frames)
+        {
+            readLive = readLive || (MCScreenChange::Phase() == MCScreenChange::MCPhase::Out && made());
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        REQUIRE(!MCScreenChange::Running());
+        CHECK(made());
+
+        if (readLive)
+        {
+            FAIL_CHECK(std::format("{}: its document was read as the screen before faded out", name));
+        }
+
+        std::vector<MCFirstUse> uses = MCFirstUses::Take();
+        MCFirstUses::PlayEnded();
+
+        for (const MCFirstUse& use : uses)
+        {
+            std::cout << std::format("  after {}'s press: {}\n", name, UseLine(use));
+        }
+
+        RequireNoGaps(
+            uses, [](const MCFirstUse& use) { return !UseNames(use, MenusFileMarks); },
+            std::format("after {}'s press, a menus' file", name));
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: no stutter): a screen whose document is read at its press reads it in frames no one sees,
+/// once the screen before has faded out whole, and its files on the menus' readers from the press (MCRmlFiles::
+/// ReadAhead), none on the game's thread: Preferences, made afresh at each press (2.3-4.8 ms on the M4 Pro before,
+/// 28 Nov), and the campaign's screens, at NEW CAMPAIGN (5.7 ms).
+/// </summary>
+TEST_CASE_ISOLATED("menus: Preferences and the campaign's screens read their documents only once the screen before "
+                   "is dark")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootOptions.PicturesAtOnce = false;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::FinishChanges());
+
+    PressReadsDocumentInTheDark(
+        "PREFERENCES", [] { REQUIRE(MCScreenFlow::Open(MCMenuScreens::Preferences())); },
+        []
+        {
+            const MCGuiHandle<MCRmlScreen> prefs = MCRmlFlow::Made("preferences");
+            return prefs && prefs->Document().has_value();
+        });
+    REQUIRE(MCScreenFlow::Back());
+    REQUIRE(MCTestGame::FinishChanges());
+    // Made afresh: read again at the next press, in the dark again.
+    PressReadsDocumentInTheDark(
+        "PREFERENCES again", [] { REQUIRE(MCScreenFlow::Open(MCMenuScreens::Preferences())); },
+        []
+        {
+            const MCGuiHandle<MCRmlScreen> prefs = MCRmlFlow::Made("preferences");
+            return prefs && prefs->Document().has_value();
+        });
+    REQUIRE(MCScreenFlow::Back());
+    REQUIRE(MCTestGame::FinishChanges());
+    PressReadsDocumentInTheDark(
+        "NEW CAMPAIGN", [] { MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original); },
+        []
+        {
+            const MCOptionalRef<MCCampaignScreen> campaign = MCCampaignMenu::Screen();
+            return campaign.has_value() && campaign->get().Document().has_value();
+        });
+    CHECK(MCCampaignMenu::Shown());
 }
 
 /// <summary>

@@ -136,7 +136,9 @@ MCScreenFlow::MCScreenKind MCRmlFlow::Kind(std::string name, MCMake make, MCKeep
             {
                 MCGuiHandle<MCRmlScreen> made;
 
-                // Afresh: the screen made at the press, so it reads what it shows as it is now.
+                // Afresh: the screen made at the press, so it reads what it shows as it is now. Port-only
+                // (SPEC-menus.md: no stutter): its document, read at every press, read in the dark (Preferences':
+                // 2.3-4.8 ms on the M4 Pro, 28 Nov), its files read meanwhile.
                 if (keep == MCKeep::Afresh)
                 {
                     CloseMade(name);
@@ -147,7 +149,8 @@ MCScreenFlow::MCScreenKind MCRmlFlow::Kind(std::string name, MCMake make, MCKeep
                     made = screen();
                 }
 
-                return made ? made->Prepare() : std::vector<MCScreenChange::MCPiece>{};
+                return made ? made->Prepare(keep == MCKeep::Afresh ? MCPrepared::InTheDark : MCPrepared::Live)
+                            : std::vector<MCScreenChange::MCPiece>{};
             },
             .Show =
                 [name, screen]

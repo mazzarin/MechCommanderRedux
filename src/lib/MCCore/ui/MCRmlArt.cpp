@@ -1557,6 +1557,11 @@ namespace MCRmlArt
         AheadState().Given.clear();
     }
 
+    void OnReader(std::function<void()> work)
+    {
+        Readers().Run(std::move(work));
+    }
+
     void Forget()
     {
         MCAheadState& state = AheadState();

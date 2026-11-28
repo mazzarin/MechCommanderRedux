@@ -428,8 +428,15 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
 bool MCRmlLayer::Typing() const
 {
     const Rml::Element* focus = _Context.GetFocusElement();
-    return focus != nullptr && focus->GetTagName() == "input" &&
-           focus->GetAttribute<Rml::String>("type", "text") == "text";
+
+    if (focus == nullptr || focus->GetTagName() != "input")
+    {
+        return false;
+    }
+
+    // A password's box is a text box too (MCO's locked room's): its Enter presses its data-enter, its letters typed.
+    const Rml::String type = focus->GetAttribute<Rml::String>("type", "text");
+    return type == "text" || type == "password";
 }
 
 void MCRmlLayer::Update()

@@ -346,11 +346,15 @@ TEST_CASE_ISOLATED("game: a locked MechCommander Online room asks for its passwo
     Shot("mco internet 5 wrong password");
     PressDialogOk();
 
-    // The right one: in the room.
+    // The right one, typed and Enter (the window's JOIN GAME, as its hint says): in the room.
     screen.PressJoin();
     Settle();
-    screen.PasswordWindow()->SetTyped(BunkerPassword);
-    screen.PasswordWindow()->PressJoin();
+    REQUIRE(screen.PasswordWindow());
+    Rml::Element* box = MCTestGuest::ElementOf(*screen.PasswordWindow().Lock(), "password");
+    REQUIRE(box != nullptr);
+    MCTestGuest::RealClickOn(*box);
+    MCTestGuest::RealType(BunkerPassword);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     REQUIRE(SettleUntil([&] { return screen.Seen().InRoom; }));
     CHECK_EQ(screen.Seen().RoomLine, "Waiting for ANN to start.");
 

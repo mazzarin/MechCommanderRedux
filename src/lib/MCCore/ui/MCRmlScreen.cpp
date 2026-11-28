@@ -30,6 +30,30 @@ namespace
     constexpr char KeySeparator = ' ';
 
     /// <summary>
+    /// The parameters RmlUi gives a key event for the modifiers held (Context::GenerateKeyModifierEventParameters'),
+    /// each with its flag: the flags the layer pressed the key with (MCRmlLayer::HandleEvent), as OnKey takes them.
+    /// </summary>
+    constexpr std::array<std::pair<const char*, int>, 4> ModifierParameters = {{
+        {"ctrl_key", Rml::Input::KM_CTRL},
+        {"shift_key", Rml::Input::KM_SHIFT},
+        {"alt_key", Rml::Input::KM_ALT},
+        {"meta_key", Rml::Input::KM_META},
+    }};
+
+    /// <summary>The modifiers (RmlUi's flags) held for RmlUi's key event <paramref name="key"/>.</summary>
+    int ModifiersOf(const Rml::Event& key)
+    {
+        int modifiers = 0;
+
+        for (const auto& [parameter, flag] : ModifierParameters)
+        {
+            modifiers |= key.GetParameter<int>(parameter, 0) != 0 ? flag : 0;
+        }
+
+        return modifiers;
+    }
+
+    /// <summary>
     /// A hint's key boxed for the hint line: arrows each in a box of their own (<c>↑ ↓</c>), as the frames draw them;
     /// any other key in one (<c>Q E</c>).
     /// </summary>
@@ -522,7 +546,7 @@ void MCRmlScreen::TakeKeysFirst()
                                                  const int key =
                                                      event.GetParameter<int>("key_identifier", Rml::Input::KI_UNKNOWN);
 
-                                                 if (OnKey(key, event.GetParameter<int>("modifiers", 0)))
+                                                 if (OnKey(key, ModifiersOf(event)))
                                                  {
                                                      event.StopPropagation();
                                                  }

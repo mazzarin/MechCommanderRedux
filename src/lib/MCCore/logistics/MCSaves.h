@@ -33,7 +33,8 @@ public:
     /// <summary>
     /// Port-only (stage 9, step 2): the load of save <paramref name="name"/> (a campaign's .sav, or a single mission's
     /// .sol) begun (LOAD GAME's, the main menu's CONTINUE and PLAY, 1998's LOAD). Its first piece checks the save; one
-    /// that can't be read is refused there, the campaign playing kept.
+    /// that can't be read, or that the load would refuse once begun (MCLogistics::RefusalAhead), is refused there, the
+    /// campaign playing kept.
     /// </summary>
     static MCSavedGameLoad LoadSavedGameAhead(std::string_view name, bool campaign);
 

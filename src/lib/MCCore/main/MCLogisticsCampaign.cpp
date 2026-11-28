@@ -186,13 +186,19 @@ namespace
     /// </summary>
     constexpr int32_t MostCopies = 1000;
 
+    /// <summary>The copies a unit entry asks for: its NumAvailable (1 when missing).</summary>
+    int32_t AskedCopies(MCFitIniFile& file)
+    {
+        return file.Read<int32_t>("NumAvailable").value_or(1);
+    }
+
     /// <summary>
-    /// A unit entry's NumAvailable (1 when missing); none past MostCopies, setting <paramref name="tooMany"/> (the
+    /// A unit entry's copies (<see cref="AskedCopies"/>); none past MostCopies, setting <paramref name="tooMany"/> (the
     /// save is then refused).
     /// </summary>
     int32_t CopiesOf(MCFitIniFile& file, bool& tooMany)
     {
-        const int32_t copies = file.Read<int32_t>("NumAvailable").value_or(1);
+        const int32_t copies = AskedCopies(file);
 
         if (copies > MostCopies)
         {
@@ -314,6 +320,96 @@ namespace
         read.Reason = reason;
         return result;
     }
+
+    /// <summary>
+    /// The master mission file a save's campaign plays: the original's or the expansion's by its planet, or for a single
+    /// mission (<paramref name="solo"/>) the one named after its save.
+    /// </summary>
+    std::string MasterOf(bool solo, int32_t planet, std::string_view saveName)
+    {
+        return !solo ? std::string(planet == 0 ? "mechcmdr1" : "xmechcmdr1") : std::format("campaign{}", saveName);
+    }
+
+    /// <summary>
+    /// The scenarios master mission file <paramref name="master"/> lists (its Scenarios block's NumScenarios, which
+    /// MCMission::ReloadCampaign reads); none when it can't be read.
+    /// </summary>
+    std::optional<size_t> ScenarioCount(const std::string& master)
+    {
+        MCFitIniFile file;
+
+        if (file.Open(GamePath(MissionPath, master, ".fit")) != 0 || file.SeekBlock("Scenarios") != 0)
+        {
+            SDL_Log("MCLogistics: the master mission file %s can't be read", master.c_str());
+            return std::nullopt;
+        }
+
+        const MCFitResult<uint32_t> count = file.Read<uint32_t>("NumScenarios");
+
+        if (!count.has_value())
+        {
+            SDL_Log("MCLogistics: the master mission file %s names no scenario count", master.c_str());
+            return std::nullopt;
+        }
+
+        return *count;
+    }
+
+    /// <summary>A save's component entry: the component (its master ID) and how many the force has.</summary>
+    struct MCComponentEntry
+    {
+        uint8_t MasterID = 0;
+        int32_t Available = 0;
+    };
+
+    /// <summary>The save's component entry <paramref name="index"/>; the error when it doesn't read.</summary>
+    std::expected<MCComponentEntry, int32_t> ReadComponentEntry(MCFitIniFile& file, int32_t index)
+    {
+        if (const int32_t result = file.SeekBlock(std::format("Componant{}", index)); result != 0)
+        {
+            return std::unexpected(result);
+        }
+
+        const MCFitResult<uint8_t> masterID = file.Read<uint8_t>("ComponantID");
+
+        if (!masterID.has_value())
+        {
+            return std::unexpected(std::to_underlying(masterID.error()));
+        }
+
+        const MCFitResult<int32_t> available = file.Read<int32_t>("NumAvailable");
+
+        if (!available.has_value())
+        {
+            return std::unexpected(std::to_underlying(available.error()));
+        }
+
+        return MCComponentEntry{.MasterID = *masterID, .Available = *available};
+    }
+
+    /// <summary>
+    /// The save refused at its component entry <paramref name="index"/> of <paramref name="count"/>, which didn't read
+    /// (<paramref name="error"/>), noted in <paramref name="read"/> for the reports.
+    /// </summary>
+    int32_t RefusedComponent(MCTelemetry::MCRefusedLoad& read, int32_t index, uint32_t count, int32_t error)
+    {
+        read.At = index;
+        read.Entries = static_cast<int32_t>(count);
+        return Refused(read, MCTelemetry::MCLoadRefusal::Components, error);
+    }
+
+    /// <summary>A save's spare units of one kind: their count's block and entry, and their own blocks' prefix.</summary>
+    struct MCSpareUnits
+    {
+        std::string_view Block;
+        std::string_view Count;
+        std::string_view Prefix;
+    };
+
+    /// <summary>The spare 'Mechs and vehicles, whose entries may ask for copies (CopiesOf).</summary>
+    constexpr MCSpareUnits SpareMechs{.Block = "Mechs", .Count = "NumMechs", .Prefix = "Mech"};
+    constexpr MCSpareUnits SpareVehicles{.Block = "Vehicles", .Count = "NumVehicles", .Prefix = "Vehicle"};
+    constexpr std::array<MCSpareUnits, 2> SpareUnits = {SpareMechs, SpareVehicles};
 }
 
 struct MCLogistics::MCCampaignReading
@@ -434,6 +530,88 @@ auto MCLogistics::LoadCampaignPieces(std::string_view saveName, std::string_view
                           }
                       }});
     return pieces;
+}
+
+auto MCLogistics::RefusalAhead(std::string_view saveName, bool solo, MCFitIniFile& settings,
+                               MCTelemetry::MCRefusedLoad& read) -> int32_t
+{
+    using MCTelemetry::MCLoadRefusal;
+    const std::string name(saveName);
+
+    // Its mission: the load takes the number (ReadCampaignStart) and plays its scenario (ReadCampaignMission). Without
+    // one it reads the playing campaign's last results instead, which a save the game wrote never asks.
+    const int32_t planet = settings.SeekBlock("Planet") == 0 ? settings.Read<int32_t>("Setting").value_or(0) : 0;
+    read.Planet = planet;
+    const MCFitResult<int32_t> number = settings.SeekBlock("General") == 0 ? settings.Read<int32_t>("MissionNumber")
+                                                                           : std::unexpected(MCFitError::BlockNotFound);
+
+    if (!number.has_value())
+    {
+        SDL_Log("MCLogistics: %s names no mission", name.c_str());
+        return Refused(read, MCLoadRefusal::NoMission, READ_ERR);
+    }
+
+    read.Mission = *number;
+
+    // A campaign whose master file can't be read is left to the load, as before.
+    if (const std::optional<size_t> scenarios = ScenarioCount(MasterOf(solo, planet, saveName)); scenarios.has_value())
+    {
+        read.Scenarios = static_cast<int32_t>(*scenarios);
+
+        if (*number < 0 || static_cast<size_t>(*number) > *scenarios)
+        {
+            SDL_Log("MCLogistics: %s names mission %d of %zu", name.c_str(), *number, *scenarios);
+            return Refused(read, MCLoadRefusal::MissionPast, READ_ERR);
+        }
+
+        if (static_cast<size_t>(*number) == *scenarios)
+        {
+            SDL_Log("MCLogistics: %s names the campaign's end, mission %d", name.c_str(), *number);
+            return Refused(read, MCLoadRefusal::CampaignEnd, READ_ERR);
+        }
+    }
+
+    // Its spare units' copies (ReadCampaignMechs and ReadCampaignVehicles), counted as the load counts them. An entry
+    // missing is left to the load.
+    for (const MCSpareUnits& units : SpareUnits)
+    {
+        const auto count = static_cast<int32_t>(
+            settings.SeekBlock(units.Block) == 0 ? settings.Read<uint32_t>(units.Count).value_or(0) : 0);
+
+        for (int32_t index = 0; index < count; index++)
+        {
+            if (settings.SeekBlock(std::format("{}{}", units.Prefix, index)) != 0)
+            {
+                break;
+            }
+
+            if (const int32_t copies = AskedCopies(settings); copies > MostCopies)
+            {
+                SDL_Log("MCLogistics: %s's %.*s%d asks for %d copies", name.c_str(),
+                        static_cast<int>(units.Prefix.size()), units.Prefix.data(), index, copies);
+                return Refused(read, MCLoadRefusal::Other, READ_ERR);
+            }
+        }
+    }
+
+    // Its component entries (ReadCampaignComponents), counted as the load counts them.
+    if (settings.SeekBlock("Components") == 0)
+    {
+        const uint32_t count = settings.Read<uint32_t>("NumComponents").value_or(0);
+
+        for (int32_t index = 0; index < static_cast<int32_t>(count); index++)
+        {
+            const std::expected<MCComponentEntry, int32_t> entry = ReadComponentEntry(settings, index);
+
+            if (!entry.has_value())
+            {
+                SDL_Log("MCLogistics: %s's component entry %d of %u doesn't read", name.c_str(), index, count);
+                return RefusedComponent(read, index, count, entry.error());
+            }
+        }
+    }
+
+    return 0;
 }
 
 auto MCLogistics::CampaignSteps() -> std::span<const MCCampaignStep>
@@ -568,9 +746,7 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
         }
 
         read.Planet = CurPlanet;
-        const std::string missionName =
-            !Solo ? std::string(CurPlanet == 0 ? "mechcmdr1" : "xmechcmdr1") : std::format("campaign{}", saveName);
-        MissionName = missionName;
+        MissionName = MasterOf(Solo, CurPlanet, saveName);
         Mission()->ReloadCampaign(MissionName);
     }
 
@@ -691,9 +867,10 @@ auto MCLogistics::ReadCampaignMechs(MCCampaignReading& reading) -> int32_t
     {
         // Port fix: a unit entry asking for more copies than MostCopies refuses the save (none of them made, once its
         // vehicles are read).
-        const uint32_t numMechs = ReadForceCount(file, "Mechs", "NumMechs", " could not read mech count ");
+        const uint32_t numMechs =
+            ReadForceCount(file, SpareMechs.Block, SpareMechs.Count, " could not read mech count ");
         ReadForceEntries(
-            file, "Mech", 0, numMechs, " could not find mech block ", " could not find Mech Data ",
+            file, SpareMechs.Prefix, 0, numMechs, " could not find mech block ", " could not find Mech Data ",
             [&](const std::string& profile)
             {
                 for (int32_t copy = CopiesOf(file, tooManyCopies); copy > 0; copy--)
@@ -734,9 +911,11 @@ auto MCLogistics::ReadCampaignVehicles(MCCampaignReading& reading) -> int32_t
 
     if (MultiPlayer() == nullptr && !reading.QuickStart)
     {
-        const uint32_t numVehicles = ReadForceCount(file, "Vehicles", "NumVehicles", " could not read vehicle count ");
+        const uint32_t numVehicles =
+            ReadForceCount(file, SpareVehicles.Block, SpareVehicles.Count, " could not read vehicle count ");
         ReadForceEntries(
-            file, "Vehicle", 0, numVehicles, " could not find Vehicle block ", " could not find vehicle Data ",
+            file, SpareVehicles.Prefix, 0, numVehicles, " could not find Vehicle block ",
+            " could not find vehicle Data ",
             [&](const std::string& profile)
             {
                 for (int32_t copy = CopiesOf(file, tooManyCopies); copy > 0; copy--)
@@ -787,7 +966,6 @@ auto MCLogistics::ReadCampaignVehicles(MCCampaignReading& reading) -> int32_t
 
 auto MCLogistics::ReadCampaignComponents(MCCampaignReading& reading) -> int32_t
 {
-    using MCTelemetry::MCLoadRefusal;
     MCTelemetry::MCRefusedLoad& read = reading.Read;
     MCFitIniFile& file = reading.File;
     int32_t result = 0;
@@ -817,51 +995,30 @@ auto MCLogistics::ReadCampaignComponents(MCCampaignReading& reading) -> int32_t
     if (file.SeekBlock("Components") == 0)
     {
         const auto count = ReadRequired<uint32_t>(file, "NumComponents", " could not read component count ");
-        // Which entry ended the load, of how many, for the reports.
-        const auto badEntry = [&read, count](int32_t index, int32_t error)
-        {
-            read.At = index;
-            read.Entries = static_cast<int32_t>(count);
-            return Refused(read, MCLoadRefusal::Components, error);
-        };
 
         for (int32_t index = 0; index < static_cast<int32_t>(count); index++)
         {
             // Original behaviour: a bad component entry ends the load here, returning the error.
-            result = file.SeekBlock(std::format("Componant{}", index));
+            const std::expected<MCComponentEntry, int32_t> entry = ReadComponentEntry(file, index);
 
-            if (result != 0)
+            if (!entry.has_value())
             {
-                return badEntry(index, result);
-            }
-
-            const MCFitResult<uint8_t> masterID = file.Read<uint8_t>("ComponantID");
-
-            if (!masterID.has_value())
-            {
-                return badEntry(index, std::to_underlying(masterID.error()));
-            }
-
-            const MCFitResult<int32_t> available = file.Read<int32_t>("NumAvailable");
-
-            if (!available.has_value())
-            {
-                return badEntry(index, std::to_underlying(available.error()));
+                return RefusedComponent(read, index, count, entry.error());
             }
 
             MCInventoryList& inventory = *ComponentInventory;
 
-            if (inventory.GetIndexFromMasterID(*masterID) == -1)
+            if (inventory.GetIndexFromMasterID(entry->MasterID) == -1)
             {
-                inventory.AddItem(
-                    *masterID,
-                    inventory.CreateStat(static_cast<uint8_t>(index), 0, 0, static_cast<int16_t>(*available), 0xff),
-                    true);
-                inventory.LoadDescription(inventory.GetIndexFromMasterID(*masterID), std::nullopt);
+                inventory.AddItem(entry->MasterID,
+                                  inventory.CreateStat(static_cast<uint8_t>(index), 0, 0,
+                                                       static_cast<int16_t>(entry->Available), 0xff),
+                                  true);
+                inventory.LoadDescription(inventory.GetIndexFromMasterID(entry->MasterID), std::nullopt);
             }
             else
             {
-                inventory.AddCountToItem(*available, *masterID);
+                inventory.AddCountToItem(entry->Available, entry->MasterID);
             }
         }
     }

@@ -975,26 +975,38 @@ MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign
 
              // Port-only (Redux HD): the save checked before the campaign playing is let go (the load empties its lists
              // as it begins, and a refused one leaves no campaign): one that doesn't open, whose checksum is wrong or
-             // whose settings don't read is refused with the campaign kept, RETURN TO GAME back to it.
+             // whose settings don't read, or that the load would refuse later (MCLogistics::RefusalAhead: a mission
+             // past its campaign's end, too many copies of a unit, a component entry gone), is refused with the
+             // campaign kept, RETURN TO GAME back to it.
+             MCTelemetry::MCRefusedLoad refused{.Kind = std::string(extension.substr(1)), .Player = true};
+
              if (!OpenSettings(gamePath, packets, settings))
              {
-                 SDL_Log("MCSaves: the save %s isn't loaded; the campaign playing is kept", gamePath.c_str());
-                 *result = RefusedUnread;
-                 MCTelemetry::LoadRefused({.Reason = FileExists(gamePath) ? MCTelemetry::MCLoadRefusal::Unreadable
-                                                                          : MCTelemetry::MCLoadRefusal::Unopened,
-                                           .Kind = std::string(extension.substr(1)),
-                                           .Player = true});
-                 return;
+                 refused.Reason = FileExists(gamePath) ? MCTelemetry::MCLoadRefusal::Unreadable
+                                                       : MCTelemetry::MCLoadRefusal::Unopened;
+             }
+             else
+             {
+                 refused.Bytes = packets.FileSize();
+                 refused.Packets = packets.GetNumPackets();
+
+                 if (MCLogistics::RefusalAhead(name, !campaign, settings, refused) == 0)
+                 {
+                     std::vector<MCScreenChange::MCPiece> pieces{{.Run = [campaign]
+                                                                  {
+                                                                      Solo = !campaign;
+                                                                      LastLogisticsMissionState = 0;
+                                                                  }}};
+                     std::ranges::move(GlobalLog()->LoadCampaignPieces(name, extension, false, true, result),
+                                       std::back_inserter(pieces));
+                     MCScreenChange::RunNext(std::move(pieces));
+                     return;
+                 }
              }
 
-             std::vector<MCScreenChange::MCPiece> pieces{{.Run = [campaign]
-                                                          {
-                                                              Solo = !campaign;
-                                                              LastLogisticsMissionState = 0;
-                                                          }}};
-             std::ranges::move(GlobalLog()->LoadCampaignPieces(name, extension, false, true, result),
-                               std::back_inserter(pieces));
-             MCScreenChange::RunNext(std::move(pieces));
+             SDL_Log("MCSaves: the save %s isn't loaded; the campaign playing is kept", gamePath.c_str());
+             *result = RefusedUnread;
+             MCTelemetry::LoadRefused(refused);
          }});
     return load;
 }

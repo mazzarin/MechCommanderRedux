@@ -377,6 +377,16 @@ public:
                                                             bool newCampaign, bool loadForce,
                                                             const std::shared_ptr<int32_t>& result);
 
+    /// <summary>
+    /// Port-only (Redux HD): what the load of save <paramref name="saveName"/> (its settings, the first packet, in
+    /// <paramref name="settings"/>; <paramref name="solo"/> for a single mission's) would refuse once it had emptied the
+    /// campaign's lists, told before it begins: a mission number its campaign has none to play at (past its end, or the
+    /// end itself) or none at all, a spare unit asking for more copies than a campaign could hold, or a component entry
+    /// that doesn't read. 0 when none; else the load's error, <paramref name="read"/> saying why as the load would.
+    /// </summary>
+    static int32_t RefusalAhead(std::string_view saveName, bool solo, MCFitIniFile& settings,
+                                MCTelemetry::MCRefusedLoad& read);
+
     /// <summary>Writes the deployed force into the mission's start file <paramref name="startFile"/> and the profiles.</summary>
     int32_t PrepareScenario(std::string_view scenarioName, std::string_view startFile);
 

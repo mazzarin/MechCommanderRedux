@@ -317,10 +317,30 @@ bool MCCarriedLink::EndedThere() const
     return _EndedThere;
 }
 
+size_t MCCarriedLink::Unread() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _FromGuest.size();
+}
+
 void MCCarriedLink::PutFrame(uint8_t kind, std::span<const uint8_t> head, std::span<const uint8_t> bytes)
 {
     if (_EndedHere || _EndedThere)
     {
+        return;
+    }
+
+    // Port-only (Redux HD): held to what the transport takes unread from a link (its read cuts one off past it), here
+    // as it's put: a guest's bytes over MCO's relay pile up while the host's game is held (a load), and a flood would
+    // grow it without end before the game thread came to it. Past it, the link ends as its carrier ending it.
+    constexpr size_t FrameHeadBytes = 1 + sizeof(uint32_t);
+
+    if (_FromGuest.size() + FrameHeadBytes + head.size() + bytes.size() > MaxServiceUnreadBytes)
+    {
+        SDL_Log("MCCarriedLink: the guest's game sent over %zu bytes the host's game hasn't taken; its link ends",
+                MaxServiceUnreadBytes);
+        _FromGuest = {};
+        _EndedThere = true;
         return;
     }
 

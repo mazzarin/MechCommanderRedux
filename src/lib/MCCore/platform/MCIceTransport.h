@@ -152,6 +152,11 @@ public:
     void End();
     /// <summary>A socket of this computer's that reads as ready when there is something to take, for a carrier's wait.</summary>
     MCSocket::Handle Doorbell() const;
+    /// <summary>
+    /// The guest's bytes put and not yet taken by the host's game: never past the 1 MB the transport takes unread, the
+    /// link ended past it.
+    /// </summary>
+    size_t Unread() const;
 
 private:
     friend class MCIceTransport;

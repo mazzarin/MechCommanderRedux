@@ -7,6 +7,7 @@
 #include "network/MCMcoContent.h"
 #include "network/MCMcoRelay.h"
 #include "network/MCMultiPlayer.h"
+#include "platform/MCIceTransport.h"
 #include "platform/MCSocket.h"
 #include "platform/MCTlsLink.h"
 #include "platform/MCTlsThreading.h"
@@ -1018,4 +1019,31 @@ TEST_CASE("mco relay: the host's bridge waits for its game's answer, one naming 
         const MCFakeMcoRelay::MCAnsweringGame game;
         CHECK(!MCMcoBridge::WaitForHostGame(game.Port(), ArrivesMs, cancelled));
     }
+}
+
+/// <summary>
+/// The host's bridge carries an MCO guest's bytes into the internet game (MCCarriedLink): held to the 1 MB the transport
+/// takes unread from a link as they're put, so a guest's flood while the host's game is held (a load) can't grow it
+/// without end; past it the link ends, and what comes after is dropped.
+/// </summary>
+TEST_CASE("mco relay: a carried guest's bytes the host's game hasn't taken stop at the transport's 1 MB, the link "
+          "ended")
+{
+    constexpr size_t UnreadMost = size_t{1} << 20;
+    constexpr size_t PieceBytes = 16 * 1024;
+    constexpr size_t Flood = 2 * UnreadMost;
+    constexpr uint16_t HostPort = 28800;
+    constexpr uint16_t GuestPort = 2300;
+    MCCarriedLink link;
+    const uint32_t stream = link.Connect(HostPort, GuestPort);
+    const std::vector<uint8_t> piece(PieceBytes, 0x5a);
+
+    for (size_t sent = 0; sent < Flood; sent += piece.size())
+    {
+        link.SendData(stream, piece);
+    }
+
+    CHECK(link.Unread() <= UnreadMost);
+    link.SendDatagram(GuestPort, HostPort, piece);
+    CHECK(link.Unread() <= UnreadMost);
 }

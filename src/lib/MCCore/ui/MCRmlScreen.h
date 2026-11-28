@@ -82,6 +82,11 @@ public:
     /// the dark) again once set up.
     /// </summary>
     void ReadPictures();
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): the pictures its model puts in later (<see cref="LaterPictures"/>) read
+    /// ahead again, not waited for, as what it shows changes (PURCHASING's tab shown, its store as it is now).
+    /// </summary>
+    void ReadLaterPictures();
     /// <summary>Whether the pictures read ahead are made (none read ahead: so).</summary>
     bool PicturesIn() const;
     /// <summary>Whether those it hid as it was prepared (its other tabs'), read ahead too, are made (tests).</summary>
@@ -156,6 +161,12 @@ protected:
     virtual void MakeModels(Rml::Context& /*context*/) {}
     /// <summary>The document read, before its first layout: the screen finds its elements and listens to them.</summary>
     virtual void OnLoaded(Rml::ElementDocument& /*document*/) {}
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): the pictures the screen's model puts in later, not in its document yet
+    /// (a list's rows for another of its choices: PURCHASING's other kinds), read ahead with those it hides
+    /// (<see cref="ReadPictures"/>); none here.
+    /// </summary>
+    virtual std::vector<std::string> LaterPictures() const { return {}; }
     /// <summary>The screen about to show (its models brought up to date first); nothing here.</summary>
     virtual void OnShow() {}
     /// <summary>The screen just hidden (what it listens to while shown let go); nothing here.</summary>

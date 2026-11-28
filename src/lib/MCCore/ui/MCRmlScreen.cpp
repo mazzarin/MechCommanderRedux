@@ -191,8 +191,17 @@ void MCRmlScreen::ReadPictures()
     {
         _Pictures.push_back(
             MCRmlArt::ReadAhead(MCRmlArt::SourcesOf(document->get()), menus->get().Hd(), menus->get().Files()));
-        _Hidden.push_back(
-            MCRmlArt::ReadAhead(MCRmlArt::HiddenSourcesOf(document->get()), menus->get().Hd(), menus->get().Files()));
+        std::vector<std::string> hidden = MCRmlArt::HiddenSourcesOf(document->get());
+        std::ranges::move(LaterPictures(), std::back_inserter(hidden));
+        _Hidden.push_back(MCRmlArt::ReadAhead(hidden, menus->get().Hd(), menus->get().Files()));
+    }
+}
+
+void MCRmlScreen::ReadLaterPictures()
+{
+    if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); !_Destroyed && _Document && menus.has_value())
+    {
+        _Hidden.push_back(MCRmlArt::ReadAhead(LaterPictures(), menus->get().Hd(), menus->get().Files()));
     }
 }
 

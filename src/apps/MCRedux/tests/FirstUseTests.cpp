@@ -8,6 +8,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCHdSettings.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "mission/MCMission.h"
@@ -757,6 +758,19 @@ TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no pictu
     WaitForHiddenPictures(screen);
     PressReadsNoPicture("DEPLOY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Deploy); });
     PressReadsNoPicture("PURCHASING", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing); });
+
+    // PURCHASING's other kinds, whose rows are made as each is chosen: their pictures read ahead with the screen's
+    // hidden ones (MCCampaignScreen::LaterPictures), COMPONENTS' 21 icons among them.
+    using MCKind = MCLogisticsTabs::MCKind;
+    WaitForHiddenPictures(screen);
+
+    for (const auto& [kind, name] : {std::pair{MCKind::Components, "PURCHASING's COMPONENTS"},
+                                     std::pair{MCKind::MechWarriors, "PURCHASING's MECHWARRIORS"},
+                                     std::pair{MCKind::Vehicles, "PURCHASING's VEHICLES"}})
+    {
+        PressReadsNoPicture(name, [&screen, kind] { screen.Logistics().ChooseKind(kind); });
+    }
+
     PressReadsNoPicture("MECH BAY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::MechBay); });
 }
 

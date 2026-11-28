@@ -316,6 +316,11 @@ protected:
     void OnShow() override;
     void OnHide() override;
     MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document) override;
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): PURCHASING's lists' other choices' pictures
+    /// (MCLogisticsTabs::PicturesAhead).
+    /// </summary>
+    std::vector<std::string> LaterPictures() const override;
 
 private:
     friend class MCEvents;

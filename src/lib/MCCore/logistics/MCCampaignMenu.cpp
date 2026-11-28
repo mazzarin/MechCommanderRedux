@@ -1930,6 +1930,11 @@ std::vector<MCCampaignMenu::MCMatchPlayer> MCCampaignMenu::MatchPlayers()
     return shown;
 }
 
+std::vector<std::string> MCCampaignScreen::LaterPictures() const
+{
+    return _Logistics->PicturesAhead();
+}
+
 std::vector<MCScreenChange::MCPiece> MCCampaignMenu::Ahead()
 {
     return MCRmlFlow::ReadAhead(TheScreen(), BriefingName);

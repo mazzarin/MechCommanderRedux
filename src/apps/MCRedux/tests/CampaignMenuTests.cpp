@@ -4598,8 +4598,8 @@ namespace
 /// <summary>
 /// A match's other players hear of every unit that leaves COMMANDER's drop. His 'Mech dropped on his own filled slot
 /// and refused as too heavy takes the one there out all the same, as 1998's did, and the others are told as it goes
-/// (OB-197: 1998 told them nothing, so their games kept it there and wrote it into the match's mission, each from its
-/// own slots). A vehicle in the drop taken out of the force on the 'MECH BAY leaves their drop too (OB-196: 1998 told
+/// (OB-199: 1998 told them nothing, so their games kept it there and wrote it into the match's mission, each from its
+/// own slots). A vehicle in the drop taken out of the force on the 'MECH BAY leaves their drop too (OB-198: 1998 told
 /// them of a 'Mech alone).
 /// </summary>
 TEST_CASE_ISOLATED("game: a match's other players hear of every unit that leaves the drop")

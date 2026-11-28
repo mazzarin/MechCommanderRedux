@@ -251,7 +251,7 @@ namespace
             deploy.Vehicle = -1;
         }
 
-        // OB-197 (fixed): the one there is out of the drop whatever comes next, and the other players are told so as it
+        // OB-199 (fixed): the one there is out of the drop whatever comes next, and the other players are told so as it
         // goes. Refused as too heavy, the original told them nothing: their games kept it in the slot and wrote it into
         // the match's mission, which each game writes from its own slots, so the games started with different forces.
         logistics.SendRemoveForceMessage(group, place);

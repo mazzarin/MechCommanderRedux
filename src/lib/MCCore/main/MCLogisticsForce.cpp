@@ -113,7 +113,7 @@ auto MCLogistics::UndeployMech(MCLogMech& mech) -> void
 auto MCLogistics::RemoveVehicleFromSlots(int32_t forceIndex) -> void
 {
     // The vehicle out of the drop first, with the force's rows as they stand (its tons counted again from the slots),
-    // as UndeployMech takes a 'Mech out. OB-196 (fixed): in a match the original told the other players of a 'Mech
+    // as UndeployMech takes a 'Mech out. OB-198 (fixed): in a match the original told the other players of a 'Mech
     // leaving the drop this way, never of a vehicle, so their games kept it in its slot and in the mission they wrote.
     if (std::shared_ptr<MCLogVehicle> vehicle;
         ForceVehicleList->GetVehicleInfo(forceIndex, vehicle) == 0 && vehicle->Deployed)

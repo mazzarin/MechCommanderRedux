@@ -371,10 +371,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   its own mission's limit (OB-195).
 - **Redux HD.** In a match's briefing, a unit dropped on one of your own filled slots and refused as too heavy no longer
   leaves the unit that was there in the other players' drop. It leaves the drop on every machine, as it always did on
-  yours, so the match starts with the same forces everywhere (OB-197).
+  yours, so the match starts with the same forces everywhere (OB-199).
 - **Redux HD.** In a match's briefing, a vehicle in the drop taken out of the force on the 'MECH BAY leaves the other
   players' drop too. The original told them only of a 'Mech, so their games kept the vehicle and the match started with
-  different forces (OB-196).
+  different forces (OB-198).
 - **Redux HD.** The host checks that every player has the same mission and game data as its own, so players whose
   files differ no longer start a match that drifts apart. The original only checked that the mission file was there.
   Each game sends a hash of the mission's files (its scenario, script, map and purchase list) and of the data every

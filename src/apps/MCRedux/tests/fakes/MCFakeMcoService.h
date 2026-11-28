@@ -246,6 +246,25 @@ namespace MCFakeMcoService
             }
         }
 
+        /// <summary>
+        /// MCO forgets <paramref name="username"/>'s player (its guest's profile revoked): its token refused from now
+        /// on, at register_peer too (peer_auth_failed), as a lapsed player's is.
+        /// </summary>
+        void ForgetPlayer(std::string_view username)
+        {
+            const std::scoped_lock lock(_Lock);
+
+            for (auto peer = _Peers.begin(); peer != _Peers.end(); ++peer)
+            {
+                if (peer->second.Username == username)
+                {
+                    _Forgotten.push_back(peer->first);
+                    _Peers.erase(peer);
+                    return;
+                }
+            }
+        }
+
         /// <summary>The room's chat as it stands (each line's text, or MCO's own line's event and player).</summary>
         std::vector<Json> MessagesIn(std::string_view roomId) const
         {
@@ -635,6 +654,11 @@ namespace MCFakeMcoService
 
             if (action == "register_peer")
             {
+                if (std::ranges::find(_Forgotten, client) != _Forgotten.end())
+                {
+                    return Error(HttpUnauthorized, "peer_auth_failed", "Unknown player.");
+                }
+
                 MCPeer& peer = _Peers[client];
                 const bool fresh = peer.PeerToken.empty();
                 peer.ClientId = client;
@@ -887,6 +911,8 @@ namespace MCFakeMcoService
         std::map<std::string, MCPeer> _Peers;
         std::map<std::string, MCRoom> _Rooms;
         std::map<std::string, MCExit> _Removed;
+        /// <summary>The players MCO forgot (ForgetPlayer), by their client ids.</summary>
+        std::vector<std::string> _Forgotten;
         int64_t _MessageId = 0;
         std::vector<std::string> _Actions;
         std::map<std::string, MCFields> _Last;

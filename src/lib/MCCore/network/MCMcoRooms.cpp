@@ -542,30 +542,51 @@ void MCMcoRooms::PlayAsGuest(std::string name)
     Post([this, name = std::move(name)] { DoGuest(name); });
 }
 
-void MCMcoRooms::DoGuest(const std::string& name)
+bool MCMcoRooms::DoGuest(const std::string& name, bool quiet)
 {
     const auto username = MCMcoApi::PlayerName(name);
 
     if (!username)
     {
-        Refused(username.error());
-        return;
+        if (quiet)
+        {
+            SDL_Log("MechCommander Online: no guest's profile as %s: %s", name.c_str(), username.error().c_str());
+        }
+        else
+        {
+            Refused(username.error());
+        }
+
+        return false;
     }
 
-    Show(
-        [](MCMcoSeen& seen)
-        {
-            seen.Busy = true;
-            seen.Doing = std::string(SigningInText);
-            seen.Refusal.clear();
-        });
+    if (!quiet)
+    {
+        Show(
+            [](MCMcoSeen& seen)
+            {
+                seen.Busy = true;
+                seen.Doing = std::string(SigningInText);
+                seen.Refusal.clear();
+            });
+    }
+
     MCMcoApi::MCPeer guest{.ClientId = MCMcoApi::NewClientId(), .Username = *username};
 
     // The guest's first registration (in the lobby) gives its peer token.
     if (const auto registered = _Service->Register(guest); !registered)
     {
-        Refused(registered.error());
-        return;
+        if (quiet)
+        {
+            SDL_Log("MechCommander Online: no guest's profile as %s: %s", username->c_str(),
+                    MCMcoApi::Describe(registered.error()).c_str());
+        }
+        else
+        {
+            Refused(registered.error());
+        }
+
+        return false;
     }
 
     _Peer = std::move(guest);
@@ -577,10 +598,11 @@ void MCMcoRooms::DoGuest(const std::string& name)
     Show(
         [&](MCMcoSeen& seen)
         {
-            seen.Busy = false;
+            seen.Busy = quiet && seen.Busy;
             seen.Account = MCMcoAccount::Guest;
             seen.Username = _Peer.Username;
         });
+    return true;
 }
 
 void MCMcoRooms::SecureProfile(std::string email, std::string password)
@@ -1068,6 +1090,15 @@ void MCMcoRooms::HostBoth(MCMcoBoth both)
 
 void MCMcoRooms::DoHostBoth(MCMcoBoth both)
 {
+    // MCO signed this game's guest out (its token refused, peer_auth_failed: Forget) while the game lives on: a new
+    // guest under the host's name, as INTERNET plays one, so the host's tries to host again (MCMcoSeats::RehostEvery)
+    // can come back on MCO rather than each giving up at once. An account's sign-in waits for the player.
+    if (!_Seat && _Peer.PeerToken.empty() && !_AccountKept && !both.GuestName.empty())
+    {
+        SDL_Log("MechCommander Online: the internet game's host has no player there; playing as a guest again");
+        DoGuest(GuestName(both.GuestName), true);
+    }
+
     if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || _Stock.empty())
     {
         SDL_Log("MechCommander Online: the internet game isn't hosted there: %s",
@@ -1111,6 +1142,7 @@ void MCMcoRooms::DoHostBoth(MCMcoBoth both)
         [&](MCMcoSeen& seen)
         {
             seen.ClientId = _Peer.ClientId;
+            seen.BothUnreachable = false;
             seen.Room = MCMcoRoomSeen{
                 .RoomId = _Seat->RoomId,
                 .Name = name,
@@ -1269,6 +1301,7 @@ void MCMcoRooms::TakeOverRoom(const MCMcoApi::MCRoomState& state)
         {
             seen.Seated = false;
             seen.ClientId = _Peer.ClientId;
+            seen.BothUnreachable = false;
             seen.Room = MCMcoRoomSeen{.RoomId = _Seat->RoomId,
                                       .Name = name,
                                       .Hosting = true,
@@ -1643,6 +1676,13 @@ void MCMcoRooms::LeftRoom(std::string why)
     if (_Silent || _Both)
     {
         SDL_Log("MechCommander Online: out of the internet game's room: %s", why.c_str());
+
+        // Said before the room goes, so the host's game reads why with the room gone (MCMcoSeats: its waiting cards go).
+        if (_Both)
+        {
+            Show([&](MCMcoSeen& seen) { seen.BothUnreachable = why == UnreachableText; });
+        }
+
         EndMatch(false);
         _InLobby = false;
         LetSeatGo();

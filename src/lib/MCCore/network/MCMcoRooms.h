@@ -180,6 +180,11 @@ struct MCMcoSeen
     std::string ClientId;
     /// <summary>The room the last seat asked for was in, once MCO answered (<see cref="Seated"/>: taken or not).</summary>
     std::string SeatRoom;
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "When MCO doesn't answer"): the internet game's room was given up as
+    /// MCO stopped answering its polls; cleared as the game's room is hosted there again.
+    /// </summary>
+    bool BothUnreachable = false;
     /// <summary>Each change bumps it: a screen redraws only when it has moved on.</summary>
     uint64_t Revision = 0;
 };
@@ -364,7 +369,11 @@ private:
     void DoResume();
     void Activated(const MCMcoApi::MCSignIn& signIn, bool takeOver);
     void SignedIn(const MCMcoApi::MCSignIn& signIn, std::string peerToken);
-    void DoGuest(const std::string& name);
+    /// <summary>
+    /// A guest's profile made as <paramref name="name"/>, the player's; <paramref name="quiet"/>: the screens told
+    /// nothing, a refusal only logged. Whether MCO took it.
+    /// </summary>
+    bool DoGuest(const std::string& name, bool quiet = false);
     /// <summary>A guest takes <paramref name="name"/> (one MCO takes, else GuestNameNone) as their name, kept.</summary>
     void Rename(const std::string& name);
     /// <summary>The guest's profile kept in the system's store (said in the log when it can't be).</summary>

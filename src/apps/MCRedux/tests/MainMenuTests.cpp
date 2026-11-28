@@ -11,10 +11,12 @@
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "lib/MCFile.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCMissionNames.h"
 #include "logistics/MCPrefsScreen.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCSaves.h"
@@ -24,6 +26,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
+#include "main/MCSystemConfig.h"
 #include "main/MCUpdater.h"
 #include "mission/MCMission.h"
 #include "platform/MCDisplay.h"
@@ -128,11 +131,17 @@ namespace
     }
 
     /// <summary>The element with the keys' focus in the menus' context; none without one.</summary>
-    std::string FocusId()
+    Rml::Element* Focused()
     {
         const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
         REQUIRE(menus.has_value());
-        const Rml::Element* focus = menus->get().Menus().Context().GetFocusElement();
+        return menus->get().Menus().Context().GetFocusElement();
+    }
+
+    /// <summary>The id of the element with the keys' focus; empty without one.</summary>
+    std::string FocusId()
+    {
+        const Rml::Element* focus = Focused();
         return focus != nullptr ? focus->GetId() : std::string();
     }
 
@@ -226,6 +235,17 @@ namespace
         return question;
     }
 
+    /// <summary>The top and the foot of <paramref name="element"/>'s border, in the window's pixels.</summary>
+    float Top(Rml::Element& element)
+    {
+        return element.GetAbsoluteOffset(Rml::BoxArea::Border).y;
+    }
+
+    float Foot(Rml::Element& element)
+    {
+        return Top(element) + element.GetBox().GetSize(Rml::BoxArea::Border).y;
+    }
+
     /// <summary>The panel's state at every players' window: the layout and legibility checks' findings, by window.</summary>
     void CheckLayout(std::string_view what)
     {
@@ -253,9 +273,8 @@ namespace
             Rml::Element* legal = MCTestGuest::ElementOf(*shown, "legal");
             REQUIRE(panel != nullptr);
             REQUIRE(legal != nullptr);
-            const float panelFoot =
-                panel->GetAbsoluteOffset(Rml::BoxArea::Border).y + panel->GetBox().GetSize(Rml::BoxArea::Border).y;
-            const float legalTop = legal->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+            const float panelFoot = Foot(*panel);
+            const float legalTop = Top(*legal);
             CHECK_EQ(where + (panelFoot > legalTop
                                   ? std::format("the panel's foot at {} under the legal lines' top at {}", panelFoot,
                                                 legalTop)
@@ -266,6 +285,119 @@ namespace
         // The window's own size again, laid out, for the clicks after.
         menus.SetWindow(width, height);
         SettleWindow();
+    }
+
+    /// <summary>
+    /// The single missions a player's report listed besides the three shipped (28 Nov): copies of a shipped .sol under
+    /// these names, which no campaign file is named for, so they can't be read.
+    /// </summary>
+    constexpr std::string_view ShippedSolo = "ACEHUNT";
+    constexpr std::string_view SoloExtension = ".sol";
+    constexpr std::array<std::string_view, 8> CopiedSolos = {"ASD",   "C1_01", "C1_02", "C1_03",
+                                                             "C1_04", "C1_05", "C1_06", "C1_07"};
+    /// <summary>One more copy, whose campaign file (put in memory) names a mission the install doesn't have.</summary>
+    constexpr std::string_view LostSolo = "LOST";
+    constexpr std::string_view LostCampaign =
+        "FITini\n[Scenarios]\nul numScenarios = 1\nst Scenario0 = \"nomission\"\nFITend\n";
+    /// <summary>The master file of a single mission (MCLogistics' MissionName for a .sol: "campaign" and its name).</summary>
+    constexpr std::string_view SoloMasterPrefix = "campaign";
+    /// <summary>How many SOLO MISSIONS lists then; the last, the shipped THEGUNS (Destroy Garrison).</summary>
+    constexpr size_t LongSoloList = 12;
+    constexpr std::string_view LastSolo = "THEGUNS";
+    /// <summary>The windows SOLO MISSIONS' long list is walked from the keys at: 4:3, 16:9 and 21:9 (3440x1440's).</summary>
+    constexpr std::array<MCMenusPictures::MCWindowSize, 3> KeyWindows = {{{640, 480}, {1280, 720}, {1280, 536}}};
+    /// <summary>How far a row may lie past its list's room and still show whole (RmlUi's layout is floats).</summary>
+    constexpr float ViewSlack = 0.5f;
+
+    /// <summary>The files the test put (MCFileSystem::PutImage) taken away, however the test ends.</summary>
+    class PutFiles
+    {
+    public:
+        PutFiles() = default;
+        PutFiles(const PutFiles&) = delete;
+        PutFiles& operator=(const PutFiles&) = delete;
+
+        ~PutFiles() { MCFileSystem::ClearPutImages(); }
+    };
+
+    /// <summary>
+    /// The pinned save folder's single missions (<see cref="MCTestGame::PinnedSaves"/>: the three shipped) made twelve,
+    /// as a player's: <see cref="CopiedSolos"/>, and <see cref="LostSolo"/> with its campaign file.
+    /// </summary>
+    void AddSolos()
+    {
+        const std::string shipped = GamePath(SavePath, ShippedSolo, SoloExtension);
+
+        for (const std::string_view name : CopiedSolos)
+        {
+            REQUIRE(MCFileSystem::CopyFile(shipped, GamePath(SavePath, name, SoloExtension)));
+        }
+
+        REQUIRE(MCFileSystem::CopyFile(shipped, GamePath(SavePath, LostSolo, SoloExtension)));
+        MCFileSystem::PutImage(
+            GamePath(MissionPath, std::format("{}{}", SoloMasterPrefix, LostSolo), ".fit"),
+            [] { return std::optional(std::vector<uint8_t>(LostCampaign.begin(), LostCampaign.end())); });
+    }
+
+    /// <summary>Whether <paramref name="row"/> shows whole in its list's room (the list scrolled to it).</summary>
+    bool InView(Rml::Element& row)
+    {
+        Rml::Element* list = row.GetParentNode();
+        REQUIRE(list != nullptr);
+        const float roomTop = Top(*list) + list->GetClientTop();
+        return Top(row) >= roomTop - ViewSlack && Foot(row) <= roomTop + list->GetClientHeight() + ViewSlack;
+    }
+
+    /// <summary>
+    /// SOLO MISSIONS' long list at the window now: longer than its room, the rail beside it, BACK and PLAY whole in the
+    /// panel under it; then Down from the first row to the last and Up back, each row picked, with the focus, in view.
+    /// </summary>
+    void CheckLongSoloList()
+    {
+        const MCMainMenuScreen& solo = Panel(MCMainPanel::Solo);
+        Rml::Element* list = MCTestGuest::ElementOf(solo, "rows");
+        Rml::Element* panel = MCTestGuest::ElementOf(solo, "menu");
+        Rml::Element* back = MCTestGuest::ElementOf(solo, "back");
+        Rml::Element* play = MCTestGuest::ElementOf(solo, "main");
+        REQUIRE(list != nullptr);
+        REQUIRE(panel != nullptr);
+        REQUIRE(back != nullptr);
+        REQUIRE(play != nullptr);
+        CHECK(list->GetScrollHeight() > list->GetClientHeight() + ViewSlack);
+        // The rail takes its room at the list's right.
+        CHECK(list->GetClientWidth() < list->GetBox().GetSize(Rml::BoxArea::Padding).x);
+        CHECK(Foot(*list) <= Top(*back) + ViewSlack);
+
+        for (Rml::Element* button : {back, play})
+        {
+            const MCTest::Scope scope{button->GetId()};
+            CHECK(Top(*button) >= Top(*panel));
+            CHECK(Foot(*button) <= Foot(*panel));
+        }
+
+        const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(solo, "rows");
+        REQUIRE_EQ(rows.size(), LongSoloList);
+        REQUIRE_EQ(solo.Picked(), 0);
+        CHECK(InView(*rows.front()));
+        const auto reached = [&solo, &rows](size_t row)
+        {
+            const MCTest::Scope scope{std::format("row {}", row)};
+            CHECK_EQ(solo.Picked(), static_cast<int>(row));
+            CHECK(Focused() == rows[row]);
+            CHECK(InView(*rows[row]));
+        };
+
+        for (size_t row = 1; row < rows.size(); ++row)
+        {
+            Press(SDL_SCANCODE_DOWN);
+            reached(row);
+        }
+
+        for (size_t row = rows.size() - 1; row-- > 0;)
+        {
+            Press(SDL_SCANCODE_UP);
+            reached(row);
+        }
     }
 }
 
@@ -540,6 +672,94 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the keys")
 }
 
 /// <summary>
+/// SOLO MISSIONS with twelve single missions, as a Windows player's (28 Nov: the list ran out of its panel over the
+/// version line and the legal lines, BACK and PLAY pushed off the window): the three shipped, eight copies under other
+/// names and one whose campaign file names a missing mission (those nine can't be read, and are listed by their files'
+/// names). The list scrolls in the panel with the kit's rail, BACK and PLAY under it, at every window the players'
+/// reports name; at 4:3, 16:9 and 21:9 Down reaches every row and Up back, each scrolled to; reopened after the list was
+/// left at its end, it shows its first row picked; PLAY on the last row opens that mission's briefing. The frames are
+/// recorded (--shots saves them).
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: SOLO MISSIONS' long list scrolls in its panel, BACK and PLAY shown, every row reached from the keys")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    const PutFiles put;
+    MCTestUpdater::MCFakeUpdater updater;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics(
+        [&pinned]
+        {
+            pinned.emplace();
+            AddSolos();
+        }));
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(OnTop(MCMainPanel::Solo));
+    const std::vector<MCMainMenuScreen::MCRow>& solos = Panel(MCMainPanel::Solo).Rows();
+    REQUIRE_EQ(solos.size(), LongSoloList);
+    CHECK_EQ(solos.front().Title, "Destroy All Aces");
+    CHECK_EQ(solos.back().Title, "Destroy Garrison");
+    CheckFrames(*display, "main_menu_solo_long", {0xed3c6ed6, 0x2d0a3a8b, 0x894402a0});
+    CheckLayout("twelve solo missions");
+
+    int width = 0;
+    int height = 0;
+    REQUIRE(SDL_GetWindowSizeInPixels(&display->Window(), &width, &height));
+
+    for (const MCMenusPictures::MCWindowSize& window : KeyWindows)
+    {
+        const MCTest::Scope scope{std::format("{}x{}", window.Width, window.Height)};
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, window.Width, window.Height));
+        SettleWindow();
+        CheckLongSoloList();
+    }
+
+    REQUIRE(MCMenusPictures::SetWindowPixels(*display, width, height));
+    SettleWindow();
+
+    // Left at the list's end and opened again: on its first row, scrolled back to it.
+    const auto toLast = []
+    {
+        for (size_t row = 1; row < LongSoloList; ++row)
+        {
+            Press(SDL_SCANCODE_DOWN);
+        }
+
+        REQUIRE_EQ(Panel(MCMainPanel::Solo).Picked(), static_cast<int>(LongSoloList - 1));
+    };
+
+    toLast();
+    Press(SDL_SCANCODE_ESCAPE);
+    REQUIRE(OnMainMenu());
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(OnTop(MCMainPanel::Solo));
+    const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(Panel(MCMainPanel::Solo), "rows");
+    REQUIRE_EQ(rows.size(), LongSoloList);
+    CHECK_EQ(Panel(MCMainPanel::Solo).Picked(), 0);
+    CHECK(Focused() == rows.front());
+    CHECK(InView(*rows.front()));
+
+    // PLAY on the last: its mission's briefing.
+    toLast();
+    Click(MCMainPanel::Solo, "main");
+    RequireBriefing();
+    CHECK(Solo);
+    CHECK_EQ(MCMissionNames::Lowered(MissionName),
+             MCMissionNames::Lowered(std::format("{}{}", SoloMasterPrefix, LastSolo)));
+}
+
+/// <summary>
 /// NEW CAMPAIGN's press stores the build's version (registry.cfg's, as each menu action does) without waiting for the
 /// file: the press done and its change begun while the save is held, the version read back at once, the file written
 /// after. Reading the file back as the press wrote it froze the press 1.2-1.3 s on the A10 (Defender scanning it).
@@ -652,9 +872,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the mouse")
     REQUIRE(OnMainMenu());
     Click(MCMainPanel::Main, "solo");
     REQUIRE(OnTop(MCMainPanel::Solo));
-    Rml::ElementList rows;
-    MCTestGuest::ElementOf(Panel(MCMainPanel::Solo), "rows")->GetElementsByClassName(rows, "list-row");
-    std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(); });
+    const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(Panel(MCMainPanel::Solo), "rows");
     REQUIRE(rows.size() >= 2);
     MCTestGuest::RealClickOn(*rows[1]);
     CHECK_EQ(Panel(MCMainPanel::Solo).Picked(), 1);

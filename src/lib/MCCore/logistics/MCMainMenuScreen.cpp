@@ -320,7 +320,11 @@ MCOptionalRef<Rml::Element> MCMainMenuScreen::FirstFocus(Rml::ElementDocument& d
 
         if (_Picked >= 0 && static_cast<size_t>(_Picked) < rows.size())
         {
-            return *rows[static_cast<size_t>(_Picked)];
+            // Port-only (Redux HD): scrolled to in the list's room, which a kept panel keeps scrolled as it was left
+            // (opened again on its first row after the list was left at its end; a pick kept across a mission).
+            Rml::Element& row = *rows[static_cast<size_t>(_Picked)];
+            row.ScrollIntoView(Rml::ScrollAlignment::Nearest);
+            return row;
         }
 
         return std::nullopt;

@@ -1229,12 +1229,15 @@ namespace MCTestGuest
         return document.has_value() ? document->get().GetElementById(id) : nullptr;
     }
 
-    /// <summary>The rows a games screen's list shows (its <c>#list</c>'s, the template left out).</summary>
-    inline std::vector<Rml::Element*> RowsOf(const MCRmlScreen& screen)
+    /// <summary>
+    /// The rows a screen's list shows (a games screen's <c>#list</c>'s, or the list <paramref name="id"/>'s), the
+    /// template left out.
+    /// </summary>
+    inline std::vector<Rml::Element*> RowsOf(const MCRmlScreen& screen, const char* id = "list")
     {
         Rml::ElementList rows;
 
-        if (Rml::Element* list = ElementOf(screen, "list"); list != nullptr)
+        if (Rml::Element* list = ElementOf(screen, id); list != nullptr)
         {
             list->GetElementsByClassName(rows, "list-row");
         }

@@ -18,6 +18,9 @@
 #menu-list > * { flex: 0 0 auto; }
 #menu-list > .grow { flex: 1 1 0; }
 #menu-list > .empty { flex: 1 1 0; }  /* nothing to choose (no network): its line in the choices' room */
+/* A submenu's list (CAMPAIGNS, SOLO MISSIONS) in the room above its actions, scrolling there under the look's rail when
+   it's longer, its fading foot clear of BACK and the main action. */
+#menu-list > .scroll-box { margin-bottom: 4dp; }
 
 /* A choice: Heading capitals, 28 units (the painting's window has room), command blue under the mouse. Each is a
    button for the kit (its press's sound, the keys' focus), drawn as the frames draw a choice. */

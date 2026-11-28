@@ -8,6 +8,7 @@
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
+#include "main/MCTelemetry.h"
 #include "platform/MCFileSystem.h"
 #include "sound/MCSoundSystem.h"
 
@@ -15,6 +16,8 @@ namespace
 {
     /// <summary>A save's load result before its job has run (LoadCampaign's are 0 or its errors).</summary>
     constexpr int32_t NotLoaded = -1;
+    /// <summary>A save's load result when the save was refused by its check, before its load began.</summary>
+    constexpr int32_t RefusedUnread = -2;
     /// <summary>The briefing's music, on once a save is loaded (MCMission's BriefingTrack).</summary>
     constexpr int32_t BriefingMusic = 0x16;
     constexpr std::string_view SaveExtension = ".sav";
@@ -943,13 +946,38 @@ SDL_Time MCSaves::Now() const
 MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign)
 {
     MCSavedGameLoad load{.Result = std::make_shared<int32_t>(NotLoaded)};
-    load.Job.push_back({.Run = [campaign]
-                        {
-                            Solo = !campaign;
-                            LastLogisticsMissionState = 0;
-                        }});
-    std::ranges::move(GlobalLog()->LoadCampaignPieces(name, campaign ? ".sav" : ".sol", false, true, load.Result),
-                      std::back_inserter(load.Job));
+    load.Job.push_back(
+        {.Part = "saves.check",
+         .Run = [name = std::string(name), campaign, result = load.Result]
+         {
+             const std::string_view extension = campaign ? SaveExtension : SoloExtension;
+             const std::string gamePath = GamePath(SavePath, name, extension);
+             MCPacketFile packets;
+             MCFitIniFile settings;
+
+             // Port-only (Redux HD): the save checked before the campaign playing is let go (the load empties its lists
+             // as it begins, and a refused one leaves no campaign): one that doesn't open, whose checksum is wrong or
+             // whose settings don't read is refused with the campaign kept, RETURN TO GAME back to it.
+             if (!OpenSettings(gamePath, packets, settings))
+             {
+                 SDL_Log("MCSaves: the save %s isn't loaded; the campaign playing is kept", gamePath.c_str());
+                 *result = RefusedUnread;
+                 MCTelemetry::LoadRefused({.Reason = FileExists(gamePath) ? MCTelemetry::MCLoadRefusal::Unreadable
+                                                                          : MCTelemetry::MCLoadRefusal::Unopened,
+                                           .Kind = std::string(extension.substr(1)),
+                                           .Player = true});
+                 return;
+             }
+
+             std::vector<MCScreenChange::MCPiece> pieces{{.Run = [campaign]
+                                                          {
+                                                              Solo = !campaign;
+                                                              LastLogisticsMissionState = 0;
+                                                          }}};
+             std::ranges::move(GlobalLog()->LoadCampaignPieces(name, extension, false, true, result),
+                               std::back_inserter(pieces));
+             MCScreenChange::RunNext(std::move(pieces));
+         }});
     return load;
 }
 

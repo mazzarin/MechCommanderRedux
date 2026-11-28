@@ -3,6 +3,7 @@
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
+#include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
@@ -700,6 +701,75 @@ TEST_CASE_ISOLATED("game: the main menu shows the saves as known, then one put i
     const MCMainMenuModel::MCCampaignList campaigns = MCMainMenuModel::Campaigns();
     REQUIRE(!campaigns.Latest.empty());
     CHECK_EQ(campaigns.Latest[0], std::string(Later));
+}
+
+/// <summary>
+/// Port-only (Redux HD): LOAD GAME checks a save before it lets go of the campaign playing (the load empties its lists
+/// as it begins, and a refused one leaves no campaign): a damaged one is refused, saying so, with the campaign as it
+/// was, RETURN TO GAME back to it with what was done since its last save.
+/// </summary>
+TEST_CASE_ISOLATED("game: a damaged save's LOAD is refused with the campaign playing kept, RETURN TO GAME back to it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    static constexpr std::array<std::string_view, 1> Damaged = {"Broken"};
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(Damaged); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const int32_t mission = logistics->CurrentMission;
+    REQUIRE(mission >= 0);
+
+    // Points come by since the campaign's last save: a load of its autosave would lose them.
+    constexpr int32_t MorePoints = 500;
+    ResourcePoints += MorePoints;
+    const int32_t points = ResourcePoints;
+    const size_t mechs = logistics->ForceMechList->Mechs.size();
+    const size_t pilots = logistics->AssignedWarriorList->Warriors.size();
+    REQUIRE(mechs > 0);
+
+    // The main menu between missions, and LOAD GAME's LOAD of the damaged save: refused, saying so.
+    logistics->SetUpMainScreen();
+    RunWhileChanging();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    RunWhileChanging();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& load = MCSavesMenu::Screen()->get();
+    const auto damaged = std::ranges::find(load.Saves(), std::string(Damaged[0]));
+    REQUIRE(damaged != load.Saves().end());
+    load.Pick(static_cast<int>(damaged - load.Saves().begin()));
+    load.PressMain();
+    RunWhileChanging();
+    CHECK(load.Shown());
+    REQUIRE(load.Dialog());
+    CHECK(load.Dialog()->Shown());
+    CHECK_EQ(load.Dialog()->Saying().Question, std::string(MCSavesMenu::RefusedText));
+
+    // The campaign as it was.
+    CHECK_EQ(logistics->CurrentMission, mission);
+    CHECK_EQ(ResourcePoints, points);
+    CHECK_EQ(logistics->ForceMechList->Mechs.size(), mechs);
+    CHECK_EQ(logistics->AssignedWarriorList->Warriors.size(), pilots);
+
+    // OK, then Escape: the main menu's RETURN TO GAME, back to the briefing as it was.
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    RunWhileChanging();
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    RunWhileChanging();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
+    CHECK(MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "return"));
+    MCScreenFlow::Via("return to game", ReturnToGame)();
+    RunWhileChanging();
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    CHECK_EQ(logistics->CurrentMission, mission);
+    CHECK_EQ(ResourcePoints, points);
+    CHECK_EQ(logistics->ForceMechList->Mechs.size(), mechs);
 }
 
 namespace

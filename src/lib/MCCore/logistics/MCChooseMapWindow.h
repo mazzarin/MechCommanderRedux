@@ -135,7 +135,8 @@ private:
     std::vector<MCRow> _Rows;
     int _Picked = -1;
     std::string _PickName;
-    std::string _PickPic;
+    /// <summary>The picked map's picture, a decorator (MCRmlArt::TerrainPicture).</summary>
+    std::string _PickPicture;
     std::string _PickFacts;
     std::vector<MCDescriptionLine> _PickLines;
     /// <summary>The maps read, and the files they were read from (<see cref="ReadMaps"/>).</summary>

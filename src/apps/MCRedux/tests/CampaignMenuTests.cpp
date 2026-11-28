@@ -4517,6 +4517,91 @@ TEST_CASE_ISOLATED("game: a 'Mech the MECH BAY takes out of the drop takes its t
     CHECK_EQ(CurDeployTonnage, before);
 }
 
+namespace
+{
+    /// <summary>The match test's port of its own (deploy_mp_out).</summary>
+    constexpr std::string_view DropLeftPort = "28965";
+}
+
+/// <summary>
+/// A match's other players hear of every unit that leaves COMMANDER's drop. His 'Mech dropped on his own filled slot
+/// and refused as too heavy takes the one there out all the same, as 1998's did, and the others are told as it goes
+/// (OB-197: 1998 told them nothing, so their games kept it there and wrote it into the match's mission, each from its
+/// own slots). A vehicle in the drop taken out of the force on the 'MECH BAY leaves their drop too (OB-196: 1998 told
+/// them of a 'Mech alone).
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's other players hear of every unit that leaves the drop")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, DropLeftPort);
+    MCLogisticsTabs& tabs = screen.Logistics();
+    ResourcePoints = RepairPoints;
+    FieldMechs(screen, 2);
+    ann.Watch(MCMPMessageType::RemoveForce);
+    const auto removed = [&ann]
+    {
+        std::vector<int32_t> slots;
+
+        for (const std::vector<uint8_t>& message : ann.Watched(MCMPMessageType::RemoveForce))
+        {
+            slots.push_back(UnpackRemoveForce(message).value_or(-1));
+        }
+
+        return slots;
+    };
+
+    // The first 'Mech into the drop; the second dropped on it with a ton too few free for it: refused, the first out
+    // all the same, and ANN told its slot is empty.
+    const std::shared_ptr<MCLogPart> first = MCDeploy::ReadyUnits()[0];
+    const size_t slot = DeployByRightButton(screen, first);
+    const std::shared_ptr<MCLogPart> second = MCDeploy::ReadyUnits()[0];
+    MaxDeployTonnage = static_cast<int32_t>(second->CurTonnage) - 1;
+    DragTo(ElementOf(screen, "ready0"), ElementOf(screen, std::format("slot{}", slot)));
+    CHECK(screen.Carried() == nullptr);
+    CHECK(MCDeploy::SlotUnit(slot) == nullptr);
+    CHECK(first->Deployed == 0);
+    CHECK(second->Deployed == 0);
+    REQUIRE(MCTestGuest::SettleUntil([&removed] { return !removed().empty(); }));
+    MCTestGuest::Settle();
+    CHECK(removed() == std::vector{static_cast<int32_t>(slot)});
+
+    // A vehicle bought, sent into the force and into the drop, then out of the force on the 'MECH BAY: ANN told.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::Vehicles);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!tabs.StoreGoods().empty());
+    tabs.Pick(MCLogisticsTabs::MCPlace::Store, FirstInStore(tabs));
+    tabs.PressDeal();
+    REQUIRE(tabs.DealOpen());
+    tabs.DealConfirm();
+    MCTestGame::RunFrame(FlowFrame);
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Vehicles);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!tabs.StoredCards().empty());
+    tabs.Pick(MCLogisticsTabs::MCPlace::Stored, 0);
+    tabs.IntoTheForce();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!GlobalLog()->ForceVehicleList->Vehicles.empty());
+    const std::shared_ptr<MCLogPart> vehicle = GlobalLog()->ForceVehicleList->Vehicles.front();
+    const size_t vehicleSlot = DeployByRightButton(screen, vehicle);
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, ForceCardOf(tabs, vehicle));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!std::ranges::contains(GlobalLog()->ForceVehicleList->Vehicles, vehicle));
+    CHECK(vehicle->Deployed == 0);
+    REQUIRE(MCTestGuest::SettleUntil([&removed] { return removed().size() >= 2; }));
+    MCTestGuest::Settle();
+    const std::vector both = {static_cast<int32_t>(slot), static_cast<int32_t>(vehicleSlot)};
+    CHECK(removed() == both);
+}
+
 /// <summary>
 /// Z and C change the list a screen's switch shows as Q and E its tabs (the user's, 26 Nov): MECHS to VEHICLES on
 /// PURCHASING and the 'MECH BAY alike, C on and Z back, round from either end, the tab kept; the key hint line names them

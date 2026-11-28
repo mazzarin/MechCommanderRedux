@@ -369,6 +369,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A map with no time limit (Arena, Capture Base, Many Bases, Swamp Rat and others) no longer shows the
   time limit of the map loaded before it in the room, for the host and the other players. The battle always played by
   its own mission's limit (OB-195).
+- **Redux HD.** In a match's briefing, a unit dropped on one of your own filled slots and refused as too heavy no longer
+  leaves the unit that was there in the other players' drop. It leaves the drop on every machine, as it always did on
+  yours, so the match starts with the same forces everywhere (OB-197).
 - **Redux HD.** In a match's briefing, a vehicle in the drop taken out of the force on the 'MECH BAY leaves the other
   players' drop too. The original told them only of a 'Mech, so their games kept the vehicle and the match started with
   different forces (OB-196).

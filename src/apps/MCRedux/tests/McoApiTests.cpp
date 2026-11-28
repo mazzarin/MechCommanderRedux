@@ -760,6 +760,20 @@ TEST_CASE("mco api: MCO's text is shown at a terminal without its controls, C1's
     CHECK_EQ(MCMcoApi::Printable("bad\xff"), std::string("bad?"));
 }
 
+TEST_CASE("mco api: a NUL in MCO's text (JSON's \\u0000 in a room's name or a line) is shown as one replaced "
+          "character, and the rest after it")
+{
+    using namespace std::string_view_literals;
+
+    CHECK_EQ(MCMcoApi::Printable("A\0B"sv), std::string("A?B"));
+    CHECK_EQ(MCMcoApi::Printable("\0\0"sv), std::string("??"));
+    CHECK_EQ(MCMcoApi::Printable("end\0"sv), std::string("end?"));
+
+    // As MCO's answer brings one: a room whose name has a NUL in it.
+    const auto parsed = nlohmann::json::parse(R"({"name": "Redux\u0000night"})");
+    CHECK_EQ(MCMcoApi::Printable(parsed.at("name").get<std::string>()), std::string("Redux?night"));
+}
+
 namespace
 {
     using MCFormFields = std::vector<std::pair<std::string, std::string>>;

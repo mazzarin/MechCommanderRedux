@@ -205,6 +205,12 @@ private:
     /// <summary>INTERNET: when it opened, and whether the service's list has come since.</summary>
     std::chrono::steady_clock::time_point _OpenedAt;
     bool _ListHeard = false;
+    /// <summary>
+    /// INTERNET: its games read again at the next update, whatever changed (opened, RETRY), and whether MCO's wait for
+    /// the service's list was over at the last read: the games are read only as one of what they're made from changes.
+    /// </summary>
+    bool _ReadDue = true;
+    bool _McoWaitWasOver = false;
     /// <summary>LAN: whether this network has been asked and its answers read once (Looking until then).</summary>
     bool _LanListed = false;
     /// <summary>LAN: the next time this network's games are read (its answers come in between).</summary>
@@ -299,6 +305,14 @@ private:
     /// <paramref name="unreachable"/> when nothing answers or the room can't be joined.
     /// </summary>
     MCEnd FindAndJoin(MCSessionManager& manager, const std::string& unreachable, bool canRetry);
+    /// <summary>
+    /// Port-only (Redux HD): the room's join (MCSessionManager::BeginJoin, then TendJoin each frame) at
+    /// <paramref name="result"/>: none while its host's answers are awaited; otherwise whether it joined (its players
+    /// counted, as the 1998 LAN screen's join did).
+    /// </summary>
+    std::optional<bool> JoinedRoom(MCSessionManager& manager, int32_t result);
+    /// <summary>Port-only (Redux HD): the room's join under way called off, if it is.</summary>
+    void CallOffRoomJoin();
 
     std::optional<MCAsk> _Ask;
     MCEnd _End = MCEnd::None;
@@ -307,4 +321,9 @@ private:
     bool _NeedsUpdate = false;
     std::chrono::steady_clock::time_point _NextSearch;
     int32_t _Searches = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the room is being joined (MCSessionManager::BeginJoin), its host's answers coming in over
+    /// frames.
+    /// </summary>
+    bool _Joining = false;
 };

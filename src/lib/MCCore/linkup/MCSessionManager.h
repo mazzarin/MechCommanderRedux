@@ -98,6 +98,11 @@ enum class MCLobbyJoin : uint8_t
     NoRoom,
     /// <summary>The room refused the join (MCSessionManager::LastRoomRefusal says why).</summary>
     Refused,
+    /// <summary>
+    /// Port-only (Redux HD), a try that doesn't wait for the host: the room's join under way, its host's answers
+    /// awaited; the next try moves it along.
+    /// </summary>
+    Joining,
 };
 
 /// <summary>
@@ -146,9 +151,39 @@ public:
     int32_t HostSession(const MCFidpSession& session, std::string_view playerName);
     /// <summary>The enumerated session whose instance GUID is <paramref name="sessionGUID"/>, or null.</summary>
     std::shared_ptr<MCFidpSession> FindMatchingSession(const _GUID& sessionGUID);
-    /// <summary>Joins the enumerated session <paramref name="sessionGUID"/> as <paramref name="playerName"/>.</summary>
+    /// <summary>
+    /// Joins the enumerated session <paramref name="sessionGUID"/> as <paramref name="playerName"/>, waiting for its
+    /// host's answers (up to 5 s each).
+    /// </summary>
     /// <returns>0, -1 when no such session, or the DirectPlay error.</returns>
     int32_t JoinSession(const _GUID& sessionGUID, std::string_view playerName);
+    /// <summary>
+    /// Port-only (Redux HD): what <see cref="BeginJoin"/> and <see cref="TendJoin"/> say while the join waits for its
+    /// host's answers (DirectPlay's DPERR_CONNECTING).
+    /// </summary>
+    static constexpr int32_t JoinUnderWay = static_cast<int32_t>(0x88770212u);
+    /// <summary>
+    /// Port-only (Redux HD): starts joining the enumerated session <paramref name="sessionGUID"/> as
+    /// <paramref name="playerName"/> as <see cref="JoinSession"/> does, without its waits for the host's answers, which
+    /// held the game's frames (the menus' joins: LAN, INTERNET, MCO's matches): the join goes on as they come in, moved
+    /// along by <see cref="TendJoin"/> each frame. A join under way already is called off first. The session is this
+    /// machine's (<see cref="CurrentSession"/>) once its player is made.
+    /// </summary>
+    /// <returns><see cref="JoinUnderWay"/>, or at once what JoinSession returns.</returns>
+    int32_t BeginJoin(const _GUID& sessionGUID, std::string_view playerName);
+    /// <summary>Port-only (Redux HD): the join under way (<see cref="BeginJoin"/>) moved along.</summary>
+    /// <returns>
+    /// <see cref="JoinUnderWay"/> while its host's answers are awaited; then what JoinSession returns (-1 with no join
+    /// under way).
+    /// </returns>
+    int32_t TendJoin();
+    /// <summary>Port-only (Redux HD): whether a join is under way (<see cref="BeginJoin"/>).</summary>
+    bool Joining() const { return _Join.has_value(); }
+    /// <summary>
+    /// Port-only (Redux HD): the join under way, if any, called off (CANCEL, or the session left): its link to the host
+    /// closed, this machine as it was before the join.
+    /// </summary>
+    void CallOffJoin();
     /// <summary>Whether every player reported its latency, so a new server can be picked.</summary>
     bool ReadyToChooseServer() const;
     /// <summary>
@@ -250,10 +285,15 @@ public:
     uint32_t SetupLobbyConnection(const std::function<void()>& showStatus, const std::function<void()>& hideStatus);
     /// <summary>
     /// Port: one try at joining the lobby's room (<see cref="LobbyLaunchArgs"/>' session at its address, or the first
-    /// there) as <paramref name="playerName"/>, on the connection made to it (ConnectTcp).
+    /// there) as <paramref name="playerName"/>, on the connection made to it (ConnectTcp). Port-only (Redux HD): a try
+    /// that doesn't <paramref name="waitForHost"/> (a wait over the menus, tried each frame) doesn't wait for the host's
+    /// answers to its join (<see cref="BeginJoin"/>), which held the frames: the tries after it move the join along.
     /// </summary>
-    /// <returns>Joined, no room to join found (yet), or the room refused it (<see cref="LastRoomRefusal"/>).</returns>
-    MCLobbyJoin TryLobbyJoin(std::string_view playerName);
+    /// <returns>
+    /// Joined, no room to join found (yet), the room refused it (<see cref="LastRoomRefusal"/>), or (not waiting) the
+    /// join under way.
+    /// </returns>
+    MCLobbyJoin TryLobbyJoin(std::string_view playerName, bool waitForHost = true);
     /// <summary>
     /// Port-only (the personal build): why the lobby's room can't be joined now: it isn't at the address, or it is,
     /// full or started (listed whatever its state, the session's name as <see cref="TryLobbyJoin"/> picks it).
@@ -475,8 +515,29 @@ public:
     std::array<int32_t, MaxLinkupPlayers> PlayersByLatency{0, 1, 2, 3, 4, 5};
 
 private:
+    /// <summary>Port-only (Redux HD): a join under way (BeginJoin).</summary>
+    struct MCJoining
+    {
+        /// <summary>The session being joined (this machine's once its player is made).</summary>
+        std::shared_ptr<MCFidpSession> Session;
+        std::string PlayerName;
+        /// <summary>DirectPlay has joined the session: this machine's player is asked for.</summary>
+        bool Opened = false;
+    };
+
     /// <summary>Port-only (Redux HD): closed sessions' DirectPlay objects whose joiners' links linger (PumpClosed).</summary>
     std::vector<std::unique_ptr<MCDirectPlay>> _Closed;
+    /// <summary>Port-only (Redux HD): the join under way (BeginJoin), if any.</summary>
+    std::optional<MCJoining> _Join;
+
+    /// <summary>
+    /// Port-only (Redux HD): the join under way ended with DirectPlay's <paramref name="result"/>: joined, this machine's
+    /// player <paramref name="playerID"/> (its session this machine's), or refused as JoinSession's is; JoinSession's
+    /// result.
+    /// </summary>
+    int32_t EndJoin(uint32_t result, uint32_t playerID);
+    /// <summary>This machine's player made (<see cref="MyPlayerID"/>): its messages, its number on the host, the session's players and groups read.</summary>
+    void PlayerCreated();
 
     /// <summary>The closed sessions' links pumped, each dropped once its joiners have closed theirs.</summary>
     void PumpClosedLinks();

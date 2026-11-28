@@ -81,6 +81,8 @@ namespace MCFakeMcoService
     inline constexpr int HttpUnauthorized = 401;
     inline constexpr int HttpConflict = 409;
     inline constexpr int HttpForbidden = 403;
+    inline constexpr int HttpTooMany = 429;
+    inline constexpr int HttpUnavailable = 503;
     /// <summary>A relay's ticket's least length (the launcher's), each role's its own letter.</summary>
     inline constexpr size_t TicketLength = 64;
     /// <summary>The room's chat lines a poll brings at most (as room_poll's limit asks).</summary>
@@ -159,6 +161,11 @@ namespace MCFakeMcoService
         std::atomic<bool> CanCreate = true;
         /// <summary>MCO can't be reached.</summary>
         std::atomic<bool> Unreachable = false;
+        /// <summary>
+        /// MCO is too busy for the lobby's and the rooms' polls: each answered 429, asking to wait this many seconds
+        /// (retry_after); 0, answered.
+        /// </summary>
+        std::atomic<int> BusyForSeconds = 0;
         /// <summary>A room another launcher hosts, in the lobby beside ours (its build and content as given).</summary>
         void AddRoom(MCRoom room)
         {
@@ -208,6 +215,8 @@ namespace MCFakeMcoService
 
         /// <summary>MCO refuses the chat's lines (send_message), saying so.</summary>
         std::atomic<bool> ChatRefused = false;
+        /// <summary>The next update_rooms MCO answers as too busy for (HTTP 503), each counted off as it's asked.</summary>
+        std::atomic<int> UpdateRoomBusy = 0;
 
         /// <summary><paramref name="username"/> in <paramref name="roomId"/> says <paramref name="text"/> (a text line).</summary>
         void Say(std::string_view roomId, std::string_view username, std::string text)
@@ -241,6 +250,25 @@ namespace MCFakeMcoService
                     peer.RoomId.clear();
                     _Removed[id] = {.Kind = "kicked", .By = std::move(by)};
                     AppendLine(std::string(roomId), Event("removed", username));
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// MCO forgets <paramref name="username"/>'s player (its guest's profile revoked): its token refused from now
+        /// on, at register_peer too (peer_auth_failed), as a lapsed player's is.
+        /// </summary>
+        void ForgetPlayer(std::string_view username)
+        {
+            const std::scoped_lock lock(_Lock);
+
+            for (auto peer = _Peers.begin(); peer != _Peers.end(); ++peer)
+            {
+                if (peer->second.Username == username)
+                {
+                    _Forgotten.push_back(peer->first);
+                    _Peers.erase(peer);
                     return;
                 }
             }
@@ -635,6 +663,11 @@ namespace MCFakeMcoService
 
             if (action == "register_peer")
             {
+                if (std::ranges::find(_Forgotten, client) != _Forgotten.end())
+                {
+                    return Error(HttpUnauthorized, "peer_auth_failed", "Unknown player.");
+                }
+
                 MCPeer& peer = _Peers[client];
                 const bool fresh = peer.PeerToken.empty();
                 peer.ClientId = client;
@@ -700,6 +733,14 @@ namespace MCFakeMcoService
             }
 
             MCPeer& peer = known->second;
+
+            if (const int busy = BusyForSeconds; busy > 0 && (action == "lobby_poll" || action == "room_poll"))
+            {
+                return {HttpTooMany, Json{{"success", false},
+                                          {"code", "rate_limited"},
+                                          {"error", "Too many requests."},
+                                          {"retry_after", busy}}};
+            }
 
             if (action == "unregister_peer")
             {
@@ -813,6 +854,12 @@ namespace MCFakeMcoService
             }
 
             // The host's own calls (Port-only, Redux HD: SPEC-mco-hosting.md), as the launcher's room window makes them.
+            if (action == "update_room" && UpdateRoomBusy > 0)
+            {
+                UpdateRoomBusy--;
+                return Error(HttpUnavailable, "server_busy", "The server is busy. Try again.");
+            }
+
             if (action == "update_room" || action == "kick_peer" || action == "transfer_host")
             {
                 return HostCall(action, fields, peer, room->second);
@@ -887,6 +934,8 @@ namespace MCFakeMcoService
         std::map<std::string, MCPeer> _Peers;
         std::map<std::string, MCRoom> _Rooms;
         std::map<std::string, MCExit> _Removed;
+        /// <summary>The players MCO forgot (ForgetPlayer), by their client ids.</summary>
+        std::vector<std::string> _Forgotten;
         int64_t _MessageId = 0;
         std::vector<std::string> _Actions;
         std::map<std::string, MCFields> _Last;

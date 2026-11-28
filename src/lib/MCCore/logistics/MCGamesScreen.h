@@ -225,6 +225,8 @@ private:
 
     /// <summary>Begins joining or hosting as <paramref name="ask"/> says, its wait shown or its end.</summary>
     void Begin(MCGameJoin::MCAsk ask);
+    /// <summary>The join's or the host's wait over the list ("Joining Steel Rain..." with CANCEL), its change started.</summary>
+    void ShowWait();
     /// <summary>The join's or the host's end: its room opened, or its refusal said over the list.</summary>
     void Ended(MCGameJoin::MCEnd end);
     /// <summary>Its refusal said, with RETRY or UPDATE when they can help.</summary>
@@ -273,6 +275,11 @@ private:
     MCGameJoin _Join;
     /// <summary>The join's room set up; its change fades the list out and shows it.</summary>
     bool _Entered = false;
+    /// <summary>
+    /// Port-only (Redux HD), LAN: when a join whose host hasn't answered yet shows its wait (a host on this network
+    /// answers within a few frames, as the 1998 LAN screen's join, which showed none).
+    /// </summary>
+    std::optional<std::chrono::steady_clock::time_point> _LanWaitAt;
     /// <summary>The list let go while the player is away (logistics/MCIdleCheck.h), opened again at the next input.</summary>
     bool _Away = false;
     /// <summary>The first rows have come: the focus moves to the first game once they're laid out.</summary>

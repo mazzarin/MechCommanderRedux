@@ -13,6 +13,7 @@
 #include "platform/MCServiceSignaling.h"
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -212,10 +213,20 @@ namespace MCMcoSeats
 
     /// <summary>
     /// The MCO ids of the room's seats (<paramref name="seats"/>) that are a removed player's (<paramref name="kept"/>,
-    /// by id, or by name for one whose seat wasn't known), never the host's.
+    /// by id, or by name only for one whose seat wasn't known: another MCO player of the same name is let be), never
+    /// the host's.
     /// </summary>
     std::vector<std::string> KeptOutSeats(const std::vector<MCMcoApi::MCRoomPlayer>& seats,
                                           const std::vector<MCKeptOut>& kept);
+
+    /// <summary>
+    /// Port-only (Redux HD): the MCO seat <paramref name="guest"/> said it took (<paramref name="said"/>, each guest's
+    /// word), as REMOVE and the handover go by: only one MCO's room as last heard (<paramref name="seats"/>) lists, not
+    /// the host's, and no other guest says is theirs. A guest's word alone (a modified game's) never names another
+    /// player's seat.
+    /// </summary>
+    std::optional<std::string> SeatOf(const std::map<uint32_t, MCSeatSaid>& said,
+                                      const std::vector<MCMcoApi::MCRoomPlayer>& seats, uint32_t guest);
 
     /// <summary>
     /// The session's lines for MCO's room lines (<paramref name="chat"/>) after the id <paramref name="after"/>: a waiting

@@ -16,12 +16,15 @@
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCRoomScreen.h"
 #include "network/MCMcoBridge.h"
+#include "network/MCMcoKeys.h"
 #include "network/MCMcoRooms.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCMcoSwitch.h"
 #include "network/MCMultiPlayer.h"
+#include "platform/MCFileSystem.h"
 #include "ui/MCRmlDialog.h"
 
+#include <filesystem>
 #include <format>
 
 // Port-only (Redux HD; SPEC-mco-rooms.md): MechCommander Online's rooms in INTERNET's list like any other game, its
@@ -343,11 +346,15 @@ TEST_CASE_ISOLATED("game: a locked MechCommander Online room asks for its passwo
     Shot("mco internet 5 wrong password");
     PressDialogOk();
 
-    // The right one: in the room.
+    // The right one, typed and Enter (the window's JOIN GAME, as its hint says): in the room.
     screen.PressJoin();
     Settle();
-    screen.PasswordWindow()->SetTyped(BunkerPassword);
-    screen.PasswordWindow()->PressJoin();
+    REQUIRE(screen.PasswordWindow());
+    Rml::Element* box = MCTestGuest::ElementOf(*screen.PasswordWindow().Lock(), "password");
+    REQUIRE(box != nullptr);
+    MCTestGuest::RealClickOn(*box);
+    MCTestGuest::RealType(BunkerPassword);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     REQUIRE(SettleUntil([&] { return screen.Seen().InRoom; }));
     CHECK_EQ(screen.Seen().RoomLine, "Waiting for ANN to start.");
 
@@ -495,6 +502,42 @@ TEST_CASE("mco internet: the switch's hosts part turns hosting on MCO on or off,
     CHECK(!MCMcoSeats::HostsOn());
     MCMcoSwitch::ReadAgainForTests();
     CHECK(MCMcoSwitch::RoomsOn());
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "The switch": its rooms part is kept in a file of its own, so the device's seed in mco.cfg is
+/// never written over by it (MCO would see a new device each start), nor the switch by the seed (a switch turned off
+/// would come back on); an earlier build's switch found in mco.cfg is moved to the switch's file.
+/// </summary>
+TEST_CASE_ISOLATED("game: MCO's switch and the device's seed are kept in two files, neither written over by the other")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    const std::filesystem::path user = MCFileSystem::UserRoot();
+    REQUIRE(!user.empty());
+    const auto seed = MCMcoDeviceSeed(user);
+    REQUIRE(seed.has_value());
+    CHECK_EQ(MCMcoDeviceSeed(user), seed);
+
+    // The switch turned off and kept: the seed stays, and the switch reads off at the next start.
+    MCMcoSwitch::Heard({.Rooms = false, .Hosts = false});
+    REQUIRE(std::filesystem::exists(user / MCMcoSwitchFile));
+    CHECK_EQ(MCMcoDeviceSeed(user), seed);
+    MCMcoSwitch::ReadAgainForTests();
+    CHECK(!MCMcoSwitch::RoomsOn());
+
+    // An earlier build's switch in the seed's place: moved to the switch's file, still off, and a new seed made.
+    std::filesystem::rename(user / MCMcoSwitchFile, user / MCMcoSeedFile);
+    const auto made = MCMcoDeviceSeed(user);
+    REQUIRE(made.has_value());
+    CHECK(made != seed);
+    CHECK_EQ(MCMcoDeviceSeed(user), made);
+    MCMcoSwitch::ReadAgainForTests();
+    CHECK(!MCMcoSwitch::RoomsOn());
 }
 
 /// <summary>
@@ -683,6 +726,27 @@ namespace
             GlobalLog()->Chat->Lines, [&](const MCLogChat::HistoryLine& line) { return line.Text.contains(text); }));
     }
 
+    /// <summary>
+    /// The internet game's own MCO room once the host's seat is in it: the one beside the lobby's three. Empty when it
+    /// doesn't come.
+    /// </summary>
+    std::string OwnMcoRoom(const MCFakeMcoService::MCService& mco)
+    {
+        std::string roomId;
+        const bool hosted = SettleUntil(
+            [&]
+            {
+                for (const std::string& id : mco.RoomIds())
+                {
+                    roomId = id != SolarisId && id != BunkerId && id != RaidId ? id : roomId;
+                }
+
+                const MCMcoSeen seen = MCMcoRooms::Now().Seen();
+                return !roomId.empty() && seen.Room.has_value() && seen.Room->RoomId == roomId;
+            });
+        return hosted ? roomId : std::string();
+    }
+
     /// <summary>MCO's own line in a room's chat: <paramref name="event"/> (its room_event) of <paramref name="player"/>.</summary>
     Json McoEvent(std::string_view event, std::string_view player)
     {
@@ -716,18 +780,8 @@ TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too ha
     HostFrom(screen);
 
     // Its MCO room: the one beside the lobby's three, the host's seat in it.
-    std::string roomId;
-    REQUIRE(SettleUntil(
-        [&]
-        {
-            for (const std::string& id : standIns.Mco.RoomIds())
-            {
-                roomId = id != SolarisId && id != BunkerId && id != RaidId ? id : roomId;
-            }
-
-            const MCMcoSeen seen = MCMcoRooms::Now().Seen();
-            return !roomId.empty() && seen.Room.has_value() && seen.Room->RoomId == roomId;
-        }));
+    const std::string roomId = OwnMcoRoom(standIns.Mco);
+    REQUIRE(!roomId.empty());
 
     // KERENSKY (not the lobby's CLANNER: the stand-in names a line's sayer by name) waits in it and says something: both
     // in the room, once.
@@ -761,4 +815,50 @@ TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too ha
     Settle();
     CHECK_EQ(ChatLinesWith("KERENSKY left."), size_t{1});
     CHECK_EQ(ChatLinesWith("KERENSKY joined."), size_t{1});
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "When MCO doesn't answer": the internet game's MCO room given up as MCO stops answering takes
+/// its waiting players with it: their cards go (LET IN back to BEGIN PLANNING), our list counts no one for them, and a
+/// grey line says why, once.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet game whose MechCommander Online room is lost as MCO stops answering lets its "
+                   "waiting players go, said once in the room")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view UnreachableLine = "MechCommander Online can't be reached.";
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    HostFrom(screen);
+    const std::string roomId = OwnMcoRoom(standIns.Mco);
+    REQUIRE(!roomId.empty());
+
+    // KERENSKY waits, READY: the room's LET IN, and our list counts him.
+    standIns.Mco.AddPlayer(roomId, "KERENSKY", true);
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    CHECK(GlobalLog()->Room.LetsIn());
+    MCServiceRoom listed{.Max = MCTestGuest::HostedPlayers, .Players = {"host"}};
+    MCMcoSeats::FillRoom(listed);
+    CHECK((listed.Players == std::vector<std::string>{"host", "KERENSKY"}));
+
+    // MCO stops answering: the room is given up, and KERENSKY with it.
+    standIns.Mco.Unreachable = true;
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().empty(); }));
+    CHECK(MCMcoRooms::Now().Seen().BothUnreachable);
+    CHECK(!GlobalLog()->Room.LetsIn());
+    listed = {.Max = MCTestGuest::HostedPlayers, .Players = {"host"}};
+    MCMcoSeats::FillRoom(listed);
+    CHECK((listed.Players == std::vector<std::string>{"host"}));
+    CHECK(listed.Mco.empty());
+    REQUIRE(SettleUntil([&] { return ChatLinesWith(UnreachableLine) == 1; }));
+    Settle();
+    CHECK_EQ(ChatLinesWith(UnreachableLine), size_t{1});
+    standIns.Mco.Unreachable = false;
 }

@@ -33,6 +33,16 @@ namespace
     constexpr std::array<std::string_view, 4> GoneEvents = {"left", "removed", "disconnected", "lease_expired"};
     /// <summary>The chat's code character (its SMUTI colours): never in a line passed on, whose colour is the game's.</summary>
     constexpr char ChatCode = '%';
+    /// <summary>How often the host's MCO tending runs with nothing changed: for its waits (a guest's answer, a removal's 10 minutes).</summary>
+    constexpr auto TendEvery = std::chrono::seconds(1);
+    /// <summary>FNV-1a's 64-bit prime, mixing what the host's tending is worked from into one number.</summary>
+    constexpr uint64_t MixPrime = 0x100000001b3ull;
+
+    /// <summary>
+    /// SPEC-mco-hosting.md's "When MCO doesn't answer": the room's grey line as MCO's waiting players go with the room
+    /// MCO stopped answering for (the game tries again itself, so no "Try again later").
+    /// </summary>
+    constexpr std::string_view UnreachableLine = "MechCommander Online can't be reached.";
 
     /// <summary>A player's line of MCO's room as the session words it ("Clanner: text"); a picture's, its sayer named in it.</summary>
     std::string SaidAs(const MCMcoChatLine& line)
@@ -64,9 +74,20 @@ namespace
         std::optional<std::pair<std::string, int32_t>> Described;
         /// <summary>MCO's session is on (LET IN, or the match started there): no one waits until it closes.</summary>
         bool Live = false;
+        /// <summary>The room was given up as MCO stopped answering (MCMcoSeen::BothUnreachable).</summary>
+        bool Unreachable = false;
         /// <summary>MCO's waiting players, and what the guests were last told of them.</summary>
         std::vector<MCMcoSeats::MCWaiting> Waiting;
         std::map<uint32_t, std::vector<MCMcoSeats::MCWaiting>> ToldWaiting;
+        /// <summary>The places the game's door was last told to hold for them (MCDirectPlay::SetReserved).</summary>
+        uint32_t Reserved = 0;
+        /// <summary>
+        /// What the room was last tended from (TendedFrom), when it's tended again with nothing changed, and the count of
+        /// what the guests said of their seats and the players removed since it started.
+        /// </summary>
+        uint64_t TendedFrom = 0;
+        Clock::time_point TendAt;
+        uint64_t Said = 0;
         /// <summary>Each removed player's seat kicked, by its MCO id: the room's revision then (once a poll).</summary>
         std::map<std::string, uint64_t> Kicked;
         /// <summary>
@@ -217,6 +238,7 @@ namespace
             Host.RoomSeats = ours ? seen.Room->Players : std::vector<MCMcoApi::MCRoomPlayer>();
             Host.Chat = ours ? seen.Room->Chat : std::vector<MCMcoChatLine>();
             Host.Live = ours && seen.Match != MCMcoMatchStage::None;
+            Host.Unreachable = seen.BothUnreachable;
         }
     }
 
@@ -272,20 +294,20 @@ namespace
                                                         { return !seat.Host && seat.Username == player->Name; });
     }
 
-    /// <summary>Each guest told the room told who waits in it, as that changes.</summary>
+    /// <summary>
+    /// Each guest told the room told who waits in it, as that changes; with the room gone, each told someone waited is
+    /// told no one does.
+    /// </summary>
     void TellWaiting(MCSessionManager& manager)
     {
         std::erase_if(Host.ToldWaiting, [&](const auto& told) { return !InSession(manager, told.first); });
 
         for (const auto& [guest, room] : Host.Told)
         {
-            if (room.first != Host.RoomId)
-            {
-                continue;
-            }
+            const auto told = Host.ToldWaiting.find(guest);
 
-            if (const auto told = Host.ToldWaiting.find(guest);
-                told != Host.ToldWaiting.end() && told->second == Host.Waiting)
+            if ((room.first != Host.RoomId && (!Host.RoomId.empty() || told == Host.ToldWaiting.end())) ||
+                (told != Host.ToldWaiting.end() && told->second == Host.Waiting))
             {
                 continue;
             }
@@ -401,6 +423,69 @@ namespace
         }
     }
 
+    /// <summary>The game's door holds <paramref name="places"/> for MCO's waiting players, told as that changes.</summary>
+    void Reserve(MCSessionManager& manager, uint32_t places)
+    {
+        if (places != Host.Reserved)
+        {
+            Host.Reserved = places;
+            manager.DirectPlay->SetReserved(places);
+        }
+    }
+
+    /// <summary>
+    /// SPEC-mco-hosting.md's "When MCO doesn't answer", the host's half: the room gone, its waiting players go with it,
+    /// their places at the door freed and the guests told; MCO not answering said in the room's grey line once.
+    /// </summary>
+    void LetWaitingGo(MCMultiPlayer& game, MCSessionManager& manager)
+    {
+        if (Host.Waiting.empty() && Host.Reserved == 0)
+        {
+            return;
+        }
+
+        SDL_Log("MCO seats: the internet game's MCO room is gone; its %zu waiting players go with it%s",
+                Host.Waiting.size(), Host.Unreachable ? " (MCO isn't answering)" : "");
+        const bool cards = !Host.Waiting.empty();
+        Host.Waiting.clear();
+        Reserve(manager, 0);
+        TellWaiting(manager);
+
+        if (cards && Host.Unreachable)
+        {
+            SayInSession(game, manager, UnreachableLine);
+        }
+    }
+
+    /// <summary>
+    /// What the host's tending is worked from, besides the clock, mixed into one number: MCO's room as last heard, the
+    /// session's players (their ids, names and rules), what the guests said and who was removed, and the mission.
+    /// </summary>
+    uint64_t TendedFrom(MCMultiPlayer& game, MCSessionManager& manager, std::string_view mission)
+    {
+        uint64_t mixed = Host.Revision;
+        const auto mix = [&](uint64_t value) { mixed = (mixed ^ value) * MixPrime; };
+
+        for (const std::shared_ptr<MCFidpPlayer>& player : manager.GetPlayers(nullptr))
+        {
+            if (player != nullptr)
+            {
+                mix(player->Id);
+                mix(std::hash<std::string>{}(player->Name));
+            }
+        }
+
+        for (const auto& [id, rules] : game.PlayerRules)
+        {
+            mix(id);
+            mix(rules);
+        }
+
+        mix(Host.Said);
+        mix(std::hash<std::string_view>{}(mission));
+        return mixed;
+    }
+
     void TendHost(MCMultiPlayer& game, MCSessionManager& manager)
     {
         MCInternetGame& internet = *manager.Internet;
@@ -421,6 +506,8 @@ namespace
         // No room (not yet asked, or gone: off for a battle, refused, MCO not answering): asked for again in the room.
         if (Host.RoomId.empty())
         {
+            LetWaitingGo(game, manager);
+
             if (!game.InMission && (!Host.Asked || Clock::now() - Host.AskedAt >= MCMcoSeats::RehostEvery))
             {
                 AskHost(manager, *session);
@@ -428,6 +515,22 @@ namespace
 
             return;
         }
+
+        // Port-only (Redux HD): worked again only as something it's worked from changes, or every TendEvery for its
+        // waits; not every menu frame (its chat's walk and the names' copies).
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        const std::string_view mission =
+            logistics != nullptr && logistics->Room.Made() ? std::string_view(logistics->Room.MissionName) : "";
+
+        const uint64_t from = TendedFrom(game, manager, mission);
+
+        if (from == Host.TendedFrom && Clock::now() < Host.TendAt)
+        {
+            return;
+        }
+
+        Host.TendedFrom = from;
+        Host.TendAt = Clock::now() + TendEvery;
 
         // A guest gone takes its seat with it.
         std::erase_if(Host.Told, [&](const auto& told) { return !InSession(manager, told.first); });
@@ -467,20 +570,18 @@ namespace
         // After LET IN no one waits: an MCO player whose game closed waits for the next match, its place not held.
         Host.Waiting =
             Host.Live ? std::vector<MCMcoSeats::MCWaiting>() : MCMcoSeats::WaitingIn(seats, seated, NamesOf(manager));
-        manager.DirectPlay->SetReserved(static_cast<uint32_t>(Host.Waiting.size()));
+        Reserve(manager, static_cast<uint32_t>(Host.Waiting.size()));
         TellWaiting(manager);
         BringChatIn(game, manager, seats);
 
         // The mission picked is the room's description; MCO takes no more players than the game has room for.
-        const std::string mission =
-            GlobalLog() != nullptr && GlobalLog()->Room.Made() ? GlobalLog()->Room.MissionName : std::string();
         const int32_t most = MCMcoSeats::RoomMost(static_cast<int32_t>(session->SessionDesc.dwMaxPlayers),
                                                   Unseated(game, manager), Host.RoomSeats.size());
 
-        if (const std::pair<std::string, int32_t> described{mission, most}; Host.Described != described)
+        if (const std::pair<std::string, int32_t> described{std::string(mission), most}; Host.Described != described)
         {
             Host.Described = described;
-            MCMcoRooms::Now().Describe(mission, most);
+            MCMcoRooms::Now().Describe(std::string(mission), most);
         }
     }
 
@@ -643,6 +744,7 @@ void MCMcoSeats::GuestSaidSeat(uint32_t fromId, std::span<const uint8_t> bytes)
     }
 
     Host.Seats[fromId] = seat.value_or(MCSeatSaid{});
+    Host.Said++;
 }
 
 void MCMcoSeats::Ended()
@@ -666,23 +768,23 @@ void MCMcoSeats::Ended()
 
 void MCMcoSeats::HandOn(uint32_t successor)
 {
-    const auto seat = Host.Seats.find(successor);
-
     if (!MCMcoRooms::Available() || Host.RoomId.empty())
     {
         return;
     }
 
-    if (seat == Host.Seats.end() || seat->second.Seat != MCSeat::Taken)
+    const std::optional<std::string> seat = SeatOf(Host.Seats, Host.RoomSeats, successor);
+
+    if (!seat.has_value())
     {
-        SDL_Log("MCO seats: the game's new host (player %u) has no seat in its MCO room; the room closes as this game "
-                "leaves",
+        SDL_Log("MCO seats: the game's new host (player %u) has no seat in its MCO room that the room lists as its "
+                "alone; the room closes as this game leaves",
                 successor);
         return;
     }
 
     SDL_Log("MCO seats: the game's MCO room goes with it to its new host (player %u)", successor);
-    MCMcoRooms::Now().HandOnBoth(seat->second.ClientId);
+    MCMcoRooms::Now().HandOnBoth(*seat);
 }
 
 bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name)
@@ -693,13 +795,13 @@ bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name
         return std::erase_if(TestsMco->Waiting, [&](const MCWaiting& waiting) { return waiting.Name == name; }) != 0;
     }
 
-    // Its seat: a guest's as it said, else the one named (not the host's).
+    // Its seat: a guest's as it said (one the room lists as its alone), else the one named (not the host's).
     std::string clientId;
 
-    if (const auto said = playerId.has_value() ? Host.Seats.find(*playerId) : Host.Seats.end();
-        said != Host.Seats.end() && said->second.Seat == MCSeat::Taken)
+    if (const std::optional<std::string> said =
+            playerId.has_value() ? SeatOf(Host.Seats, Host.RoomSeats, *playerId) : std::nullopt)
     {
-        clientId = said->second.ClientId;
+        clientId = *said;
     }
     else if (const auto seat = std::ranges::find_if(Host.RoomSeats, [&](const MCMcoApi::MCRoomPlayer& one)
                                                     { return !one.Host && one.Username == name; });
@@ -708,8 +810,9 @@ bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name
         clientId = seat->ClientId;
     }
 
-    // Kept by name too: a player whose seat wasn't known is taken out should it sit down.
+    // Kept by its seat's id; by name only when its seat wasn't known, taken out should it sit down.
     KeptOut.push_back({.ClientId = clientId, .Name = std::string(name), .At = Clock::now()});
+    Host.Said++;
     std::erase_if(Host.Waiting, [&](const MCWaiting& waiting) { return waiting.Name == name; });
 
     if (clientId.empty() || Host.RoomId.empty() || !MCMcoRooms::Available())
@@ -730,16 +833,45 @@ std::vector<std::string> MCMcoSeats::KeptOutSeats(const std::vector<MCMcoApi::MC
 
     for (const MCMcoApi::MCRoomPlayer& seat : seats)
     {
+        // Port-only (Redux HD): by name only for a removed player whose seat wasn't known, so another MCO player of
+        // the same name isn't kicked for the ten minutes.
         if (!seat.Host &&
             std::ranges::any_of(
                 kept, [&](const MCKeptOut& one)
-                { return (!one.ClientId.empty() && one.ClientId == seat.ClientId) || one.Name == seat.Username; }))
+                { return one.ClientId.empty() ? one.Name == seat.Username : one.ClientId == seat.ClientId; }))
         {
             ids.push_back(seat.ClientId);
         }
     }
 
     return ids;
+}
+
+std::optional<std::string> MCMcoSeats::SeatOf(const std::map<uint32_t, MCSeatSaid>& said,
+                                              const std::vector<MCMcoApi::MCRoomPlayer>& seats, uint32_t guest)
+{
+    const auto claim = said.find(guest);
+
+    if (claim == said.end() || claim->second.Seat != MCSeat::Taken || claim->second.ClientId.empty())
+    {
+        return std::nullopt;
+    }
+
+    const std::string& clientId = claim->second.ClientId;
+    const bool listed = std::ranges::any_of(seats, [&](const MCMcoApi::MCRoomPlayer& seat)
+                                            { return !seat.Host && seat.ClientId == clientId; });
+    const bool claimedElsewhere = std::ranges::any_of(
+        said, [&](const auto& other)
+        { return other.first != guest && other.second.Seat == MCSeat::Taken && other.second.ClientId == clientId; });
+
+    if (!listed || claimedElsewhere)
+    {
+        SDL_Log("MCO seats: player %u's word of its MCO seat isn't taken (%s)", guest,
+                !listed ? "MCO's room doesn't list it as a player's" : "another guest says it's theirs");
+        return std::nullopt;
+    }
+
+    return clientId;
 }
 
 std::vector<MCMcoSeats::MCWaiting> MCMcoSeats::Waiting()

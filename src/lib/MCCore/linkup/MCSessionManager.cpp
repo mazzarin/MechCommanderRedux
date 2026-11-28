@@ -36,6 +36,10 @@ namespace
     /// <summary>How often a lobby's internet game is moved along while it starts (the service, the link).</summary>
     constexpr uint32_t LobbyInternetEveryMs = 50;
 
+    /// <summary>Port-only (Redux HD): how often JoinSession moves its join along while it waits for the host's answers.</summary>
+    constexpr uint32_t JoinWaitStepMs = 1;
+    static_assert(MCSessionManager::JoinUnderWay == static_cast<int32_t>(DPERR_CONNECTING));
+
     /// <summary>Port (Redux HD): the room's chat when the service plays a public room by its code alone.</summary>
     constexpr std::string_view UnlistedFormat =
         "YOUR NETWORK ALREADY HAS {} PUBLIC GAMES, SO THIS ONE ISN'T LISTED. PLAYERS CAN JOIN WITH ITS CODE.";
@@ -856,6 +860,8 @@ void MCSessionManager::EndInternet(std::chrono::milliseconds wait)
 
     // Port-only (Redux HD; SPEC-mco-hosting.md): the game's MCO room (a host's) or seat (a guest's) goes with it.
     MCMcoSeats::Ended();
+    // Port-only (Redux HD): a join under way over the game's links goes with them.
+    CallOffJoin();
 
     // DirectPlay lets go of its sockets first: they're on the game's links. (Port-only, Redux HD: a host's session rolls
     // over to another machine, unless its game restarts into an update, its place kept: its guests wait for it.)
@@ -923,44 +929,60 @@ void MCSessionManager::TendInternet()
     Internet->SetRoom(std::move(room));
 }
 
-MCLobbyJoin MCSessionManager::TryLobbyJoin(std::string_view playerName)
+MCLobbyJoin MCSessionManager::TryLobbyJoin(std::string_view playerName, bool waitForHost)
 {
-    const auto sessions = GetSessions();
+    int32_t joinResult = JoinUnderWay;
 
-    if (!sessions.has_value() || sessions->empty())
+    // Port-only (Redux HD): a join under way (a try that didn't wait for the host) moved along.
+    if (!waitForHost && Joining())
     {
-        return MCLobbyJoin::NoRoom;
-    }
-
-    std::shared_ptr<MCFidpSession> targetSession;
-
-    if (!LobbyLaunchArgs.SessionName.empty())
-    {
-        const auto named = std::ranges::find_if(*sessions, [](const std::shared_ptr<MCFidpSession>& session)
-                                                { return session->Name == LobbyLaunchArgs.SessionName; });
-        targetSession = named != sessions->end() ? *named : nullptr;
+        joinResult = TendJoin();
     }
     else
     {
-        targetSession = sessions->front();
+        const auto sessions = GetSessions();
+
+        if (!sessions.has_value() || sessions->empty())
+        {
+            return MCLobbyJoin::NoRoom;
+        }
+
+        std::shared_ptr<MCFidpSession> targetSession;
+
+        if (!LobbyLaunchArgs.SessionName.empty())
+        {
+            const auto named = std::ranges::find_if(*sessions, [](const std::shared_ptr<MCFidpSession>& session)
+                                                    { return session->Name == LobbyLaunchArgs.SessionName; });
+            targetSession = named != sessions->end() ? *named : nullptr;
+        }
+        else
+        {
+            targetSession = sessions->front();
+        }
+
+        if (targetSession == nullptr)
+        {
+            return MCLobbyJoin::NoRoom;
+        }
+
+        joinResult = waitForHost ? JoinSession(targetSession->SessionDesc.guidInstance, playerName)
+                                 : BeginJoin(targetSession->SessionDesc.guidInstance, playerName);
     }
 
-    if (targetSession == nullptr)
+    if (joinResult == JoinUnderWay)
     {
-        return MCLobbyJoin::NoRoom;
+        return MCLobbyJoin::Joining;
     }
-
-    const int32_t joinResult = JoinSession(targetSession->SessionDesc.guidInstance, playerName);
 
     if (joinResult != 0)
     {
-        SDL_Log("SetupLobbyConnection: could not join \"%s\" (result %d)", targetSession->Name.c_str(), joinResult);
+        SDL_Log("SetupLobbyConnection: could not join the room (result %d)", joinResult);
         LastRoomRefusal = !RefusalReason().empty() ? MCRoomRefusal::Lacks : LobbyRoomRefusal();
         return MCLobbyJoin::Refused;
     }
 
     IsHost = false;
-    SDL_Log("SetupLobbyConnection: joined session \"%s\"", targetSession->Name.c_str());
+    SDL_Log("SetupLobbyConnection: joined session \"%s\"", CurrentSession()->Name.c_str());
     return MCLobbyJoin::Joined;
 }
 
@@ -1175,7 +1197,22 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
 
 int32_t MCSessionManager::JoinSession(const _GUID& sessionGUID, std::string_view playerName)
 {
+    // Port-only (Redux HD): the menus' join (BeginJoin) waited through: a lobby's start, which shows its wait.
+    int32_t result = BeginJoin(sessionGUID, playerName);
+
+    while (result == JoinUnderWay)
+    {
+        SDL_Delay(JoinWaitStepMs);
+        result = TendJoin();
+    }
+
+    return result;
+}
+
+int32_t MCSessionManager::BeginJoin(const _GUID& sessionGUID, std::string_view playerName)
+{
     Assert(DirectPlay != nullptr, 0);
+    CallOffJoin();
     // An earlier join's refusal says nothing of this one, nor an earlier match's start (should the room roll over to
     // this machine, its listing says whether this one's battle started).
     _Refusal.clear();
@@ -1187,32 +1224,105 @@ int32_t MCSessionManager::JoinSession(const _GUID& sessionGUID, std::string_view
         return -1;
     }
 
-    _CurrentSession = session;
     // Port-only (Redux HD): the game's say at the door too, should the session roll over to this machine.
     DirectPlay->SetAdmission(Admission);
     DirectPlay->SetJoinName(JoinName);
-    int32_t result = static_cast<int32_t>(DirectPlay->Open(session->SessionDesc, DPOPEN_JOIN | DPOPEN_RETURNSTATUS));
+    _Join = MCJoining{.Session = session, .PlayerName = std::string(playerName)};
+    return TendJoin();
+}
 
-    if (result == 0)
+int32_t MCSessionManager::TendJoin()
+{
+    if (!_Join.has_value())
     {
-        result = CreatePlayer(playerName);
+        return -1;
+    }
 
-        if (result == 0)
+    if (DirectPlay == nullptr)
+    {
+        SDL_Log("MCSessionManager: joining \"%s\" ended: no DirectPlay", _Join->Session->Name.c_str());
+        _Join.reset();
+        return -1;
+    }
+
+    MCJoining& join = *_Join;
+    uint32_t playerID = 0;
+    uint32_t result = DP_OK;
+
+    if (join.Opened)
+    {
+        result = DirectPlay->CreatedPlayer(playerID);
+    }
+    else
+    {
+        result = DirectPlay->Open(join.Session->SessionDesc, DPOPEN_JOIN | DPOPEN_RETURNSTATUS | MCOPEN_NOWAIT);
+
+        if (result == DP_OK)
         {
-            SendSystemInformation();
-        }
-        else
-        {
-            // Port: refused at the door (or the room filled meanwhile): out of the session, free to join another, the
-            // host's reason kept.
-            _Refusal = DirectPlay->LastRefusal();
-            SDL_Log("MCSessionManager: the room refused this player (%s)", _Refusal.c_str());
-            DirectPlay->Close();
-            _CurrentSession.reset();
+            // In the session: this machine's player asked for, as CreatePlayer makes it.
+            join.Opened = true;
+            _SessionLocked = false;
+            _NewPlayerNumbers.fill(0);
+            result = DirectPlay->BeginCreatePlayer(playerID, DPNAME{join.PlayerName, std::nullopt}, PlayerData, 0);
         }
     }
 
-    return result;
+    return result == DPERR_CONNECTING ? JoinUnderWay : EndJoin(result, playerID);
+}
+
+int32_t MCSessionManager::EndJoin(uint32_t result, uint32_t playerID)
+{
+    const MCJoining join = std::move(*_Join);
+    _Join.reset();
+
+    if (result == DP_OK)
+    {
+        // The session this machine's now (one search meanwhile may have listed it again, as another's).
+        const _GUID& instance = join.Session->SessionDesc.guidInstance;
+        std::erase_if(Sessions, [&](const std::shared_ptr<MCFidpSession>& listed)
+                      { return listed != join.Session && MCSameGuid(listed->SessionDesc.guidInstance, instance); });
+
+        if (std::ranges::find(Sessions, join.Session) == Sessions.end())
+        {
+            Sessions.push_back(join.Session);
+        }
+
+        _CurrentSession = join.Session;
+        MyPlayerID = playerID;
+        PlayerCreated();
+        SendSystemInformation();
+        return 0;
+    }
+
+    SDL_Log("MCSessionManager: joining \"%s\" as \"%s\" failed (%#x)", join.Session->Name.c_str(),
+            join.PlayerName.c_str(), result);
+
+    if (join.Opened)
+    {
+        // Port: refused at the door (or the room filled meanwhile): out of the session, free to join another, the
+        // host's reason kept.
+        _Refusal = DirectPlay->LastRefusal();
+        SDL_Log("MCSessionManager: the room refused this player (%s)", _Refusal.c_str());
+        DirectPlay->Close();
+    }
+
+    return static_cast<int32_t>(result);
+}
+
+void MCSessionManager::CallOffJoin()
+{
+    if (!_Join.has_value())
+    {
+        return;
+    }
+
+    SDL_Log("MCSessionManager: joining \"%s\" called off", _Join->Session->Name.c_str());
+    _Join.reset();
+
+    if (DirectPlay != nullptr)
+    {
+        DirectPlay->Close();
+    }
 }
 
 bool MCSessionManager::LockSession()
@@ -1255,6 +1365,8 @@ bool MCSessionManager::ForgetSession()
 
 bool MCSessionManager::LeaveSession()
 {
+    // Port-only (Redux HD): a join under way (BeginJoin) goes with the session it would have joined.
+    CallOffJoin();
     const bool handOn = std::exchange(HandsOn, true);
 
     // Port-only (Redux HD; SPEC-mco-hosting.md): an internet game's MCO room goes with the session to its new host.
@@ -1306,6 +1418,12 @@ int32_t MCSessionManager::CreatePlayer(std::string_view playerName)
         return static_cast<int32_t>(result);
     }
 
+    PlayerCreated();
+    return 0;
+}
+
+void MCSessionManager::PlayerCreated()
+{
     {
         std::scoped_lock lock(_EmptyQueueLock);
 
@@ -1324,7 +1442,6 @@ int32_t MCSessionManager::CreatePlayer(std::string_view playerName)
 
     EnumeratePlayers(nullptr);
     GetGroups(nullptr);
-    return 0;
 }
 
 void MCSessionManager::NewPlayerEnumeration(uint32_t playerID, const DPNAME& name, uint32_t flags)

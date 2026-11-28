@@ -318,6 +318,78 @@ TEST_CASE("directplay: a joiner finds, joins and plays with a host")
 /// (MCFakeSignalBoard), the host and the joiner on one transport as the other tests share the loopback. The search's
 /// first query opens the link, so a search finds the session once it has opened.
 /// </summary>
+/// <summary>
+/// Port-only (Redux HD): a join and its player made without their waits for the host's answers (MCOPEN_NOWAIT,
+/// BeginCreatePlayer), which held the game's frames up to 5 s each: under way at once while the host is silent, each call
+/// moving them along, done as the host answers; Close calls a join off.
+/// </summary>
+TEST_CASE("directplay: a join and its player made without waiting go on as the host answers")
+{
+    constexpr uint32_t JoinFlags = DPOPEN_JOIN | DPOPEN_RETURNSTATUS | MCOPEN_NOWAIT;
+    // A call that doesn't wait takes no time to speak of; one that waited for the silent host took its 5 s.
+    constexpr uint64_t MostCallMs = 500;
+    constexpr int32_t MostPumps = 2000;
+    MCDirectPlay host;
+    MCDirectPlay joiner;
+    REQUIRE_EQ(Connect(host, "127.0.0.1:29023"), DP_OK);
+    REQUIRE_EQ(Host(host, "Solaris VII", 6), DP_OK);
+    uint32_t hostPlayer = 0;
+    REQUIRE_EQ(NewPlayer(host, "Commander", hostPlayer), DP_OK);
+    REQUIRE_EQ(Connect(joiner, "127.0.0.1:29023"), DP_OK);
+    const std::vector<DPSESSIONDESC2> sessions = Enumerate(joiner, host, DPENUMSESSIONS_AVAILABLE);
+    REQUIRE_EQ(sessions.size(), size_t{1});
+
+    // The host silent: under way at once, call after call; another session's join is refused meanwhile.
+    const uint64_t start = SDL_GetTicks();
+    CHECK_EQ(joiner.Open(sessions[0], JoinFlags), uint32_t{DPERR_CONNECTING});
+    CHECK_EQ(joiner.Open(sessions[0], JoinFlags), uint32_t{DPERR_CONNECTING});
+    DPSESSIONDESC2 other = sessions[0];
+    other.guidInstance.Data1 ^= 1u;
+    CHECK_EQ(joiner.Open(other, JoinFlags), uint32_t{DPERR_INVALIDPARAMS});
+    CHECK(SDL_GetTicks() - start < MostCallMs);
+
+    // Called off, it starts again afresh.
+    REQUIRE_EQ(joiner.Close(), DP_OK);
+    CHECK_EQ(joiner.Open(sessions[0], JoinFlags), uint32_t{DPERR_CONNECTING});
+
+    // The host answering: joined.
+    uint32_t result = DPERR_CONNECTING;
+
+    for (int32_t pump = 0; pump < MostPumps && result == DPERR_CONNECTING; pump++)
+    {
+        host.Pump();
+        SDL_Delay(1);
+        result = joiner.Open(sessions[0], JoinFlags);
+    }
+
+    REQUIRE_EQ(result, uint32_t{DP_OK});
+
+    // Its player asked for: under way while the host is silent, made as it answers.
+    uint32_t guestPlayer = 0;
+    const uint64_t asked = SDL_GetTicks();
+    CHECK_EQ(joiner.BeginCreatePlayer(guestPlayer, DPNAME{std::string("Guest"), std::nullopt}, {}, 0),
+             uint32_t{DPERR_CONNECTING});
+    CHECK_EQ(joiner.CreatedPlayer(guestPlayer), uint32_t{DPERR_CONNECTING});
+    CHECK(SDL_GetTicks() - asked < MostCallMs);
+    CHECK_EQ(guestPlayer, 0u);
+    result = DPERR_CONNECTING;
+
+    for (int32_t pump = 0; pump < MostPumps && result == DPERR_CONNECTING; pump++)
+    {
+        host.Pump();
+        SDL_Delay(1);
+        result = joiner.CreatedPlayer(guestPlayer);
+    }
+
+    REQUIRE_EQ(result, uint32_t{DP_OK});
+    CHECK(guestPlayer > 1u);
+    CHECK(guestPlayer != hostPlayer);
+    CHECK_EQ(joiner.CreatedPlayer(guestPlayer), uint32_t{DPERR_INVALIDOBJECT});
+    const std::map<uint32_t, std::string> expected{{hostPlayer, "Commander"}, {guestPlayer, "Guest"}};
+    CHECK(Listed(joiner, false) == expected);
+    CHECK(Listed(host, false) == expected);
+}
+
 TEST_CASE("directplay: an internet game, over ICE links, is found, joined and played as a LAN one")
 {
     // A search a few hundred milliseconds long each time, for up to 15 s, as the link opens.
@@ -887,6 +959,30 @@ TEST_CASE("directplay: the host's link cut, the session rolls over to the earlie
     REQUIRE(danJoined.has_value());
     CHECK_EQ(danJoined->SystemType(), uint32_t{DPSYS_CREATEPLAYERORGROUP});
     CHECK_EQ(danJoined->As<DPMSG_CREATEPLAYERORGROUP>().dpId, dan);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a player the host removes (REMOVE) is out of the machines a rollover picks from at once, though
+/// its link stays for the farewell's grace: should the host go meanwhile, the session goes on under the next machine
+/// (Cat's), never the removed one (Ann's, the earliest joined), and the removed player isn't in it.
+/// </summary>
+TEST_CASE("directplay: a removed player's machine never takes the session over during its farewell's grace")
+{
+    constexpr auto Grace = std::chrono::milliseconds(10000);
+    ThreeMachines session(28994);
+    REQUIRE(session.Host->SuccessorPlayer() == std::optional(session.Ann));
+    REQUIRE(session.Host->RemovePlayer(session.Ann, Grace));
+    CHECK(session.Host->SuccessorPlayer() == std::optional(session.Cat));
+    // Cat's machine hears the machines without Ann's before the host goes.
+    Drain(session.CatMachine, {*session.Host, session.AnnMachine});
+    session.Host.reset();
+
+    const std::vector<Received> cat = Drain(session.CatMachine, {session.AnnMachine});
+    CHECK(HubLeft(cat, session.Bob, session.Team));
+    CHECK(std::ranges::contains(SystemTypes(cat), uint32_t{DPSYS_HOST}));
+    CHECK(session.CatMachine.IsSessionHostPlayer(session.Cat));
+    const std::map<uint32_t, std::string> players{{session.Cat, "Cat"}};
+    CHECK(Listed(session.CatMachine, false) == players);
 }
 
 /// <summary>

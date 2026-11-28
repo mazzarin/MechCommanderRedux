@@ -596,6 +596,17 @@ namespace MCMcoApi
         {
             const char* start = at;
             const Uint32 point = SDL_StepUTF8(&at, &left);
+
+            // SDL stops at a NUL without moving on (it reads one as the string's end): JSON's "\u0000" in a name or
+            // a line would loop here forever. It's a control like the others: replaced, and its one byte passed.
+            if (at == start)
+            {
+                shown += Replaced;
+                at++;
+                left--;
+                continue;
+            }
+
             const bool control = point < ControlsEnd || (point >= DeleteFirst && point < C1End);
             const bool direction = (point >= DirectionFirst && point <= DirectionLast) ||
                                    (point >= IsolateFirst && point <= IsolateLast) || point == LeftToRightMark ||

@@ -197,6 +197,11 @@ enum : uint32_t
     DPERR_CANTCREATEGROUP = 0x88770032,
     DPERR_CANTCREATEPLAYER = 0x8877003c,
     DPERR_CANTCREATESESSION = 0x88770046,
+    /// <summary>
+    /// A join still under way (DirectPlay's answer to an Open with DPOPEN_RETURNSTATUS that hadn't connected yet), and
+    /// port-only (Redux HD) the stand-in's to <see cref="MCOPEN_NOWAIT"/> and MCDirectPlay::BeginCreatePlayer.
+    /// </summary>
+    DPERR_CONNECTING = 0x88770212,
     DPERR_INVALIDOBJECT = 0x88770082,
     DPERR_INVALIDPLAYER = 0x88770096,
     DPERR_INVALIDGROUP = 0x8877009b,
@@ -242,6 +247,13 @@ enum : uint32_t
     DPOPEN_JOIN = 0x01,
     DPOPEN_CREATE = 0x02,
     DPOPEN_RETURNSTATUS = 0x80,
+    /// <summary>
+    /// Port-only (Redux HD): a join (DPOPEN_JOIN) doesn't wait for its host's answer, which mustn't hold the game's
+    /// thread: Open returns DPERR_CONNECTING while it's under way, and is called again with the same description, each
+    /// call moving it along, until it returns DP_OK or why not (DPERR_TIMEOUT once the host has been silent as long as
+    /// a join waits). Close calls it off.
+    /// </summary>
+    MCOPEN_NOWAIT = 0x10000,
 
     DPSESSION_NEWPLAYERSDISABLED = 0x0001,
     DPSESSION_MIGRATEHOST = 0x0004,
@@ -351,7 +363,10 @@ public:
     uint32_t EnumSessions(const DPSESSIONDESC2& desc, uint32_t timeout, const MCEnumSessionsCallback& callback,
                           uint32_t flags);
 
-    /// <summary>Hosts (DPOPEN_CREATE) or joins (DPOPEN_JOIN, an enumerated session) the session <paramref name="desc"/>.</summary>
+    /// <summary>
+    /// Hosts (DPOPEN_CREATE) or joins (DPOPEN_JOIN, an enumerated session) the session <paramref name="desc"/>; a join
+    /// waits for its host's answer, unless <see cref="MCOPEN_NOWAIT"/>.
+    /// </summary>
     uint32_t Open(const DPSESSIONDESC2& desc, uint32_t flags);
 
     /// <summary>
@@ -426,6 +441,20 @@ public:
     /// its id. (DirectPlay's event HANDLE, signalled on arrivals, has no counterpart.)
     /// </summary>
     uint32_t CreatePlayer(uint32_t& playerID, const DPNAME& name, std::span<const uint8_t> data, uint32_t flags);
+
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="CreatePlayer"/> without a joiner's wait for its host's answer, which mustn't hold
+    /// the game's thread: a joiner's request is sent (DPERR_CONNECTING) and its answer taken by
+    /// <see cref="CreatedPlayer"/>; a host's player is made at once, as CreatePlayer makes it.
+    /// </summary>
+    uint32_t BeginCreatePlayer(uint32_t& playerID, const DPNAME& name, std::span<const uint8_t> data, uint32_t flags);
+
+    /// <summary>
+    /// Port-only (Redux HD): the player <see cref="BeginCreatePlayer"/> asked for, its answer looked for (the network's
+    /// work done first): DPERR_CONNECTING while it hasn't come; then CreatePlayer's answer, the id in
+    /// <paramref name="playerID"/>.
+    /// </summary>
+    uint32_t CreatedPlayer(uint32_t& playerID);
 
     /// <summary>
     /// Port, a joiner: the reason the host gave as it refused this machine's last player (DPERR_CANTCREATEPLAYER from

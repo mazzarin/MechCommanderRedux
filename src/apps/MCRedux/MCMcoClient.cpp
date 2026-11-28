@@ -2,12 +2,10 @@
 #include "MCMcoClient.h"
 
 #include "MCVersion.h"
-#include "lib/MCRandomId.h"
-#include "platform/MCFileSystem.h"
+#include "network/MCMcoKeys.h"
 
 #include <cstring>
 #include <format>
-#include <fstream>
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -15,10 +13,6 @@
 
 namespace
 {
-    /// <summary>The save folder's file keeping the device's seed, and its line's key.</summary>
-    constexpr std::string_view ConfigFile = "mco.cfg";
-    constexpr std::string_view SeedKey = "DeviceSeed=";
-
     struct MCSystem
     {
         std::string Family;
@@ -78,45 +72,12 @@ namespace
         return {.Family = "Windows", .SystemCpu = appCpu, .AppCpu = appCpu};
 #endif
     }
-
-    /// <summary>The device's seed, kept in the save folder's mco.cfg (made there the first time).</summary>
-    std::expected<std::string, std::string> DeviceSeed(const std::filesystem::path& folder)
-    {
-        const std::filesystem::path file = folder / ConfigFile;
-
-        if (std::ifstream in(file); in)
-        {
-            std::string line;
-
-            while (std::getline(in, line))
-            {
-                if (line.starts_with(SeedKey) && MCIsRandomId(line.substr(SeedKey.size())))
-                {
-                    return line.substr(SeedKey.size());
-                }
-            }
-        }
-
-        std::string seed = MCRandomId();
-        std::error_code error;
-        std::filesystem::create_directories(folder, error);
-        std::ofstream out(file, std::ios::binary | std::ios::trunc);
-        out << SeedKey << seed << '\n';
-
-        if (!out)
-        {
-            return std::unexpected(std::format("Can't write {}", MCFileSystem::ToUtf8(file)));
-        }
-
-        return seed;
-    }
-
 }
 
 std::expected<MCMcoApi::MCClient, std::string> MCMcoThisClient(const std::filesystem::path& userFolder,
                                                                std::string_view site)
 {
-    const auto seed = DeviceSeed(userFolder);
+    const auto seed = MCMcoDeviceSeed(userFolder);
 
     if (!seed)
     {

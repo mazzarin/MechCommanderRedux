@@ -2,13 +2,14 @@
 #include "network/MCMcoSwitch.h"
 
 #include "lib/MCFitIniFile.h"
+#include "network/MCMcoKeys.h"
 #include "network/MCMcoSeats.h"
 #include "platform/MCFileSystem.h"
 
 namespace
 {
-    /// <summary>The rooms part as last heard: a FIT file in the user folder.</summary>
-    constexpr std::string_view SwitchFile = "mco.cfg";
+    /// <summary>The rooms part as last heard: a FIT file in the user folder, its own (never the device seed's).</summary>
+    constexpr std::string_view SwitchFile = MCMcoSwitchFile;
     constexpr std::string_view SwitchBlock = "Mco";
     constexpr std::string_view RoomsEntry = "Rooms";
     /// <summary>What a game that has never heard the switch takes it as.</summary>

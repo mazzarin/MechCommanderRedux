@@ -947,6 +947,22 @@ TEST_CASE_ISOLATED("game: INTERNET hosts a game into its room, its EXIT comes ba
     CHECK(DialogText().empty());
     CHECK(OnInternet());
 
+    // Enter in the CODE box tries it as JOIN GAME does (SPEC-menus.md), not on to HOST GAME.
+    const std::string codeJoin = std::format("/join/{}", NoSuchCode);
+    const auto codeJoins = [&service, &codeJoin]
+    {
+        return std::ranges::count_if(service.Paths,
+                                     [&codeJoin](const std::string& path) { return path.starts_with(codeJoin); });
+    };
+
+    const auto joinsBefore = codeJoins();
+    RealClickOn(*ElementOf(screen, "code"));
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([] { return DialogText() == "No game has the code M3VD."; }));
+    CHECK(codeJoins() > joinsBefore);
+    PressDialogOk();
+    CHECK(DialogText().empty());
+
     // The player's network holds too many relays in live games: the join is refused, and the list says why.
     service.RefuseJoinsWith = "crowded";
     screen.PressJoin();

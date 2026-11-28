@@ -1338,6 +1338,42 @@ TEST_CASE_ISOLATED("game: the room's chat and points take what the 1998 room's b
 
 namespace
 {
+    /// <summary>The accented name's test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view NamedHostAddress = "127.0.0.1:29236";
+    /// <summary>"José Ł" in UTF-8: an accent the 1998 chat's bytes have, and a letter they haven't.</summary>
+    constexpr std::string_view AccentedName = "Jos\xc3\xa9 \xc5\x81";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the name boxes take any letter, so the chat shows its sayer's name as the team cards do,
+/// whatever its letters, never its UTF-8 read as the 1998 chat's bytes ("JosÃ©"); the line's text still the chat's.
+/// </summary>
+TEST_CASE_ISOLATED("game: the room's chat shows an accented name as the team cards do")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(NamedHostAddress);
+    MCTestGuest::HostOnLan(AccentedName, "Chat game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    MCRoomScreen& room = *RoomScreen();
+
+    room.Say("Ol\xc3\xa9", false);
+    Settle();
+    const std::vector<std::string> chat = room.Seen().Chat;
+    CHECK(std::ranges::find(chat, std::format("{}: Ol\xc3\xa9", AccentedName)) != chat.end());
+    // The line's bytes are the 1998 chat's: the name in them as those bytes hold it (the Ł they haven't left out).
+    REQUIRE(!GlobalLog()->Chat->Lines.empty());
+    CHECK(GlobalLog()->Chat->Lines.back().Text.contains("Jos\xe9 : "));
+}
+
+namespace
+{
     /// <summary>The room's builds test's host's address, so it can run beside the others (--jobs).</summary>
     constexpr std::string_view BuiltHostAddress = "127.0.0.1:29157";
     /// <summary>The map the room's builds test loads.</summary>

@@ -441,9 +441,13 @@ std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
             continue;
         }
 
+        // The sayer as the session names them when the line kept it (a player's line, MCLogChat::ProcessChatString),
+        // else the name in the line's bytes (one added whole: MCO's room's, a test's).
         lines.push_back(
             MCLine{.Game = false,
-                   .Name = AsUtf8(Uncoded(text.substr(ColourCode.size() + 1, split - ColourCode.size() - 1))),
+                   .Name = history.Sender.has_value()
+                               ? *history.Sender
+                               : AsUtf8(Uncoded(text.substr(ColourCode.size() + 1, split - ColourCode.size() - 1))),
                    .Colour = ColourOf(*number),
                    .Text = AsUtf8(saidText),
                    .Team = text[textColourAt] == TeamTextColour});

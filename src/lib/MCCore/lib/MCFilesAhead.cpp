@@ -357,6 +357,37 @@ namespace
     }
 }
 
+std::optional<MCFilesAhead::MCAheadFile> MCFilesAhead::ReadOnAnyThread(std::string_view gamePath,
+                                                                       MCFastFileSet& archives)
+{
+    const std::string path(gamePath);
+
+    // What LookFor leaves to MCFile::Open but the loose file, which is read here.
+    if (MCFileSystem::PutsImage(path) || MCReleaseData::Find(path) || MCFileSystem::FindImage(path).has_value())
+    {
+        return std::nullopt;
+    }
+
+    if (std::optional<MCDiskFile> loose =
+            MCDiskFile::Open(MCFileSystem::Resolve(path), MCDiskFileMode::Read, MCDiskFileReads::Direct);
+        loose.has_value())
+    {
+        MCAheadFile file{.Found = true, .Bytes = std::vector<uint8_t>(loose->Length())};
+
+        if (loose->ReadAt(0, file.Bytes) != file.Bytes.size())
+        {
+            SDL_Log("MCFilesAhead: %s ended before its %zu bytes; left to its open", path.c_str(), file.Bytes.size());
+            return std::nullopt;
+        }
+
+        return file;
+    }
+
+    std::vector<std::optional<MCDiskFile>> handles;
+    std::atomic<size_t> room = MostFileBytes;
+    return LookFor(path, archives, handles, room);
+}
+
 void MCFilesAhead::StartNoting()
 {
     State& state = TheState();

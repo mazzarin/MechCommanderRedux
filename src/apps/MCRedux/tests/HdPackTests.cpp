@@ -3054,6 +3054,36 @@ TEST_CASE("hd art: a briefing map's picture is found in maps.hda, a screen's in 
     MCHdArt::SetPackFolder({});
 }
 
+/// <summary>
+/// Port-only (SPEC-menus.md: no late read): the picture archives the readers open ahead
+/// (MCHdArt::OpenPictureArchivesAhead, asked as the menus read a screen's pictures ahead with HD art) are taken open by
+/// the game's thread at a picture's first look, which finds it as before: the menus' (a pack without the maps' has none
+/// to take); asked for again, none is opened twice.
+/// </summary>
+TEST_CASE("hd art: the picture archives the readers open ahead are taken open at a picture's first look")
+{
+    const ScratchFolder scratch("pictures-open-ahead");
+    std::vector<uint8_t> shown(static_cast<size_t>(AheadWidth) * AheadHeight);
+    std::ranges::generate(shown, [at = 0]() mutable { return static_cast<uint8_t>(at++); });
+    const std::string name = MCHdArt::PictureName(MCHdArt::PictureHash(shown, AheadWidth, AheadHeight)) + ".hdf";
+    WriteBytes(scratch.Path() / "menus.hda", BuildArchive({Raw(name, AheadFile({0, 0}, 1))}));
+    const int previous = GHdArt;
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(scratch.Path());
+
+    const size_t opened = MCHdArt::ArchivesOpenedAhead();
+    MCHdArt::OpenPictureArchivesAhead();
+    MCHdArt::OpenPictureArchivesAhead();
+    CHECK(MCHdArt::FindPicture(shown, AheadWidth, AheadHeight) != nullptr);
+    CHECK_EQ(MCHdArt::ArchivesOpenedAhead(), opened + 1);
+    // Open already: asked again, nothing.
+    MCHdArt::OpenPictureArchivesAhead();
+    CHECK(MCHdArt::FindPicture(shown, AheadWidth, AheadHeight) != nullptr);
+    CHECK_EQ(MCHdArt::ArchivesOpenedAhead(), opened + 1);
+    GHdArt = previous;
+    MCHdArt::SetPackFolder({});
+}
+
 namespace
 {
     /// <summary>The screens' set read ahead (the tests below), its archives <paramref name="version"/>'s.</summary>

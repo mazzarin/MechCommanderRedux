@@ -852,6 +852,24 @@ namespace MCHdArt
     void ReadPicturesAhead(std::span<const PictureAhead> pictures, ReadAs as = ReadAs::Set);
 
     /// <summary>
+    /// Port-only (SPEC-menus.md: a screen fades in once its pictures are in): whether the readers have yet to read the
+    /// HD copy of the picture whose pixels hash to <paramref name="hash"/> (<see cref="PictureHash"/>) that
+    /// <see cref="ReadPicturesAhead"/> asked for: asked and not read, being read, or a batch of asks not yet looked at.
+    /// Once not, FindPicture finds it without a read (<see cref="KeepReadAhead"/> keeps it), or the pack lacks it. The
+    /// game's thread's.
+    /// </summary>
+    bool PictureBeingRead(uint64_t hash);
+
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): has the readers open the pack's picture archives (the menus' and the
+    /// briefing maps') and read their directories, as <see cref="OpenArchivesAhead"/> does a load's, so that a screen's
+    /// first look for a picture's HD copy (FindPicture, ReadPicturesAhead) takes them open rather than reading a
+    /// directory on the game's thread (the menus' archive's is 0.4 MB). Nothing for those open or asked for already, or
+    /// while HD art is off. The game's thread's.
+    /// </summary>
+    void OpenPictureArchivesAhead();
+
+    /// <summary>
     /// Port-only (SPEC-first-use.md): has the readers read the screens' whole set ahead, every picture in the pack's
     /// menus archive (a set's reads, the lowest kind, in the archive's order), while they and the frames kept take at
     /// most half the cache's budget, as <see cref="ReadPicturesAhead"/>'s do: a screen's, a tab's or a dialog's first

@@ -39,6 +39,12 @@ namespace MCTestGame
         /// boots with GNoSound, as the tests run.
         /// </summary>
         bool Sound = false;
+        /// <summary>
+        /// Port-only: whether the menus' pictures read ahead are made at once on the game's thread
+        /// (MCRmlArt::SetReadsAtOnce), so a run's frames are the same each time; off, as the app makes them (on the
+        /// menus' readers, a screen's fade waiting on them).
+        /// </summary>
+        bool PicturesAtOnce = true;
     };
 
     /// <summary>The options the next boot uses (set them before it).</summary>

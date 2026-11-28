@@ -2003,6 +2003,16 @@ std::vector<MCScreenChange::MCPiece> MCCampaignMenu::ShowPieces()
                  *setUp = true;
              }},
             {.Part = "change.campaign layout", .Run = ifSetUp(LayOut)},
+            // Port-only (SPEC-menus.md: no late read): what set-up put in (the mission's map, its pilots' faces) read
+            // off the game's thread, the dark held until it's in.
+            {.Part = "change.campaign pictures",
+             .Run = ifSetUp([](MCCampaignScreen& screen) { screen.ReadPictures(); }),
+             .Until =
+                 []
+             {
+                 const MCOptionalRef<MCCampaignScreen> screen = Screen();
+                 return !screen.has_value() || screen->get().PicturesIn();
+             }},
             {.Part = "change.campaign shown", .Run = ifSetUp([](MCCampaignScreen& screen) { screen.Show(); })}};
 }
 

@@ -149,6 +149,20 @@ namespace
         return MyGetUserName().value_or(std::string(NoPlayerName));
     }
 
+    /// <summary>The games list's rows as laid out, by position (RmlUi's data-for keeps its template hidden).</summary>
+    Rml::ElementList ShownRows(Rml::ElementDocument& document)
+    {
+        Rml::ElementList rows;
+
+        if (Rml::Element* list = document.GetElementById(ListId); list != nullptr)
+        {
+            list->GetElementsByClassName(rows, RowClass);
+        }
+
+        std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(); });
+        return rows;
+    }
+
     /// <summary>Whether <paramref name="name"/> has more than spaces.</summary>
     bool Named(std::string_view name)
     {
@@ -553,16 +567,8 @@ void MCGamesScreen::OnLoaded(Rml::ElementDocument& document)
 
 MCOptionalRef<Rml::Element> MCGamesScreen::FirstFocus(Rml::ElementDocument& document)
 {
-    // The picked game, or the list's first; with none, HOST GAME. The list's rows only (not the picked game's players),
-    // its template left out.
-    Rml::ElementList rows;
-
-    if (Rml::Element* list = document.GetElementById(ListId); list != nullptr)
-    {
-        list->GetElementsByClassName(rows, RowClass);
-    }
-
-    std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(); });
+    // The picked game, or the list's first; with none, HOST GAME. The list's rows only (not the picked game's players).
+    const Rml::ElementList rows = ShownRows(document);
 
     // In MCO's room: its chat's box, what a player waiting for the host does (as the room screen's; LEAVE is ESC).
     // Laid out by the context's next update: until it shows, none (FocusFirstRow tries again).
@@ -607,6 +613,7 @@ void MCGamesScreen::OnShow()
     _Entered = false;
     _Away = false;
     _FocusFirstRow = false;
+    _FocusFrom.reset();
     // A newer game picked to join after the update is no longer (back from UPDATE, or a new visit).
     MCLobbyUpdate::JoinAfterUpdate(std::nullopt);
 
@@ -711,6 +718,11 @@ void MCGamesScreen::OnFrame()
     if (_FocusFirstRow)
     {
         FocusFirstRow();
+    }
+
+    if (_FocusFrom.has_value())
+    {
+        FollowPick();
     }
 
     ShowButtons();
@@ -834,6 +846,17 @@ void MCGamesScreen::ShowList()
     // The first rows to come: the focus goes to the first game, as it would have shown with them (FirstFocus), once
     // they're laid out.
     _FocusFirstRow = _FocusFirstRow || (_Rows.empty() && !rows.empty()) || (retry && !_Retry);
+
+    // The picked game moved in the list (the same game on another row: a game above it came or went): RmlUi keeps the
+    // rows by position, so the row with the focus now holds another game, which Enter would join; the focus follows the
+    // pick (FollowPick). A follow still waiting on its row keeps the row the focus is on.
+    if (_PickedRow >= 0 && picked >= 0 && picked != _PickedRow && _ShownPick == _PickedKey && !_FocusFrom.has_value())
+    {
+        _FocusFrom = _PickedRow;
+    }
+
+    _ShownPick = picked >= 0 ? _PickedKey : std::nullopt;
+
     bool changed = false;
     // Each value at once (no short-circuit): every one kept.
     changed |= Keep(_Rows, std::move(rows));
@@ -887,6 +910,45 @@ void MCGamesScreen::ShowList()
 
     ShowPick();
     ShowButtons();
+
+    if (_FocusFrom.has_value())
+    {
+        FollowPick();
+    }
+}
+
+void MCGamesScreen::FollowPick()
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    Rml::Context* context = document.has_value() ? document->get().GetContext() : nullptr;
+
+    if (context == nullptr || _PickedRow < 0 || !_FocusFrom.has_value())
+    {
+        _FocusFrom.reset();
+        return;
+    }
+
+    const Rml::ElementList rows = ShownRows(document->get());
+    const auto from = static_cast<size_t>(*_FocusFrom);
+    const auto to = static_cast<size_t>(_PickedRow);
+    Rml::Element* focused = context->GetFocusElement();
+
+    // Only the focus on the row the pick left: one the player moved elsewhere (a box, a button) stays there.
+    if (from >= rows.size() || focused == nullptr || focused != rows[from])
+    {
+        _FocusFrom.reset();
+        return;
+    }
+
+    // A row the list's next layout adds (the pick moved down past the rows there were): the next frame's.
+    if (to >= rows.size())
+    {
+        return;
+    }
+
+    _FocusFrom.reset();
+    // Its focus event picks the row it lands on, the same game.
+    rows[to]->Focus(focused->IsPseudoClassSet(FocusVisible));
 }
 
 std::string MCGamesScreen::ShownMap(std::string_view written)

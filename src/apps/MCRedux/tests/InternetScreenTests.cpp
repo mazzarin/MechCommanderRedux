@@ -790,6 +790,69 @@ TEST_CASE_ISOLATED("game: INTERNET's list stays where it's scrolled through a pi
 }
 
 /// <summary>
+/// A game picked from the keys moves up the list as a game above it closes: the focus goes with it (RmlUi keeps the
+/// rows by position), so Enter joins the game the details show, not the one that came to its row.
+/// </summary>
+TEST_CASE_ISOLATED("game: INTERNET's focus follows the picked game as the list moves it, and Enter joins that game")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    REQUIRE(MCTestGame::StartLogistics());
+    // A player who entered a name before, so the focus doesn't open in its box.
+    SaveUserName("Commander");
+    MCGamesScreen& screen = OpenInternetScreen(list);
+    const auto listing = [](const std::vector<std::string_view>& codes)
+    {
+        Json listed = Json::array();
+
+        for (const std::string_view code : codes)
+        {
+            listed.push_back(
+                MCServiceScript::ListedGame(code, std::format("Game {}", code), {"Bob"}, 6, nullptr, Version));
+        }
+
+        return Listing(std::move(listed), static_cast<int>(codes.size()), 0);
+    };
+
+    list.Send(listing({"GAMA", "GAMB", "GAMC", "GAMD"}));
+    REQUIRE(SettleUntil(CountsAre("4 online, 0 in games")));
+    Rml::Context& context = screen.Layer().Context();
+
+    // Down to the second game.
+    constexpr int32_t MostKeys = 4;
+
+    for (int32_t keys = 0; keys < MostKeys && screen.Seen().PickName != "Game GAMB"; ++keys)
+    {
+        RealKey(SDL_SCANCODE_DOWN);
+        Settle();
+    }
+
+    REQUIRE_EQ(screen.Seen().PickName, "Game GAMB");
+    REQUIRE(context.GetFocusElement() == RowsOf(screen).at(1));
+
+    // The first game closes: the pick and its focus move up a row together.
+    list.Send(listing({"GAMB", "GAMC", "GAMD"}));
+    REQUIRE(SettleUntil(CountsAre("3 online, 0 in games")));
+    Settle();
+    CHECK_EQ(screen.Seen().Picked, 0);
+    CHECK_EQ(screen.Seen().PickName, "Game GAMB");
+    CHECK(context.GetFocusElement() == RowsOf(screen).at(0));
+
+    // Enter joins it (the stand-in service has no such game, and says it closed).
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([] { return DialogText() == "Game GAMB has closed."; }));
+    CHECK(service.Paths.back().starts_with("/join/GAMB"));
+    PressDialogOk();
+    CHECK(OnInternet());
+}
+
+/// <summary>
 /// Hosting and joining from INTERNET, through a stand-in for the games service: a game hosted goes into its room (the
 /// session screen), the service told the room and the players its code; the room's EXIT comes back to the games; a code
 /// no game has is refused over the list, and nothing is left open.

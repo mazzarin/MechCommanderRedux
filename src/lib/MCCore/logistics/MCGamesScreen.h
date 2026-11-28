@@ -239,6 +239,10 @@ private:
     void SayRefusal();
     /// <summary>The focus to the first game, once the first rows have come and are laid out.</summary>
     void FocusFirstRow();
+    /// <summary>
+    /// The focus from the row the picked game left (<see cref="_FocusFrom"/>) to the one it's on now, once laid out.
+    /// </summary>
+    void FollowPick();
     /// <summary>A newer game's dialog: "Needs version 0.7.2" over "You have 0.7.0.", CANCEL and UPDATE.</summary>
     void SayNeedsNewer(const MCListedGame& game);
     /// <summary>The UPDATE page (the 1998 one until stage 6), a newer game joined after the restart if one is given.</summary>
@@ -290,6 +294,10 @@ private:
     bool _Away = false;
     /// <summary>The first rows have come: the focus moves to the first game once they're laid out.</summary>
     bool _FocusFirstRow = false;
+    /// <summary>The row the picked game was on as the list moved it, while the focus is still to follow it.</summary>
+    std::optional<int> _FocusFrom;
+    /// <summary>The picked game on the list as last shown (its row <see cref="_PickedRow"/>).</summary>
+    std::optional<std::string> _ShownPick;
     std::optional<std::string> _PickedKey;
     /// <summary>This game's room packets, read once a listed game names its map (<see cref="ShownMap"/>).</summary>
     std::optional<std::vector<MCMatchMap>> _Maps;

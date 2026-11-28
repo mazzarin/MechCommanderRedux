@@ -32,6 +32,7 @@ namespace MCMainMenuModel
         bool Solo = false;
     };
 
+    /// <summary>The choices as the saves known now tell them (MCSaves::Look reads them again).</summary>
     MCChoices Choices();
 
     /// <summary>A row of CAMPAIGNS or SOLO MISSIONS: its name and the line under it.</summary>
@@ -54,6 +55,7 @@ namespace MCMainMenuModel
         int Opens = 0;
     };
 
+    /// <summary>CAMPAIGNS as the saves known now tell it (MCSaves::Look reads them again).</summary>
     MCCampaignList Campaigns();
 
     /// <summary>

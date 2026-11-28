@@ -38,7 +38,7 @@ namespace
     /// <summary>The block names of a vehicle's five locations.</summary>
     constexpr std::array<std::string_view, 5> VehicleLocationNames = {"Front", "Left", "Right", "Rear", "Turret"};
 
-    /// <summary>OB-196 (fixed): a save is written beside its file, its name with this after it, then renamed over it.</summary>
+    /// <summary>OB-200 (fixed): a save is written beside its file, its name with this after it, then renamed over it.</summary>
     constexpr std::string_view WritingExtension = ".tmp";
 
     /// <summary>The names of a pilot's four skills, in skill order.</summary>
@@ -138,7 +138,7 @@ namespace
         const int32_t read = file.Read(buffer);
         file.Close();
 
-        // OB-196 (fixed): a part read short, or a packet written short, fails the file; the original packed what it got
+        // OB-200 (fixed): a part read short, or a packet written short, fails the file; the original packed what it got
         // and called the save made.
         if (!std::cmp_equal(read, size))
         {
@@ -426,7 +426,7 @@ namespace
     }
 
     /// <summary>
-    /// OB-196 (fixed): packs the save <paramref name="saveName"/> (PackGame's parts) beside it, as
+    /// OB-200 (fixed): packs the save <paramref name="saveName"/> (PackGame's parts) beside it, as
     /// <paramref name="saveName"/>.tmp, every write checked, flushed to the disk, then renamed over it, so a save that
     /// fails or is cut short (a crash, a power cut, a full disk) leaves the old one whole. The original created the save
     /// afresh where it was, so the old one was gone once it began, and called a save cut short made.

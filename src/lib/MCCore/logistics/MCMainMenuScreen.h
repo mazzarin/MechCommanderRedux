@@ -50,7 +50,11 @@ public:
     const std::string& OnlineLine() const { return _Online; }
     bool Offline() const { return !_Network; }
 
-    /// <summary>The panel read again from the game as it is now (as it shows).</summary>
+    /// <summary>
+    /// The panel read again from the game as it is now (as it shows). Port-only (Redux HD): the main menu and CAMPAIGNS
+    /// show the saves as known and have them looked at again off the game's thread (MCSaves::Look), shown again once the
+    /// look finds a change.
+    /// </summary>
     void Refresh();
 
     void OnFrame() override;
@@ -73,6 +77,8 @@ private:
     void RefreshMultiplayer();
     /// <summary>The version line, the HD art's line with its RESTART, and UPDATE, set only where they changed.</summary>
     void RefreshFoot();
+    /// <summary>The saves' part of the panel (the main menu's, CAMPAIGNS'), from the saves as known.</summary>
+    void RefreshSaves();
     /// <summary>The main menu's choices pressed.</summary>
     void Continue();
     void ReturnToGame();
@@ -99,6 +105,8 @@ private:
     std::vector<MCSaves::MCCampaign> _Campaigns;
     std::vector<std::string> _CampaignLatest;
     std::vector<std::string> _SoloNames;
+    /// <summary>The saves list's revision the panel shows (MCSaves::Revision).</summary>
+    uint64_t _SavesRevision = 0;
 
     // The model's values.
     std::vector<MCRow> _Rows;

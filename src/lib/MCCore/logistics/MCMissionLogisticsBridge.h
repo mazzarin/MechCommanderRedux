@@ -42,7 +42,7 @@ namespace MCMissionLogisticsBridge
     int32_t LogisticsWarriorProfileWriter(std::string_view fileName, MCLogWarrior& warrior);
 
     /// <summary>
-    /// Writes the logistics state (campaign, force, inventory, pilots) to save game <paramref name="fileName"/>. OB-196
+    /// Writes the logistics state (campaign, force, inventory, pilots) to save game <paramref name="fileName"/>. OB-200
     /// (fixed): written beside it and renamed over it once whole, so one that fails leaves the old save as it was.
     /// </summary>
     int32_t LogisticsSaveGame(std::string_view fileName);

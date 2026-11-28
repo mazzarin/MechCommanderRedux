@@ -2490,7 +2490,8 @@ std::expected<void, std::string> MCVulkanPresenter::DrawMenus(SDL_GPUCommandBuff
         return std::unexpected(ui.error());
     }
 
-    return ui->get().Draw(commands, target, format, width, height, *layout.Overlay, false, layout.OverlayShown);
+    // Port-only (the WIP 13 review): the last frame's vertices drawn again while the menus' draws are the same.
+    return ui->get().DrawKept(commands, target, format, width, height, layout.Overlay, false, layout.OverlayShown);
 }
 
 auto MCVulkanPresenter::RecordShown(SDL_GPUCommandBuffer& commands, const ShownLayout& layout, uint32_t width,

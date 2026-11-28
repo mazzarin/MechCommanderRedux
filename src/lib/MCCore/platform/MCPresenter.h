@@ -309,7 +309,7 @@ public:
 
     /// <summary>
     /// Port-only, for the tests: how many times the menus' picture was drawn again (the software renderer keeps it while
-    /// the menus' draws are the same; the GPU draws them each frame, and counts nothing).
+    /// the menus' draws are the same), or their vertices uploaded again (the GPU renderer keeps them).
     /// </summary>
     virtual uint64_t OverlayRedraws() const { return 0; }
 

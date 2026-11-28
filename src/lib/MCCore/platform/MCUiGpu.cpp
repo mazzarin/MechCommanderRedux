@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "platform/MCUiGpu.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCGpuLimits.h"
 #include "platform/MCVulkanShaders.h"
 
@@ -7,13 +8,6 @@ namespace
 {
     constexpr uint32_t PixelBytes = 4;
     constexpr float ByteMax = 255.0f;
-
-    /// <summary>A vertex as ui.vshader reads it: its place and texture place, then its premultiplied colour.</summary>
-    struct MCGpuVertex
-    {
-        std::array<float, 4> Place;
-        std::array<float, 4> Color;
-    };
 
     /// <summary>ui.vshader's uniforms.</summary>
     struct MCUiUniforms
@@ -26,16 +20,6 @@ namespace
     {
         return std::format("the menus' GPU drawing, {}: {}", what, SDL_GetError());
     }
-
-    /// <summary>A draw's run in the vertices' buffer.</summary>
-    struct MCRun
-    {
-        uint32_t First = 0;
-        uint32_t Count = 0;
-        SDL_GPUTexture* Texture = nullptr;
-        SDL_GPUSampler* Sampler = nullptr;
-        SDL_Rect Scissor{};
-    };
 
     /// <summary><paramref name="rect"/> kept within a target of <paramref name="width"/> x <paramref name="height"/>.</summary>
     SDL_Rect Within(const SDL_Rect& rect, uint32_t width, uint32_t height)
@@ -279,6 +263,7 @@ std::expected<void, std::string> MCUiGpu::FillVertices(SDL_GPUCopyPass& pass, st
     const SDL_GPUTransferBufferLocation source{.transfer_buffer = _VertexTransfer.get(), .offset = 0};
     const SDL_GPUBufferRegion region{.buffer = _Vertices.get(), .offset = 0, .size = size};
     SDL_UploadToGPUBuffer(&pass, &source, &region, true);
+    _VertexUploads++;
     return {};
 }
 
@@ -293,12 +278,81 @@ std::expected<void, std::string> MCUiGpu::Draw(SDL_GPUCommandBuffer& commands, S
         return std::unexpected(pipeline.error());
     }
 
-    std::vector<MCGpuVertex> vertices;
-    std::vector<MCRun> runs;
+    // Packed whole: the buffer then holds no draws kept.
+    _Packed.Draws.reset();
+
+    if (auto packed = Pack(commands, width, height, draws, 0, shown); !packed)
+    {
+        return packed;
+    }
+
+    return DrawRuns(commands, target, *pipeline, width, height, clear);
+}
+
+std::expected<void, std::string> MCUiGpu::DrawKept(SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target,
+                                                   SDL_GPUTextureFormat format, uint32_t width, uint32_t height,
+                                                   const std::shared_ptr<const MCUiDraws>& draws, bool clear,
+                                                   float shown)
+{
+    auto pipeline = PipelineFor(format);
+
+    if (!pipeline)
+    {
+        return std::unexpected(pipeline.error());
+    }
+
+    // The draws the buffer holds that these begin with: all of them when they're the same ones.
+    const std::shared_ptr<const MCUiDraws>& before = _Packed.Draws;
+    const bool comparable =
+        before != nullptr && _Packed.Width == width && _Packed.Height == height && _Packed.Shown == shown;
+    size_t same = 0;
+
+    if (comparable)
+    {
+        const std::vector<MCUiDraw>& was = before->Draws;
+        const std::vector<MCUiDraw>& now = draws->Draws;
+        same = before == draws ? now.size() : 0;
+
+        while (same < was.size() && same < now.size() && MCUiSameDraw(was[same], now[same]))
+        {
+            same++;
+        }
+    }
+
+    if (!comparable || same != draws->Draws.size() || same != before->Draws.size())
+    {
+        if (auto packed = Pack(commands, width, height, *draws, same, shown); !packed)
+        {
+            return packed;
+        }
+    }
+
+    _Packed.Draws = draws;
+    return DrawRuns(commands, target, *pipeline, width, height, clear);
+}
+
+std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, uint32_t width, uint32_t height,
+                                               const MCUiDraws& draws, size_t from, float shown)
+{
+    MCPacked& packed = _Packed;
+
+    // The first draws' vertices and runs kept as they are; the rest packed again.
+    if (const size_t kept = std::min(from, packed.DrawVertices.size()); kept < packed.DrawVertices.size())
+    {
+        packed.Vertices.resize(packed.DrawVertices[kept]);
+        packed.Runs.resize(packed.DrawRuns[kept]);
+        packed.DrawVertices.resize(kept);
+        packed.DrawRuns.resize(kept);
+    }
+
+    packed.Width = width;
+    packed.Height = height;
+    packed.Shown = shown;
     SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(&commands);
 
     if (pass == nullptr)
     {
+        packed = MCPacked{};
         return std::unexpected(SdlError("SDL_BeginGPUCopyPass"));
     }
 
@@ -317,8 +371,9 @@ std::expected<void, std::string> MCUiGpu::Draw(SDL_GPUCommandBuffer& commands, S
             _White = std::move(*white);
         }
 
-        for (const MCUiDraw& draw : draws.Draws)
+        for (size_t at = packed.DrawVertices.size(); at < draws.Draws.size(); at++)
         {
+            const MCUiDraw& draw = draws.Draws[at];
             SDL_GPUTexture* texture = _White.get();
 
             if (draw.Texture != nullptr)
@@ -328,6 +383,7 @@ std::expected<void, std::string> MCUiGpu::Draw(SDL_GPUCommandBuffer& commands, S
 
                 if (found == _Textures.end())
                 {
+                    MCFrameLog::Scope part("present.menus.upload");
                     auto made = UploadPicture(*pass, picture);
 
                     if (!made)
@@ -343,13 +399,15 @@ std::expected<void, std::string> MCUiGpu::Draw(SDL_GPUCommandBuffer& commands, S
             }
 
             const MCUiGeometry& geometry = *draw.Geometry;
-            MCRun run{.First = static_cast<uint32_t>(vertices.size()),
-                      .Count = static_cast<uint32_t>(geometry.Indices.size()),
-                      .Texture = texture,
-                      .Sampler = draw.Texture != nullptr && draw.Texture->Smooth ? _Linear.get() : _Nearest.get(),
-                      .Scissor = Within(
-                          draw.Scissor.value_or(SDL_Rect{0, 0, static_cast<int>(width), static_cast<int>(height)}),
-                          width, height)};
+            const MCRun run{.First = static_cast<uint32_t>(packed.Vertices.size()),
+                            .Count = static_cast<uint32_t>(geometry.Indices.size()),
+                            .Texture = texture,
+                            .Sampler = draw.Texture != nullptr && draw.Texture->Smooth ? _Linear.get() : _Nearest.get(),
+                            .Scissor = Within(draw.Scissor.value_or(
+                                                  SDL_Rect{0, 0, static_cast<int>(width), static_cast<int>(height)}),
+                                              width, height)};
+            packed.DrawVertices.push_back(packed.Vertices.size());
+            packed.DrawRuns.push_back(packed.Runs.size());
 
             for (const int32_t index : geometry.Indices)
             {
@@ -360,7 +418,7 @@ std::expected<void, std::string> MCUiGpu::Draw(SDL_GPUCommandBuffer& commands, S
                 }
 
                 const MCUiVertex& vertex = geometry.Vertices[static_cast<size_t>(index)];
-                vertices.push_back(MCGpuVertex{
+                packed.Vertices.push_back(MCGpuVertex{
                     .Place = {static_cast<float>(MCUiPlace(vertex.X, draw.X)),
                               static_cast<float>(MCUiPlace(vertex.Y, draw.Y)), vertex.U, vertex.V},
                     .Color = {vertex.Color[0] * shown / ByteMax, vertex.Color[1] * shown / ByteMax,
@@ -370,22 +428,32 @@ std::expected<void, std::string> MCUiGpu::Draw(SDL_GPUCommandBuffer& commands, S
 
             if (run.Count > 0 && run.Scissor.w > 0 && run.Scissor.h > 0)
             {
-                runs.push_back(run);
+                packed.Runs.push_back(run);
             }
+
+            _DrawsPacked++;
         }
 
-        return vertices.empty() ? std::expected<void, std::string>{}
-                                : FillVertices(*pass, std::as_bytes(std::span(vertices)));
+        return packed.Vertices.empty() ? std::expected<void, std::string>{}
+                                       : FillVertices(*pass, std::as_bytes(std::span(packed.Vertices)));
     };
 
     auto uploaded = upload();
     SDL_EndGPUCopyPass(pass);
 
+    // Half packed, or not uploaded: nothing kept.
     if (!uploaded)
     {
-        return uploaded;
+        packed = MCPacked{};
     }
 
+    return uploaded;
+}
+
+std::expected<void, std::string> MCUiGpu::DrawRuns(SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target,
+                                                   SDL_GPUGraphicsPipeline& pipeline, uint32_t width, uint32_t height,
+                                                   bool clear)
+{
     SDL_GPUColorTargetInfo color{};
     color.texture = &target;
     color.load_op = clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD;
@@ -398,9 +466,11 @@ std::expected<void, std::string> MCUiGpu::Draw(SDL_GPUCommandBuffer& commands, S
         return std::unexpected(SdlError("SDL_BeginGPURenderPass"));
     }
 
+    const std::vector<MCRun>& runs = _Packed.Runs;
+
     if (!runs.empty())
     {
-        SDL_BindGPUGraphicsPipeline(render, &pipeline->get());
+        SDL_BindGPUGraphicsPipeline(render, &pipeline);
         SDL_GPUBuffer* const buffer = _Vertices.get();
         SDL_BindGPUVertexStorageBuffers(render, 0, &buffer, 1);
         const SDL_GPUViewport viewport{0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f};
@@ -422,7 +492,8 @@ std::expected<void, std::string> MCUiGpu::Draw(SDL_GPUCommandBuffer& commands, S
     }
 
     SDL_EndGPURenderPass(render);
-    // The textures of pictures nothing holds any more are let go of (SDL keeps them until the GPU is done with them).
+    // The textures of pictures nothing holds any more are let go of (SDL keeps them until the GPU is done with them);
+    // the draws kept hold theirs.
     std::erase_if(_Textures, [](const auto& entry) { return entry.second.Picture.expired(); });
     return {};
 }

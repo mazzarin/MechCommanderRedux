@@ -7,6 +7,9 @@
 #include <array>
 #include <format>
 #include <random>
+#include <set>
+
+static_assert(MCMcoApi::MessagesKept <= MCMcoRooms::ChatLinesKept, "a poll's lines fit the room's chat");
 
 namespace
 {
@@ -98,21 +101,7 @@ namespace
         }
 
         text = text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
-
-        if (text.size() <= most)
-        {
-            return std::string(text);
-        }
-
-        // Cut before a UTF-8 character's continuation bytes, never inside it.
-        size_t end = most;
-
-        while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0u) == 0x80u)
-        {
-            end--;
-        }
-
-        return std::string(text.substr(0, end));
+        return std::string(MCMcoApi::WholeCharacters(text, most));
     }
 
     /// <summary>Whether <paramref name="text"/> says a match's session has gone (any case).</summary>
@@ -712,7 +701,8 @@ bool MCMcoRooms::SignsOut(const MCMcoApi::MCError& error)
 
     SDL_Log("MechCommander Online signed the player out: %s", MCMcoApi::Describe(error).c_str());
     Forget();
-    Show([&](MCMcoSeen& seen) { seen.Refusal = RefusalText(error); });
+    const std::string why = RefusalText(error);
+    Show([&](MCMcoSeen& seen) { seen.Refusal = why; });
     return true;
 }
 
@@ -827,7 +817,8 @@ bool MCMcoRooms::Registered()
 
             if (!SignsOut(registered.error()))
             {
-                Show([&](MCMcoSeen& seen) { seen.LobbyTrouble = RefusalText(registered.error()); });
+                const std::string why = RefusalText(registered.error());
+                Show([&](MCMcoSeen& seen) { seen.LobbyTrouble = why; });
             }
 
             return false;
@@ -869,7 +860,8 @@ void MCMcoRooms::PollLobby()
 
         if (!SignsOut(lobby.error()))
         {
-            Show([&](MCMcoSeen& seen) { seen.LobbyTrouble = RefusalText(lobby.error()); });
+            const std::string why = RefusalText(lobby.error());
+            Show([&](MCMcoSeen& seen) { seen.LobbyTrouble = why; });
         }
 
         return;
@@ -1241,6 +1233,13 @@ void MCMcoRooms::DoKick(const std::string& clientId)
         return;
     }
 
+    // Port-only (Redux HD): never the host's own seat, whoever names it (a guest's word of its seat).
+    if (MCMcoApi::SameId(clientId, _Peer.ClientId))
+    {
+        SDL_Log("MechCommander Online: removing %s: it's this game's own seat; the host stays", clientId.c_str());
+        return;
+    }
+
     if (const auto kicked = _Service->KickPeer(_Peer, clientId); !kicked)
     {
         SDL_Log("MechCommander Online: removing %s from the internet game's room: %s", clientId.c_str(),
@@ -1597,7 +1596,19 @@ void MCMcoRooms::DoSay(const std::string& text, const std::string& requestId)
 
 void MCMcoRooms::TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messages)
 {
-    if (messages.empty())
+    // Port-only (Redux HD): the lines made first, outside the lock (each through Printable), so the game's thread never
+    // waits on them; a poll gives MCMcoApi::MessagesKept at most (MessagesFrom).
+    std::vector<MCMcoChatLine> lines;
+
+    for (const MCMcoApi::MCRoomMessage& message : messages)
+    {
+        if (std::optional<MCMcoChatLine> line = ChatLineOf(message))
+        {
+            lines.push_back(std::move(*line));
+        }
+    }
+
+    if (lines.empty())
     {
         return;
     }
@@ -1611,35 +1622,34 @@ void MCMcoRooms::TakeMessages(const std::vector<MCMcoApi::MCRoomMessage>& messag
             }
 
             std::vector<MCMcoChatLine>& chat = seen.Room->Chat;
+            std::set<int64_t> had;
 
-            for (const MCMcoApi::MCRoomMessage& message : messages)
+            for (const MCMcoChatLine& line : chat)
             {
-                if (std::ranges::any_of(chat, [&](const MCMcoChatLine& line) { return line.Id == message.Id; }))
-                {
-                    continue;
-                }
+                had.insert(line.Id);
+            }
 
-                std::optional<MCMcoChatLine> line = ChatLineOf(message);
-
-                if (!line)
+            for (MCMcoChatLine& line : lines)
+            {
+                if (!had.insert(line.Id).second)
                 {
                     continue;
                 }
 
                 // The player's own line, shown as it was said: MCO's copy takes its place.
                 const auto own =
-                    message.RequestId.empty()
+                    line.RequestId.empty()
                         ? chat.end()
                         : std::ranges::find_if(chat, [&](const MCMcoChatLine& said)
-                                               { return said.Id == 0 && said.RequestId == message.RequestId; });
+                                               { return said.Id == 0 && said.RequestId == line.RequestId; });
 
                 if (own != chat.end())
                 {
-                    *own = std::move(*line);
+                    *own = std::move(line);
                 }
                 else
                 {
-                    chat.push_back(std::move(*line));
+                    chat.push_back(std::move(line));
                 }
             }
 

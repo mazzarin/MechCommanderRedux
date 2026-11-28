@@ -78,6 +78,9 @@ namespace
     /// embeddings and overrides (U+202A to U+202E), isolates (U+2066 to U+2069) and marks.
     /// </summary>
     constexpr Uint32 ControlsEnd = 0x20;
+    /// <summary>A UTF-8 character's continuation bytes: 10xxxxxx.</summary>
+    constexpr unsigned char ContinuationMask = 0xC0u;
+    constexpr unsigned char ContinuationBits = 0x80u;
     constexpr Uint32 DeleteFirst = 0x7f;
     constexpr Uint32 C1End = 0xa0;
     constexpr Uint32 DirectionFirst = 0x202a;
@@ -376,7 +379,16 @@ namespace
         return cursor;
     }
 
-    /// <summary>A room's chat lines in <paramref name="answer"/> (room_poll's messages), oldest first; none without an id.</summary>
+    /// <summary>A string member of <paramref name="object"/>, its first <paramref name="most"/> bytes (whole characters).</summary>
+    std::string TextCut(const Json& object, std::string_view key, size_t most)
+    {
+        return std::string(MCMcoApi::WholeCharacters(TextOf(object, key), most));
+    }
+
+    /// <summary>
+    /// A room's chat lines in <paramref name="answer"/> (room_poll's messages), oldest first; none without an id. Port-only
+    /// (Redux HD): its newest MCMcoApi::MessagesKept alone, each field cut (MessageTextMost, MessageFieldMost).
+    /// </summary>
     std::vector<MCRoomMessage> MessagesFrom(const Json& answer)
     {
         std::vector<MCRoomMessage> messages;
@@ -387,30 +399,45 @@ namespace
             return messages;
         }
 
+        // Picked by their ids alone first: only those kept are read.
+        using MCIdOf = std::pair<int64_t, const Json*>;
+        std::vector<MCIdOf> ids;
+
         for (const Json& message : *found)
         {
-            const int64_t id = NumberOf(message, "id", 0);
-
-            if (id <= 0)
+            if (const int64_t id = NumberOf(message, "id", 0); id > 0)
             {
-                continue;
+                ids.emplace_back(id, &message);
             }
-
-            const std::string sender = TextOf(message, "sender_client_id");
-            const std::string username = TextOf(message, "username");
-            messages.push_back(MCRoomMessage{.Id = id,
-                                             .SenderId = sender,
-                                             .Username = username,
-                                             .Text = TextOf(message, "message"),
-                                             .System = sender.empty() && username == SystemName,
-                                             .Event = TextOf(message, "room_event"),
-                                             .EventKind = TextOf(message, "event_kind"),
-                                             .EventPlayer = TextOf(message, "event_player"),
-                                             .Kind = TextOf(message, "type"),
-                                             .RequestId = TextOf(message, "request_id")});
         }
 
-        std::ranges::sort(messages, {}, &MCRoomMessage::Id);
+        if (ids.size() > MCMcoApi::MessagesKept)
+        {
+            const auto kept = ids.end() - static_cast<std::ptrdiff_t>(MCMcoApi::MessagesKept);
+            std::ranges::nth_element(ids, kept, {}, &MCIdOf::first);
+            ids.erase(ids.begin(), kept);
+        }
+
+        std::ranges::sort(ids, {}, &MCIdOf::first);
+        messages.reserve(ids.size());
+
+        for (const auto& [id, message] : ids)
+        {
+            const std::string sender = TextCut(*message, "sender_client_id", MCMcoApi::MessageFieldMost);
+            const std::string username = TextCut(*message, "username", MCMcoApi::MessageFieldMost);
+            messages.push_back(
+                MCRoomMessage{.Id = id,
+                              .SenderId = sender,
+                              .Username = username,
+                              .Text = TextCut(*message, "message", MCMcoApi::MessageTextMost),
+                              .System = sender.empty() && username == SystemName,
+                              .Event = TextCut(*message, "room_event", MCMcoApi::MessageFieldMost),
+                              .EventKind = TextCut(*message, "event_kind", MCMcoApi::MessageFieldMost),
+                              .EventPlayer = TextCut(*message, "event_player", MCMcoApi::MessageFieldMost),
+                              .Kind = TextCut(*message, "type", MCMcoApi::MessageFieldMost),
+                              .RequestId = TextCut(*message, "request_id", MCMcoApi::MessageFieldMost)});
+        }
+
         return messages;
     }
 
@@ -583,6 +610,23 @@ namespace MCMcoApi
                                       return std::tolower(static_cast<unsigned char>(a)) ==
                                              std::tolower(static_cast<unsigned char>(b));
                                   });
+    }
+
+    std::string_view WholeCharacters(std::string_view text, size_t most)
+    {
+        if (text.size() <= most)
+        {
+            return text;
+        }
+
+        size_t end = most;
+
+        while (end > 0 && (static_cast<unsigned char>(text[end]) & ContinuationMask) == ContinuationBits)
+        {
+            end--;
+        }
+
+        return text.substr(0, end);
     }
 
     std::string Printable(std::string_view text)

@@ -496,6 +496,27 @@ TEST_CASE("mco rooms: a joined room's chat: what was said before joining, the pl
     CHECK(!Has(ChatOf(rooms.Seen()), "HAWKEYE: can anyone hear me"));
 }
 
+/// <summary>
+/// A room's line with a NUL in it (JSON's \u0000, should MCO pass one through) shows with it replaced: its line is made
+/// (Printable) as the poll's answer is read, away from the lock the screens read MCO through.
+/// </summary>
+TEST_CASE("mco rooms: a joined room's line with a NUL in it shows with the NUL replaced")
+{
+    using namespace std::string_literals;
+    MCService mco;
+    const std::string roomId(32, '1');
+    mco.AddRoom(OthersRoom(roomId, "Solaris Night"));
+    mco.AddPlayer(roomId, "BOB", true, true);
+    MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    rooms.OpenLobby("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Rooms.size() == 1; }));
+    rooms.Join(roomId, "");
+    REQUIRE(Within(HeardMs, [&] { return Has(ChatOf(rooms.Seen()), "HAWKEYE joined the room."); }));
+
+    mco.Say(roomId, "BOB", "gl\0hf"s);
+    REQUIRE(Within(HeardMs, [&] { return Has(ChatOf(rooms.Seen()), "BOB: gl?hf"); }));
+}
+
 TEST_CASE("mco rooms: a player removed from the room hears who removed them, and is back in the lobby")
 {
     MCService mco;
@@ -598,6 +619,43 @@ TEST_CASE("mco rooms: an internet game hosted on both is a room there, locked wi
     // The room goes on MCO as it's asked; the host's own copy goes once the answer is back.
     REQUIRE(Within(HeardMs, [&] { return !host.Seen().Room.has_value(); }));
     CHECK(host.Seen().Left.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the internet game's host never asks MCO to take its own seat out of its room, whoever names it
+/// (a guest's word of its seat); another's seat is taken out as asked.
+/// </summary>
+TEST_CASE("mco rooms: an internet game's room never takes its host's own seat out")
+{
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    host.OpenLobby("ANN");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed; }));
+    host.HostBoth(SteelRain());
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Room.has_value() && !OnlyRoom(mco).empty(); }));
+    const std::string roomId = OnlyRoom(mco);
+    mco.AddPlayer(roomId, "CLANNER", false);
+    const auto clannerSeat = [&]() -> std::string
+    {
+        const std::optional<MCMcoRoomSeen> room = host.Seen().Room;
+
+        if (!room.has_value())
+        {
+            return {};
+        }
+
+        const auto seat = std::ranges::find(room->Players, "CLANNER", &MCMcoApi::MCRoomPlayer::Username);
+        return seat != room->Players.end() ? seat->ClientId : std::string();
+    };
+
+    REQUIRE(Within(HeardMs, [&] { return !clannerSeat().empty(); }));
+    const std::string clanner = clannerSeat();
+
+    host.Kick(host.Seen().ClientId);
+    host.Kick(clanner);
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("kick_peer") > 0; }));
+    CHECK_EQ(mco.Asked("kick_peer"), size_t{1});
+    CHECK_EQ(mco.LastFields("kick_peer")["target_client_id"], clanner);
 }
 
 TEST_CASE("mco rooms: an internet game's guest sits quietly in its host's room, READY, plays none of its matches, and "

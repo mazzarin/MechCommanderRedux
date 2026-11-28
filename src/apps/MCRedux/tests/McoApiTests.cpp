@@ -962,6 +962,57 @@ TEST_CASE("mco api: a room's poll carries its cursor and, while a match runs, it
     CHECK(elsewhere->Gone);
 }
 
+/// <summary>
+/// Port-only (Redux HD): a room's poll gives its newest MCMcoApi::MessagesKept lines alone, oldest first, each field cut
+/// to whole characters, however many and however long the answer's are (an answer of MCO's, or one that isn't).
+/// </summary>
+TEST_CASE("mco api: a room's poll keeps its newest hundred lines, each cut to its most, however many the answer holds")
+{
+    constexpr int64_t Sent = 5000;
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    MCMcoApi::MCSeat seat{.Room = "Solaris Night", .RoomId = RoomId, .Ready = true};
+    // Their ids out of order; each line's text a run of two-byte characters past the most, its name too long.
+    Json messages = Json::array();
+    std::string longText;
+
+    while (longText.size() <= MCMcoApi::MessageTextMost)
+    {
+        longText += "\xc3\xa9";
+    }
+
+    for (int64_t i = 0; i < Sent; i++)
+    {
+        const int64_t id = (i * 7919) % Sent + 1;
+        messages.push_back({{"id", id},
+                            {"sender_client_id", ClientId},
+                            {"username", std::string(MCMcoApi::MessageFieldMost * 2, 'N')},
+                            {"message", id == Sent ? longText : std::format("line {}", id)}});
+    }
+
+    mco.AnswerJson(Success({{"peers", Json::array()}, {"messages", messages}}));
+    const auto state = service.RoomPoll(peer, seat);
+    REQUIRE(state);
+    REQUIRE_EQ(state->Messages.size(), MCMcoApi::MessagesKept);
+    CHECK_EQ(seat.LastMessageId, Sent);
+
+    for (size_t i = 0; i < state->Messages.size(); i++)
+    {
+        const int64_t id = Sent - static_cast<int64_t>(MCMcoApi::MessagesKept) + 1 + static_cast<int64_t>(i);
+        CHECK_EQ(state->Messages[i].Id, id);
+        CHECK_EQ(state->Messages[i].Username.size(), MCMcoApi::MessageFieldMost);
+    }
+
+    CHECK_EQ(state->Messages.front().Text, std::string("line 4901"));
+    // The long line cut before its last whole character: an even count of the two bytes.
+    const std::string& cut = state->Messages.back().Text;
+    CHECK(cut.size() <= MCMcoApi::MessageTextMost);
+    CHECK(cut.size() + 2 > MCMcoApi::MessageTextMost);
+    CHECK_EQ(cut.size() % 2, size_t{0});
+    CHECK_EQ(MCMcoApi::Printable(cut), cut);
+}
+
 TEST_CASE("mco api: START asks for the match with the room's engine and no countdown, held to what the launcher "
           "takes: protocol 2, hex session and room, a relay named by DNS on a port it allows")
 {

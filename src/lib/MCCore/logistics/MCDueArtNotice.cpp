@@ -13,11 +13,17 @@ namespace
 {
     using MCUpdater::MCStage;
 
-    /// <summary>What the notice says while the new HD art downloads, then once it's in, waiting for a restart.</summary>
+    /// <summary>
+    /// What the notice says while the new HD art downloads, or its download is stopped (STOP), then once it's in,
+    /// waiting for a restart.
+    /// </summary>
     constexpr std::string_view DownloadingText =
         "The new HD art is still downloading. Until you restart with it, the game shows the old art.";
+    constexpr std::string_view StoppedText =
+        "The new HD art's download is stopped. Until it's in and you restart, the game shows the old art.";
     constexpr std::string_view ReadyText =
         "The new HD art is ready. Until you restart with it, the game shows the old art.";
+    constexpr std::array NoticeTexts = {DownloadingText, StoppedText, ReadyText};
 
     /// <summary>The briefing's logistics state, and the session screen's.</summary>
     constexpr int32_t BriefingState = 3;
@@ -36,9 +42,10 @@ namespace
 
         const MCStage stage = MCUpdater::Status().Stage;
 
+        // As the main menu's foot and UPDATE say it (MCUpdateModel's DueArtLineText): STOP keeps the stage.
         if (stage == MCStage::Downloading)
         {
-            return DownloadingText;
+            return MCUpdater::DownloadStopped() ? StoppedText : DownloadingText;
         }
 
         return stage == MCStage::Ready ? ReadyText : std::string_view();
@@ -63,7 +70,7 @@ namespace
     /// <summary>Whether <paramref name="dialog"/> shows the notice.</summary>
     bool ShowsNotice(MCMenuDialog& dialog)
     {
-        return dialog.IsShowing() && (dialog.Text == DownloadingText || dialog.Text == ReadyText);
+        return dialog.IsShowing() && std::ranges::find(NoticeTexts, dialog.Text) != NoticeTexts.end();
     }
 
     /// <summary>However it closed, the player has seen it.</summary>
@@ -106,6 +113,8 @@ void ShowDueArtNotice()
     }
 
     SDL_Log("Updater: the notice says the game shows the old HD art until the new art is in (%s)",
-            MCUpdater::Status().Stage == MCStage::Ready ? "ready" : "downloading");
+            MCUpdater::Status().Stage == MCStage::Ready ? "ready"
+            : MCUpdater::DownloadStopped()              ? "stopped"
+                                                        : "downloading");
     ShowMenuMessage(text, Closed);
 }

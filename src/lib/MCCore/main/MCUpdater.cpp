@@ -1449,7 +1449,9 @@ auto MCUpdater::SetGpuSamplesBc7(bool samples) -> void
 
 auto MCUpdater::CanRestartForHd() -> bool
 {
-    return Step == MCStep::SetsArmed;
+    // Port-only (Redux HD): as UPDATE's RESTART, only where what the game starts outlives it (a launcher's job may end
+    // the new copy with this one): elsewhere the change goes in at the next start.
+    return Step == MCStep::SetsArmed && StartsAgain;
 }
 
 auto MCUpdater::RestartForHd() -> void

@@ -318,7 +318,10 @@ namespace MCUpdater
     /// </summary>
     void StopHd();
 
-    /// <summary>Whether <see cref="RestartForHd"/> restarts now: the HD pack's change is ready to put in.</summary>
+    /// <summary>
+    /// Whether <see cref="RestartForHd"/> restarts now: the HD pack's change is ready to put in, and what the game starts
+    /// outlives it (<see cref="CanStartAgain"/>).
+    /// </summary>
     bool CanRestartForHd();
 
     /// <summary>

@@ -262,7 +262,8 @@ namespace
             case MCUpdater::MCStage::Downloading:
                 return pack.Chosen && !pack.Stopping ? StopWord : std::string_view();
             case MCUpdater::MCStage::Ready:
-                return RestartWord;
+                // Where the game can't start itself again (a launcher's), its next start puts the change in.
+                return MCUpdater::CanStartAgain() ? RestartWord : std::string_view();
             case MCUpdater::MCStage::Failed:
                 // The same again tries again.
                 return pack.Chosen ? GetWord : RemoveWord;
@@ -301,7 +302,15 @@ namespace
                                          : std::string("Starting the download.");
             }
             case MCUpdater::MCStage::Ready:
+            {
+                if (!MCUpdater::CanStartAgain())
+                {
+                    return pack.Chosen ? "Downloaded. It shows when the game next starts."
+                                       : "It goes when the game next starts.";
+                }
+
                 return pack.Chosen ? "Downloaded. Restart the game to see it." : "Restart the game to remove it.";
+            }
             case MCUpdater::MCStage::Failed:
             {
                 if (pack.Error.empty())

@@ -3997,3 +3997,48 @@ TEST_CASE_ISOLATED("game: the room's chat refuses TEAM to a player on no team, w
     sayLine("Regroup.");
     CHECK(!lastToTeam("Regroup."));
 }
+
+namespace
+{
+    /// <summary>The unsent line test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view UnsentHostAddress = "127.0.0.1:29239";
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): a line typed in the room's chat and not sent stays in that room: left, the next
+/// room's box is empty (as its chat is, its switch on ALL), so Enter there can't send it to other players.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays behind in that room")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(UnsentHostAddress);
+    MCTestGuest::HostOnLan("Bob", "First game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    const auto typed = []
+    {
+        Rml::Element* say = MCTestGuest::ElementOf(*RoomScreen(), "say");
+        REQUIRE(say != nullptr);
+        return say->GetAttribute<Rml::String>("value", "");
+    };
+
+    Rml::Element* say = MCTestGuest::ElementOf(*RoomScreen(), "say");
+    REQUIRE(say != nullptr);
+    MCTestGuest::RealClickOn(*say);
+    MCTestGuest::RealType("Flank left.");
+    Settle();
+    REQUIRE_EQ(typed(), std::string("Flank left."));
+
+    // Left unsent, and another room hosted: its box empty.
+    MCTestGuest::PressInRoom("leave");
+    REQUIRE(SettleUntil(MCTestGuest::OnLan));
+    MCTestGuest::HostFromLan(UnsentHostAddress, "Bob", "Second game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    CHECK(typed().empty());
+}

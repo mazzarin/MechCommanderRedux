@@ -254,6 +254,7 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
     }
 
     _ToSwitch = kept(ToId);
+    _SayBox = kept(SayId);
 
     OnClick("leave", [this] { PressLeave(); });
     // BEGIN PLANNING's button is LET IN while anyone waits on MCO: the same button, so the keys reach it the same way.
@@ -325,6 +326,15 @@ void MCRoomScreen::OnShow()
     if (Rml::Element* to = _ToSwitch.get(); to != nullptr)
     {
         MCRmlKit::SetChoice(*to, AllChoice);
+    }
+
+    // Port-only (the WIP 14 review): a line typed and not sent stays in the room it was typed in (this screen is kept
+    // for the whole run): the next room's box starts empty, as its chat does. An empty box is left as it is (a change
+    // of its value starts its caret's blink again).
+    if (Rml::Element* say = _SayBox.get();
+        say != nullptr && !say->GetAttribute<Rml::String>(ValueAttribute, "").empty())
+    {
+        say->SetAttribute(ValueAttribute, std::string());
     }
 
     ShowRoom();

@@ -261,12 +261,13 @@ private:
     MCBuilt _Built;
     /// <summary>
     /// Port-only (the WIP 14 review): the controls each frame sets, kept as the document loads (each frame looked them
-    /// up by id, a walk of the whole document each): the teams' tech bases and points, the chat's switch.
+    /// up by id, a walk of the whole document each): the teams' tech bases and points, the chat's switch and box.
     /// </summary>
     static constexpr size_t TeamBoxes = MCRoomModel::Team2;
     std::array<Rml::ObserverPtr<Rml::Element>, TeamBoxes> _TechBoxes;
     std::array<Rml::ObserverPtr<Rml::Element>, TeamBoxes> _PointsBoxes;
     Rml::ObserverPtr<Rml::Element> _ToSwitch;
+    Rml::ObserverPtr<Rml::Element> _SayBox;
 };
 
 /// <summary>

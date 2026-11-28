@@ -154,6 +154,18 @@ namespace
         return document.QuerySelector(std::string(".") + RingClass);
     }
 
+    /// <summary><paramref name="document"/>'s elements of class <paramref name="name"/>, each watched.</summary>
+    std::vector<Rml::ObserverPtr<Rml::Element>> Watched(Rml::ElementDocument& document, const char* name)
+    {
+        Rml::ElementList found;
+        document.GetElementsByClassName(found, name);
+        std::vector<Rml::ObserverPtr<Rml::Element>> watched;
+        watched.reserve(found.size());
+        std::ranges::transform(found, std::back_inserter(watched),
+                               [](Rml::Element* element) { return element->GetObserverPtr(); });
+        return watched;
+    }
+
     /// <summary>Sets a length property in window pixels, only when it changes (a change lays the document out again).</summary>
     // Each set only when it changes: a property set dirties the element's layout, and its draws are made again.
     void SetPixels(Rml::Element& element, Rml::PropertyId id, float value)
@@ -322,12 +334,11 @@ void MCRmlKit::Refuse()
 
 void MCRmlKit::Attach(Rml::ElementDocument& document)
 {
-    if (std::ranges::find(_Documents, document.GetObserverPtr()) != _Documents.end())
+    if (std::ranges::find(_Documents, document.GetObserverPtr(), &MCAttached::Document) != _Documents.end())
     {
         return;
     }
 
-    _Documents.push_back(document.GetObserverPtr());
     // Clicks first, on their way down (a disabled button's goes no further); keys on their way up, before the
     // document's own moves (Tab, the arrows' nav, Enter's click), which a control's keys stop. A held text box takes no
     // click (RmlUi's disabled: its parent does): its press, on its way down.
@@ -345,18 +356,27 @@ void MCRmlKit::Attach(Rml::ElementDocument& document)
     }
 
     // One ring over whatever has the keys' focus, hidden until a key moves it there.
-    if (RingOf(document) == nullptr)
+    Rml::Element* ring = RingOf(document);
+
+    if (ring == nullptr)
     {
-        Rml::ElementPtr ring = document.CreateElement("div");
-        ring->SetClass(RingClass, true);
-        ring->SetProperty("display", "none");
-        document.AppendChild(std::move(ring));
+        Rml::ElementPtr made = document.CreateElement("div");
+        made->SetClass(RingClass, true);
+        made->SetProperty("display", "none");
+        ring = document.AppendChild(std::move(made));
     }
+
+    // Port-only (the WIP 14 review): what the frame keeps up, found now, not searched for in each frame.
+    _Documents.push_back(MCAttached{.Document = document.GetObserverPtr(),
+                                    .Ring = ring->GetObserverPtr(),
+                                    .Fades = Watched(document, FadeClass),
+                                    .Boxes = Watched(document, ScrollBoxClass),
+                                    .Hints = Watched(document, HintsClass)});
 }
 
 void MCRmlKit::Detach(Rml::ElementDocument& document)
 {
-    const auto found = std::ranges::find(_Documents, document.GetObserverPtr());
+    const auto found = std::ranges::find(_Documents, document.GetObserverPtr(), &MCAttached::Document);
 
     if (found == _Documents.end())
     {
@@ -756,12 +776,12 @@ void MCRmlKit::Update(Rml::Context& context)
     Rml::Element* hover = context.GetHoverElement();
 
     // A document RmlUi freed without a detach is gone from the list (its element's watch says so).
-    std::erase_if(_Documents, [](const Rml::ObserverPtr<Rml::Element>& watched) { return !watched; });
+    std::erase_if(_Documents, [](const MCAttached& attached) { return !attached.Document; });
 
-    for (const Rml::ObserverPtr<Rml::Element>& watched : _Documents)
+    for (const MCAttached& attached : _Documents)
     {
         // Only documents are attached (Attach).
-        Rml::ElementDocument* document = static_cast<Rml::ElementDocument*>(watched.get());
+        Rml::ElementDocument* document = static_cast<Rml::ElementDocument*>(attached.Document.get());
 
         // The context's own documents: the other layer's are kept up by its own update, with its own hover and focus.
         // Port-only (the WIP 13 review): a hidden one is left as it is (INTERNET's, kept under a room, walked each frame
@@ -772,7 +792,7 @@ void MCRmlKit::Update(Rml::Context& context)
         }
 
         // The ring over the edge of what has the keys' focus, in the document's own pixels.
-        if (Rml::Element* ring = RingOf(*document); ring != nullptr)
+        if (Rml::Element* ring = attached.Ring.get(); ring != nullptr)
         {
             const bool ringed = focus != nullptr && focus != document && focus->GetOwnerDocument() == document &&
                                 focus->IsPseudoClassSet(FocusVisible) && focus->IsVisible(true);
@@ -792,11 +812,15 @@ void MCRmlKit::Update(Rml::Context& context)
         }
 
         // A scrolled list's fade, only while more of it lies below (the fade follows the list it fades).
-        Rml::ElementList fades;
-        document->GetElementsByClassName(fades, FadeClass);
-
-        for (Rml::Element* fade : fades)
+        for (const Rml::ObserverPtr<Rml::Element>& watched : attached.Fades)
         {
+            Rml::Element* fade = watched.get();
+
+            if (fade == nullptr)
+            {
+                continue;
+            }
+
             Rml::Element* list = fade->GetPreviousSibling();
             const bool more = list != nullptr &&
                               list->GetScrollTop() + list->GetClientHeight() < list->GetScrollHeight() - ScrollSlack;
@@ -804,11 +828,15 @@ void MCRmlKit::Update(Rml::Context& context)
         }
 
         // A list's head as wide as its rows: the rail's room left at its right while the rail shows.
-        Rml::ElementList boxes;
-        document->GetElementsByClassName(boxes, ScrollBoxClass);
-
-        for (Rml::Element* box : boxes)
+        for (const Rml::ObserverPtr<Rml::Element>& watched : attached.Boxes)
         {
+            Rml::Element* box = watched.get();
+
+            if (box == nullptr)
+            {
+                continue;
+            }
+
             Rml::Element* head = box->GetPreviousSibling();
             Rml::Element* list = box->GetNumChildren() > 0 ? box->GetChild(0) : nullptr;
 
@@ -825,8 +853,6 @@ void MCRmlKit::Update(Rml::Context& context)
         }
 
         // The hint line's left: what the mouse's left button does with the thing under the pointer.
-        Rml::ElementList hints;
-        document->GetElementsByClassName(hints, HintsClass);
         std::string hint;
         std::string right;
         std::string group;
@@ -870,10 +896,12 @@ void MCRmlKit::Update(Rml::Context& context)
         // The hint shown is kept by all it says.
         hint = std::format("{}|{}|{}", right, group, hint);
 
-        for (Rml::Element* line : hints)
+        for (const Rml::ObserverPtr<Rml::Element>& watched : attached.Hints)
         {
+            Rml::Element* line = watched.get();
+
             // The hint it shows kept on it: its RML read back isn't what was set.
-            if (line->GetAttribute<Rml::String>(ShownHintAttribute, "") != hint)
+            if (line != nullptr && line->GetAttribute<Rml::String>(ShownHintAttribute, "") != hint)
             {
                 line->SetAttribute(ShownHintAttribute, hint);
                 line->SetInnerRML(rml);

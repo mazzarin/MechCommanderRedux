@@ -687,6 +687,12 @@ auto MCRoomModel::Activate(bool refresh) -> void
         SeatingGuests.clear();
     }
 
+    // Port-only (Redux HD): the slots kept for guests back from an update, only while the host shows its room again.
+    if (!isHost || refresh || players.size() == 1)
+    {
+        BackInSlots = {};
+    }
+
     for (const auto& player : players)
     {
         sessionIds.push_back(player->Id);
@@ -881,8 +887,9 @@ auto MCRoomModel::ShowRoomAgain() -> void
 
     placeAgain(Team1, team1);
     placeAgain(Team2, team2);
-    // Port-only (Redux HD): a rematch's player back in its slot (network/MCRoomEnd.h).
+    // Port-only (Redux HD): a rematch's player back in its slot (network/MCRoomEnd.h), and a guest back from its update.
     MCRoomEnd::PlaceReturning(*this);
+    PlaceBackInSlots();
     SetTeamsAgain(techBases, points);
 }
 
@@ -1241,8 +1248,10 @@ auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> bool
             seat.has_value() ? seat->get().Name.c_str() : "a newcomer");
     ShownReady.insert(playerId);
 
-    // A rematch's player back in its slot, told to everyone (network/MCRoomEnd.h), as the room shown again places it.
+    // A rematch's player back in its slot, told to everyone (network/MCRoomEnd.h), as the room shown again places it; so
+    // is a guest back from its update.
     MCRoomEnd::PlaceReturning(*this);
+    PlaceBackInSlots();
 
     // Each placed player's team and slot (the newcomer's own told to everyone already).
     for (const int8_t team : {Team1, Team2})
@@ -1487,6 +1496,51 @@ auto MCRoomModel::RemovePlayer(uint32_t playerId) -> void
         asked == MCFileStatus::Waiting)
     {
         FilesAnswered();
+    }
+}
+
+auto MCRoomModel::PlayerBack(uint32_t keptId) -> void
+{
+    const std::optional<size_t> seat = keptId != NoPlayer ? SeatIndexOf(keptId) : std::nullopt;
+
+    if (!seat.has_value())
+    {
+        return;
+    }
+
+    const std::string name = Seats.at(*seat).Name;
+
+    for (const int8_t team : {Team1, Team2})
+    {
+        if (const int32_t slot = FindSlot(team == Team1 ? Team1Players : Team2Players, keptId); slot >= 0)
+        {
+            BackInSlots.at(static_cast<size_t>(team - Team1)).at(static_cast<size_t>(slot)) = name;
+            SDL_Log("Session screen: %s is back; team %d's slot %d kept for it", name.c_str(), team, slot);
+        }
+    }
+
+    RemovePlayer(keptId);
+}
+
+auto MCRoomModel::PlaceBackInSlots() -> void
+{
+    MCRoomPicks back;
+    back.Team1 = BackInSlots[0];
+    back.Team2 = BackInSlots[1];
+    PlaceByName(back);
+
+    for (const int8_t team : {Team1, Team2})
+    {
+        const std::array<uint32_t, TeamSlots>& players = team == Team1 ? Team1Players : Team2Players;
+        std::array<std::string, TeamSlots>& kept = BackInSlots.at(static_cast<size_t>(team - Team1));
+
+        for (size_t slot = 0; slot < TeamSlots; ++slot)
+        {
+            if (players[slot] != NoPlayer)
+            {
+                kept[slot].clear();
+            }
+        }
     }
 }
 

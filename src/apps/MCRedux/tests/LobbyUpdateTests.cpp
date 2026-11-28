@@ -9,6 +9,7 @@
 #include "gui/MCGuiCallback.h"
 #include "gui/MCGuiStartup.h"
 #include "gui/MCScreenChange.h"
+#include "lib/MCFile.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
@@ -16,9 +17,11 @@
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
+#include "main/MCGamePaths.h"
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCUpdater.h"
+#include "network/MCGameDataHash.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCRoomEnd.h"
 #include "network/MCMultiPlayer.h"
@@ -588,6 +591,71 @@ TEST_CASE_ISOLATED("game: a lobby's START asks while a guest is away updating, a
     CHECK(!MCLobbyUpdate::LeftToUpdate(cal.Id()));
     CHECK(MCLobbyUpdate::StartWaitsText().empty());
     MultiPlayer()->InLogistics = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest back from its update joins under a new id. In a room whose every guest seats in place,
+/// it is seated in place and put back in the slot its place kept, and its seat under the old id goes: the next map's
+/// check waits only for the players there, and START lights. Kept, the old id's seat had every check wait ("Checking
+/// for game file") on a game that can't answer.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lobby's guest back from its update takes its slot back, and the next map's check waits for "
+                   "no one gone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view BackPort = "29271";
+    const std::string address = std::format("127.0.0.1:{}", BackPort);
+    REQUIRE(HostLobbyRoom(BackPort, {}));
+    MCRoomModel& room = GlobalLog()->Room;
+    const uint32_t hostId = MultiPlayer()->SessionManager->MyPlayer()->Id;
+    const uint32_t mapHash = MCMissionDataHash(GamePath(SavePath, StartMission, ".mpk"));
+
+    Guest ann("ANN");
+    Guest cal("CAL");
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(ann, address));
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(cal, address));
+    // In the group the room's file inquiries go to, as each game's own group message puts it.
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, cal.Id()));
+    ann.AnswerFiles(mapHash);
+    cal.AnswerFiles(mapHash);
+    room.AssignPlayer(hostId, MCRoomModel::Team1, 0, false);
+    room.AssignPlayer(cal.Id(), MCRoomModel::Team2, 0, false);
+    room.AssignPlayer(ann.Id(), MCRoomModel::Team2, 1, false);
+
+    // Ann restarts into an update: her name stays in her slot while she's away.
+    ann.SendUpdating(hostId);
+    REQUIRE(SettleUntil([&] { return MCLobbyUpdate::LeftToUpdate(ann.Id()); }));
+    ann.Leave();
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(ann.Id()) == nullptr; }));
+    CHECK(MCTestGuest::RoomShows(ann.Id()));
+    CHECK_EQ(room.Team2Players[1], ann.Id());
+
+    // Back under a new id: seated in place, in her slot, the old id's seat gone.
+    Guest back("ANN");
+    back.AnswerFiles(mapHash);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(back, address));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, back.Id()));
+    CHECK(SettleUntil([&] { return room.Team2Players[1] == back.Id(); }));
+    CHECK(!MCTestGuest::RoomShows(ann.Id()));
+    CHECK(!room.SeatIndexOf(ann.Id()).has_value());
+    CHECK_EQ(std::ranges::count_if(room.Seats,
+                                   [](const MCRoomModel::MCSeat& seat) { return seat.Id != MCRoomModel::NoPlayer; }),
+             3);
+
+    // The next map's check asks the players there, and is done once they answer: START lights.
+    room.LoadMission(StartMission);
+    CHECK(SettleUntil([&] { return !room.AskingFiles() && back.MissionsLoaded() > 0; }));
+    CHECK(SettleUntil([&] { return room.CanStart; }));
+    CHECK(!GlobalLog()->Message->IsShowing());
+
+    back.Leave();
+    cal.Leave();
+    Settle();
 }
 
 /// <summary>

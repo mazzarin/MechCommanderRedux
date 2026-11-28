@@ -1113,7 +1113,16 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
     }
 
     SDL_Log("Lobby updates: %s is back from its update", player->Name.c_str());
+    const MCComing back = *coming;
     Coming.erase(coming);
+
+    // Port-only (Redux HD): its seat, kept under its old id, goes from every game's room, its team slot kept by name
+    // (MCRoomModel::PlayerBack). Left, the room held it twice, and every file check after waited on the old id. A
+    // rematch's guest had no seat in the room hosted again, whose session numbers its players afresh.
+    if (!back.Rematch && back.Id != playerId && GlobalLog() != nullptr && GlobalLog()->Room.Made())
+    {
+        GlobalLog()->Room.PlayerBack(back.Id);
+    }
 
     // The session screen shows it the room as it shows any player who joins (MCRoomModel::WatchRoom).
     if (game->IsHost && Coming.empty())

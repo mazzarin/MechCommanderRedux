@@ -508,6 +508,24 @@ TEST_CASE("logistics: a briefing's text is read into its objectives, fire suppor
 }
 
 /// <summary>
+/// A briefing without the stock sections (a fan campaign's or map's plain lines, no ***TITLE***) shows its text as its
+/// orders, a paragraph to each run of lines, as 1998's pane drew the file whole (WIP 14 showed nothing). A stock
+/// briefing's head stays out of its orders.
+/// </summary>
+TEST_CASE("logistics: a briefing without the stock sections shows its text as the orders")
+{
+    const MCBriefingText::MCRead plain =
+        MCBriefingText::Read("Hold the bridge.%nExtract when the convoy clears.%n%n%fc4Watch the river.%n");
+    CHECK(plain.Objectives.empty());
+    CHECK_EQ(plain.Orders,
+             (std::vector<std::string>{"Hold the bridge. Extract when the convoy clears.", "Watch the river."}));
+
+    const MCBriefingText::MCRead stock = MCBriefingText::Read(FirstBriefing);
+    CHECK(std::ranges::none_of(stock.Orders,
+                               [](const std::string& order) { return order.find("CLASSIFIED") != std::string::npos; }));
+}
+
+/// <summary>
 /// A centred line of briefing text too long for 1998's briefing pane reads whole, its last character once: the remade
 /// BRIEFING lays the words out itself, from MCBriefingText's parts. 1998's pane wrote such a line from its left edge and
 /// drew the character that overflowed twice (MCSmuti's OB-070, gone from the briefing with the 1998 screens).

@@ -300,27 +300,12 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
         OnText(PointsIds[at], [this, team](const std::string& typed, bool /*enter*/) { TypePoints(team, typed); });
     }
 
-    OnText(SayId,
-           [this](const std::string& typed, bool enter)
-           {
-               _Say = typed;
-
-               if (!enter)
+    OnChatLine(SayId,
+               [this](const std::string& line)
                {
-                   return;
-               }
-
-               const MCOptionalRef<Rml::ElementDocument> document = Document();
-               Rml::Element* to = document.has_value() ? document->get().GetElementById(ToId) : nullptr;
-               Say(typed, to != nullptr && MCRmlKit::Choice(*to) == TeamChoice && _CanTeamChat);
-
-               if (Rml::Element* box = document.has_value() ? document->get().GetElementById(SayId) : nullptr)
-               {
-                   box->SetAttribute(ValueAttribute, std::string());
-               }
-
-               _Say.clear();
-           });
+                   Rml::Element* to = _ToSwitch.get();
+                   Say(line, to != nullptr && MCRmlKit::Choice(*to) == TeamChoice && _CanTeamChat);
+               });
 }
 
 MCOptionalRef<Rml::Element> MCRoomScreen::FirstFocus(Rml::ElementDocument& document)

@@ -542,26 +542,14 @@ void MCGamesScreen::OnLoaded(Rml::ElementDocument& document)
 
     if (document.GetElementById(RoomSayId) != nullptr)
     {
-        OnText(RoomSayId,
-               [this](const std::string& typed, bool enter)
-               {
-                   if (!enter)
+        OnChatLine(RoomSayId,
+                   [](const std::string& line)
                    {
-                       return;
-                   }
-
-                   if (MCMcoRooms::Available())
-                   {
-                       MCMcoRooms::Now().Say(typed);
-                   }
-
-                   const MCOptionalRef<Rml::ElementDocument> shown = Document();
-
-                   if (Rml::Element* box = shown.has_value() ? shown->get().GetElementById(RoomSayId) : nullptr)
-                   {
-                       box->SetAttribute(ValueAttribute, std::string());
-                   }
-               });
+                       if (MCMcoRooms::Available())
+                       {
+                           MCMcoRooms::Now().Say(line);
+                       }
+                   });
     }
 }
 

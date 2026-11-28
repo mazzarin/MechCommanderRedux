@@ -235,7 +235,6 @@ private:
     /// <summary>The chat's lines as the document binds them (logistics/MCChatView, stage 8's too).</summary>
     MCChatView _Chat;
     bool _CanTeamChat = false;
-    std::string _Say;
     std::string _UpdateLine;
     std::string _Waits;
     std::string _WaitName;

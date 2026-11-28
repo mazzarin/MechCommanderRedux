@@ -217,6 +217,11 @@ protected:
     /// </summary>
     bool OnText(const std::string& id, std::function<void(const std::string& text, bool enter)> act);
     /// <summary>
+    /// Port-only (the WIP 14 review): a chat's box <paramref name="id"/> (one marked <c>data-line</c>): its line said by
+    /// <paramref name="say"/> when Enter sends it, the box emptied after (the room's chat, MCO's room's).
+    /// </summary>
+    bool OnChatLine(const std::string& id, std::function<void(const std::string& line)> say);
+    /// <summary>
     /// Port-only (SPEC-menus.md's stage 4): a change of any control inside element <paramref name="id"/> (rows put in
     /// it again as the screen goes): <paramref name="act"/> with the control's id and its new choice.
     /// </summary>

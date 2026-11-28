@@ -16,12 +16,15 @@
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCRoomScreen.h"
 #include "network/MCMcoBridge.h"
+#include "network/MCMcoKeys.h"
 #include "network/MCMcoRooms.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCMcoSwitch.h"
 #include "network/MCMultiPlayer.h"
+#include "platform/MCFileSystem.h"
 #include "ui/MCRmlDialog.h"
 
+#include <filesystem>
 #include <format>
 
 // Port-only (Redux HD; SPEC-mco-rooms.md): MechCommander Online's rooms in INTERNET's list like any other game, its
@@ -495,6 +498,42 @@ TEST_CASE("mco internet: the switch's hosts part turns hosting on MCO on or off,
     CHECK(!MCMcoSeats::HostsOn());
     MCMcoSwitch::ReadAgainForTests();
     CHECK(MCMcoSwitch::RoomsOn());
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "The switch": its rooms part is kept in a file of its own, so the device's seed in mco.cfg is
+/// never written over by it (MCO would see a new device each start), nor the switch by the seed (a switch turned off
+/// would come back on); an earlier build's switch found in mco.cfg is moved to the switch's file.
+/// </summary>
+TEST_CASE_ISOLATED("game: MCO's switch and the device's seed are kept in two files, neither written over by the other")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    const std::filesystem::path user = MCFileSystem::UserRoot();
+    REQUIRE(!user.empty());
+    const auto seed = MCMcoDeviceSeed(user);
+    REQUIRE(seed.has_value());
+    CHECK_EQ(MCMcoDeviceSeed(user), seed);
+
+    // The switch turned off and kept: the seed stays, and the switch reads off at the next start.
+    MCMcoSwitch::Heard({.Rooms = false, .Hosts = false});
+    REQUIRE(std::filesystem::exists(user / MCMcoSwitchFile));
+    CHECK_EQ(MCMcoDeviceSeed(user), seed);
+    MCMcoSwitch::ReadAgainForTests();
+    CHECK(!MCMcoSwitch::RoomsOn());
+
+    // An earlier build's switch in the seed's place: moved to the switch's file, still off, and a new seed made.
+    std::filesystem::rename(user / MCMcoSwitchFile, user / MCMcoSeedFile);
+    const auto made = MCMcoDeviceSeed(user);
+    REQUIRE(made.has_value());
+    CHECK(made != seed);
+    CHECK_EQ(MCMcoDeviceSeed(user), made);
+    MCMcoSwitch::ReadAgainForTests();
+    CHECK(!MCMcoSwitch::RoomsOn());
 }
 
 /// <summary>

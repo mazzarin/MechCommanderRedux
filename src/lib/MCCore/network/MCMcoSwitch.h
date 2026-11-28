@@ -2,7 +2,7 @@
 
 // Port-only (Redux HD; SPEC-mco-hosting.md's "The switch"): MechCommander Online in INTERNET, as the games service's
 // list last said it (MCInternetList::McoSwitch). Its hosts part is MCMcoSeats' (off until the list has said, so hosting
-// from INTERNET waits for our service anyway); its rooms part is kept in the user folder's mco.cfg, on until the list has
+// from INTERNET waits for our service anyway); its rooms part is kept in the user folder's mco-switch.cfg, on until the list has
 // ever said otherwise, so MCO's rooms can show after INTERNET's wait for our list while a switch turned off stays off.
 
 #include "network/MCInternetLobby.h"

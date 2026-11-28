@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "network/MCMcoKeys.h"
 
+#include "lib/MCRandomId.h"
 #include "platform/MCUtf8Path.h"
 #include "update/MCUpdateDisk.h"
 
@@ -8,6 +9,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
+#include <fstream>
 #include <memory>
 #include <system_error>
 
@@ -17,6 +20,26 @@ namespace
     constexpr std::string_view WritingSuffix = ".writing";
     /// <summary>Far more than a sign-in's line: a file this long isn't one, and isn't read.</summary>
     constexpr std::uintmax_t KeptMostBytes = 4096;
+
+    /// <summary>The seed's line in its file: the key, then the seed.</summary>
+    constexpr std::string_view SeedKey = "DeviceSeed=";
+
+    /// <summary>The seed in <paramref name="file"/>, if it holds one.</summary>
+    std::optional<std::string> SeedIn(const std::filesystem::path& file)
+    {
+        std::ifstream in(file);
+        std::string line;
+
+        while (in && std::getline(in, line))
+        {
+            if (line.starts_with(SeedKey) && MCIsRandomId(line.substr(SeedKey.size())))
+            {
+                return line.substr(SeedKey.size());
+            }
+        }
+
+        return std::nullopt;
+    }
 
     /// <summary>Overwrites the sign-in's text before it's let go.</summary>
     void Wipe(std::string& text)
@@ -118,4 +141,49 @@ void MCMcoKeysFile::Erase()
         SDL_Log("MechCommander Online: the sign-in in %s couldn't be removed (%s)", MCFileSystem::ToUtf8(_File).c_str(),
                 error.message().c_str());
     }
+}
+
+std::expected<std::string, std::string> MCMcoDeviceSeed(const std::filesystem::path& userFolder)
+{
+    const std::filesystem::path file = userFolder / MCMcoSeedFile;
+
+    if (std::optional<std::string> seed = SeedIn(file))
+    {
+        return std::move(*seed);
+    }
+
+    // A file without the seed is an earlier build's MCO switch, written over it: the switch keeps its value in its own
+    // file (the seed it replaced is gone).
+    std::error_code error;
+    const std::filesystem::path switchFile = userFolder / MCMcoSwitchFile;
+
+    if (std::filesystem::exists(file, error) && !std::filesystem::exists(switchFile, error))
+    {
+        std::filesystem::rename(file, switchFile, error);
+
+        if (error)
+        {
+            SDL_Log("MechCommander Online: an earlier build's switch in %s isn't moved to %s (%s); it's written over",
+                    MCFileSystem::ToUtf8(file).c_str(), MCFileSystem::ToUtf8(switchFile).c_str(),
+                    error.message().c_str());
+        }
+        else
+        {
+            SDL_Log("MechCommander Online: an earlier build's switch in %s moved to %s",
+                    MCFileSystem::ToUtf8(file).c_str(), MCFileSystem::ToUtf8(switchFile).c_str());
+        }
+    }
+
+    std::string seed = MCRandomId();
+    std::filesystem::create_directories(userFolder, error);
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << SeedKey << seed << '\n';
+    out.close();
+
+    if (!out)
+    {
+        return std::unexpected(std::format("Can't write {}", MCFileSystem::ToUtf8(file)));
+    }
+
+    return seed;
 }

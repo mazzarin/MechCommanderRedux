@@ -3,6 +3,7 @@
 // Port-only (Redux HD; SPEC-mco-rooms.md's "The account"): what MechCommander Online's sign-in is kept by between
 // starts, and where: a file in the user folder (network/MCMcoRooms.h uses it; the tests keep it in memory).
 
+#include <expected>
 #include <filesystem>
 #include <mutex>
 #include <optional>
@@ -53,6 +54,21 @@ private:
     std::mutex _Lock;
     std::filesystem::path _File;
 };
+
+/// <summary>The user folder's file keeping this computer's device seed for MCO (MCMcoApi::DeviceId's).</summary>
+inline constexpr std::string_view MCMcoSeedFile = "mco.cfg";
+/// <summary>
+/// The user folder's file keeping MCO's switch as last heard (network/MCMcoSwitch.h): its own, never the seed's (an
+/// earlier build kept both in mco.cfg, each writing over the other).
+/// </summary>
+inline constexpr std::string_view MCMcoSwitchFile = "mco-switch.cfg";
+
+/// <summary>
+/// This computer's device seed, kept in <paramref name="userFolder"/>'s <see cref="MCMcoSeedFile"/>: read, or made there
+/// the first time (or why it can't be written). An earlier build's switch found there in the seed's place is moved to
+/// <see cref="MCMcoSwitchFile"/> first, unless that file has one already.
+/// </summary>
+std::expected<std::string, std::string> MCMcoDeviceSeed(const std::filesystem::path& userFolder);
 
 /// <summary>A sign-in as it's kept: one line of text (JSON), and back.</summary>
 std::string MCMcoKeptText(const MCMcoKept& kept);

@@ -2,9 +2,13 @@
 #include "network/MCMcoSwitch.h"
 
 #include "lib/MCFitIniFile.h"
+#include "lib/MCThreadKeeper.h"
 #include "network/MCMcoKeys.h"
 #include "network/MCMcoSeats.h"
 #include "platform/MCFileSystem.h"
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 
 namespace
 {
@@ -44,6 +48,57 @@ namespace
         file.WriteBlock(SwitchBlock);
         file.WriteIdBoolean(RoomsEntry, rooms);
     }
+
+    /// <summary>
+    /// Port-only (Redux HD): the rooms part's writes, each on a thread the process's keeper joins (MCThreadKeeper), so
+    /// INTERNET's frame never waits on the disk: one at a time (FileLock), each the newest heard; how many are under way.
+    /// </summary>
+    std::mutex FileLock;
+    std::mutex StateLock;
+    std::condition_variable Written;
+    bool Newest = RoomsNeverHeard;
+    int32_t Pending = 0;
+
+    void KeepRoomsLater(bool rooms)
+    {
+        {
+            const std::scoped_lock lock(StateLock);
+            Newest = rooms;
+            Pending++;
+        }
+
+        MCThreadKeeper::Process().Keep(std::thread(
+            []
+            {
+                {
+                    const std::scoped_lock file(FileLock);
+                    bool newest = RoomsNeverHeard;
+
+                    {
+                        const std::scoped_lock lock(StateLock);
+                        newest = Newest;
+                    }
+
+                    KeepRooms(newest);
+                }
+
+                const std::scoped_lock lock(StateLock);
+                Pending--;
+                Written.notify_all();
+            }));
+    }
+
+    /// <summary>Waits for the rooms part's writes under way.</summary>
+    void WaitWritten()
+    {
+        std::unique_lock lock(StateLock);
+        Written.wait(lock, [] { return Pending == 0; });
+    }
+}
+
+void MCMcoSwitch::Load()
+{
+    Rooms = ReadRooms();
 }
 
 void MCMcoSwitch::Heard(const MCMcoSwitchSaid& said)
@@ -59,7 +114,7 @@ void MCMcoSwitch::Heard(const MCMcoSwitchSaid& said)
     {
         SDL_Log("MCO switch: MechCommander Online's rooms %s in INTERNET", said.Rooms ? "show" : "are hidden");
         Rooms = said.Rooms;
-        KeepRooms(said.Rooms);
+        KeepRoomsLater(said.Rooms);
     }
 }
 
@@ -75,5 +130,6 @@ bool MCMcoSwitch::RoomsOn()
 
 void MCMcoSwitch::ReadAgainForTests()
 {
+    WaitWritten();
     Rooms.reset();
 }

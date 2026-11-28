@@ -85,7 +85,12 @@ namespace
         MCSwitchRestore() = default;
         MCSwitchRestore(const MCSwitchRestore&) = delete;
         MCSwitchRestore& operator=(const MCSwitchRestore&) = delete;
-        ~MCSwitchRestore() { MCMcoSwitch::Heard({.Rooms = true, .Hosts = false}); }
+        ~MCSwitchRestore()
+        {
+            MCMcoSwitch::Heard({.Rooms = true, .Hosts = false});
+            // Its write done, so the next test's folder has it.
+            MCMcoSwitch::ReadAgainForTests();
+        }
     };
 
     /// <summary>
@@ -536,6 +541,8 @@ TEST_CASE_ISOLATED("game: MCO's switch and the device's seed are kept in two fil
 
     // The switch turned off and kept: the seed stays, and the switch reads off at the next start.
     MCMcoSwitch::Heard({.Rooms = false, .Hosts = false});
+    // Port-only (Redux HD): written on a thread of its own; done by the next start's read.
+    MCMcoSwitch::ReadAgainForTests();
     REQUIRE(std::filesystem::exists(user / MCMcoSwitchFile));
     CHECK_EQ(MCMcoDeviceSeed(user), seed);
     MCMcoSwitch::ReadAgainForTests();

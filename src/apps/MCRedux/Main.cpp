@@ -26,6 +26,7 @@
 #include "network/MCInternetGame.h"
 #include "network/MCMcoContent.h"
 #include "network/MCMcoRooms.h"
+#include "network/MCMcoSwitch.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCIntroNote.h"
 #include "network/MCRejoinNote.h"
@@ -655,6 +656,8 @@ namespace
             return;
         }
 
+        // Port-only (Redux HD): the switch's kept rooms part read now, never in INTERNET's frame.
+        MCMcoSwitch::Load();
         const std::shared_ptr<const MCTlsLink::MCTrust> trust = MCMakeSystemTrust();
         MCMcoRooms::Setup({.Get = MCMakeHttpGet,
                            .Client = std::move(*client),

@@ -1290,9 +1290,10 @@ void HandleAppFileReport(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
+    // Port-only (Redux HD): with the file it names, the room's last inquiry's or one retired since.
     if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
-        GlobalLog()->Room.FileReport(fromID, check);
+        GlobalLog()->Room.FileReport(fromID, check, MessageText(msg, sizeof(MCMPFileNameMessage)));
     }
 }
 

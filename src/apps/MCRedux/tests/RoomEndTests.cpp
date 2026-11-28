@@ -646,29 +646,35 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     CHECK_EQ(MCLobbyUpdate::StartQuestion(), std::string("ANN isn't back yet. Start without ANN?"));
     SaveShot("rematch 0 room again", ScreenHash());
 
-    // ANN's game joins again: shown the room, back on team 2's second slot, her place no longer kept.
+    // ANN's game joins again, as this build's does (it seats a player who joins after it, so she is seated in place):
+    // given the room, back on team 2's second slot, her place no longer kept.
     Guest annAgain("ANN", MCMatchRule::Supported);
     annAgain.RecordAll();
-    REQUIRE(annAgain.Join(*manager.DirectPlay, address));
+    annAgain.AnswerFiles(sameData);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(annAgain, address));
     REQUIRE(SettleUntil(
         [&] { return MCTestGuest::RoomShows(annAgain.Id()) && GlobalLog()->Room.Team2Players[1] == annAgain.Id(); }));
     Settle();
     CHECK(GlobalLog()->Room.StartWaits.empty());
     CHECK(MCLobbyUpdate::StartQuestion().empty());
     CHECK(GlobalLog()->Room.Team1Players[0] == manager.MyPlayerID);
+    CHECK(annAgain.MissionsLoaded() == 1);
+    CHECK(GlobalLog()->Room.CanStart);
     SaveShot("rematch 1 guest back", ScreenHash());
 
-    // The room's messages (SPEC-menus.md's stage 9, step 2): what ANN's game was sent in the match's room and in the
-    // rematch's, in the same order and bytes as the 1998 session screen sent them (recorded from it before the room's
-    // logic left it; the same in every run).
+    // The room's messages (SPEC-menus.md's stage 9, step 2): what ANN's game was sent in the match's room, in the same
+    // order and bytes as the 1998 session screen sent them (recorded from it before the room's logic left it; the same
+    // in every run), and (port-only, Redux HD) in the rematch's, where she is seated in place: her team first, told to
+    // everyone, then the room as it stands, to her alone: the mission's file asked of her, and once she has it, the
+    // mission to load and the points.
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 37, 43, 43, 39, 43, 43, 43, 43, 55};
     constexpr uint64_t FirstDigest = 0x30456649f7b68be4ull;
-    constexpr std::array<uint16_t, 15> AgainTypes = {2, 3, 3, 3, 50, 16, 42, 49, 41, 7, 41, 44, 44, 43, 43};
-    constexpr uint64_t AgainDigest = 0xfb63ead0c2553026ull;
+    constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 37, 49, 39, 43, 43};
+    constexpr uint64_t AgainDigest = 0xb175f7fb2c2e3097ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }

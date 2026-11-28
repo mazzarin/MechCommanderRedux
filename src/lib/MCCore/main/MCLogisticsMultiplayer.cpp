@@ -229,7 +229,19 @@ auto MCLogistics::InitializeMultiplayer() -> void
     }
 
     Assert(localIndex != -1, 0, "Local player not in teammate list.");
-    SetupSlotsForMultiplayer(localIndex, numTeammates);
+
+    // Port fix: a player its host started on no team (an older build's room, which miscounted the players on no team
+    // after one left) gets no drop slots; the original divided by its empty team or wrote before the slots.
+    if (localIndex < 0)
+    {
+        SDL_Log("Logistics: the match started with this player on no team: it gets no drop slots");
+        LocalDropSlot.fill(false);
+    }
+    else
+    {
+        SetupSlotsForMultiplayer(localIndex, numTeammates);
+    }
+
     MpMissionName.clear();
     MpWarriorList = std::make_unique<MCLogWarriorList>();
     MultiPlayer()->ChatCallback = LogisticsChatCallback;

@@ -10,14 +10,21 @@
 /// (<c>lChatInput</c>). The original's chat was one window that the logistics screens moved from screen to screen; its
 /// state is this model, owned by the logistics screen (<c>MCLogistics::Chat</c>).
 /// </remarks>
+enum class MCChatKind : uint8_t;
+
 class MCLogChat
 {
 public:
-    /// <summary>A line of the history, and the height the text formatter gave it.</summary>
+    /// <summary>
+    /// A line of the history, and the height the text formatter gave it. Port-only (Redux HD): what its sender's game
+    /// marked it (network/MCMultiPlayerMessages.h's MCChatKind); none for a line from an earlier build or 1998's, or
+    /// one the game added itself.
+    /// </summary>
     struct HistoryLine
     {
         std::string Text;
         int32_t Used = 0;
+        std::optional<MCChatKind> Kind;
     };
 
     /// <summary>The most characters a chat line takes (a game rule: the chat message's size).</summary>
@@ -32,20 +39,24 @@ public:
     /// <summary>The history's size in pixels (the windows' history panes are all this size).</summary>
     void SetHistoryArea(int32_t width, int32_t height);
 
-    /// <summary>A chat message from the network: the team flag at +8 of <paramref name="message"/>, the text at +9.</summary>
+    /// <summary>
+    /// A chat message from the network: the team flag at +8 of <paramref name="message"/>, the text at +9. Port-only
+    /// (Redux HD): its kind, when its sender's game said it after the text's NUL (MCChatKindOf).
+    /// </summary>
     void HandleNetworkMessage(uint32_t fromPlayerId, std::span<const uint8_t> message);
 
     /// <summary>
     /// Adds "<c>name: text</c>" to the history in the sender's colour and <paramref name="textColor"/> (-1 = 6),
-    /// scrolling the old lines up.
+    /// scrolling the old lines up; the line marked <paramref name="kind"/> (none: unmarked).
     /// </summary>
-    void ProcessChatString(uint32_t fromPlayerId, std::string_view text, int32_t textColor);
+    void ProcessChatString(uint32_t fromPlayerId, std::string_view text, int32_t textColor,
+                           std::optional<MCChatKind> kind = std::nullopt);
 
     /// <summary>
     /// Port: adds <paramref name="line"/> (text with <c>SMUTI</c> codes) to the bottom of the history, the older lines
-    /// moving up by its height (the second half of <see cref="ProcessChatString"/>).
+    /// moving up by its height (the second half of <see cref="ProcessChatString"/>), marked <paramref name="kind"/>.
     /// </summary>
-    void AddLine(std::string_view line);
+    void AddLine(std::string_view line, std::optional<MCChatKind> kind = std::nullopt);
 
     /// <summary>Clears the history, and empties the line being typed as shown (<see cref="HideText"/>).</summary>
     void Clear();

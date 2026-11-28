@@ -155,8 +155,8 @@ namespace MCRoomEnd
     bool Rematching();
 
     /// <summary>
-    /// The host shows its room again (MCRoomModel::ShowRoomAgain): a rematch's player who returned goes back to its
-    /// team and slot.
+    /// The host shows its room again (MCRoomModel::ShowRoomAgain), or seats a newcomer in place
+    /// (MCRoomModel::GiveNewcomerTheRoom): a rematch's player who returned goes back to its team and slot.
     /// </summary>
     void PlaceReturning(MCRoomModel& room);
 

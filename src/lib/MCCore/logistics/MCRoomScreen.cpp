@@ -28,6 +28,8 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 
+#include <limits>
+
 namespace
 {
     constexpr const char* RoomDocument = "room.rml";
@@ -142,6 +144,54 @@ namespace
         }
 
         return any ? std::optional(static_cast<int32_t>(points)) : std::nullopt;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): what the room's match options are read from, as numbers (MCRoomScreen::ShowMatch): what the
+    /// match plays, the rules each player's game said, and the session's numbered players and this game's own (an
+    /// option is held while another's game lacks it, MatchOptionHeld). Empty out of a game.
+    /// </summary>
+    std::vector<uint32_t> OptionsInputs()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        std::vector<uint32_t> inputs;
+
+        if (game == nullptr)
+        {
+            return inputs;
+        }
+
+        constexpr uint32_t Unset = std::numeric_limits<uint32_t>::max();
+        const MCMatchOptions& played = game->Played;
+        inputs.push_back(played.Weather.has_value() ? static_cast<uint32_t>(*played.Weather) : Unset);
+        inputs.push_back(played.TimeOfDay.has_value() ? static_cast<uint32_t>(*played.TimeOfDay) : Unset);
+        inputs.push_back(played.Rules.has_value() ? 1 : 0);
+        inputs.push_back(played.Rules.value_or(0));
+        inputs.push_back(static_cast<uint32_t>(game->PlayerRules.size()));
+
+        for (const auto& [id, rules] : game->PlayerRules)
+        {
+            inputs.push_back(id);
+            inputs.push_back(rules);
+        }
+
+        // Out of a session no player is asked (MatchOptionHeld): its list would be made again.
+        if (game->SessionManager == nullptr || game->SessionManager->MyPlayerID == 0)
+        {
+            return inputs;
+        }
+
+        inputs.push_back(game->SessionManager->MyPlayerID);
+
+        for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
+        {
+            if (player != nullptr && player->HasPlayerNumber)
+            {
+                inputs.push_back(player->Id);
+            }
+        }
+
+        return inputs;
     }
 
     /// <summary>The option row's value's name, as it shows ("Mission's", "On").</summary>
@@ -585,6 +635,14 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
         }
     }
 
+    // Port-only (Redux HD): the places and cards built again only when the players or MCO's waiting ones change.
+    if (_TeamsFrom.has_value() && _TeamsFrom->first == players && _TeamsFrom->second == waiting)
+    {
+        return;
+    }
+
+    _TeamsFrom.emplace(players, waiting);
+    _Built.Teams++;
     std::array<std::vector<MCSlot>, 2> slots;
     std::vector<MCCard> pool;
 
@@ -655,17 +713,37 @@ void MCRoomScreen::ShowMatch()
              : std::string());
 
     // The mission's description as one paragraph between 1998's banners, as the room's frames have it (CHOOSE MAP
-    // shows its paragraphs); a new one from its top.
-    std::vector<MCDescriptionLine> lines =
-        MCDescriptionLines(hasMap ? MCDescriptionRows(room.Description, true) : std::vector<MCDescriptionRow>{});
+    // shows its paragraphs); a new one from its top. Port-only (Redux HD): laid out again only when it changes.
+    const std::vector<std::string> none;
+    const std::vector<std::string>& described = hasMap ? room.Description : none;
 
-    if (lines != _MapLines)
+    if (!_MapTextFrom.has_value() || *_MapTextFrom != described)
     {
-        MCDescriptionToTop(Document(), MapWordsId);
+        _MapTextFrom = described;
+        _Built.MapText++;
+        std::vector<MCDescriptionLine> lines =
+            MCDescriptionLines(hasMap ? MCDescriptionRows(room.Description, true) : std::vector<MCDescriptionRow>{});
+
+        if (lines != _MapLines)
+        {
+            MCDescriptionToTop(Document(), MapWordsId);
+        }
+
+        Keep("map_lines", _MapLines, std::move(lines));
     }
 
-    Keep("map_lines", _MapLines, std::move(lines));
     Keep("options_word", _OptionsWord, std::string(room.CanChangeTeams() ? ChangeWord : ViewWord));
+
+    // Port-only (Redux HD): the options read again only when what they're read from changes.
+    std::vector<uint32_t> inputs = OptionsInputs();
+
+    if (_OptionsFrom == inputs)
+    {
+        return;
+    }
+
+    _OptionsFrom = std::move(inputs);
+    _Built.Options++;
 
     // The options as the match plays them (MATCH OPTIONS' rows), the most skilled pilot first as the room's frames
     // have it; the weapons as how many families are on. An option held (a player's game lacks it) shows grey.

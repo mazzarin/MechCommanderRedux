@@ -634,7 +634,8 @@ auto MCDeploy::Begin() -> MCBegin
                                       MultiPlayer()->SessionManager->MyPlayer()->Name.c_str());
     // The original's 304-byte buffer.
     text.resize(std::min(text.size(), ReadyChatMost));
-    MultiPlayer()->SendChat(0, text.data());
+    // Port-only (Redux HD): marked the game's notice, so the room's chat shows it as the game's (MCChatKind).
+    MultiPlayer()->SendChat(0, text.data(), MCChatKind::Notice);
     return MCBegin::Ready;
 }
 

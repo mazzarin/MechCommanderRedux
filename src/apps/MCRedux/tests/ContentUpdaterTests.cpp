@@ -3108,6 +3108,8 @@ TEST_CASE("updater: STOP holds an update's download where it is until RESUME, th
     MCUpdater::StopDownload();
     CHECK(MCUpdater::DownloadStopped());
     CHECK(!MCUpdater::CanStopDownload());
+    // Port-only (Redux HD): the line a lobby's room and the main menu show says it stopped, as UPDATE does.
+    CHECK_EQ(UpdateLineText(), std::format("DOWNLOAD OF VERSION {} ({}) STOPPED", ReleaseVersion, RunningBuild));
     REQUIRE(FramesUntilIdle());
     gate->Reached = false;
     gate->Open = true;
@@ -3122,6 +3124,7 @@ TEST_CASE("updater: STOP holds an update's download where it is until RESUME, th
     MCUpdater::ResumeDownload();
     CHECK(!MCUpdater::DownloadStopped());
     CHECK(MCUpdater::Working());
+    CHECK_EQ(UpdateLineText(), std::format("DOWNLOADING VERSION {} ({})", ReleaseVersion, RunningBuild));
     REQUIRE(FramesUntil([] { return Stage() != MCStage::Downloading; }));
     CHECK(Stage() == MCStage::Ready);
     CHECK(release.Armed());

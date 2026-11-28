@@ -38,6 +38,254 @@ namespace
     constexpr unsigned char FirstNonAscii = 0x80;
     /// <summary>The most bytes one code point takes in UTF-8, with room for SDL_UCS4ToUTF8's.</summary>
     constexpr size_t Utf8Most = 4;
+    constexpr char Space = ' ';
+
+    // Port-only (Redux HD): emoji, which the 1998 chat box never had (MCO's players and the Mac's emoji picker send
+    // them), said as short text, one swap for each emoji however many code points draw it.
+
+    /// <summary>A common emoji by its code point, and the text it's said as.</summary>
+    struct MCEmojiText
+    {
+        Uint32 Point;
+        std::string_view Text;
+    };
+
+    constexpr std::string_view SmileText = ":)";
+    constexpr std::string_view GrinText = ":D";
+    constexpr std::string_view FrownText = ":(";
+    constexpr std::string_view LaughingText = "(laughing)";
+
+    /// <summary>The common emoji said as text (by Unicode's names); another is <see cref="OtherEmojiText"/>.</summary>
+    constexpr std::array EmojiTexts = {
+        MCEmojiText{.Point = 0x1F642, .Text = SmileText},       // slightly smiling face
+        MCEmojiText{.Point = 0x1F60A, .Text = SmileText},       // smiling face with smiling eyes
+        MCEmojiText{.Point = 0x263A, .Text = SmileText},        // smiling face
+        MCEmojiText{.Point = 0x1F600, .Text = GrinText},        // grinning face
+        MCEmojiText{.Point = 0x1F601, .Text = GrinText},        // beaming face with smiling eyes
+        MCEmojiText{.Point = 0x1F609, .Text = ";)"},            // winking face
+        MCEmojiText{.Point = 0x1F61B, .Text = ":P"},            // face with tongue
+        MCEmojiText{.Point = 0x1F641, .Text = FrownText},       // slightly frowning face
+        MCEmojiText{.Point = 0x1F622, .Text = FrownText},       // crying face
+        MCEmojiText{.Point = 0x1F62D, .Text = FrownText},       // loudly crying face
+        MCEmojiText{.Point = 0x1F602, .Text = LaughingText},    // face with tears of joy
+        MCEmojiText{.Point = 0x1F923, .Text = LaughingText},    // rolling on the floor laughing
+        MCEmojiText{.Point = 0x1F44D, .Text = "(thumbs up)"},   // thumbs up
+        MCEmojiText{.Point = 0x1F44E, .Text = "(thumbs down)"}, // thumbs down
+        MCEmojiText{.Point = 0x2764, .Text = "<3"},             // red heart
+    };
+
+    /// <summary>Any other emoji, and one joined of several (a family, a job): a line of them is never blank.</summary>
+    constexpr std::string_view OtherEmojiText = "(emoji)";
+
+    /// <summary>Code points from <see cref="First"/> to <see cref="Last"/>, both in.</summary>
+    struct MCPointRange
+    {
+        Uint32 First;
+        Uint32 Last;
+
+        constexpr bool Holds(Uint32 point) const { return point >= First && point <= Last; }
+    };
+
+    /// <summary>
+    /// The code points an emoji starts with, by hand from Unicode's emoji data (Extended_Pictographic, by block; no
+    /// library in the tree has the table, SDL only steps UTF-8): those drawn as emoji with no U+FE0F after them.
+    /// </summary>
+    constexpr std::array EmojiStarts = {
+        MCPointRange{.First = 0x231A, .Last = 0x231B},   // Miscellaneous Technical: watch, hourglass
+        MCPointRange{.First = 0x23E9, .Last = 0x23FA},   // Miscellaneous Technical: the media buttons, alarm clock
+        MCPointRange{.First = 0x25FD, .Last = 0x25FE},   // Geometric Shapes: the medium-small squares
+        MCPointRange{.First = 0x2600, .Last = 0x27BF},   // Miscellaneous Symbols, Dingbats
+        MCPointRange{.First = 0x2B1B, .Last = 0x2B1C},   // Miscellaneous Symbols and Arrows: the large squares
+        MCPointRange{.First = 0x2B50, .Last = 0x2B55},   // Miscellaneous Symbols and Arrows: star, large circle
+        MCPointRange{.First = 0x1F000, .Last = 0x1FAFF}, // Mahjong Tiles to Symbols and Pictographs Extended-A
+    };
+
+    /// <summary>What draws as part of the emoji before it, with no mark of its own.</summary>
+    constexpr std::array EmojiParts = {
+        MCPointRange{.First = 0xFE00, .Last = 0xFE0F},   // Variation Selectors (U+FE0F: drawn as an emoji)
+        MCPointRange{.First = 0x1F3FB, .Last = 0x1F3FF}, // the skin tones (Emoji_Modifier)
+        MCPointRange{.First = 0x20E3, .Last = 0x20E3},   // Combining Enclosing Keycap
+        MCPointRange{.First = 0xE0020, .Last = 0xE007F}, // Tags: a region's flag's letters and their end
+    };
+
+    /// <summary>Two of them are a country's flag (REGIONAL INDICATOR SYMBOL LETTER A-Z).</summary>
+    constexpr MCPointRange RegionalIndicators{.First = 0x1F1E6, .Last = 0x1F1FF};
+    /// <summary>ZERO WIDTH JOINER: the emoji either side of it one (a family, a profession).</summary>
+    constexpr Uint32 EmojiJoiner = 0x200D;
+    /// <summary>VARIATION SELECTOR-16: the symbol before it drawn as an emoji (one that's text without it).</summary>
+    constexpr Uint32 EmojiPresentation = 0xFE0F;
+    /// <summary>
+    /// The most of a word a full line's cut takes back to its last whole word: a longer run with no space (a link, a
+    /// row of one letter) is cut where the line fills, so a line is never left with nothing said.
+    /// </summary>
+    constexpr size_t LongestCutWord = 24;
+
+    bool IsChatCharacter(Uint32 point)
+    {
+        return (point >= FirstPrintable && point <= LastPrintable && point != ChatCode) ||
+               (point >= FirstAccented && point <= LastAccented);
+    }
+
+    bool InAny(std::span<const MCPointRange> ranges, Uint32 point)
+    {
+        return std::ranges::any_of(ranges, [point](const MCPointRange& range) { return range.Holds(point); });
+    }
+
+    /// <summary>
+    /// Whether an emoji starts at <paramref name="points"/>[<paramref name="at"/>]: one of <see cref="EmojiStarts"/>,
+    /// or a symbol the chat doesn't take asked to be drawn as one.
+    /// </summary>
+    bool EmojiAt(std::span<const Uint32> points, size_t at)
+    {
+        const Uint32 point = points[at];
+        return InAny(EmojiStarts, point) ||
+               (point >= FirstNonAscii && !IsChatCharacter(point) && point != EmojiJoiner &&
+                !InAny(EmojiParts, point) && at + 1 < points.size() && points[at + 1] == EmojiPresentation);
+    }
+
+    /// <summary>One emoji (<see cref="EmojiAt"/>): where its code points end, and whether it joins several.</summary>
+    struct MCEmojiSpan
+    {
+        size_t End = 0;
+        bool Joined = false;
+    };
+
+    MCEmojiSpan EmojiFrom(std::span<const Uint32> points, size_t at)
+    {
+        MCEmojiSpan emoji{.End = at + 1};
+
+        if (RegionalIndicators.Holds(points[at]) && emoji.End < points.size() &&
+            RegionalIndicators.Holds(points[emoji.End]))
+        {
+            ++emoji.End;
+        }
+
+        while (true)
+        {
+            while (emoji.End < points.size() && InAny(EmojiParts, points[emoji.End]))
+            {
+                ++emoji.End;
+            }
+
+            if (emoji.End + 1 >= points.size() || points[emoji.End] != EmojiJoiner || !EmojiAt(points, emoji.End + 1))
+            {
+                return emoji;
+            }
+
+            emoji.End += 2;
+            emoji.Joined = true;
+        }
+    }
+
+    /// <summary>What an emoji starting with <paramref name="first"/> is said as.</summary>
+    std::string_view EmojiText(Uint32 first, bool joined)
+    {
+        const auto found = std::ranges::find(EmojiTexts, first, &MCEmojiText::Point);
+        return !joined && found != EmojiTexts.end() ? found->Text : OtherEmojiText;
+    }
+
+    /// <summary>The code points of <paramref name="text"/> (UTF-8) to its first NUL.</summary>
+    std::vector<Uint32> CodePointsOf(std::string_view text)
+    {
+        std::vector<Uint32> points;
+        const char* at = text.data();
+        size_t left = text.size();
+
+        while (left > 0)
+        {
+            const Uint32 point = SDL_StepUTF8(&at, &left);
+
+            if (point == 0)
+            {
+                break;
+            }
+
+            points.push_back(point);
+        }
+
+        return points;
+    }
+
+    /// <summary>
+    /// A chat line's bytes made a piece at a time within MCLogChat::MaxLength: an emoji's text apart from the words
+    /// beside it (punctuation after it kept close), whole or not at all; a full line cut at its last whole word.
+    /// </summary>
+    class MCChatBytes
+    {
+    public:
+        /// <summary>A character the chat takes added; false when the line is full (cut at a whole word).</summary>
+        bool AddCharacter(Uint32 point)
+        {
+            const bool space = point == static_cast<Uint32>(Space);
+            const bool apart = _AfterEmoji && !space && !SDL_ispunct(static_cast<int>(point));
+
+            if (!Fits((apart ? 1 : 0) + 1))
+            {
+                CutAt(space ? _Bytes.size() : _WordStart);
+                return false;
+            }
+
+            if (apart)
+            {
+                _Bytes.push_back(Space);
+                _WordStart = _Bytes.size();
+            }
+
+            _Bytes.push_back(static_cast<char>(point));
+            _WordStart = space ? _Bytes.size() : _WordStart;
+            _AfterEmoji = false;
+            return true;
+        }
+
+        /// <summary>An emoji's text added; false when it doesn't fit whole (the line ends before it).</summary>
+        bool AddEmoji(std::string_view text)
+        {
+            const bool apart = !_Bytes.empty() && _Bytes.back() != Space;
+
+            if (!Fits((apart ? 1 : 0) + text.size()))
+            {
+                CutAt(_Bytes.size());
+                return false;
+            }
+
+            if (apart)
+            {
+                _Bytes.push_back(Space);
+            }
+
+            _Bytes.append(text);
+            _WordStart = _Bytes.size();
+            _AfterEmoji = true;
+            return true;
+        }
+
+        std::string Take() { return std::move(_Bytes); }
+
+    private:
+        bool Fits(size_t more) const { return _Bytes.size() + more <= static_cast<size_t>(MCLogChat::MaxLength); }
+
+        /// <summary>
+        /// The full line ended at <paramref name="wordStart"/> (the cut word's start) when the cut takes back no more
+        /// than a word (<see cref="LongestCutWord"/>), and without the spaces it then ends with.
+        /// </summary>
+        void CutAt(size_t wordStart)
+        {
+            if (_Bytes.size() - wordStart <= LongestCutWord)
+            {
+                _Bytes.resize(wordStart);
+
+                while (!_Bytes.empty() && _Bytes.back() == Space)
+                {
+                    _Bytes.pop_back();
+                }
+            }
+        }
+
+        std::string _Bytes;
+        /// <summary>Where the word being added starts: the end, after a space or an emoji's text.</summary>
+        size_t _WordStart = 0;
+        bool _AfterEmoji = false;
+    };
 
     /// <summary>Text with the chat's colour codes taken out.</summary>
     std::string Uncoded(std::string_view text)
@@ -184,7 +432,9 @@ std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
         const std::string saidText = Uncoded(text.substr(textColourAt + 1));
 
         // The game's own sentence sent as its player's line ("FALCON: Falcon has entered the mission."): the game's.
-        if (IsGameSentence(saidText))
+        // Port-only (Redux HD): as its sender's game marked it (MCChatKind), so a player who types one is shown saying
+        // it; a line unmarked (an earlier build's, 1998's) by its text.
+        if (history.Kind.has_value() ? *history.Kind == MCChatKind::Notice : IsGameSentence(saidText))
         {
             lines.push_back(MCLine{
                 .Game = true, .Colour = std::string(GameColour), .Text = MCRmlDialogs::AsSentence(AsUtf8(saidText))});
@@ -222,8 +472,9 @@ void MCChatView::Say(std::string_view text, bool toTeam)
         return;
     }
 
-    game->SendChat(toTeam ? game->HomeTeamGroupID : 0, line);
-    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line, toTeam ? TeamColour : AllColour);
+    game->SendChat(toTeam ? game->HomeTeamGroupID : 0, line, MCChatKind::Said);
+    chat->ProcessChatString(game->SessionManager->MyPlayer()->Id, line, toTeam ? TeamColour : AllColour,
+                            MCChatKind::Said);
 
     // Port-only (Redux HD; SPEC-mco-hosting.md's "The chat"): a line to all said in the internet game's MCO room too,
     // from this game's own seat there, as the session got it; a team's stays in the session.
@@ -235,27 +486,33 @@ void MCChatView::Say(std::string_view text, bool toTeam)
 
 std::string MCChatView::AsChatBytes(std::string_view typed)
 {
-    std::string bytes;
-    const char* at = typed.data();
-    size_t left = typed.size();
+    const std::vector<Uint32> points = CodePointsOf(typed);
+    MCChatBytes line;
 
-    while (left > 0 && bytes.size() < MCLogChat::MaxLength)
+    for (size_t at = 0; at < points.size();)
     {
-        const Uint32 point = SDL_StepUTF8(&at, &left);
+        if (EmojiAt(points, at))
+        {
+            const MCEmojiSpan emoji = EmojiFrom(points, at);
 
-        if (point == 0)
+            if (!line.AddEmoji(EmojiText(points[at], emoji.Joined)))
+            {
+                break;
+            }
+
+            at = emoji.End;
+            continue;
+        }
+
+        if (IsChatCharacter(points[at]) && !line.AddCharacter(points[at]))
         {
             break;
         }
 
-        if ((point >= FirstPrintable && point <= LastPrintable && point != ChatCode) ||
-            (point >= FirstAccented && point <= LastAccented))
-        {
-            bytes.push_back(static_cast<char>(point));
-        }
+        ++at;
     }
 
-    return bytes;
+    return line.Take();
 }
 
 std::string MCChatView::AsUtf8(std::string_view bytes)

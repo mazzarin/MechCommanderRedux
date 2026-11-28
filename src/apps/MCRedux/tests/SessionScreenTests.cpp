@@ -1034,6 +1034,92 @@ namespace
 
         return rows;
     }
+
+    /// <summary>Emoji in UTF-8, as MCO's players and the Mac's emoji picker send them (by Unicode's names).</summary>
+    constexpr std::string_view ChatThumbsUp = "\xf0\x9f\x91\x8d";                    // U+1F44D thumbs up
+    constexpr std::string_view ChatSkinTone = "\xf0\x9f\x8f\xbd";                    // U+1F3FD medium skin tone
+    constexpr std::string_view ChatSmile = "\xf0\x9f\x99\x82";                       // U+1F642 slightly smiling face
+    constexpr std::string_view ChatHeart = "\xe2\x9d\xa4";                           // U+2764 red heart
+    constexpr std::string_view ChatAsEmoji = "\xef\xb8\x8f";                         // U+FE0F variation selector-16
+    constexpr std::string_view ChatTearsOfJoy = "\xf0\x9f\x98\x82";                  // U+1F602 face with tears of joy
+    constexpr std::string_view ChatDinosaur = "\xf0\x9f\xa6\x96";                    // U+1F996 T-Rex
+    constexpr std::string_view ChatJoiner = "\xe2\x80\x8d";                          // U+200D zero width joiner
+    constexpr std::string_view ChatMan = "\xf0\x9f\x91\xa8";                         // U+1F468 man
+    constexpr std::string_view ChatWoman = "\xf0\x9f\x91\xa9";                       // U+1F469 woman
+    constexpr std::string_view ChatGirl = "\xf0\x9f\x91\xa7";                        // U+1F467 girl
+    constexpr std::string_view ChatFranceFlag = "\xf0\x9f\x87\xab\xf0\x9f\x87\xb7";  // regional indicators F, R
+    constexpr std::string_view ChatGermanyFlag = "\xf0\x9f\x87\xa9\xf0\x9f\x87\xaa"; // regional indicators D, E
+    /// <summary>U+1F3F4 waving black flag, then the tags g, b, e, n, g and their end: England's flag.</summary>
+    constexpr std::string_view ChatEnglandFlag = "\xf0\x9f\x8f\xb4\xf3\xa0\x81\xa7\xf3\xa0\x81\xa2\xf3\xa0\x81\xa5\xf3"
+                                                 "\xa0\x81\xae\xf3\xa0\x81\xa7\xf3\xa0\x81\xbf";
+    constexpr std::string_view ChatTradeMark = "\xe2\x84\xa2"; // U+2122 trade mark sign, text without U+FE0F
+    constexpr std::string_view ChatKeycap = "\xe2\x83\xa3";    // U+20E3 combining enclosing keycap
+    constexpr std::string_view ChatEuro = "\xe2\x82\xac";      // U+20AC euro sign: no emoji, nor the chat's
+    /// <summary>A word of the length test's, and how many of them fill the line after a "(laughing)".</summary>
+    constexpr std::string_view ChatWord = " words";
+    constexpr size_t ChatWordsThatFit = 40;
+    constexpr size_t ChatLongRun = 300;
+}
+
+/// <summary>
+/// Port-only (Redux HD): an emoji in the chat (MCO's players', the Mac's emoji picker's), which the 1998 chat box never
+/// had, is said as short text, one for each emoji however many code points draw it, apart from the words beside it;
+/// text the box takes stays as it was. The swap counts against the chat's length, whole or not at all, and a full
+/// line is cut at its last whole word.
+/// </summary>
+TEST_CASE("session screen: the chat says each emoji as short text, one each however it's drawn, within the line")
+{
+    const auto bytes = [](auto... parts) { return MCChatView::AsChatBytes((std::string(parts) + ...)); };
+
+    // Text the chat takes as it was, trailing space and all; the rest (the euro sign) left out as before.
+    CHECK_EQ(bytes("Ready when you are "), std::string("Ready when you are "));
+    CHECK_EQ(bytes("5 ", ChatEuro), std::string("5 "));
+
+    // The common ones as their text, apart from a word, punctuation after one kept close.
+    CHECK_EQ(bytes("nice", ChatThumbsUp), std::string("nice (thumbs up)"));
+    CHECK_EQ(bytes(ChatSmile, "!"), std::string(":)!"));
+    CHECK_EQ(bytes(ChatHeart, ChatAsEmoji, "you"), std::string("<3 you"));
+
+    // A line of emoji only, never blank; one not in the table "(emoji)".
+    CHECK_EQ(bytes(ChatTearsOfJoy, ChatTearsOfJoy), std::string("(laughing) (laughing)"));
+    CHECK_EQ(bytes(ChatDinosaur), std::string("(emoji)"));
+
+    // One emoji, one swap: a skin tone, a joined family, two flags, England's tagged one, a symbol asked to be drawn as
+    // an emoji; a keycap's digit stays the digit.
+    CHECK_EQ(bytes(ChatThumbsUp, ChatSkinTone), std::string("(thumbs up)"));
+    CHECK_EQ(bytes(ChatMan, ChatJoiner, ChatWoman, ChatJoiner, ChatGirl, " gg"), std::string("(emoji) gg"));
+    CHECK_EQ(bytes(ChatFranceFlag, ChatGermanyFlag), std::string("(emoji) (emoji)"));
+    CHECK_EQ(bytes(ChatEnglandFlag), std::string("(emoji)"));
+    CHECK_EQ(bytes(ChatTradeMark, ChatAsEmoji), std::string("(emoji)"));
+    CHECK_EQ(bytes("1", ChatAsEmoji, ChatKeycap), std::string("1"));
+
+    // The length: a swap that would pass it left out whole, one that fills it kept; a word it cuts taken out whole; a
+    // run with no space (a link) cut where the line fills.
+    const auto most = static_cast<size_t>(MCLogChat::MaxLength);
+    const std::string thumbs = " (thumbs up)";
+    const std::string nearlyFull(most - thumbs.size() + 1, 'x');
+    CHECK_EQ(bytes(nearlyFull, " ", ChatThumbsUp), nearlyFull);
+    const std::string room(most - thumbs.size(), 'x');
+    CHECK_EQ(bytes(room, " ", ChatThumbsUp), room + thumbs);
+
+    std::string words;
+
+    for (size_t word = 0; word <= ChatWordsThatFit; word++)
+    {
+        words += ChatWord;
+    }
+
+    std::string wordsThatFit = "(laughing)";
+
+    for (size_t word = 0; word < ChatWordsThatFit; word++)
+    {
+        wordsThatFit += ChatWord;
+    }
+
+    REQUIRE(wordsThatFit.size() + ChatWord.size() > most);
+    CHECK_EQ(bytes(ChatTearsOfJoy, words), wordsThatFit);
+    const std::string see = "see ";
+    CHECK_EQ(bytes(see, std::string(ChatLongRun, 'z')), see + std::string(most - see.size(), 'z'));
 }
 
 /// <summary>
@@ -1087,6 +1173,13 @@ TEST_CASE_ISOLATED("game: the room's chat and points take what the 1998 room's b
     REQUIRE(say->GetContext() != nullptr);
     CHECK(say->GetContext()->GetFocusElement() == say);
 
+    // Port-only (Redux HD): a thumbs up with a skin tone from the Mac's emoji picker, said as short text.
+    MCTestGuest::RealType(std::format("gg {}{}", ChatThumbsUp, ChatSkinTone));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Settle();
+    const std::vector<std::string> picked = room.Seen().Chat;
+    CHECK(std::ranges::find(picked, std::string("Bob: gg (thumbs up)")) != picked.end());
+
     room.TypePoints(MCRoomModel::Team1, "9,999,999");
     Settle();
     CHECK_EQ(room.Seen().Points1, std::string("9,999,999"));
@@ -1094,6 +1187,139 @@ TEST_CASE_ISOLATED("game: the room's chat and points take what the 1998 room's b
     Settle();
     CHECK_EQ(GlobalLog()->Room.Team1Points, 9'999'999);
     CHECK_EQ(room.Seen().Points1, std::string("9,999,999"));
+}
+
+namespace
+{
+    /// <summary>The room's builds test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view BuiltHostAddress = "127.0.0.1:29157";
+    /// <summary>The map the room's builds test loads.</summary>
+    constexpr std::string_view BuiltMission = "CPTRBASE";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the room builds its teams' places, its map's description and its match options again only
+/// when what each shows changes (a player joins, a map is loaded, the match's options change), not every frame (each
+/// frame they cost 10-30 us); what shows is unchanged.
+/// </summary>
+TEST_CASE_ISOLATED("game: the room builds its teams, map description and options again only when they change")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(BuiltHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Quiet game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomScreen& room = *RoomScreen();
+    Settle();
+
+    // Nothing changes: nothing is built again over two seconds of frames.
+    const auto quiet = [&room]
+    {
+        const MCRoomScreen::MCBuilt before = room.Built();
+        Settle();
+        return room.Built() == before;
+    };
+
+    CHECK(quiet());
+
+    // Ann joins: the teams' places again, her card among them.
+    Guest ann("Ann", MCMatchRule::Supported);
+    MCRoomScreen::MCBuilt built = room.Built();
+    REQUIRE(ann.Join(*manager.DirectPlay, BuiltHostAddress));
+    ann.SendRules(manager.MyPlayerID, MCMatchRule::Supported);
+    REQUIRE(SettleUntil([&] { return std::ranges::contains(room.Seen().Pool, std::string("Ann")); }));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, ann.Id()));
+    Settle();
+    CHECK(room.Built().Teams > built.Teams);
+    CHECK(quiet());
+
+    // A map: its description, shown.
+    built = room.Built();
+    ann.AnswerFiles(MCMissionDataHash(GamePath(SavePath, BuiltMission, ".mpk")));
+    GlobalLog()->Room.LoadMission(BuiltMission);
+    REQUIRE(SettleUntil([&] { return ann.MissionsLoaded() == 1; }));
+    Settle();
+    CHECK_EQ(room.Seen().Map, std::string("Capture Base"));
+    CHECK(!room.Seen().MapText.empty());
+    CHECK(room.Built().MapText > built.MapText);
+    CHECK(quiet());
+
+    // The match's weather: the options again, showing it.
+    built = room.Built();
+    MultiPlayer()->MatchOptions.Weather = MCWeatherKind::Rain;
+    REQUIRE(SettleUntil([&] { return std::ranges::contains(room.Seen().Options, std::string("Weather | Rain")); }));
+    CHECK(room.Built().Options > built.Options);
+    CHECK(quiet());
+    ann.Leave();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The chat's notices test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view NoticesHostAddress = "127.0.0.1:29159";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the game's notices sent as a player's chat line ("Ann has left the game.") are marked so in
+/// the message itself (MCChatKind, after the text's NUL), not known by their text: a player who types one is shown
+/// saying it, a marked notice shows as the game's (grey, no sender) whatever it says, and an unmarked line (an earlier
+/// build's, 1998's) is read by its text as before.
+/// </summary>
+TEST_CASE_ISOLATED("game: the room's chat shows a game's notice by its mark, and a player's typed one as theirs")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(NoticesHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Notices game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomScreen& room = *RoomScreen();
+    Guest ann("Ann", MCMatchRule::Supported);
+    REQUIRE(ann.Join(*manager.DirectPlay, NoticesHostAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()); }));
+    Settle();
+    const auto said = [&room](std::string_view line)
+    { return std::ranges::contains(room.Seen().Chat, std::string(line)); };
+
+    // Ann types the departure sentence: hers, with her name.
+    ann.SendChat(manager.MyPlayerID, "Cal has left the game.", MCChatKind::Said);
+    REQUIRE(SettleUntil([&] { return said("Ann: Cal has left the game."); }));
+    CHECK(!said("Cal has left the game."));
+
+    // Her game's notice: the game's, whatever it says.
+    ann.SendChat(manager.MyPlayerID, "Ann is ready.", MCChatKind::Notice);
+    REQUIRE(SettleUntil([&] { return said("Ann is ready."); }));
+    CHECK(!said("Ann: Ann is ready."));
+
+    // An earlier build's line, unmarked: the departure sentence the game's, by its text; another line hers.
+    ann.SendChat(manager.MyPlayerID, "Dan has left the game.", std::nullopt);
+    ann.SendChat(manager.MyPlayerID, "Ann is ready too.", std::nullopt);
+    REQUIRE(SettleUntil([&] { return said("Ann: Ann is ready too."); }));
+    CHECK(said("Dan has left the game."));
+    CHECK(!said("Ann: Dan has left the game."));
+
+    // The host typing one is shown saying it too, in its own room.
+    room.Say("Eve has left the game.", false);
+    Settle();
+    CHECK(said("Bob: Eve has left the game."));
+    ann.Leave();
+    Settle();
 }
 
 namespace
@@ -1807,16 +2033,7 @@ TEST_CASE_ISOLATED("game: a newcomer whose game seats in place is given the room
             guest.Watch(type);
         }
 
-        REQUIRE(guest.Join(*manager.DirectPlay, NewcomersHostAddress, false));
-        // A game's guaranteed words wait until the host has numbered it (MCSessionManager's PreIDServerMessages), its
-        // rules before its word, as its room opens; this peer's plain ones wait until the host knows it.
-        REQUIRE(SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
-        guest.SendRules(hostId, MCMatchRule::Supported);
-        guest.SendSeatsInPlace(hostId);
-        REQUIRE(SettleUntil([&] { return room.SeatingGuests.contains(guest.Id()); }));
-        guest.Ping();
-        REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guest.Id()); }));
-        Settle();
+        REQUIRE(MCTestGuest::JoinSeatingInPlace(guest, NewcomersHostAddress));
     };
 
     Guest ann("Ann");
@@ -1857,6 +2074,269 @@ TEST_CASE_ISOLATED("game: a newcomer whose game seats in place is given the room
     REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(dan.Id()); }));
     CHECK(SettleUntil([&] { return !ann.Watched(MCMPMessageType::SwitchScreen).empty(); }));
     CHECK(!dan.Watched(MCMPMessageType::SwitchScreen).empty());
+
+    dan.Leave();
+    cal.Leave();
+    ann.Leave();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The room hosted again's test's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view AgainHostAddress = "127.0.0.1:29151";
+}
+
+/// <summary>
+/// Port-only (Redux HD): a host who leaves a full room and hosts another keeps none of the first room's players in its
+/// seats. Its map's file check, with the host alone in it, is done at once (no "Checking for game file" waiting for
+/// players who aren't there), and a newcomer whose game seats in place is given the room alone (the first room's six
+/// had every seat).
+/// </summary>
+TEST_CASE_ISOLATED("game: a room hosted again after a full one keeps none of its players: its map is checked at once, "
+                   "a newcomer seated in place")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(AgainHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Full game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomModel& room = GlobalLog()->Room;
+
+    // Five guests fill the room's six seats (each shown the room with everyone: they don't seat in place).
+    std::vector<std::unique_ptr<Guest>> guests;
+
+    for (size_t guest = 1; guest < MCRoomModel::MaxPlayers; guest++)
+    {
+        guests.push_back(std::make_unique<Guest>(std::format("Guest {}", guest)));
+        REQUIRE(guests.back()->Join(*manager.DirectPlay, AgainHostAddress));
+    }
+
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            return std::ranges::all_of(guests, [](const std::unique_ptr<Guest>& guest)
+                                       { return MCTestGuest::RoomShows(guest->Id()); });
+        }));
+    Settle();
+    REQUIRE(std::ranges::none_of(room.Seats,
+                                 [](const MCRoomModel::MCSeat& seat) { return seat.Id == MCRoomModel::NoPlayer; }));
+
+    // The host leaves, and the guests with it; then hosts again, alone in the room.
+    MCTestGuest::PressInRoom("leave");
+
+    for (const std::unique_ptr<Guest>& guest : guests)
+    {
+        guest->Leave();
+    }
+
+    REQUIRE(SettleUntil(MCTestGuest::OnLan));
+    MCTestGuest::HostFromLan(AgainHostAddress, "Commander", "Again game",
+                             static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    Settle();
+    CHECK_EQ(std::ranges::count_if(room.Seats,
+                                   [](const MCRoomModel::MCSeat& seat) { return seat.Id != MCRoomModel::NoPlayer; }),
+             1);
+
+    // A map: nobody else to ask, so no wait.
+    room.LoadMission("ARENA");
+    Settle();
+    CHECK(!room.AskingFiles());
+    CHECK(!GlobalLog()->Message->IsShowing());
+    CHECK(MCTestGuest::DialogText().empty());
+
+    // Cal's game seats in place: given the room alone, his file asked of him and the mission loaded, nobody's room
+    // opening again.
+    Guest cal("Cal");
+    cal.Watch(MCMPMessageType::SwitchScreen);
+    cal.AnswerFiles(MCMissionDataHash(GamePath(SavePath, "ARENA", ".mpk")));
+    CHECK(MCTestGuest::JoinSeatingInPlace(cal, AgainHostAddress));
+    CHECK(SettleUntil([&] { return cal.MissionsLoaded() == 1; }));
+    CHECK(cal.Watched(MCMPMessageType::SwitchScreen).empty());
+    cal.Leave();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The leaving player's hole test's address.</summary>
+    constexpr std::string_view HoleHostAddress = "127.0.0.1:29153";
+}
+
+/// <summary>
+/// Port-only (Redux HD): a player's leaving leaves a hole in the room's seats; the players on no team are counted over
+/// every seat, so START stays off while the last seat's player is on no team (its game would start with no drop slots
+/// of its own), and lights once that player is placed.
+/// </summary>
+TEST_CASE_ISOLATED("game: after a player leaves the room, START waits for every player left to be on a team")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(HoleHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Hole game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomModel& room = GlobalLog()->Room;
+    const uint32_t hostId = manager.MyPlayer()->Id;
+    const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, "ARENA", ".mpk"));
+    constexpr size_t Guests = 3;
+    std::vector<std::unique_ptr<Guest>> guests;
+
+    for (size_t guest = 0; guest < Guests; guest++)
+    {
+        guests.push_back(std::make_unique<Guest>(std::format("Guest {}", guest), MCMatchRule::Supported));
+        REQUIRE(guests.back()->Join(*manager.DirectPlay, HoleHostAddress));
+        REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guests.back()->Id()); }));
+        guests.back()->AnswerFiles(sameData);
+    }
+
+    Settle();
+
+    for (const std::unique_ptr<Guest>& guest : guests)
+    {
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest->Id()));
+    }
+
+    // The host on team 1 and the map; the guests in seats 1-3 on no team.
+    room.Assign(hostId, MCRoomModel::Team1, 0);
+    room.LoadMission("ARENA");
+    REQUIRE(SettleUntil([&] { return !room.AskingFiles() && !GlobalLog()->Message->IsShowing(); }));
+    const auto inSeat = [&](size_t seat) -> Guest&
+    {
+        const auto found =
+            std::ranges::find(guests, room.Seats.at(seat).Id, [](const auto& guest) { return guest->Id(); });
+        REQUIRE(found != guests.end());
+        return **found;
+    };
+
+    Guest& second = inSeat(2);
+    Guest& last = inSeat(3);
+
+    // Seat 1's player leaves: a hole. Seat 2's goes on team 2; seat 3's is still on no team, so START stays off.
+    inSeat(1).Leave();
+    REQUIRE(SettleUntil([&] { return room.Seats[1].Id == MCRoomModel::NoPlayer; }));
+    room.Assign(second.Id(), MCRoomModel::Team2, 0);
+    Settle();
+    CHECK_EQ(room.NumUnassigned, 1);
+    CHECK(!room.CanStart);
+
+    // Placed too: START lights.
+    room.Assign(last.Id(), MCRoomModel::Team2, 1);
+    CHECK(SettleUntil([&] { return room.CanStart; }));
+    CHECK_EQ(room.NumUnassigned, 0);
+
+    second.Leave();
+    last.Leave();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The file checks' test's address.</summary>
+    constexpr std::string_view ChecksHostAddress = "127.0.0.1:29155";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host's checks of the map's file as players join in place. A player who joins during the
+/// room's check is given the room once it's done, and the players who were asked are each told to load the map (none
+/// were). A map changed while a newcomer's answer is on its way: that answer, about the map before, goes unheeded, and
+/// the new map's check closes and is loaded by everyone. A newcomer who never answers: after a while everyone is shown
+/// the room again, whose check waits for him, said; his leaving ends it.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: the host's file checks go on as players join in place, the map changes and a newcomer is silent")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(ChecksHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Checks game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomModel& room = GlobalLog()->Room;
+    MCMenuDialog& dialog = *GlobalLog()->Message;
+    const uint32_t arena = MCMissionDataHash(GamePath(SavePath, "ARENA", ".mpk"));
+    const uint32_t base = MCMissionDataHash(GamePath(SavePath, "CPTRBASE", ".mpk"));
+    REQUIRE(arena != 0);
+    REQUIRE(base != 0);
+    // As a game does once the host's setup arrives: in the group the room's inquiries go to.
+    const auto inGroup = [&](Guest& guest)
+    { REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id())); };
+
+    Guest ann("Ann");
+    ann.Watch(MCMPMessageType::SwitchScreen);
+    ann.AnswerFiles(arena);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(ann, ChecksHostAddress));
+    inGroup(ann);
+
+    // Ann slow to answer ARENA's check; Cal joins meanwhile (his game seats in place), then her answer comes.
+    ann.HoldFileAnswers();
+    room.LoadMission("ARENA");
+    REQUIRE(SettleUntil([&] { return dialog.IsShowing(); }));
+    Guest cal("Cal");
+    cal.AnswerFiles(arena);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(cal, ChecksHostAddress, false));
+    ann.ReleaseFileAnswers();
+
+    // Ann is told to load it (alone: Cal wasn't asked), and Cal is given the room, its map loaded.
+    CHECK(SettleUntil([&] { return ann.MissionsLoaded() == 1 && cal.MissionsLoaded() == 1; }));
+    CHECK(MCTestGuest::RoomShows(cal.Id()));
+    CHECK(!dialog.IsShowing());
+    inGroup(cal);
+
+    // Dan joins, slow to answer ARENA's check of him alone; CAPTURE BASE is chosen meanwhile. His answer about ARENA
+    // goes unheeded, the new map's check closes once he answers it, and everyone loads it.
+    Guest dan("Dan");
+    dan.HoldFileAnswers();
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(dan, ChecksHostAddress));
+    inGroup(dan);
+    REQUIRE(room.AskingFiles());
+    ann.AnswerFiles(base);
+    cal.AnswerFiles(base);
+    dan.AnswerFiles(base);
+    room.LoadMission("CPTRBASE");
+    REQUIRE(SettleUntil([&] { return dialog.IsShowing(); }));
+    Settle();
+    dan.ReleaseFileAnswers();
+    CHECK(SettleUntil([&] { return dan.MissionsLoaded() == 1 && ann.MissionsLoaded() == 2 && !dialog.IsShowing(); }));
+    CHECK_EQ(cal.MissionsLoaded(), 2);
+    CHECK(MCTestGuest::DialogText().empty());
+    CHECK(!room.AskingFiles());
+    CHECK(ann.Watched(MCMPMessageType::SwitchScreen).empty());
+
+    // Eve never answers: in a while everyone is shown the room again, the check of everyone waiting for her, said.
+    Guest eve("Eve");
+    eve.HoldFileAnswers();
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(eve, ChecksHostAddress));
+    inGroup(eve);
+    CHECK(SettleUntil([&] { return !ann.Watched(MCMPMessageType::SwitchScreen).empty() && dialog.IsShowing(); }));
+    CHECK_EQ(dialog.Text, LoadGameString(0xac, 0xfe));
+
+    // She leaves: the check goes on without her, done.
+    eve.Leave();
+    CHECK(SettleUntil([&] { return !dialog.IsShowing() && !room.AskingFiles(); }));
 
     dan.Leave();
     cal.Leave();
@@ -1928,6 +2408,30 @@ TEST_CASE_ISOLATED("game: a LAN guest seats a player who joins after it, its own
                 });
         }));
 
+    // Dan joins, and Bob puts him on team 2 as soon as Ann's game knows him, before her room's tick has seated him:
+    // her room seats him on the move, on team 2.
+    const auto onTeam2 = [](const std::string& name, size_t slot)
+    {
+        return RoomShowsThat([&name, slot](const MCRoomScreen::MCSeen& now)
+                             { return now.Team2.size() > slot && now.Team2[slot] == name; });
+    };
+
+    const std::string address = std::format("127.0.0.1:{}", SeatingGuestHostPort);
+    Guest dan("Dan");
+    REQUIRE(dan.Join(*MultiPlayer()->SessionManager->DirectPlay, address, false));
+    REQUIRE(SettleUntil([&] { return MultiPlayer()->SessionManager->GetPlayer(dan.Id()) != nullptr; }));
+    bob.SendJoinTeam(ann, dan.Id(), MCRoomModel::Team2, 0);
+    CHECK(SettleUntil([&] { return onTeam2("Dan", 0); }));
+
+    // Eve's move goes as she joins, before Ann's game knows her: kept until Ann's room seats her, then made.
+    Guest eve("Eve");
+    REQUIRE(eve.Join(*MultiPlayer()->SessionManager->DirectPlay, address, false));
+    bob.SendJoinTeam(ann, eve.Id(), MCRoomModel::Team2, 1);
+    CHECK(SettleUntil([&] { return onTeam2("Eve", 1); }));
+    CHECK(GlobalLog()->Room.HeldMoves.empty());
+
+    dan.Leave();
+    eve.Leave();
     bob.Close();
     Settle();
 }
@@ -2639,19 +3143,20 @@ TEST_CASE_ISOLATED(
 
     // The room's messages (SPEC-menus.md's stage 9, step 2): what CAT's game was sent from ANN's, its chat and then its
     // taking the room over, in the same order and bytes as the 1998 session screen sent them (recorded from it before
-    // the room's logic left it).
+    // the room's logic left it). Port-only (Redux HD): each chat line marked after its NUL, here the game's notices
+    // (MCChatKind's "c7 4e").
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
     constexpr std::array<uint16_t, 16> CatTypes = {13, 13, 42, 49, 37, 41, 41, 44, 44, 43, 43, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigest = 0x98f12fc85f8a5d4cull;
+    constexpr uint64_t CatDigest = 0xe231d792a7d85284ull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
     // is the network's: 2 runs of 6 on one build (24 Nov), both recording this.
     constexpr std::array<uint16_t, 28> CatTypesShownTwice = {13, 13, 42, 49, 37, 41, 41, 44, 44, 43, 43, 39, 43, 43,
                                                              42, 49, 37, 41, 41, 44, 44, 43, 43, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigestShownTwice = 0xaa1cd18f02dc0233ull;
+    constexpr uint64_t CatDigestShownTwice = 0xc86f22c90422208bull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

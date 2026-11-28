@@ -719,6 +719,11 @@ TEST_CASE_ISOLATED("game: INTERNET keeps MechCommander Online's rooms hidden pas
 
 namespace
 {
+    /// <summary>Emoji in UTF-8, as an MCO player's launcher sends them (by Unicode's names).</summary>
+    constexpr std::string_view McoThumbsUp = "\xf0\x9f\x91\x8d";   // U+1F44D thumbs up
+    constexpr std::string_view McoSkinTone = "\xf0\x9f\x8f\xbd";   // U+1F3FD medium skin tone
+    constexpr std::string_view McoTearsOfJoy = "\xf0\x9f\x98\x82"; // U+1F602 face with tears of joy
+
     /// <summary>How many of the room's chat lines hold <paramref name="text"/>.</summary>
     size_t ChatLinesWith(std::string_view text)
     {
@@ -760,8 +765,8 @@ namespace
 
 /// <summary>
 /// SPEC-mco-hosting.md's "The chat": a game hosted from INTERNET on both brings MCO's room lines into its room only from
-/// MCO's waiting players, with MCO's own about them ("KERENSKY joined.", "KERENSKY left."); its own line is said in MCO's
-/// room from its seat there, and never comes back.
+/// MCO's waiting players, with MCO's own about them ("KERENSKY joined.", "KERENSKY left."), their emoji as short
+/// text; its own line is said in MCO's room from its seat there, and never comes back.
 /// </summary>
 TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too has its room's chat both ways, no line "
                    "twice")
@@ -776,6 +781,8 @@ TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too ha
     REQUIRE(MCTestGame::StartLogistics());
     MCMcoSeats::SetHostsOn(true);
     MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    // A name typed first, as in the other INTERNET tests: a fresh user folder's box is empty, MCO's seat then "Player".
+    screen.SetPlayerName("Hawkeye");
     const std::string player = screen.PlayerName();
     HostFrom(screen);
 
@@ -791,6 +798,12 @@ TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too ha
     REQUIRE(SettleUntil([] { return ChatLinesWith("KERENSKY: anyone up for a match") == 1; }));
     CHECK_EQ(ChatLinesWith("KERENSKY joined."), size_t{1});
     Shot("mco internet 11 waiting player's lines");
+
+    // Port-only (Redux HD): KERENSKY's emoji as short text, its skin tone no extra mark; a line of one emoji not blank.
+    standIns.Mco.Say(roomId, "KERENSKY", std::format("nice {}{}", McoThumbsUp, McoSkinTone));
+    standIns.Mco.Say(roomId, "KERENSKY", std::string(McoTearsOfJoy));
+    REQUIRE(SettleUntil([] { return ChatLinesWith("KERENSKY: (laughing)") == 1; }));
+    CHECK_EQ(ChatLinesWith("KERENSKY: nice (thumbs up)"), size_t{1});
 
     // The host's line: in MCO's room from its seat, and MCO's copy never back in the room.
     MCChatView::Say("gl hf", false);

@@ -5,7 +5,9 @@
 #include "fakes/MCFakeMcoService.h"
 #include "network/MCMcoRooms.h"
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -1071,4 +1073,127 @@ TEST_CASE("mco rooms: an internet game's room given up as MCO stops answering sa
     host.HostBoth(SteelRain());
     REQUIRE(Within(HeardMs, [&] { return HostsBoth(host, first); }));
     CHECK(!host.Seen().BothUnreachable);
+}
+
+/// <summary>
+/// MCO's retry_after: a poll MCO refuses as too busy waits as long as MCO asked before the next, and the launcher's
+/// cadence (about once a second; 20-30 ms here) is back once MCO answers.
+/// </summary>
+TEST_CASE("mco rooms: a poll MCO turns away as too busy waits as long as MCO asks before the next, then polls at its "
+          "cadence again")
+{
+    constexpr int BusySeconds = 1;
+    // A poll turned away within the first of these (each comes every 20-30 ms), then well within the second it asked.
+    constexpr auto FirstTurnedAway = std::chrono::milliseconds(100);
+    constexpr auto WellWithinWait = std::chrono::milliseconds(500);
+    constexpr size_t PollsAtCadence = 5;
+    MCService mco;
+    MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    rooms.OpenLobby("ANN");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Listed; }));
+
+    // Turned away: the next poll waits the second MCO asked (at the cadence, some twenty would come meanwhile).
+    mco.BusyForSeconds = BusySeconds;
+    std::this_thread::sleep_for(FirstTurnedAway);
+    const size_t turnedAway = mco.Asked("lobby_poll");
+    std::this_thread::sleep_for(WellWithinWait);
+    CHECK_EQ(mco.Asked("lobby_poll"), turnedAway);
+
+    // Answered again: back at its cadence.
+    mco.BusyForSeconds = 0;
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("lobby_poll") >= turnedAway + PollsAtCadence; }));
+    CHECK(rooms.Seen().Listed);
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "Seats": the internet game's room's description and most players MCO was too busy to take
+/// are asked again at its next poll's answer, so MCO's room never takes more players than the game has room for.
+/// </summary>
+TEST_CASE("mco rooms: an internet game's room description MCO was too busy for is asked again until it's taken")
+{
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    host.OpenLobby("ANN");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed; }));
+    host.HostBoth(SteelRain());
+    REQUIRE(Within(HeardMs, [&] { return HostsBoth(host) && !OnlyRoom(mco).empty(); }));
+    const std::string roomId = OnlyRoom(mco);
+
+    mco.UpdateRoomBusy = 1;
+    host.Describe("Arena", 4);
+    REQUIRE(Within(HeardMs, [&] { return mco.RoomOf(roomId)->MaxPlayers == 4; }));
+    CHECK_EQ(mco.RoomOf(roomId)->Description, std::string("Arena"));
+    CHECK_EQ(mco.Asked("update_room"), size_t{2});
+}
+
+namespace
+{
+    /// <summary>A transfer whose every request MCO accepts and never answers, until it's cancelled (or a long while).</summary>
+    class MCStalledTransfer final : public MCHttpSource::MCGet
+    {
+    public:
+        /// <summary>Longer than any test waits, and the real transfers' 30 s idle timeout's stand-in.</summary>
+        static constexpr auto StallFor = std::chrono::seconds(20);
+
+        std::expected<void, MCHttpSource::MCGetError> Get(const std::string& url, uint64_t /*from*/,
+                                                          MCHttpSource::MCReply& reply) override
+        {
+            return Post(url, {}, reply);
+        }
+
+        std::expected<void, MCHttpSource::MCGetError> Post(const std::string& /*url*/,
+                                                           const MCHttpSource::MCPost& /*post*/,
+                                                           MCHttpSource::MCReply& /*reply*/) override
+        {
+            std::unique_lock lock(_Lock);
+            Asked = true;
+            _Woken.wait_for(lock, StallFor, [this] { return _Cancelled; });
+            return std::unexpected(MCHttpSource::MCGetError{.Reason = "stopped"});
+        }
+
+        void Cancel() override
+        {
+            {
+                const std::scoped_lock lock(_Lock);
+                _Cancelled = true;
+            }
+
+            _Woken.notify_all();
+        }
+
+        /// <summary>A request is under way (or was).</summary>
+        std::atomic<bool> Asked = false;
+
+    private:
+        std::mutex _Lock;
+        std::condition_variable _Woken;
+        bool _Cancelled = false;
+    };
+}
+
+/// <summary>
+/// Quitting never waits on MCO: a request under way when MCO in the game stops (MCO accepted it and stalls) is cut
+/// short, so the game's exit isn't held up to the transfer's 30 s.
+/// </summary>
+TEST_CASE("mco rooms: quitting cuts short a request MCO stalls on rather than waiting for it")
+{
+    constexpr auto QuitMost = std::chrono::seconds(5);
+    MCService mco;
+    MCStalledTransfer* stalled = nullptr;
+    MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
+    setup.Get = [&stalled]
+    {
+        auto transfer = std::make_unique<MCStalledTransfer>();
+        stalled = transfer.get();
+        return transfer;
+    };
+
+    auto rooms = std::make_unique<MCMcoRooms>(std::move(setup));
+    rooms->OpenLobby("ANN");
+    REQUIRE(stalled != nullptr);
+    REQUIRE(Within(HeardMs, [&] { return stalled->Asked.load(); }));
+
+    const Clock::time_point quit = Clock::now();
+    rooms.reset();
+    CHECK(Clock::now() - quit < QuitMost);
 }

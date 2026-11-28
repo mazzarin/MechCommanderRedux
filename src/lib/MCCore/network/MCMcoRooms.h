@@ -364,6 +364,8 @@ private:
     /// <summary>The lobby or the room polled when due, a guest's match started; when to look again.</summary>
     std::chrono::steady_clock::time_point Tend();
     std::chrono::milliseconds PollGap();
+    /// <summary>A poll MCO refused: the next waits as long as it asked (retry_after), the launcher's gap at least.</summary>
+    void HoldPolls(const MCMcoApi::MCError& error);
 
     // On the model's thread.
     void DoResume();
@@ -451,6 +453,8 @@ private:
     std::string _Content;
     std::string _Stock;
     std::chrono::steady_clock::time_point _NextPoll;
+    /// <summary>How long MCO asked the last poll's next to wait (retry_after; none after an answer).</summary>
+    std::chrono::seconds _PollHeld{0};
     std::optional<MCMcoApi::MCMatch> _Match;
     /// <summary>The match a guest played last (not played again while its start signal stays).</summary>
     std::string _Played;
@@ -469,7 +473,8 @@ private:
     int32_t _DescribedMax = 0;
     /// <summary>
     /// A description asked for while a match is on MCO, which refuses a room's edit until its session closes (HTTP 409,
-    /// "Finish the current game/session before editing the room."): told once the match ends.
+    /// "Finish the current game/session before editing the room."): told once the match ends. One MCO didn't take (busy,
+    /// not answering): asked again at its next poll's answer.
     /// </summary>
     std::optional<std::pair<std::string, int32_t>> _HeldDescription;
     /// <summary>A guest's quiet seat, and the match its room runs (reported as running: its game is in it, on our links).</summary>

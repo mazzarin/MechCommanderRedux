@@ -30,6 +30,11 @@ namespace
     constexpr std::string_view SessionGoneText = "no longer available";
     /// <summary>With nothing to poll, the thread waits for a request this long at most.</summary>
     constexpr auto IdleWait = std::chrono::seconds(60);
+    /// <summary>
+    /// The longest wait a poll's refusal may ask for (MCO's retry_after) before the next: past it, the next is asked all
+    /// the same (an answer that isn't MCO's can't park the room).
+    /// </summary>
+    constexpr auto RetryAfterMost = std::chrono::seconds(120);
 
     /// <summary>The kept sign-in's fields, as its text names them.</summary>
     constexpr std::string_view KeptClientId = "client_id";
@@ -238,6 +243,9 @@ MCMcoRooms::~MCMcoRooms()
     }
 
     _Cancel = true;
+    // A request under way ends at once: quitting never waits on MCO (a stalled answer would hold the exit up to the
+    // transfer's 30 s). Nothing is asked after: MCO drops a player whose polls stop.
+    _Transfer->Cancel();
     _Wake.notify_all();
 
     if (_Thread.joinable())
@@ -303,6 +311,8 @@ Clock::time_point MCMcoRooms::Tend()
 
     if (Clock::now() >= _NextPoll)
     {
+        _PollHeld = {};
+
         if (_Seat)
         {
             PollRoom();
@@ -312,7 +322,8 @@ Clock::time_point MCMcoRooms::Tend()
             PollLobby();
         }
 
-        _NextPoll = Clock::now() + PollGap();
+        // The launcher's cadence, or longer when MCO asked to wait (retry_after on a refusal: busy, too many requests).
+        _NextPoll = Clock::now() + std::max<std::chrono::milliseconds>(PollGap(), std::min(_PollHeld, RetryAfterMost));
     }
 
     return _NextPoll;
@@ -801,12 +812,19 @@ void MCMcoRooms::CloseLobby()
         });
 }
 
+void MCMcoRooms::HoldPolls(const MCMcoApi::MCError& error)
+{
+    _PollHeld = std::chrono::seconds(error.RetryAfter);
+}
+
 bool MCMcoRooms::Registered()
 {
     if (!_InLobby)
     {
         if (const auto registered = _Service->Register(_Peer); !registered)
         {
+            HoldPolls(registered.error());
+
             if (!SignsOut(registered.error()))
             {
                 Show([&](MCMcoSeen& seen) { seen.LobbyTrouble = RefusalText(registered.error()); });
@@ -847,6 +865,8 @@ void MCMcoRooms::PollLobby()
 
     if (!lobby)
     {
+        HoldPolls(lobby.error());
+
         if (!SignsOut(lobby.error()))
         {
             Show([&](MCMcoSeen& seen) { seen.LobbyTrouble = RefusalText(lobby.error()); });
@@ -1180,8 +1200,19 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
 
     if (const auto updated = _Service->UpdateRoom(_Peer, *_Seat, _Both->Name, description, players); !updated)
     {
-        SDL_Log("MechCommander Online: describing the internet game's room: %s",
-                MCMcoApi::Describe(updated.error()).c_str());
+        // MCO busy or not answering: asked again at each poll MCO answers, so its room never takes more players than
+        // the game has room for (MCMcoSeats asks each change once). A refusal of its own stands.
+        const MCMcoApi::MCError& error = updated.error();
+        const bool again = error.Unreachable || error.Status == 0 || error.Status == TooManyStatus ||
+                           error.Status >= ServerErrorStatus;
+        SDL_Log("MechCommander Online: describing the internet game's room: %s%s", MCMcoApi::Describe(error).c_str(),
+                again ? "; asked again at the next poll" : "");
+
+        if (again)
+        {
+            _HeldDescription.emplace(description, maxPlayers);
+        }
+
         return;
     }
 
@@ -1726,6 +1757,7 @@ void MCMcoRooms::PollRoom()
             return;
         }
 
+        HoldPolls(state.error());
         SDL_Log("MechCommander Online: the room's poll: %s", MCMcoApi::Describe(state.error()).c_str());
 
         // MCO unreachable or busy for a moment isn't the room gone: it's asked again.
@@ -1744,6 +1776,13 @@ void MCMcoRooms::PollRoom()
     {
         LeftRoom(LeftText(state->GoneWhy, host, _Match.has_value(), state->GoneBy));
         return;
+    }
+
+    // Port-only (Redux HD): the internet game's room's description MCO didn't take, asked again now it answers.
+    if (_Both && _Seat->Host && !_Match && _HeldDescription)
+    {
+        const std::pair<std::string, int32_t> held = std::move(*_HeldDescription);
+        DoDescribe(held.first, held.second);
     }
 
     // A quiet seat shows nothing and plays no match: its room's lines reach the game through its host.

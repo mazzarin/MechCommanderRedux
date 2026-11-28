@@ -19,6 +19,7 @@
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlMenus.h"
 #include "ui/MCRmlModel.h"
 
 #include <RmlUi/Core/Context.h>
@@ -60,6 +61,16 @@ namespace
         static MCGuiHandle<MCResultsScreen> screen;
         return screen;
     }
+
+    /// <summary>The pictures read ahead for the results (MCResultsMenu::ReadPicturesAhead), until they close.</summary>
+    std::shared_ptr<MCRmlArt::MCPicturesAhead>& EndPictures()
+    {
+        static std::shared_ptr<MCRmlArt::MCPicturesAhead> pictures;
+        return pictures;
+    }
+
+    /// <summary>The objectives' marks, done and failed (results.rml's pictures, as RmlUi names them).</summary>
+    constexpr std::array<std::string_view, 2> ObjectiveMarks = {"art/tick.png", "art/cross.png"};
 
     /// <summary>The mission's eyebrow, read as its load starts (MCResultsMenu::BeforeMission).</summary>
     std::string& MissionEyebrow()
@@ -612,6 +623,45 @@ void MCResultsMenu::BeforeMission()
     }
 }
 
+void MCResultsMenu::ReadPicturesAhead()
+{
+    EndPictures().reset();
+    const std::shared_ptr<MCScenario> scenario = Scenario();
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    // No menus running (a test's mission, started without them): the results read theirs as they show.
+    if (scenario == nullptr || !menus.has_value())
+    {
+        return;
+    }
+
+    // As the results list them: a campaign's or solo mission's the player's pilots, a match's every pilot.
+    const bool match = MultiPlayer() != nullptr;
+    std::vector<std::string> sources(ObjectiveMarks.begin(), ObjectiveMarks.end());
+
+    for (uint32_t number = 1; number <= scenario->NumWarriors(); number++)
+    {
+        const std::shared_ptr<MCMechWarrior> warrior = scenario->Warrior(number);
+
+        if (warrior == nullptr || (!match && warrior->OnHomeTeam() == 0))
+        {
+            continue;
+        }
+
+        sources.push_back(MCCampaignMenu::PilotSource(warrior->Picture));
+
+        if (const std::shared_ptr<MCMover> mover = MoverOf(*warrior);
+            mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech)
+        {
+            sources.push_back(MCRmlArt::WholeUnitSource(true, static_cast<const MCBattleMech&>(*mover).NameIndex));
+        }
+    }
+
+    EndPictures() = MCRmlArt::ReadAhead(sources, menus->get().Hd(), menus->get().Files());
+    // Under the loading bar: made now, the menus' readers and the game's thread in turn.
+    EndPictures()->Finish();
+}
+
 void MCResultsMenu::Show()
 {
     MCResultsScreen& screen = MCRmlFlow::Needed(TheScreen(), "the results", MCRmlFlow::MCOn::Mission);
@@ -640,6 +690,7 @@ void MCResultsMenu::Close()
     }
 
     TheScreen().reset();
+    EndPictures().reset();
 }
 
 MCOptionalRef<MCResultsScreen> MCResultsMenu::Screen()

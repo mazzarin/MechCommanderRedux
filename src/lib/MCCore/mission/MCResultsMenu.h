@@ -202,6 +202,15 @@ namespace MCResultsMenu
     void BeforeMission();
 
     /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): the pictures the results can show read and made as the mission's
+    /// interface starts (MCMission::StartInterface, under the loading bar), kept until they close: they come up the
+    /// frame the mission's end is decided, with no lead for a read. The pilots' faces and their 'Mechs' outlines'
+    /// colours (the player's pilots in a campaign or solo mission, every pilot in a match: its list and its best
+    /// pilot), and the objectives' marks.
+    /// </summary>
+    void ReadPicturesAhead();
+
+    /// <summary>
     /// The results shown at the scenario's end (<see cref="MCResultsScreen::SetUp"/>). Port-only (stage 9): where they
     /// can't be read, the game stops (MCRmlFlow::Broken): there is no other screen to end the mission on.
     /// </summary>

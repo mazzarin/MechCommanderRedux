@@ -1241,6 +1241,10 @@ auto MCMission::StartInterface() -> void
         CraterManager().KeepHdArtForMission();
     }
 
+    // Port-only (SPEC-menus.md: no late read): the results' pictures, which they first draw the frame the mission's end
+    // is decided, read and made from here until they close.
+    MCResultsMenu::ReadPicturesAhead();
+
     // Port-only (SPEC-memory.md's fill): the mission's art was held under the loading bar (MCHdArt::StartLoadFill); the
     // hold goes on holding the archives the mission opens in play.
 }

@@ -10,6 +10,7 @@
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "mission/MCMission.h"
+#include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "mission/MCStagedBattle.h"
 #include "mission/MCTrailerMission.h"
@@ -25,6 +26,7 @@
 #include "sound/MCHdAudio.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCOpeningLists.h"
+#include "ui/MCRmlFlow.h"
 
 // Port-only (the workspace's SPEC-first-use.md, its guard: lib/MCFirstUse.h): once a mission's load is over, the
 // game's thread reads, unpacks and waits on nothing for the first time. The guard's tests play a mission's battle as a
@@ -72,9 +74,11 @@ namespace
     /// <summary>
     /// Boots mission <paramref name="mission"/> as a player's game: a player's window, the HD settings a player's are
     /// (the app's defaults) set before the load, the pack <paramref name="pack"/> (none: the original's art alone), and
-    /// HD audio into a device that plays nothing.
+    /// HD audio into a device that plays nothing; with <paramref name="menus"/>, the remade menus running before the load,
+    /// as the app's are (from its main menu).
     /// </summary>
-    void StartAsPlayer(MCTestContextScope& scope, int32_t mission, const std::filesystem::path& pack)
+    void StartAsPlayer(MCTestContextScope& scope, int32_t mission, const std::filesystem::path& pack,
+                       bool menus = false)
     {
         scope.Context().SetAudio(std::make_unique<MCNullAudioDevice>());
         MCTestGame::BootOptions.Sound = true;
@@ -83,7 +87,15 @@ namespace
         MCTestGame::BootOptions.WindowWidth = PlayerWindowWidth;
         MCTestGame::BootOptions.WindowHeight = PlayerWindowHeight;
         MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
-        MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+        MCTestGame::BootOptions.Started = [pack, menus]
+        {
+            UsePlayersHd(pack);
+
+            if (menus)
+            {
+                MCRmlFlow::Menus();
+            }
+        };
 
         MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
         REQUIRE(MCTestGame::StartMission(mission));
@@ -623,6 +635,39 @@ namespace
             uses, [games](const MCFirstUse& use) { return !UseNames(use, PictureMarks) || UseNames(use, games); },
             when);
     }
+
+    /// <summary>The mission the results' test plays (mission 1: three pilots, a 'Mech each).</summary>
+    constexpr int32_t ResultsMission = 1;
+    /// <summary>The frames the results are watched for: the count's first second.</summary>
+    constexpr int32_t ResultsFrames = 15;
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: no late read): the remade results come up the frame a mission's end is decided, with no
+/// lead for a read; their pictures (the pilots' faces, their 'Mechs' outlines' colours, the objectives' marks) were
+/// read and made as the mission's interface started (MCResultsMenu::ReadPicturesAhead), so their first frames read and
+/// decode none on the game's thread. With the player's pack when there (GuardPack), else the 1998 art.
+/// </summary>
+TEST_CASE_ISOLATED("game: the remade results' first frames read and decode no picture on the game's thread")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestContextScope scope;
+    StartAsPlayer(scope, ResultsMission, GuardPack(), true);
+    MCFirstUses::Take();
+    MCResultsMenu::Show();
+
+    for (int32_t frame = 0; frame < ResultsFrames; ++frame)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    REQUIRE(MCResultsMenu::Up());
+    RequireNoPictureUses(MCFirstUses::Take(), "as the results came up");
+    MCResultsMenu::Close();
 }
 
 namespace

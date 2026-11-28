@@ -27,6 +27,18 @@ public:
 
     explicit MCPrefsScreen(MCPlace place = MCPlace::Menus);
 
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no stutter): as a mission's load starts, Preferences' files read on the menus' readers
+    /// (MCRmlFiles::ReadAhead), for the pause's to read its document under the loading bar (MCPauseScreen::ReadAhead).
+    /// </summary>
+    static void ReadFilesAhead();
+
+    /// <summary>
+    /// Over a mission, kept between the pause's ALL PREFERENCES: opened again, on the settings as they are now (what
+    /// CANCEL puts back), the player's keys and its first section.
+    /// </summary>
+    void Begin();
+
     /// <summary>What ACCEPT does once the settings are kept (the menus: the screen below; a mission: the pause).</summary>
     std::function<void()> Accepted;
 

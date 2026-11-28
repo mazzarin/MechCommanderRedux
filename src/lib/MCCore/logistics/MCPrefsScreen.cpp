@@ -3,6 +3,8 @@
 #include "iface/MCTacticalInterface.h"
 #include "platform/MCInput.h"
 #include "ui/MCRmlKit.h"
+#include "ui/MCRmlMenus.h"
+#include "ui/MCRmlSystem.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -149,12 +151,41 @@ namespace
 }
 
 MCPrefsScreen::MCPrefsScreen(MCPlace place)
-    : MCSettingsScreen(place == MCPlace::Mission), _Place(place), _Keys(MCKeyBindings::Player())
+    : MCSettingsScreen(place == MCPlace::Mission)
+    , _Place(place)
+    , _Keys(MCKeyBindings::Player())
+    , _Done(place == MCPlace::Mission)
+{
+    // From the main menu it opens as it's made; over a mission it's kept between its opens, each begun (Begin), and
+    // until then has nothing to put back.
+    if (!InMission())
+    {
+        MCSettingsModel::Opened(false);
+        _Saved = MCSettingsModel::Save();
+    }
+
+    SetDocument(PrefsDocument);
+    Keys = {{"Q E", "Change section"}, {"Esc", "Cancel"}};
+}
+
+void MCPrefsScreen::ReadFilesAhead()
+{
+    if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); menus.has_value())
+    {
+        menus->get().Files().ReadAhead(PrefsDocument);
+    }
+}
+
+void MCPrefsScreen::Begin()
 {
     MCSettingsModel::Opened(InMission());
     _Saved = MCSettingsModel::Save();
-    SetDocument(PrefsDocument);
-    Keys = {{"Q E", "Change section"}, {"Esc", "Cancel"}};
+    _Keys = MCKeyBindings::Player();
+    _Done = false;
+    StopWaiting();
+    Refresh();
+    RefreshKeys();
+    ShowSection(MCSection::Game);
 }
 
 void MCPrefsScreen::OnLoaded(Rml::ElementDocument& document)

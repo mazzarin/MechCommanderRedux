@@ -15,7 +15,7 @@
 /// <remarks>
 /// Port-only (SPEC-menus.md: no stutter): its document is read once a mission, under the loading bar
 /// (<see cref="ReadAhead"/>), and kept hidden between its opens, so the pause key reads and lays out nothing (9.0-9.6
-/// ms on the game's thread in a battle on the M4 Pro before, 28 Nov).
+/// ms on the game's thread in a battle on the M4 Pro before, 28 Nov); ALL PREFERENCES' document the same.
 /// </remarks>
 class MCPauseScreen final : public MCSettingsScreen
 {
@@ -54,10 +54,23 @@ protected:
     void Changed() override { _Changed = true; }
 
 private:
-    /// <summary>ALL PREFERENCES: Preferences over the battlefield, the pause hidden until it closes.</summary>
+    /// <summary>
+    /// ALL PREFERENCES: Preferences over the battlefield (the one read ahead with the pause, begun anew), the pause
+    /// hidden until it closes.
+    /// </summary>
     void AllPreferences();
-    /// <summary>Preferences from the pause closed (ACCEPT or CANCEL): the pause again, its rows as the settings are.</summary>
+    /// <summary>
+    /// Preferences from the pause closed (ACCEPT or CANCEL): hidden, kept for the next; the pause again, its rows as the
+    /// settings are.
+    /// </summary>
     void PreferencesClosed();
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no stutter): under the loading bar, with the pause, Preferences over the battlefield
+    /// read and laid out, hidden until ALL PREFERENCES, so it reads and lays out nothing then.
+    /// </summary>
+    void ReadPreferencesAhead();
+    /// <summary>Preferences on the mission's layer, hidden, its CANCEL and ACCEPT back to this pause.</summary>
+    MCGuiHandle<MCPrefsScreen> MakePreferences();
     /// <summary>ABORT MISSION (1998's Enter while paused), or LEAVE MATCH once asked.</summary>
     void LeaveMission();
     /// <summary>The changes kept, once.</summary>

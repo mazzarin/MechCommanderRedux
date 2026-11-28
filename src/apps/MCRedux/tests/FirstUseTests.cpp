@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "fakes/MCNullAudioDevice.h"
@@ -879,12 +880,14 @@ TEST_CASE_ISOLATED("menus: Preferences and the campaign's screens read their doc
 }
 
 /// <summary>
-/// Port-only (SPEC-menus.md: no stutter): the pause, read and laid out under the mission's loading bar
-/// (MCPauseScreen::ReadAhead) and kept hidden between its opens, opens in a battle (and again after RESUME) reading,
-/// styling and laying out no document and reading no file or picture on the game's thread (9.0-9.6 ms there on the M4
-/// Pro before, 28 Nov). With the player's pack when there (GuardPack), else the 1998 art.
+/// Port-only (SPEC-menus.md: no stutter): the pause and its ALL PREFERENCES, read and laid out under the mission's
+/// loading bar (MCPauseScreen::ReadAhead) and kept hidden between their opens, open in a battle (and again after CANCEL
+/// and RESUME) reading, styling and laying out no document and reading no file or picture on the game's thread (the
+/// pause 9.0-9.6 ms there on the M4 Pro before, 28 Nov; Preferences, several times its size, was built at each press).
+/// With the player's pack when there (GuardPack), else the 1998 art.
 /// </summary>
-TEST_CASE_ISOLATED("game: the pause key in a battle reads no document, file or picture on the game's thread")
+TEST_CASE_ISOLATED("game: the pause key and its ALL PREFERENCES in a battle read no document, file or picture on the "
+                   "game's thread")
 {
     if (!MCTestGame::Available())
     {
@@ -899,12 +902,24 @@ TEST_CASE_ISOLATED("game: the pause key in a battle reads no document, file or p
     {
         MCPauseScreen::OpenOverMission();
         REQUIRE(MCPauseScreen::Shows());
-
-        for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+        const auto runFrames = []
         {
-            MCTestGame::RunFrame(PlayFrameSeconds);
-        }
+            for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+            {
+                MCTestGame::RunFrame(PlayFrameSeconds);
+            }
+        };
 
+        runFrames();
+        const std::shared_ptr<MCPauseScreen> pause = MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(pause != nullptr);
+        REQUIRE(MCRemadeTest::Press(*pause, "all"));
+        REQUIRE(MCRemadeTest::OnTop<MCPrefsScreen>(MCRemadeTest::MCLayer::Mission) != nullptr);
+        runFrames();
+        // CANCEL (Escape): the pause again; RESUME (Escape): the battle.
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        REQUIRE(MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission) == pause);
+        runFrames();
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         REQUIRE(!MCPauseScreen::Shows());
         MCTestGame::RunFrame(PlayFrameSeconds);
@@ -919,7 +934,7 @@ TEST_CASE_ISOLATED("game: the pause key in a battle reads no document, file or p
 
     RequireNoGaps(
         uses, [](const MCFirstUse& use) { return !UseNames(use, PictureMarks) && !UseNames(use, DocumentMarks); },
-        "as the pause opened in the battle");
+        "as the pause and its Preferences opened in the battle");
     MCPauseScreen::MissionEnding();
 }
 

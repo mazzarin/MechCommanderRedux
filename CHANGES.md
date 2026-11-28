@@ -320,6 +320,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the file afresh in its place, so the old save was gone as soon as the new one began.
 - A save file far longer than any the game writes (damaged, or made up) is refused before it's read. The original copied
   the whole file into memory to check it, whatever its length (OB-201).
+- The settings are written beside prefs.cfg and replace it only once they are all on the disk, so a power cut or a full
+  disk as you press ACCEPT leaves the old settings as they were (OB-245). A prefs.cfg that can't be read starts the game
+  with every setting at its default. The original emptied the file before writing it again, and checked none of the
+  writes; a file left empty or cut short then stopped the game from starting until it was deleted.
 - **Redux HD.** The menus are remade, and the 1998 screens are gone with these bugs of theirs:
   - A component picked up with the right mouse button could be lost when it couldn't be mounted (OB-079).
   - Ticker text wider than the ticker never scrolled (OB-072). The ticker is gone: the hint line and the players' row

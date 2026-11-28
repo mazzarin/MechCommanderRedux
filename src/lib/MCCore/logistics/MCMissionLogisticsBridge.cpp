@@ -57,6 +57,24 @@ namespace
         MCFileSystem::RemoveFile(fileName);
     }
 
+    /// <summary>
+    /// OB-200 (fixed): closes a save's part, written: WRITE_ERR when a write to it came up short (MCFile::WriteFailed),
+    /// so the save isn't packed without it. The original checked none of its writes.
+    /// </summary>
+    int32_t CloseWritten(MCFitIniFile& file)
+    {
+        const std::string name(file.GetFilename());
+        file.Close();
+
+        if (!file.WriteFailed())
+        {
+            return 0;
+        }
+
+        SDL_Log("MissionLogisticsBridge: %s came up short", name.c_str());
+        return WRITE_ERR;
+    }
+
     /// <summary>The name of profile <paramref name="index"/> ("tpak<i>n</i>").</summary>
     std::string ProfileName(uint32_t index)
     {
@@ -345,8 +363,7 @@ namespace
             file.WriteIdLong("Status", PurchasePilotStatus(logistics, *pilot));
         }
 
-        file.Close();
-        return 0;
+        return CloseWritten(file);
     }
 
     /// <summary>
@@ -458,8 +475,7 @@ namespace
         const std::filesystem::path written = MCFileSystem::ResolveWrite(writing);
         const std::filesystem::path save = MCFileSystem::ResolveWrite(saveName);
 
-        if (result == 0 &&
-            !(disk->FlushFile(written) && disk->Rename(written, save) && disk->FlushFolder(save.parent_path())))
+        if (result == 0 && !PutDurably(*disk, written, save))
         {
             result = WRITE_ERR;
         }
@@ -1004,7 +1020,11 @@ namespace MCMissionLogisticsBridge
         }
 
         WriteInventoryComponents(file, logistics);
-        file.Close();
+
+        if (const int32_t result = CloseWritten(file); result != 0)
+        {
+            return result;
+        }
 
         const std::string purchaseName = GamePath(SavePath, fileName, ".pur");
 
@@ -1157,8 +1177,7 @@ namespace MCMissionLogisticsBridge
         }
 
         CopyProfileName(mech.ProfileName, fileName);
-        file.Close();
-        return 0;
+        return CloseWritten(file);
     }
 
     int32_t LogisticsVehicleProfileWriter(std::string_view fileName, MCLogVehicle& vehicle, bool writeRequired)
@@ -1240,8 +1259,7 @@ namespace MCMissionLogisticsBridge
                             });
 
         CopyProfileName(vehicle.ProfileName, fileName);
-        file.Close();
-        return 0;
+        return CloseWritten(file);
     }
 
     int32_t LogisticsWarriorProfileWriter(std::string_view fileName, MCLogWarrior& warrior)
@@ -1284,8 +1302,7 @@ namespace MCMissionLogisticsBridge
         file.WriteBlock("Status");
         file.WriteIdChar("Wounds", static_cast<char>(static_cast<int32_t>(warrior.Wounds)));
         CopyProfileName(warrior.FileName, fileName);
-        file.Close();
-        return 0;
+        return CloseWritten(file);
     }
 
     int32_t LogisticsSaveGame(std::string_view fileName)
@@ -1389,7 +1406,11 @@ namespace MCMissionLogisticsBridge
         }
 
         WriteInventoryComponents(file, logistics);
-        file.Close();
+
+        if (const int32_t result = CloseWritten(file); result != 0)
+        {
+            return result;
+        }
 
         const std::string purchaseName = GamePath(SavePath, fileName, ".pur");
 

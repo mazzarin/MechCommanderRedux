@@ -166,7 +166,7 @@ void ReadSystemConfig(MCFitIniFile& file)
 
 void ReadPreferences(MCFitIniFile& file)
 {
-    if (const int32_t result = file.SeekBlock("MechCommander"); result != 0)
+    if (const int32_t result = file.SeekBlock(PrefsBlock); result != 0)
     {
         Fatal(result, "Could not find MechCommander Prefs.");
     }
@@ -315,19 +315,46 @@ bool EnsurePrefs()
                 MCFileSystem::ToUtf8(setAside).c_str(), MCFileSystem::ToUtf8(written).c_str(), error.message().c_str());
     }
 
-    MCFitIniFile prefs;
-
-    if (const int32_t result = prefs.Create(target); result != 0)
+    if (!WriteDefaultPrefs(target))
     {
-        SDL_Log("Settings: none yet, and %s can't be made (%#x)", target.c_str(), static_cast<uint32_t>(result));
+        SDL_Log("Settings: none yet, and %s can't be made", target.c_str());
         return false;
     }
 
-    // As SavePrefs writes a file whose settings are all at their defaults: the format alone.
-    prefs.WriteBlock("MechCommander");
-    prefs.WriteIdLong("PrefsVersion", PrefsVersion);
     SDL_Log("Settings: none yet; every setting at its default, in %s", target.c_str());
     return true;
+}
+
+int32_t OpenPrefs(MCFitIniFile& prefs)
+{
+    const auto open = [&prefs](const std::string& path)
+    {
+        const int32_t opened = prefs.Open(path);
+        return opened != 0 ? opened : prefs.SeekBlock(PrefsBlock);
+    };
+
+    EnsurePrefs();
+    const std::string read = MCFileSystem::SettingsToRead(PrefsFile);
+    const int32_t result = open(read);
+
+    if (result == 0)
+    {
+        return 0;
+    }
+
+    // OB-245 (fixed): one that can't be read (left empty or cut short by a write the original never checked) is
+    // replaced by the defaults; the original stopped every start with "Could not open prefs.cfg." until it was deleted.
+    prefs.Close();
+    const std::string target = MCFileSystem::SettingsToWrite(PrefsFile);
+    SDL_Log("Settings: %s can't be read (%#x); every setting at its default, in %s", read.c_str(),
+            static_cast<uint32_t>(result), target.c_str());
+
+    if (!WriteDefaultPrefs(target))
+    {
+        return result;
+    }
+
+    return open(MCFileSystem::SettingsToRead(PrefsFile));
 }
 
 void SystemInit()
@@ -347,10 +374,9 @@ void SystemInit()
         OpenGameFastFiles();
     }
 
-    EnsurePrefs();
     MCFitIniFile prefsFile;
 
-    if (const int32_t result = prefsFile.Open(MCFileSystem::SettingsToRead(PrefsFile)); result != 0)
+    if (const int32_t result = OpenPrefs(prefsFile); result != 0)
     {
         Fatal(result, "Could not open prefs.cfg.");
     }

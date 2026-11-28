@@ -500,6 +500,7 @@
     <ClInclude Include="tests\MCFakeUpdaterBackend.h" />
     <ClInclude Include="tests\MCFastFileFixture.h" />
     <ClInclude Include="tests\MCFilePatchFixture.h" />
+    <ClInclude Include="tests\MCFileSizeLimit.h" />
     <ClInclude Include="tests\MCHdMovieFixture.h" />
     <ClInclude Include="tests\MCInternetSpots.h" />
     <ClInclude Include="tests\MCMenusPictures.h" />

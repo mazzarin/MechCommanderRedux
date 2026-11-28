@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCFileSizeLimit.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
@@ -447,6 +448,52 @@ TEST_CASE_ISOLATED("game: a save written over another keeps the old one whole un
     REQUIRE_EQ(MCSaves::Game().All().size(), size_t{1});
     CHECK_EQ(MCSaves::Game().All()[0].Name, before);
 }
+
+#if !defined(_WIN32)
+/// <summary>
+/// OB-200 (fixed): a save whose campaign file and profiles come up short as they're written (here a disk full until
+/// they're packed: no file past a few bytes) is refused before it's packed, the old save as it was. Release 9 packed
+/// what it got, said "Game saved." and the save then listed by its name alone. Mac only (MCFileSizeLimit).
+/// </summary>
+TEST_CASE_ISOLATED("game: a save whose campaign files come up short as they're written is refused, the old one kept")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    const std::string before = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
+    const std::string file = GamePath(SavePath, before, ".sav");
+    REQUIRE_EQ(MCLogistics::SaveCampaign(before), 0);
+    const std::vector<uint8_t> first = FileBytes(file);
+    REQUIRE(!first.empty());
+    constexpr int32_t MorePoints = 500;
+    ResourcePoints += MorePoints;
+
+    // Room again once the parts are written: only their writes come up short, the packet's would go in whole.
+    constexpr rlim_t FullAt = 64;
+    std::optional<MCFileSizeLimit> full(std::in_place, FullAt);
+    REQUIRE(full->Set());
+    MCMissionLogisticsBridge::SetPacketCheck(
+        [&full](int32_t)
+        {
+            full.reset();
+            return true;
+        });
+    const int32_t result = MCLogistics::SaveCampaign(before);
+    full.reset();
+    MCMissionLogisticsBridge::SetPacketCheck({});
+    CHECK(result != 0);
+    CHECK(FileBytes(file) == first);
+    CHECK(!FileExists(file + ".tmp"));
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+}
+#endif
 
 /// <summary>
 /// Port-only (Redux HD): the saves list reads a save again only once its file changes (its size or time), and a look

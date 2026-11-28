@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCFastFileFixture.h"
+#include "MCFileSizeLimit.h"
 #include "MCFilePatchFixture.h"
 #include "MCScratchFolder.h"
 #include "TestGame.h"
@@ -22,6 +23,7 @@
 #include "lib/MCThreadKeeper.h"
 #include "lib/MCWorkers.h"
 #include "main/MCGameContext.h"
+#include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCRegistry.h"
@@ -719,6 +721,92 @@ TEST_CASE("file: a copy without prefs.cfg gets one where it's saved: the folder'
     CHECK(!std::filesystem::exists(user / "prefs.cfg"));
     CHECK_EQ(MCFileSystem::SettingsToRead("prefs.cfg"), MCFileSystem::ToUtf8(player / "prefs.cfg"));
 }
+
+#if !defined(_WIN32)
+/// <summary>
+/// OB-245 (fixed): ACCEPT's settings are written beside prefs.cfg and put in its place only once all of them are on the
+/// disk, so a write cut short (here a full disk: no file past a few hundred bytes) leaves the old settings as they were;
+/// and a prefs.cfg that can't be read (empty, or its header alone, as a write cut short left it before) is replaced by
+/// the defaults instead of stopping every start. Mac only (MCFileSizeLimit).
+/// </summary>
+TEST_CASE_ISOLATED("file: prefs.cfg cut short by a full disk keeps the old settings, and one that can't be read starts "
+                   "from the defaults (OB-245)")
+{
+    ScratchFolder folder("prefs-durably");
+    const std::filesystem::path install = folder.Path() / "install";
+    const std::filesystem::path user = folder.Path() / "user";
+    std::filesystem::create_directories(install);
+    std::filesystem::create_directories(user);
+    MCTestContextScope scope;
+    scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+    MCFileSystem::SetGameRoot(install);
+    MCFileSystem::SetUserRoot(user);
+    MCFileSystem::SetSettingsRoot({});
+
+    // More settings than the full disk takes.
+    constexpr int32_t Keys = 64;
+    constexpr rlim_t FullAt = 256;
+    const auto many = [](MCFitIniFile& prefs)
+    {
+        prefs.WriteBlock(PrefsBlock);
+
+        for (int32_t key = 0; key < Keys; key++)
+        {
+            prefs.WriteIdLong(std::format("Key{}", key), key);
+        }
+    };
+
+    const std::vector<uint8_t> players = Bytes("FITini\r\n[MechCommander]\r\nl Difficulty = 2\r\n\r\nFITend\r\n");
+    WriteFile(user / "prefs.cfg", players);
+    bool written = true;
+
+    {
+        const MCFileSizeLimit full(FullAt);
+        REQUIRE(full.Set());
+        written = WritePrefsDurably(PrefsFile, many);
+    }
+
+    CHECK(!written);
+    CHECK(ReadFile(user / "prefs.cfg") == players);
+    CHECK(!std::filesystem::exists(user / "prefs.cfg.tmp"));
+
+    // With room, they're all there.
+    REQUIRE(WritePrefsDurably(PrefsFile, many));
+    CHECK(!std::filesystem::exists(user / "prefs.cfg.tmp"));
+
+    {
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Open(MCFileSystem::SettingsToRead(PrefsFile)), 0);
+        REQUIRE_EQ(prefs.SeekBlock(PrefsBlock), 0);
+        CHECK(prefs.Read<int32_t>(std::format("Key{}", Keys - 1)) == MCFitResult<int32_t>(Keys - 1));
+    }
+
+    // Empty, its header alone, or without the settings' block: read as every setting at its default, and the file
+    // replaced by them.
+    for (const std::string_view unreadable :
+         {std::string_view(), std::string_view("FITini \r\n"), std::string_view("FITini\r\n[Other]\r\nl A = 1\r\n")})
+    {
+        MCTest::Scope entry(std::format("{} bytes", unreadable.size()));
+        WriteFile(user / "prefs.cfg", Bytes(unreadable));
+        MCFitIniFile prefs;
+        REQUIRE_EQ(OpenPrefs(prefs), 0);
+        CHECK(prefs.Read<int32_t>("PrefsVersion") == MCFitResult<int32_t>(PrefsVersion));
+        CHECK(!prefs.Read<int32_t>("Difficulty").has_value());
+        prefs.Close();
+        MCFitIniFile again;
+        REQUIRE_EQ(again.Open(MCFileSystem::SettingsToRead(PrefsFile)), 0);
+        CHECK_EQ(again.SeekBlock(PrefsBlock), 0);
+    }
+
+    // A readable one is the player's: opened as it is.
+    WriteFile(user / "prefs.cfg", players);
+    MCFitIniFile prefs;
+    REQUIRE_EQ(OpenPrefs(prefs), 0);
+    CHECK(prefs.Read<int32_t>("Difficulty") == MCFitResult<int32_t>(2));
+    prefs.Close();
+    CHECK(ReadFile(user / "prefs.cfg") == players);
+}
+#endif
 
 /// <summary>
 /// The runner gives each test a settings folder of its own (MCTest::SettingsFolder), in its process's temporary folder:

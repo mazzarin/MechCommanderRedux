@@ -93,6 +93,7 @@ int32_t MCFile::Open(std::string_view fileName, MCFileMode mode)
 {
     _FileName = fileName;
     _FileMode = mode;
+    _WriteFailed = false;
 
     // Read whole into memory: a file like this takes no children.
     const auto inRam = [this](std::vector<uint8_t>&& image)
@@ -212,6 +213,7 @@ int32_t MCFile::Open(MCFile& parent, uint32_t length)
 int32_t MCFile::OpenChild(MCFile& parent, uint32_t length, bool readWhole)
 {
     _IsChild = true;
+    _WriteFailed = false;
     _ParentState = parent._State;
 
     if (parent._FileMode != MCFileMode::Read)
@@ -479,11 +481,13 @@ int32_t MCFile::WriteRaw(std::span<const uint8_t> data)
 {
     if (_IsChild || !IsOpen() || _State == nullptr || !_State->Disk.has_value())
     {
+        _WriteFailed = _WriteFailed || !data.empty();
         return 0;
     }
 
     const size_t put = _State->Disk->WriteAt(_LogicalPosition, data);
     _LogicalPosition += static_cast<uint32_t>(put);
+    _WriteFailed = _WriteFailed || put != data.size();
     return static_cast<int32_t>(put);
 }
 

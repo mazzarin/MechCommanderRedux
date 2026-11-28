@@ -707,7 +707,10 @@ namespace
         Guest.Waiting.clear();
         Guest.Revision = 0;
         TellSeat(manager, {.Seat = MCMcoSeats::MCSeat::Asked});
-        mco.Sit(std::move(due->RoomId), std::move(due->Name), due->MaxPlayers, std::move(due->Password));
+        // The player's name for its MCO guest, should INTERNET never have opened MCO's lobby (its rooms switched off).
+        const std::shared_ptr<MCFidpPlayer> me = manager.GetPlayer(manager.MyPlayerID);
+        mco.Sit(std::move(due->RoomId), std::move(due->Name), due->MaxPlayers, std::move(due->Password),
+                me != nullptr ? me->Name : std::string());
     }
 
     void TendGuest(MCSessionManager& manager)

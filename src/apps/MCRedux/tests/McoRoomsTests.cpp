@@ -1073,6 +1073,46 @@ TEST_CASE("mco rooms: a guest kept in the user folder's file is back at the next
 }
 
 /// <summary>
+/// SPEC-mco-hosting.md's "The switch" with its rooms off and its hosts on: INTERNET never opens MCO's lobby, yet the
+/// internet game is hosted there by the sign-in kept from the last start (never a new guest saved over it), and a guest
+/// sits in its room as a guest under its player's name.
+/// </summary>
+TEST_CASE("mco rooms: an internet game hosted and sat in with MCO's lobby never opened takes the kept sign-in, never "
+          "a new guest over it")
+{
+    MCService mco;
+    const auto keys = std::make_shared<MCMemoryKeys>();
+    std::string kept;
+
+    {
+        MCMcoRooms first(TestSetup(mco, keys));
+        first.OpenLobby("ANN");
+        REQUIRE(Within(HeardMs, [&] { return first.Seen().Listed; }));
+        REQUIRE(keys->Load().has_value());
+        kept = keys->Load()->ClientId;
+    }
+
+    // The next start: no lobby, the game hosted on both all the same, as the guest kept.
+    MCMcoRooms host(TestSetup(mco, keys));
+    MCMcoBoth both = SteelRain();
+    both.GuestName = "ANN";
+    host.HostBoth(std::move(both));
+    REQUIRE(Within(HeardMs, [&] { return HostsBoth(host) && !OnlyRoom(mco).empty(); }));
+    CHECK_EQ(host.Seen().ClientId, kept);
+    REQUIRE(keys->Load().has_value());
+    CHECK_EQ(keys->Load()->ClientId, kept);
+    CHECK(!host.Seen().Busy);
+
+    // A guest whose lobby never opened sits in it, a guest under its player's name.
+    const std::string roomId = OnlyRoom(mco);
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    guest.Sit(roomId, "Steel Rain", 6, "K7QF", "BOB");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Seated; }));
+    CHECK(mco.SeatOf(roomId, "BOB").has_value());
+    CHECK_EQ(guest.Seen().Username, std::string("BOB"));
+}
+
+/// <summary>
 /// SPEC-mco-hosting.md's "When MCO doesn't answer": a host whose guest MCO signs out (peer_auth_failed) while the
 /// internet game lives plays as a guest again under the host's name at its next try, quietly, and the game's room is
 /// hosted there again; its tries don't each give up at once on the token MCO took away.
@@ -1105,6 +1145,51 @@ TEST_CASE("mco rooms: an internet game's host MCO signed out plays as a guest ag
     CHECK(again.ClientId != firstClient);
     CHECK(!again.Busy);
     CHECK(!again.BothUnreachable);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest MCO signs out while it sits quietly in its host's room loses the seat with the sign-in,
+/// whole: the next room it joins from INTERNET shows its players and its chat, as any room does.
+/// </summary>
+TEST_CASE("mco rooms: a guest MCO signs out in its quiet seat joins its next room afresh, the room's players and chat "
+          "shown")
+{
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    const std::string roomId = HostedWithSeat(mco, host, guest);
+    REQUIRE(!roomId.empty());
+
+    // MCO forgets BOB's guest: the quiet seat's poll is refused, and the seat goes with the sign-in.
+    mco.ForgetPlayer("BOB");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Account == MCMcoAccount::SignedOut; }));
+    CHECK(!guest.Seen().Seated);
+    CHECK_EQ(guest.Seen().SeatRoom, roomId);
+
+    // INTERNET again: a guest anew, and a launcher's room joined is shown whole.
+    const std::string otherId(MCMcoApi::ClientIdDigits, '1');
+    mco.AddRoom(OthersRoom(otherId, "Solaris Night"));
+    mco.AddPlayer(otherId, "CAT", true, true);
+    mco.Say(otherId, "CAT", "hello there");
+    guest.OpenLobby("BOB");
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       const MCMcoSeen seen = guest.Seen();
+                       return seen.Account == MCMcoAccount::Guest && seen.Listed &&
+                              std::ranges::any_of(seen.Rooms,
+                                                  [&](const MCMcoApi::MCRoom& room) { return room.RoomId == otherId; });
+                   }));
+    guest.Join(otherId, "");
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       const std::optional<MCMcoRoomSeen> room = guest.Seen().Room;
+                       return room.has_value() && room->Players.size() == 2 &&
+                              std::ranges::any_of(room->Chat,
+                                                  [](const MCMcoChatLine& line) { return line.Text == "hello there"; });
+                   }));
+    CHECK_EQ(guest.Seen().Room->Host, std::string("CAT"));
 }
 
 /// <summary>
@@ -1161,6 +1246,102 @@ TEST_CASE("mco rooms: a poll MCO turns away as too busy waits as long as MCO ask
     mco.BusyForSeconds = 0;
     REQUIRE(Within(HeardMs, [&] { return mco.Asked("lobby_poll") >= turnedAway + PollsAtCadence; }));
     CHECK(rooms.Seen().Listed);
+}
+
+TEST_CASE("mco rooms: each failure in a row waits twice as long before MCO is asked again, about half a minute at most")
+{
+    constexpr auto Cadence = std::chrono::milliseconds(1000);
+    CHECK_EQ(MCMcoRooms::FailureGap(Cadence, 0), Cadence);
+    CHECK_EQ(MCMcoRooms::FailureGap(Cadence, 1), Cadence);
+    CHECK_EQ(MCMcoRooms::FailureGap(Cadence, 2), Cadence * 2);
+    CHECK_EQ(MCMcoRooms::FailureGap(Cadence, 3), Cadence * 4);
+    CHECK_EQ(MCMcoRooms::FailureGap(Cadence, MCMcoRooms::FailureDoublingsMost + 1), Cadence * 32);
+    CHECK_EQ(MCMcoRooms::FailureGap(Cadence, 1000), Cadence * 32);
+}
+
+/// <summary>
+/// Port-only (Redux HD): MCO failing at once with no retry_after (a server error) isn't asked at the launcher's cadence
+/// throughout: each poll in a row it fails waits twice as long before the next, and its cadence is back once it answers.
+/// </summary>
+TEST_CASE("mco rooms: polls MCO fails at once without asking to wait come further apart each time, and at its "
+          "cadence once it answers")
+{
+    // At the cadence (20-30 ms here) some forty would come in a second; doubling from it, about six.
+    constexpr auto Watched = std::chrono::milliseconds(1000);
+    constexpr size_t BackedOffMost = 10;
+    constexpr size_t PollsAtCadence = 5;
+    MCService mco;
+    MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    rooms.OpenLobby("ANN");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Listed; }));
+
+    mco.PollsFailing = true;
+    const size_t before = mco.Asked("lobby_poll");
+    std::this_thread::sleep_for(Watched);
+    const size_t failed = mco.Asked("lobby_poll") - before;
+    CHECK(failed >= 2);
+    CHECK(failed <= BackedOffMost);
+    CHECK(!rooms.Seen().LobbyTrouble.empty());
+
+    mco.PollsFailing = false;
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().LobbyTrouble.empty(); }));
+    const size_t answered = mco.Asked("lobby_poll");
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("lobby_poll") >= answered + PollsAtCadence; }));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a room is given up after its polls have failed for a time (MCMcoSetup::RoomLostAfter), not a
+/// number of them: MCO asking each to wait a second gives the room up within a few seconds, not ten polls' ten.
+/// </summary>
+TEST_CASE("mco rooms: a room whose polls MCO keeps turning away is given up after a time, not a count of them")
+{
+    constexpr int BusySeconds = 1;
+    constexpr int GivenUpWithinMs = 4000;
+    MCService mco;
+    MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
+    setup.RoomLostAfter = std::chrono::milliseconds(500);
+    MCMcoRooms host(std::move(setup));
+    host.OpenLobby("ANN");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed; }));
+    host.HostBoth(SteelRain());
+    REQUIRE(Within(HeardMs, [&] { return HostsBoth(host); }));
+
+    mco.BusyForSeconds = BusySeconds;
+    CHECK(Within(GivenUpWithinMs, [&] { return !host.Seen().Room.has_value(); }));
+    CHECK(host.Seen().BothUnreachable);
+    mco.BusyForSeconds = 0;
+}
+
+/// <summary>
+/// Port-only (Redux HD): a room description MCO turns away asking to wait (retry_after) isn't asked again before then,
+/// however often its polls are answered meanwhile; once due, it's asked and taken.
+/// </summary>
+TEST_CASE("mco rooms: an internet game's room description MCO asks to wait for is asked again only once that's passed")
+{
+    constexpr int WaitSeconds = 1;
+    constexpr auto WellWithinWait = std::chrono::milliseconds(600);
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    host.OpenLobby("ANN");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed; }));
+    host.HostBoth(SteelRain());
+    REQUIRE(Within(HeardMs, [&] { return HostsBoth(host) && !OnlyRoom(mco).empty(); }));
+    const std::string roomId = OnlyRoom(mco);
+
+    mco.UpdateRoomBusy = 1;
+    mco.UpdateRoomRetryAfter = WaitSeconds;
+    host.Describe("Arena", 4);
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("update_room") == 1; }));
+    const size_t polled = mco.Asked("room_poll");
+    std::this_thread::sleep_for(WellWithinWait);
+    CHECK(mco.Asked("room_poll") > polled);
+    CHECK_EQ(mco.Asked("update_room"), size_t{1});
+
+    // A newer description meanwhile waits too, and is the one asked.
+    host.Describe("Bunker", 4);
+    REQUIRE(Within(HeardMs, [&] { return mco.RoomOf(roomId)->Description == "Bunker"; }));
+    CHECK_EQ(mco.Asked("update_room"), size_t{2});
+    CHECK_EQ(mco.RoomOf(roomId)->MaxPlayers, 4);
 }
 
 /// <summary>

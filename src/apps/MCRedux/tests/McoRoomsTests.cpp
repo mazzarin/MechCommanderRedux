@@ -1016,6 +1016,39 @@ TEST_CASE("mco rooms: an internet game's room starts on MCO at LET IN, its bridg
     CHECK_EQ(carried, size_t{0});
 }
 
+/// <summary>
+/// Review #20: the relay dropping the host's bridge while MCO's players are let in ends the internet game's match: the
+/// room waits again, LET IN said to have failed and on again, never stuck in a match no one can reach.
+/// </summary>
+TEST_CASE("mco rooms: an internet game's match ends as the relay drops its host's bridge, the room waiting again and "
+          "LET IN said to have failed")
+{
+    MCService mco;
+    MCFakeMcoRelay::MCRelay relay;
+    REQUIRE(relay.Port() != 0);
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>(), relay));
+    MCMcoRooms guest(TestSetup(mco, std::make_shared<MCMemoryKeys>(), relay));
+    const std::string roomId = HostedWithSeat(mco, host, guest);
+    REQUIRE(!roomId.empty());
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Room && host.Seen().Room->Players.size() == 2; }));
+
+    host.StartBoth(false);
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Match == MCMcoMatchStage::Playing; }));
+
+    // The relay drops the host: the match is called off on MCO, the room kept, LET IN's failure said.
+    relay.Close("host");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Match == MCMcoMatchStage::None; }));
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Refusal == MCMcoRooms::LetInFailedText; }));
+    CHECK_EQ(mco.Closed().size(), size_t{1});
+    CHECK(host.Seen().Room.has_value());
+    CHECK(host.Seen().SessionName.empty());
+
+    // LET IN again starts a new match.
+    host.StartBoth(false);
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Match == MCMcoMatchStage::Playing; }));
+    CHECK_EQ(mco.Asked("create_session"), size_t{2});
+}
+
 namespace
 {
     /// <summary>The scratch folders' group for the sign-in's file.</summary>

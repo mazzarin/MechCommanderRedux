@@ -1809,6 +1809,16 @@ void MCMcoRooms::LeftRoom(std::string why)
 
 void MCMcoRooms::PollRoom()
 {
+    // Port-only (Redux HD; review #20): the internet game's match ends as its bridge stops (MCO's relay dropped the
+    // host): the room waits again and LET IN is said to have failed, never stuck in a match no one can reach.
+    if (_Both && _Seat && _Seat->Host && _Match && _Hosted && !_Hosted->Running())
+    {
+        SDL_Log("MechCommander Online: the internet game's relay link ended (%s); its match %s is over",
+                _Hosted->Ended().c_str(), _Match->SessionHex.c_str());
+        EndMatch(false);
+        Refused(std::string(LetInFailedText));
+    }
+
     // A quiet seat's game is in its room's match on our links: it's reported running, so MCO keeps the seat.
     const bool running =
         _Silent ? !_SilentMatch.empty()

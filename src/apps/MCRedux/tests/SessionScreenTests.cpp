@@ -2730,11 +2730,12 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
 
     const std::array ids = {MCTestGuest::MCNamedId{hostId, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"},
                             MCTestGuest::MCNamedId{cal.Id(), "CAL"}};
-    // As the 1998 session screen sent them (recorded from it before the move; the same in every run).
+    // As the 1998 session screen sent them (recorded from it before the move; the same in every run), but for the
+    // departure notice's mark after its NUL (Port-only, MCChatKind): without it, Ann's digest is 0x51131235166865e5.
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 37,
                                                    43, 43, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 37,  41, 41,
                                                    44, 44, 43, 43, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0x51131235166865e5ull;
+    constexpr uint64_t AnnDigest = 0x7dcd532772f895e2ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 37, 41,
                                                    41, 44, 44, 43, 43, 39, 43, 43, 7,  41};
     constexpr uint64_t CalDigest = 0xfa35b473f6ac77a6ull;

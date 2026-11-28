@@ -235,6 +235,13 @@ public:
     /// </summary>
     void SetMostUnpacked(int32_t bytes) { _MostUnpacked = bytes; }
 
+    /// <summary>
+    /// Port-only: the longest file <see cref="Open"/> takes to read, set before it; a longer one is refused before its
+    /// checksum or its packet table is read, which allocated the length of the file or of the table it claims (a
+    /// damaged or made-up save). Kept across opens; 0: any.
+    /// </summary>
+    void SetMostLength(uint32_t bytes) { _MostLength = bytes; }
+
     int32_t GetNumPackets() const { return _NumPackets; }
     /// <summary>
     /// Port-only: the packets' seek table as the file holds it, read as it opens (each packet's offset, its storage in
@@ -302,6 +309,8 @@ protected:
     bool _UsesCheckSum = false;
     /// <summary>Port-only: the most an LZ packet may unpack to (SetMostUnpacked; 0: what its LZ data can).</summary>
     int32_t _MostUnpacked = 0;
+    /// <summary>Port-only: the longest file read (SetMostLength; 0: any).</summary>
+    uint32_t _MostLength = 0;
     /// <summary>Port-only: whether a write came up short since the file was created (<see cref="WriteFailed"/>).</summary>
     bool _WriteFailed = false;
 

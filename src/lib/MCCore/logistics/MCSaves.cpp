@@ -49,6 +49,11 @@ namespace
     /// </summary>
     constexpr int32_t MostSavePacket = 16 << 20;
     /// <summary>
+    /// OB-201 (fixed): the longest save file read (MCLogisticsCampaign.cpp's MostSaveFile: far over any the game
+    /// writes).
+    /// </summary>
+    constexpr uint32_t MostSaveFile = 16 << 20;
+    /// <summary>
     /// The room a save needs on the disk: a campaign's save is some tens of kilobytes, so with less than this the disk
     /// is as good as full and the save is refused before it's half written.
     /// </summary>
@@ -230,6 +235,7 @@ namespace
     /// </summary>
     bool OpenSettings(const std::string& gamePath, MCPacketFile& packets, MCFitIniFile& settings)
     {
+        packets.SetMostLength(MostSaveFile);
         const int32_t opened = packets.Open(gamePath);
         packets.SetMostUnpacked(MostSavePacket);
 

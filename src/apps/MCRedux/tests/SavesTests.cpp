@@ -507,6 +507,64 @@ TEST_CASE_ISOLATED("game: a save renamed on the Mac with a backslash in its name
 }
 #endif
 
+/// <summary>
+/// OB-201 (fixed): a save's file is read only up to 16 MB, far over any the game writes: a longer one (damaged, or
+/// made up) is refused before its checksum is read, which copied the whole file first. The test's is a real save made
+/// longer with zeros and its checksum made right again, which reads whole without the limit.
+/// </summary>
+TEST_CASE_ISOLATED("game: a save's file longer than any the game writes is refused before it's read")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    constexpr std::string_view Long = "Kaio, made long";
+    constexpr std::uintmax_t MostSaveFile = 16 << 20;
+    constexpr size_t SumAt = 0;
+    constexpr size_t WordBytes = sizeof(int32_t);
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Long), 0);
+    const std::string file = GamePath(SavePath, Long, ".sav");
+    const std::filesystem::path path = MCFileSystem::Resolve(file);
+    const std::vector<uint8_t> bytes = FileBytes(file);
+    REQUIRE(bytes.size() > 3 * WordBytes);
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+
+    // Zeros to past the limit (a sparse file), and the checksum as MCPacketFile sums it: every byte after it but the
+    // file's last word, so the old last word now counts.
+    std::error_code error;
+    std::filesystem::resize_file(path, MostSaveFile + 1, error);
+    REQUIRE(!error);
+    uint32_t sum = 0;
+
+    for (size_t index = WordBytes; index < bytes.size(); index++)
+    {
+        sum += bytes[index];
+    }
+
+    {
+        std::fstream out(path, std::ios::binary | std::ios::in | std::ios::out);
+        out.seekp(SumAt);
+        out.write(reinterpret_cast<const char*>(&sum), WordBytes);
+        REQUIRE(out.good());
+    }
+
+    // Listed by its name, unread; the campaign load refuses it (asserting, as on any save it can't open).
+    CHECK(!MCSaves::ReadSettings(file).has_value());
+    MCSaves::Game().Refresh();
+    REQUIRE(MCSaves::Game().Find(Long).has_value());
+    CHECK(!MCSaves::Game().Find(Long)->get().Read);
+    {
+        MCTest::ExpectAssert expected("campaign file NOT Valid", 1);
+        CHECK(GlobalLog()->LoadCampaign(Long, ".sav", false, true) != 0);
+    }
+}
+
 namespace
 {
     constexpr float FlowFrame = 1.0f / 60.0f;

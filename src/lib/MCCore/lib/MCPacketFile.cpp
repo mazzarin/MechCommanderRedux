@@ -143,6 +143,13 @@ int32_t MCPacketFile::CheckSumFile()
 
 int32_t MCPacketFile::AfterOpen()
 {
+    // OB-201 (fixed): a file longer than its kind's longest (SetMostLength) is refused before its checksum, whose
+    // copy, or its table, takes its length.
+    if (_FileMode == MCFileMode::Read && _MostLength > 0 && GetLength() > _MostLength)
+    {
+        return BadPacketVersion;
+    }
+
     if (_NumPackets == 0 && GetLength() >= 12)
     {
         const int32_t firstWord = ReadLong();

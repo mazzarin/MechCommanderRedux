@@ -188,15 +188,21 @@ namespace
 }
 
 std::shared_ptr<const MCUiTexture> MCUiMakeTexture(int32_t width, int32_t height, std::vector<uint8_t> pixels,
-                                                   bool smooth)
+                                                   bool smooth, uint64_t live)
 {
     auto texture = std::make_shared<MCUiTexture>();
     texture->Id = NextTextureId.fetch_add(1, std::memory_order_relaxed);
+    texture->Live = live;
     texture->Width = width;
     texture->Height = height;
     texture->Pixels = std::move(pixels);
     texture->Smooth = smooth;
     return texture;
+}
+
+uint64_t MCUiNewLive()
+{
+    return NextTextureId.fetch_add(1, std::memory_order_relaxed);
 }
 
 std::shared_ptr<const MCUiGeometry> MCUiPictureRectangle(int32_t width, int32_t height)

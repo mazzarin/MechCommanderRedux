@@ -770,6 +770,115 @@ TEST_CASE_ISOLATED("game: every room map's description lies inside its box in CH
     CHECK_EQ(problems, "");
 }
 
+namespace
+{
+    /// <summary>CHOOSE MAP's pictures test's address, its own so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view PreviewsHostAddress = "127.0.0.1:29051";
+    /// <summary>A room packet the test adds to the user folder, a copy of Capture Base's.</summary>
+    constexpr std::string_view AddedMap = "ZZADDED";
+}
+
+/// <summary>
+/// Port-only (the WIP 13 review): CHOOSE MAP keeps the picture of the map picked alone. Each map looked at in turn lets
+/// go of the last one's, CANCEL of the last too, never the room's own map's; once the room shows another map chosen,
+/// the one it showed before is let go of as the window next opens. RmlUi kept every map's looked at (7.5 MiB each with the HD pack, on the CPU and the
+/// GPU) until an HD toggle or the game quit. And it reads the maps' files once, again only when they change (a map
+/// added, then taken away): each opening read all 37.
+/// </summary>
+TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture alone, and reads the maps once until they change")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    // The host alone in the room: each map chosen is loaded at once.
+    MultiPlayer()->SessionManager->ConnectTcp(PreviewsHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Pictures", 6);
+    Settle();
+    REQUIRE(RoomScreenShown());
+    const MCRoomScreen& room = *RoomScreen();
+    REQUIRE(MCRmlMenus::Running().has_value());
+    const MCRmlMenus& menus = MCRmlMenus::Running()->get();
+
+    // The first map's picture, then each other map's in its place.
+    MCTestGuest::PressInRoom("choose-map");
+    REQUIRE(ChooseMapWindowShown());
+    MCChooseMapWindow& choose = *ChooseMapWindow();
+    REQUIRE(choose.Maps().size() > 2);
+    Settle();
+    const size_t one = menus.TexturesKept();
+
+    for (size_t at = 1; at < choose.Maps().size(); at++)
+    {
+        const MCTest::Scope scope{choose.Maps()[at].File};
+        choose.Pick(static_cast<int>(at));
+        Settle();
+        CHECK_EQ(menus.TexturesKept(), one);
+    }
+
+    // CANCEL: the last let go of.
+    choose.PressCancel();
+    Settle();
+    CHECK(!ChooseMapWindowShown());
+    CHECK_EQ(menus.TexturesKept(), one - 1);
+
+    // Capture Base chosen: the room shows its picture (the room's and its dialog's own pictures read too).
+    MCTestGuest::PressInRoom("choose-map");
+    REQUIRE(ChooseMapWindowShown());
+    const auto capture = std::ranges::find(choose.Maps(), std::string("CPTRBASE"), &MCMatchMap::File);
+    REQUIRE(capture != choose.Maps().end());
+    choose.Pick(static_cast<int>(capture - choose.Maps().begin()));
+    Settle();
+    choose.PressChoose();
+    REQUIRE(SettleUntil([&] { return !ChooseMapWindowShown() && room.Seen().Map == capture->Name; }));
+    Settle();
+    const size_t chosen = menus.TexturesKept();
+
+    // Another chosen: Capture Base's kept until the room shows the other, then let go of as the window opens next.
+    MCTestGuest::PressInRoom("change-map");
+    REQUIRE(ChooseMapWindowShown());
+    const auto other =
+        std::ranges::find_if(choose.Maps(), [&](const MCMatchMap& map) { return map.MapFile != capture->MapFile; });
+    REQUIRE(other != choose.Maps().end());
+    const std::string otherName = other->Name;
+    choose.Pick(static_cast<int>(other - choose.Maps().begin()));
+    Settle();
+    choose.PressChoose();
+    REQUIRE(SettleUntil([&] { return !ChooseMapWindowShown() && room.Seen().Map == otherName; }));
+    Settle();
+    CHECK_EQ(menus.TexturesKept(), chosen + 1);
+    MCTestGuest::PressInRoom("change-map");
+    REQUIRE(ChooseMapWindowShown());
+    Settle();
+    CHECK_EQ(menus.TexturesKept(), chosen);
+
+    // The maps read once in all those openings; a map added, then taken away: read again each time.
+    CHECK_EQ(choose.MapsRead(), 1u);
+    const size_t listed = choose.Maps().size();
+    choose.PressCancel();
+    Settle();
+    const std::string added = GamePath(SavePath, AddedMap, MCMatchMapExtension);
+    REQUIRE(MCFileSystem::CopyFile(GamePath(SavePath, "CPTRBASE", MCMatchMapExtension), added));
+    MCTestGuest::PressInRoom("change-map");
+    REQUIRE(ChooseMapWindowShown());
+    CHECK_EQ(choose.MapsRead(), 2u);
+    CHECK_EQ(choose.Maps().size(), listed + 1);
+    CHECK(HasMap(choose.Maps(), AddedMap));
+    choose.PressCancel();
+    Settle();
+    REQUIRE(MCFileSystem::RemoveFile(added));
+    MCTestGuest::PressInRoom("change-map");
+    REQUIRE(ChooseMapWindowShown());
+    CHECK_EQ(choose.MapsRead(), 3u);
+    CHECK_EQ(choose.Maps().size(), listed);
+    choose.PressCancel();
+    Settle();
+}
+
 /// <summary>
 /// SPEC-menus.md's room: 1998's asterisk banners in a map's description show as the menus' own. A row of words between
 /// asterisks (the LOCKED maps' "LOCKED MISSION", the NA maps' "NO FUNCTIONING ARTILLERY CRATES") is its words, a label

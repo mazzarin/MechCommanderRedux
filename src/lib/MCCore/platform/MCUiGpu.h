@@ -39,10 +39,77 @@ public:
                                           SDL_GPUTextureFormat format, uint32_t width, uint32_t height,
                                           const MCUiDraws& draws, bool clear, float shown = 1.0f);
 
+    /// <summary>
+    /// Port-only (the WIP 13 review): <paramref name="draws"/> drawn as <see cref="Draw"/> draws them, their vertices
+    /// kept on the GPU for the next: the same draws again (a frame whose menus didn't change), on a target of the same
+    /// size with the same <paramref name="shown"/>, are drawn from them, nothing packed or uploaded; other draws are
+    /// packed from the first that differs from the last ones' (MCUiSameDraw: a frame whose cursor or a row under the
+    /// mouse changed packs only from there), then uploaded.
+    /// </summary>
+    std::expected<void, std::string> DrawKept(SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target,
+                                              SDL_GPUTextureFormat format, uint32_t width, uint32_t height,
+                                              const std::shared_ptr<const MCUiDraws>& draws, bool clear,
+                                              float shown = 1.0f);
+
     /// <summary>The pictures' textures kept (each let go of once its picture is gone).</summary>
     size_t TexturesKept() const { return _Textures.size(); }
 
+    /// <summary>
+    /// For the tests: the times the vertices were uploaded, the draws packed into them, and the pictures' textures made,
+    /// in all.
+    /// </summary>
+    uint64_t VertexUploads() const { return _VertexUploads; }
+    uint64_t DrawsPacked() const { return _DrawsPacked; }
+    uint64_t TexturesMade() const { return _TexturesMade; }
+
 private:
+    /// <summary>A vertex as ui.vshader reads it: its place and texture place, then its premultiplied colour.</summary>
+    struct MCGpuVertex
+    {
+        std::array<float, 4> Place;
+        std::array<float, 4> Color;
+    };
+
+    /// <summary>A draw's run in the vertices' buffer.</summary>
+    struct MCRun
+    {
+        uint32_t First = 0;
+        uint32_t Count = 0;
+        SDL_GPUTexture* Texture = nullptr;
+        SDL_GPUSampler* Sampler = nullptr;
+        SDL_Rect Scissor{};
+    };
+
+    /// <summary>
+    /// What the vertices' buffer holds: the draws packed into it, for a target of <see cref="Width"/> x
+    /// <see cref="Height"/> with the colours scaled by <see cref="Shown"/>, as the vertices (a copy of the buffer's) and
+    /// the runs drawn from them, and where each draw's start in each.
+    /// </summary>
+    struct MCPacked
+    {
+        /// <summary>The draws kept (<see cref="DrawKept"/>'s, which keeps their pictures); none: not kept.</summary>
+        std::shared_ptr<const MCUiDraws> Draws;
+        uint32_t Width = 0;
+        uint32_t Height = 0;
+        float Shown = 1.0f;
+        std::vector<MCGpuVertex> Vertices;
+        std::vector<MCRun> Runs;
+        std::vector<size_t> DrawVertices;
+        std::vector<size_t> DrawRuns;
+    };
+
+    /// <summary>
+    /// <paramref name="draws"/>' draws from <paramref name="from"/> on packed after those <see cref="_Packed"/> holds of
+    /// the first <paramref name="from"/>, for a target of <paramref name="width"/> x <paramref name="height"/>, their
+    /// pictures uploaded first, then the vertices uploaded, on one copy pass.
+    /// </summary>
+    std::expected<void, std::string> Pack(SDL_GPUCommandBuffer& commands, uint32_t width, uint32_t height,
+                                          const MCUiDraws& draws, size_t from, float shown);
+    /// <summary>The runs <see cref="_Packed"/> holds drawn over <paramref name="target"/>.</summary>
+    std::expected<void, std::string> DrawRuns(SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target,
+                                              SDL_GPUGraphicsPipeline& pipeline, uint32_t width, uint32_t height,
+                                              bool clear);
+
     /// <summary>The pipeline drawing on a target of <paramref name="format"/>, made the first time.</summary>
     std::expected<std::reference_wrapper<SDL_GPUGraphicsPipeline>, std::string> PipelineFor(
         SDL_GPUTextureFormat format);
@@ -60,14 +127,37 @@ private:
     /// </summary>
     std::expected<MCGpuHandle<SDL_GPUTexture>, std::string> UploadPicture(SDL_GPUCopyPass& pass,
                                                                           const MCUiTexture& picture);
+    /// <summary>
+    /// The <paramref name="width"/> x <paramref name="height"/> RGBA8 <paramref name="pixels"/> copied into
+    /// <paramref name="transfer"/> and uploaded on <paramref name="pass"/> over the whole of <paramref name="texture"/>,
+    /// both cycled when <paramref name="cycle"/> (the frames drawing what they held keep it).
+    /// </summary>
+    std::expected<void, std::string> CopyInto(SDL_GPUCopyPass& pass, SDL_GPUTransferBuffer& transfer,
+                                              SDL_GPUTexture& texture, std::span<const uint8_t> pixels, uint32_t width,
+                                              uint32_t height, bool cycle);
     /// <summary>The vertices' buffer, grown to hold <paramref name="bytes"/>, and their transfer buffer filled.</summary>
     std::expected<void, std::string> FillVertices(SDL_GPUCopyPass& pass, std::span<const std::byte> bytes);
 
+    /// <summary>
+    /// A picture's texture, kept by its number (a live picture's by its live number: MCUiTexture::Live), and which
+    /// picture it shows, at what size.
+    /// </summary>
     struct MCKept
     {
         std::weak_ptr<const MCUiTexture> Picture;
         MCGpuHandle<SDL_GPUTexture> Texture;
+        uint64_t Shows = 0;
+        int32_t Width = 0;
+        int32_t Height = 0;
+        /// <summary>A live picture's frames' transfer buffer (cycled), made at its second frame.</summary>
+        MCGpuHandle<SDL_GPUTransferBuffer> Transfer;
     };
+
+    /// <summary>
+    /// <paramref name="picture"/>, the next frame of the live picture <paramref name="kept"/> holds, written over it on
+    /// <paramref name="pass"/>.
+    /// </summary>
+    std::expected<void, std::string> UploadOver(SDL_GPUCopyPass& pass, MCKept& kept, const MCUiTexture& picture);
 
     std::shared_ptr<SDL_GPUDevice> _Device;
     MCGpuHandle<SDL_GPUShader> _Vertex;
@@ -83,6 +173,10 @@ private:
     MCGpuHandle<SDL_GPUBuffer> _Vertices;
     MCGpuHandle<SDL_GPUTransferBuffer> _VertexTransfer;
     uint32_t _VertexCapacity = 0;
+    MCPacked _Packed;
+    uint64_t _VertexUploads = 0;
+    uint64_t _DrawsPacked = 0;
+    uint64_t _TexturesMade = 0;
 };
 
 /// <summary>

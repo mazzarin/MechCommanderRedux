@@ -42,9 +42,12 @@ public:
     /// <summary>The frame recorded since <see cref="Begin"/>, handed over; recording stops.</summary>
     std::shared_ptr<const MCUiDraws> Finish();
 
-    /// <summary>A picture of <paramref name="pixels"/> (RGBA8, premultiplied), numbered anew.</summary>
+    /// <summary>
+    /// A picture of <paramref name="pixels"/> (RGBA8, premultiplied), numbered anew; a frame of live picture
+    /// <paramref name="live"/> (MCUiNewLive; none: 0).
+    /// </summary>
     static std::shared_ptr<const MCUiTexture> MakeTexture(int32_t width, int32_t height, std::vector<uint8_t> pixels,
-                                                          bool smooth);
+                                                          bool smooth, uint64_t live = 0);
 
     /// <summary>
     /// The live picture <paramref name="source"/> (<see cref="LiveScheme"/>) draws from now on; none: nothing (the

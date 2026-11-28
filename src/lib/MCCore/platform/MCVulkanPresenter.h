@@ -114,6 +114,7 @@ public:
     std::expected<void, std::string> Present(const MCFrame& frame) override;
     std::expected<std::vector<SDL_Color>, std::string> ReadFrame(const MCFrame& frame) override;
     std::expected<std::vector<SDL_Color>, std::string> ReadOverlay(const MCUiDraws& overlay) override;
+    uint64_t OverlayRedraws() const override { return _Ui != nullptr ? _Ui->VertexUploads() : 0; }
     std::expected<std::vector<uint8_t>, std::string> ReadScreen(const MCFrame& frame) override;
     std::expected<void, std::string> Discard(const MCFrame& frame) override;
     std::expected<void, std::string> RunRecorded(std::span<const MCUnderlay> underlays) override;

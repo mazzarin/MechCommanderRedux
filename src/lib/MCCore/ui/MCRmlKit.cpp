@@ -764,7 +764,9 @@ void MCRmlKit::Update(Rml::Context& context)
         Rml::ElementDocument* document = static_cast<Rml::ElementDocument*>(watched.get());
 
         // The context's own documents: the other layer's are kept up by its own update, with its own hover and focus.
-        if (document->GetContext() != &context)
+        // Port-only (the WIP 13 review): a hidden one is left as it is (INTERNET's, kept under a room, walked each frame
+        // before), and walked again once it shows, before it's drawn.
+        if (document->GetContext() != &context || !document->IsVisible())
         {
             continue;
         }

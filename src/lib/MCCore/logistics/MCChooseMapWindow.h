@@ -9,6 +9,7 @@
 #include "logistics/MCMatchMaps.h"
 #include "ui/MCRmlScreen.h"
 
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -55,6 +56,8 @@ public:
     int Picked() const { return _Picked; }
     /// <summary>The picked map's description as it shows (its paragraphs and banners).</summary>
     const std::vector<MCDescriptionLine>& PickLines() const { return _PickLines; }
+    /// <summary>For the tests: the times the maps' files were read (<see cref="ReadMaps"/>).</summary>
+    uint64_t MapsRead() const { return _MapsRead; }
 
     /// <summary>What a player's presses do (and the tests'): a map picked, CHOOSE, CANCEL.</summary>
     void Pick(int at);
@@ -70,6 +73,7 @@ public:
 protected:
     void MakeModels(Rml::Context& context) override;
     void OnLoaded(Rml::ElementDocument& document) override;
+    void OnHide() override;
     bool OnKey(int key, int modifiers) override;
 
 private:
@@ -94,6 +98,36 @@ private:
     /// </summary>
     void FocusPicked();
 
+    /// <summary>A map's file as the window lists it: its name, where it is, its size and when it was written.</summary>
+    struct MCMapFile
+    {
+        std::string Name;
+        bool InUserFolder = false;
+        bool InLauncherFolder = false;
+        bool InGameFolder = false;
+        uintmax_t Bytes = 0;
+        std::filesystem::file_time_type Written{};
+
+        bool operator==(const MCMapFile&) const = default;
+    };
+
+    /// <summary>
+    /// Port-only (the WIP 13 review): every room packet the game finds (MCMatchMaps), read once and again only when
+    /// their files change (a map added, taken away or written again): CHOOSE MAP's opening read all 37 every time.
+    /// </summary>
+    const std::vector<MCMatchMap>& ReadMaps();
+
+    /// <summary>
+    /// Port-only (the WIP 13 review): the picture <paramref name="source"/> shows as the picked map's from now on
+    /// (none: no map), the one before let go of (<see cref="LetPreviewGo"/>).
+    /// </summary>
+    void ShowPreview(std::string source);
+    /// <summary>
+    /// The picked map's picture let go of (Rml::ReleaseTexture), unless the room shows it: RmlUi kept every map's
+    /// looked at, 7.5 MiB each with the HD pack on the CPU and the GPU, until an HD toggle or the game quit.
+    /// </summary>
+    void LetPreviewGo();
+
     std::unique_ptr<MCRmlModel> _Model;
     /// <summary>The picked map's row still waits for the keys' focus (the window just opened).</summary>
     bool _FocusPicked = false;
@@ -104,6 +138,17 @@ private:
     std::string _PickPic;
     std::string _PickFacts;
     std::vector<MCDescriptionLine> _PickLines;
+    /// <summary>The maps read, and the files they were read from (<see cref="ReadMaps"/>).</summary>
+    std::vector<MCMatchMap> _Read;
+    std::optional<std::vector<MCMapFile>> _ReadFrom;
+    uint64_t _MapsRead = 0;
+    /// <summary>
+    /// The picked map's picture (its source), the room's map's (the room shows it), and the room's map's before its
+    /// last CHOOSE, which the room stops showing once it shows the one chosen.
+    /// </summary>
+    std::string _Preview;
+    std::string _RoomsPreview;
+    std::string _RoomsPreviewBefore;
 };
 
 /// <summary>

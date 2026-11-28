@@ -10,7 +10,6 @@
 
 namespace
 {
-    constexpr std::string_view MapExtension = ".mpk";
     /// <summary>The longest line the room reads of a description (the original's buffer).</summary>
     constexpr int32_t LongestLine = 0xfe;
     /// <summary>The packets: the room's facts, then its description.</summary>
@@ -53,7 +52,7 @@ std::string MCGroupedPoints(int32_t points)
 
 std::optional<MCMatchMap> MCReadMatchMap(std::string_view file)
 {
-    const std::string path = GamePath(SavePath, file, MapExtension);
+    const std::string path = GamePath(SavePath, file, MCMatchMapExtension);
     MCPacketFile packets;
     MCFitIniFile facts;
     MCMatchMap map{.File = std::string(file)};
@@ -115,7 +114,7 @@ std::vector<MCMatchMap> MCMatchMaps()
 {
     std::vector<MCMatchMap> maps;
 
-    for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(SavePath, "*", MapExtension)))
+    for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(SavePath, "*", MCMatchMapExtension)))
     {
         const std::string file = MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem());
 

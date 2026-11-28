@@ -1079,6 +1079,47 @@ TEST_CASE_ISOLATED("menus: a press that closes its own screen finishes before th
 }
 
 /// <summary>
+/// Port-only (the WIP 13 review): the kit leaves a hidden screen as it is, its hint line too, and walks it again once
+/// it shows, before it's drawn. INTERNET's, kept hidden under a room, was walked every frame (its ring, fades, lists and
+/// hint line): its hint line then said nothing once the mouse left it.
+/// </summary>
+TEST_CASE_ISOLATED("menus: a hidden screen is left as it was until it shows again")
+{
+    constexpr const char* ShownHint = "data-shown-hint";
+    constexpr const char* NoHint = "||";
+    MCHeadlessProbe probe(1280, 720);
+    REQUIRE_EQ(probe.Error, "");
+    probe.Frames();
+    Rml::Element* join = probe.Document().GetElementById("join");
+    Rml::Element* hints = probe.Document().QuerySelector(".mouse-hints");
+    REQUIRE(join != nullptr);
+    REQUIRE(hints != nullptr);
+    const auto hint = [hints] { return hints->GetAttribute<Rml::String>(ShownHint, ""); };
+
+    // The mouse over JOIN GAME: its hint.
+    const Rml::Vector2f at = join->GetAbsoluteOffset(Rml::BoxArea::Border) + join->GetBox().GetSize() / 2.0f;
+    probe.MouseTo(at.x, at.y);
+    const std::string joinHint = hint();
+    CHECK(joinHint.ends_with("|Join"));
+
+    // Another screen shown, the probe hidden, the mouse gone: its hint line as it was.
+    MCGuiHandle<MCRmlProbe> other = probe.Menus->Menus().CreateChild<MCRmlProbe>([](MCRmlProbe&) {});
+    REQUIRE(other->Open().has_value());
+    probe.Probe->Hide();
+    REQUIRE(other->Shown());
+    probe.MouseTo(0.0f, 0.0f);
+    // The menus' frames go on (the other screen's), the kit's walk with them.
+    REQUIRE(probe.Frames() != nullptr);
+    CHECK_EQ(hint(), joinHint);
+
+    // Shown again: walked before its first frame is drawn, the mouse over nothing with a hint.
+    other->Hide();
+    probe.Probe->Show();
+    probe.Frames(1);
+    CHECK_EQ(hint(), std::string(NoHint));
+}
+
+/// <summary>
 /// A screen shows its model: a list's rows made from its rows, an empty list's line, a value's words; and keeps its
 /// draws while nothing changes (the software path then keeps its picture), records new ones when something does.
 /// </summary>
@@ -1444,26 +1485,23 @@ namespace
         return name != nullptr ? name : "";
     }
 
+    /// <summary>The menus' GPU drawing's targets in the tests (RGBA8, as SDL_Color).</summary>
+    constexpr SDL_GPUTextureFormat GpuFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+
+    /// <summary>What draws on a target in <see cref="GpuReadBack"/>: the command buffer, and the target.</summary>
+    using MCGpuDrawing = std::function<std::expected<void, std::string>(SDL_GPUCommandBuffer&, SDL_GPUTexture&)>;
+
     /// <summary>
-    /// <paramref name="draws"/> drawn by MCUiGpu on <paramref name="device"/> over a cleared target of their size, read
-    /// back (RGBA8, premultiplied); why not.
+    /// A target of <paramref name="width"/> x <paramref name="height"/> on <paramref name="device"/> drawn on by
+    /// <paramref name="draw"/>, read back (RGBA8, premultiplied); why not.
     /// </summary>
-    std::expected<std::vector<uint8_t>, std::string> GpuDrawn(const std::shared_ptr<SDL_GPUDevice>& device,
-                                                              const MCUiDraws& draws)
+    std::expected<std::vector<uint8_t>, std::string> GpuReadBack(const std::shared_ptr<SDL_GPUDevice>& device,
+                                                                 uint32_t width, uint32_t height,
+                                                                 const MCGpuDrawing& draw)
     {
-        constexpr SDL_GPUTextureFormat Format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-        const auto width = static_cast<uint32_t>(draws.Width);
-        const auto height = static_cast<uint32_t>(draws.Height);
-        auto ui = MCUiGpu::Create(device);
-
-        if (!ui)
-        {
-            return std::unexpected(ui.error());
-        }
-
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = Format;
+        info.format = GpuFormat;
         info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
         info.width = width;
         info.height = height;
@@ -1482,7 +1520,7 @@ namespace
             return std::unexpected(std::format("a {}x{} target to read back: {}", width, height, SDL_GetError()));
         }
 
-        if (auto drawn = (*ui)->Draw(*commands, *target, Format, width, height, draws, true); !drawn)
+        if (auto drawn = draw(*commands, *target); !drawn)
         {
             SDL_CancelGPUCommandBuffer(commands);
             return std::unexpected(drawn.error());
@@ -1519,6 +1557,26 @@ namespace
         std::vector<uint8_t> pixels(mapped, mapped + download.size);
         SDL_UnmapGPUTransferBuffer(device.get(), buffer.get());
         return pixels;
+    }
+
+    /// <summary>
+    /// <paramref name="draws"/> drawn by a new MCUiGpu on <paramref name="device"/> over a cleared target of their size,
+    /// their colours scaled by <paramref name="shown"/>, read back (RGBA8, premultiplied); why not.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> GpuDrawn(const std::shared_ptr<SDL_GPUDevice>& device,
+                                                              const MCUiDraws& draws, float shown = 1.0f)
+    {
+        const auto width = static_cast<uint32_t>(draws.Width);
+        const auto height = static_cast<uint32_t>(draws.Height);
+        auto ui = MCUiGpu::Create(device);
+
+        if (!ui)
+        {
+            return std::unexpected(ui.error());
+        }
+
+        return GpuReadBack(device, width, height, [&](SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target)
+                           { return (*ui)->Draw(commands, target, GpuFormat, width, height, draws, true, shown); });
     }
 }
 
@@ -1581,6 +1639,165 @@ TEST_CASE_ISOLATED("menus: the GPU's largest texture is the device's own, and a 
         CHECK(*side >= MCGpuLimits::VulkanLeast);
         CHECK_EQ(MCGpuLimits::LargestTextureSide(*vulkan), *side);
         std::cout << std::format("  (Vulkan's {}: {} a side)\n", DeviceName(*vulkan), *side);
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// Port-only (the WIP 13 review): the GPU's menus keep the last draws' vertices. The same draws again, or a frame made
+/// again of the same draws (the cursor's), upload nothing; a frame whose last draw moved packs that one alone; another
+/// fade packs them all; each picture as the draws drawn whole on a new MCUiGpu. They were packed and uploaded at every
+/// present. Skipped without a GPU.
+/// </summary>
+TEST_CASE_ISOLATED("menus: the GPU draws the same menus again from the vertices kept, and packs only what changed")
+{
+    constexpr int Target = 16;
+    constexpr float Side = 4.0f;
+    constexpr float Half = 0.5f;
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        return;
+    }
+
+    if (const std::shared_ptr<SDL_GPUDevice> device = GpuDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver))
+    {
+        auto made = MCUiGpu::Create(device);
+        REQUIRE_EQ(WhyNot(made), "");
+        MCUiGpu& ui = **made;
+        // Three boxes, each a colour, side by side.
+        const auto box = [](float x, std::array<uint8_t, PixelBytes> color)
+        {
+            auto geometry = std::make_shared<MCUiGeometry>();
+            const auto corner = [color](float cx, float cy) { return MCUiVertex{.X = cx, .Y = cy, .Color = color}; };
+            geometry->Vertices = {corner(0, 0), corner(Side, 0), corner(Side, Side), corner(0, Side)};
+            geometry->Indices = {0, 3, 1, 1, 3, 2};
+            return MCUiDraw{.Geometry = geometry, .X = x};
+        };
+
+        auto draws = std::make_shared<MCUiDraws>(MCUiDraws{.Width = Target, .Height = Target});
+        draws->Draws = {box(0, {Opaque, 0, 0, Opaque}), box(Side, {0, Opaque, 0, Opaque}),
+                        box(2 * Side, {0, 0, Opaque, Opaque})};
+        const auto kept = [&](const std::shared_ptr<const MCUiDraws>& frame, float shown = 1.0f)
+        {
+            const auto width = static_cast<uint32_t>(frame->Width);
+            const auto height = static_cast<uint32_t>(frame->Height);
+            auto drawn =
+                GpuReadBack(device, width, height, [&](SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target)
+                            { return ui.DrawKept(commands, target, GpuFormat, width, height, frame, true, shown); });
+            REQUIRE_EQ(WhyNot(drawn), "");
+            return *drawn;
+        };
+
+        const auto whole = [&](const MCUiDraws& frame, float shown = 1.0f)
+        {
+            auto drawn = GpuDrawn(device, frame, shown);
+            REQUIRE_EQ(WhyNot(drawn), "");
+            return *drawn;
+        };
+
+        CHECK(kept(draws) == whole(*draws));
+        CHECK_EQ(ui.VertexUploads(), 1u);
+        CHECK_EQ(ui.DrawsPacked(), 3u);
+
+        // The same draws again, then a frame made again of them: nothing packed or uploaded.
+        CHECK(kept(draws) == whole(*draws));
+        CHECK(kept(std::make_shared<MCUiDraws>(*draws)) == whole(*draws));
+        CHECK_EQ(ui.VertexUploads(), 1u);
+        CHECK_EQ(ui.DrawsPacked(), 3u);
+
+        // The last box moved down: it alone packed, the vertices uploaded again.
+        auto moved = std::make_shared<MCUiDraws>(*draws);
+        moved->Draws.back().Y = Side;
+        CHECK(kept(moved) == whole(*moved));
+        CHECK_EQ(ui.VertexUploads(), 2u);
+        CHECK_EQ(ui.DrawsPacked(), 4u);
+
+        // Faded by half: all packed again.
+        CHECK(kept(moved, Half) == whole(*moved, Half));
+        CHECK_EQ(ui.VertexUploads(), 3u);
+        CHECK_EQ(ui.DrawsPacked(), 7u);
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// Port-only (the WIP 13 review): a live picture's frames (the operation's video's) share one texture on the GPU, each
+/// written over the last's: the next frame drawn from it, no texture made; one of another size gets its own. The video
+/// made a new 1.4 MB texture for each frame. Skipped without a GPU.
+/// </summary>
+TEST_CASE_ISOLATED("menus: the GPU writes a live picture's next frame over its last one's texture")
+{
+    constexpr int Target = 8;
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        return;
+    }
+
+    if (const std::shared_ptr<SDL_GPUDevice> device = GpuDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver))
+    {
+        auto made = MCUiGpu::Create(device);
+        REQUIRE_EQ(WhyNot(made), "");
+        MCUiGpu& ui = **made;
+        const uint64_t live = MCUiNewLive();
+        // A frame of the live picture, all one colour, over the whole target.
+        const auto frame = [live](int side, std::array<uint8_t, PixelBytes> color)
+        {
+            std::vector<uint8_t> pixels;
+
+            for (int at = 0; at < side * side; at++)
+            {
+                pixels.insert(pixels.end(), color.begin(), color.end());
+            }
+
+            auto geometry = std::make_shared<MCUiGeometry>();
+            const auto corner = [](float x, float y, float u, float v)
+            { return MCUiVertex{.X = x, .Y = y, .Color = {Opaque, Opaque, Opaque, Opaque}, .U = u, .V = v}; };
+            constexpr auto Side = static_cast<float>(Target);
+            geometry->Vertices = {corner(0, 0, 0, 0), corner(Side, 0, 1, 0), corner(Side, Side, 1, 1),
+                                  corner(0, Side, 0, 1)};
+            geometry->Indices = {0, 3, 1, 1, 3, 2};
+            MCUiDraws draws{.Width = Target, .Height = Target};
+            draws.Draws.push_back(
+                MCUiDraw{.Geometry = geometry, .Texture = MCUiMakeTexture(side, side, std::move(pixels), false, live)});
+            return draws;
+        };
+
+        const auto drawn = [&](const MCUiDraws& draws)
+        {
+            auto read = GpuReadBack(device, Target, Target, [&](SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target)
+                                    { return ui.Draw(commands, target, GpuFormat, Target, Target, draws, true); });
+            REQUIRE_EQ(WhyNot(read), "");
+            return std::vector<uint8_t>(read->begin(), read->begin() + PixelBytes);
+        };
+
+        constexpr std::array<uint8_t, PixelBytes> Red{Opaque, 0, 0, Opaque};
+        constexpr std::array<uint8_t, PixelBytes> Green{0, Opaque, 0, Opaque};
+        constexpr std::array<uint8_t, PixelBytes> Blue{0, 0, Opaque, Opaque};
+        const auto as = [](const std::array<uint8_t, PixelBytes>& color)
+        { return std::vector<uint8_t>(color.begin(), color.end()); };
+
+        // The first frame, then the next of the same size over its texture.
+        const MCUiDraws first = frame(Target, Red);
+        CHECK(drawn(first) == as(Red));
+        const uint64_t textures = ui.TexturesMade();
+        const MCUiDraws next = frame(Target, Green);
+        CHECK(drawn(next) == as(Green));
+        CHECK_EQ(ui.TexturesMade(), textures);
+        CHECK_EQ(ui.TexturesKept(), 1u);
+
+        // The first again (an older frame drawn later): written back over it.
+        CHECK(drawn(first) == as(Red));
+        CHECK_EQ(ui.TexturesMade(), textures);
+
+        // One of another size: a texture of its own.
+        CHECK(drawn(frame(Target / 2, Blue)) == as(Blue));
+        CHECK_EQ(ui.TexturesMade(), textures + 1);
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -1731,6 +1948,15 @@ TEST_CASE_ISOLATED("game: the probe screen shows on the GPU renderer's window an
     const SDL_Color& pixel = taken->Pixels[static_cast<size_t>(std::lround(at.y)) * static_cast<size_t>(Window.Width) +
                                            static_cast<size_t>(std::lround(at.x))];
     CHECK_EQ(std::format("{:02x}{:02x}{:02x}", pixel.r, pixel.g, pixel.b), "0c346c");
+
+    // Port-only (the WIP 13 review): nothing changes, the menus' vertices aren't uploaded again; something does, they
+    // are.
+    const uint64_t uploads = display->OverlayRedraws();
+    RunFrames(SettleFrames);
+    CHECK_EQ(display->OverlayRedraws(), uploads);
+    probe.Probe->SetGames(MCRmlProbe::SampleGames(2));
+    RunFrames(SettleFrames);
+    CHECK(display->OverlayRedraws() > uploads);
 }
 
 namespace
@@ -1886,7 +2112,7 @@ TEST_CASE_ISOLATED("tool: --rml-probe pictures and times the RmlUi probe screen"
         readMs += Milliseconds(shown, SDL_GetPerformanceCounter());
     }
 
-    // The software presenter's redraws of the menus' picture (none on the GPU: it draws them every frame).
+    // The software presenter's redraws of the menus' picture (the GPU's: its uploads of their vertices).
     const uint64_t redraws = display->OverlayRedraws() - redrawsBefore;
     MCFrameLog::NextFrame();
     const MCFrameLog::MCTally withParts = MCFrameLog::TakeTally();
@@ -1911,7 +2137,7 @@ TEST_CASE_ISOLATED("tool: --rml-probe pictures and times the RmlUi probe screen"
 
     std::cout << std::format(
         "  {} frames at {}x{}, no vsync, ms a frame: the menus' layout and recording {:.3f}; a present {:.3f} with "
-        "their draws ({} redrawn by the software presenter), {:.3f} without (+{:.3f}); drawn alone and read back "
+        "their draws ({} redrawn by the presenter), {:.3f} without (+{:.3f}); drawn alone and read back "
         "{:.3f}, "
         "an empty window {:.3f} (+{:.3f})\n",
         frames, width, height, menusMs / frames, withMs / frames, redraws, withoutMs / frames,

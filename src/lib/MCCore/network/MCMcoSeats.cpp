@@ -768,23 +768,23 @@ void MCMcoSeats::Ended()
 
 void MCMcoSeats::HandOn(uint32_t successor)
 {
-    const auto seat = Host.Seats.find(successor);
-
     if (!MCMcoRooms::Available() || Host.RoomId.empty())
     {
         return;
     }
 
-    if (seat == Host.Seats.end() || seat->second.Seat != MCSeat::Taken)
+    const std::optional<std::string> seat = SeatOf(Host.Seats, Host.RoomSeats, successor);
+
+    if (!seat.has_value())
     {
-        SDL_Log("MCO seats: the game's new host (player %u) has no seat in its MCO room; the room closes as this game "
-                "leaves",
+        SDL_Log("MCO seats: the game's new host (player %u) has no seat in its MCO room that the room lists as its "
+                "alone; the room closes as this game leaves",
                 successor);
         return;
     }
 
     SDL_Log("MCO seats: the game's MCO room goes with it to its new host (player %u)", successor);
-    MCMcoRooms::Now().HandOnBoth(seat->second.ClientId);
+    MCMcoRooms::Now().HandOnBoth(*seat);
 }
 
 bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name)
@@ -795,13 +795,13 @@ bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name
         return std::erase_if(TestsMco->Waiting, [&](const MCWaiting& waiting) { return waiting.Name == name; }) != 0;
     }
 
-    // Its seat: a guest's as it said, else the one named (not the host's).
+    // Its seat: a guest's as it said (one the room lists as its alone), else the one named (not the host's).
     std::string clientId;
 
-    if (const auto said = playerId.has_value() ? Host.Seats.find(*playerId) : Host.Seats.end();
-        said != Host.Seats.end() && said->second.Seat == MCSeat::Taken)
+    if (const std::optional<std::string> said =
+            playerId.has_value() ? SeatOf(Host.Seats, Host.RoomSeats, *playerId) : std::nullopt)
     {
-        clientId = said->second.ClientId;
+        clientId = *said;
     }
     else if (const auto seat = std::ranges::find_if(Host.RoomSeats, [&](const MCMcoApi::MCRoomPlayer& one)
                                                     { return !one.Host && one.Username == name; });
@@ -810,7 +810,7 @@ bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name
         clientId = seat->ClientId;
     }
 
-    // Kept by name too: a player whose seat wasn't known is taken out should it sit down.
+    // Kept by its seat's id; by name only when its seat wasn't known, taken out should it sit down.
     KeptOut.push_back({.ClientId = clientId, .Name = std::string(name), .At = Clock::now()});
     Host.Said++;
     std::erase_if(Host.Waiting, [&](const MCWaiting& waiting) { return waiting.Name == name; });
@@ -833,16 +833,45 @@ std::vector<std::string> MCMcoSeats::KeptOutSeats(const std::vector<MCMcoApi::MC
 
     for (const MCMcoApi::MCRoomPlayer& seat : seats)
     {
+        // Port-only (Redux HD): by name only for a removed player whose seat wasn't known, so another MCO player of
+        // the same name isn't kicked for the ten minutes.
         if (!seat.Host &&
             std::ranges::any_of(
                 kept, [&](const MCKeptOut& one)
-                { return (!one.ClientId.empty() && one.ClientId == seat.ClientId) || one.Name == seat.Username; }))
+                { return one.ClientId.empty() ? one.Name == seat.Username : one.ClientId == seat.ClientId; }))
         {
             ids.push_back(seat.ClientId);
         }
     }
 
     return ids;
+}
+
+std::optional<std::string> MCMcoSeats::SeatOf(const std::map<uint32_t, MCSeatSaid>& said,
+                                              const std::vector<MCMcoApi::MCRoomPlayer>& seats, uint32_t guest)
+{
+    const auto claim = said.find(guest);
+
+    if (claim == said.end() || claim->second.Seat != MCSeat::Taken || claim->second.ClientId.empty())
+    {
+        return std::nullopt;
+    }
+
+    const std::string& clientId = claim->second.ClientId;
+    const bool listed = std::ranges::any_of(seats, [&](const MCMcoApi::MCRoomPlayer& seat)
+                                            { return !seat.Host && seat.ClientId == clientId; });
+    const bool claimedElsewhere = std::ranges::any_of(
+        said, [&](const auto& other)
+        { return other.first != guest && other.second.Seat == MCSeat::Taken && other.second.ClientId == clientId; });
+
+    if (!listed || claimedElsewhere)
+    {
+        SDL_Log("MCO seats: player %u's word of its MCO seat isn't taken (%s)", guest,
+                !listed ? "MCO's room doesn't list it as a player's" : "another guest says it's theirs");
+        return std::nullopt;
+    }
+
+    return clientId;
 }
 
 std::vector<MCMcoSeats::MCWaiting> MCMcoSeats::Waiting()

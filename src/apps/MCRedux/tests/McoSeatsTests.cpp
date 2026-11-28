@@ -151,6 +151,45 @@ TEST_CASE("mco seats: a removed player's seat is kicked by its MCO id, or by nam
     // The host is never taken out of its own room.
     CHECK(MCMcoSeats::KeptOutSeats(seats, {MCKeptOut{.ClientId = "a", .Name = "ANN"}}).empty());
     CHECK(MCMcoSeats::KeptOutSeats(seats, {}).empty());
+    // One whose seat was known is kept out by it alone: another MCO player of its name sits down undisturbed.
+    CHECK((MCMcoSeats::KeptOutSeats(seats, {MCKeptOut{.ClientId = "b", .Name = "CLANNER"}}) == bob));
+    CHECK(MCMcoSeats::KeptOutSeats(seats, {MCKeptOut{.ClientId = "d", .Name = "CLANNER"}}).empty());
+}
+
+/// <summary>
+/// REMOVE and the handover go by a guest's MCO seat only as MCO's room lists it as a player's and no other guest says
+/// it's theirs: a modified game's word alone never names another player's seat.
+/// </summary>
+TEST_CASE(
+    "mco seats: a guest's word of its MCO seat counts only for a seat the room lists as a player's, claimed by it "
+    "alone")
+{
+    using MCMcoSeats::MCSeat;
+    using MCMcoSeats::MCSeatSaid;
+    constexpr uint32_t Bob = 2;
+    constexpr uint32_t Liar = 3;
+    constexpr uint32_t Asking = 4;
+    const std::vector<MCMcoApi::MCRoomPlayer> seats{
+        {.ClientId = "a", .Username = "ANN", .Ready = true, .Host = true},
+        {.ClientId = "b", .Username = "BOB", .Ready = true},
+        {.ClientId = "c", .Username = "CLANNER", .Ready = false},
+    };
+
+    const std::map<uint32_t, MCSeatSaid> honest{{Bob, {.Seat = MCSeat::Taken, .ClientId = "b"}},
+                                                {Asking, {.Seat = MCSeat::Asked}}};
+    CHECK(MCMcoSeats::SeatOf(honest, seats, Bob) == std::optional<std::string>("b"));
+    CHECK(!MCMcoSeats::SeatOf(honest, seats, Asking).has_value());
+    CHECK(!MCMcoSeats::SeatOf(honest, seats, Liar).has_value());
+
+    // A seat the room doesn't list, or the host's, is nobody's to claim.
+    CHECK(!MCMcoSeats::SeatOf({{Liar, {.Seat = MCSeat::Taken, .ClientId = "x"}}}, seats, Liar).has_value());
+    CHECK(!MCMcoSeats::SeatOf({{Liar, {.Seat = MCSeat::Taken, .ClientId = "a"}}}, seats, Liar).has_value());
+
+    // Two guests saying one seat is theirs: neither is taken at its word.
+    const std::map<uint32_t, MCSeatSaid> both{{Bob, {.Seat = MCSeat::Taken, .ClientId = "b"}},
+                                              {Liar, {.Seat = MCSeat::Taken, .ClientId = "b"}}};
+    CHECK(!MCMcoSeats::SeatOf(both, seats, Bob).has_value());
+    CHECK(!MCMcoSeats::SeatOf(both, seats, Liar).has_value());
 }
 
 TEST_CASE("mco seats: who waits in the host's MCO room reaches its guests whole, six at most")

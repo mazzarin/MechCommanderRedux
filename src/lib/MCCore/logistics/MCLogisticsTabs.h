@@ -166,6 +166,13 @@ public:
 
     /// <summary>PURCHASING (or the 'MECH BAY) shown: everything read afresh.</summary>
     void Show(MCCampaignScreen::MCTab tab);
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): the pictures every choice of the store's and the INVENTORY's switches
+    /// draws (the parts' icons, the MechWarriors' portraits), its rows made only as it's chosen (COMPONENTS' 21 icons:
+    /// 4.9-9.2 ms on the game's thread on the M4 Pro, 28 Nov), as RmlUi names them: read ahead with the screen's hidden
+    /// ones (MCRmlScreen::LaterPictures). The units' outlines are drawn at their first draw.
+    /// </summary>
+    std::vector<std::string> PicturesAhead() const;
     /// <summary>The tab left (or the screen hidden): a deal or a drag dropped, nothing kept.</summary>
     void Leave();
     /// <summary>A frame: the lists read again when the data changed; whether anything shown changed.</summary>

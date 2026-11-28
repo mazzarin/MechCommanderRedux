@@ -31,6 +31,8 @@ enum class MCFirstUseKind : uint8_t
     Wait,
     /// <summary>A movie opened, or its first frame waited for.</summary>
     Movie,
+    /// <summary>Port-only (SPEC-menus.md: no stutter): a menus' document read (parsed) and styled.</summary>
+    Build,
 };
 
 /// <summary>One thing the game's thread did in play (see <see cref="MCFirstUseKind"/>).</summary>

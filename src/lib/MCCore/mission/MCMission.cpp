@@ -1117,6 +1117,8 @@ auto MCMission::LoadScenario(std::string_view name) -> void
     // and the menus' RmlUi started if it isn't (a game segment's), so the results find it at the end.
     MCResultsMenu::BeforeMission();
     MCRmlFlow::Menus();
+    // Port-only (SPEC-menus.md: no stutter): the pause's files read off the game's thread, for its read under the bar.
+    MCPauseScreen::ReadFilesAhead();
 
     if (GlobalGameSegment == 0)
     {
@@ -1247,6 +1249,9 @@ auto MCMission::StartInterface() -> void
     // Port-only (SPEC-menus.md: no late read): the results' pictures, which they first draw the frame the mission's end
     // is decided, read and made from here until they close.
     MCResultsMenu::ReadPicturesAhead();
+    // Port-only (SPEC-menus.md: no stutter): the pause read and laid out here, hidden until the pause key, which then
+    // reads and lays out nothing (9.0-9.6 ms on the game's thread in a battle on the M4 Pro before, 28 Nov).
+    MCPauseScreen::ReadAhead();
 
     // Port-only (SPEC-memory.md's fill): the mission's art was held under the loading bar (MCHdArt::StartLoadFill); the
     // hold goes on holding the archives the mission opens in play.

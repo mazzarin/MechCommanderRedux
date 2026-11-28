@@ -142,6 +142,12 @@ namespace MCRmlArt
     /// <summary>RmlUi let go of every picture (MCRmlMenus::SetHd): each is read again at its next draw.</summary>
     void TexturesReleased();
 
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no stutter): <paramref name="work"/> run on one of the menus' readers, in turn with
+    /// the pictures they read (the menus' documents read ahead, MCRmlFiles::ReadAhead).
+    /// </summary>
+    void OnReader(std::function<void()> work);
+
     /// <summary>The menus stopped: what was drawn, read ahead or kept (the outlines' colours) forgotten.</summary>
     void Forget();
 }

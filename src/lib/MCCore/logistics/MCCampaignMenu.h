@@ -316,6 +316,11 @@ protected:
     void OnShow() override;
     void OnHide() override;
     MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document) override;
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): PURCHASING's lists' other choices' pictures
+    /// (MCLogisticsTabs::PicturesAhead).
+    /// </summary>
+    std::vector<std::string> LaterPictures() const override;
 
 private:
     friend class MCEvents;
@@ -538,8 +543,9 @@ namespace MCCampaignMenu
     std::vector<MCMatchPlayer> MatchPlayers();
 
     /// <summary>
-    /// For the job of a change into the campaign's screens, from its press: the screen's document read and laid out
-    /// (MCRmlFlow::ReadAhead), so <see cref="Show"/> once the screen is dark finds it ready; none when it is read already.
+    /// For the job of a change into the campaign's screens, from its press: the screen's document's files read on the
+    /// menus' readers (MCRmlFlow::ReadFilesAhead), so <see cref="ShowPieces"/> once the screen is dark reads it, in
+    /// frames no one sees, and reads no file; none when it is read already.
     /// </summary>
     std::vector<MCScreenChange::MCPiece> Ahead();
 
@@ -550,8 +556,8 @@ namespace MCCampaignMenu
     void Show();
 
     /// <summary>
-    /// Port-only, for a change's dark: <see cref="Show"/> as pieces (the screen set up, laid out, shown), each a frame of
-    /// its own.
+    /// Port-only, for a change's dark: <see cref="Show"/> as pieces (its document read if it isn't, the screen set up,
+    /// laid out, shown), each a frame of its own.
     /// </summary>
     std::vector<MCScreenChange::MCPiece> ShowPieces();
 

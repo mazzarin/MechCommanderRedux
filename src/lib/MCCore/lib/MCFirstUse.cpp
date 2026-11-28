@@ -125,6 +125,8 @@ std::string_view MCFirstUses::KindName(MCFirstUseKind kind)
             return "wait";
         case MCFirstUseKind::Movie:
             return "movie";
+        case MCFirstUseKind::Build:
+            return "build";
     }
 
     return "unknown";

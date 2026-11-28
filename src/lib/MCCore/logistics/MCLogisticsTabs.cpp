@@ -346,15 +346,27 @@ namespace
                            ClassWord(tons));
     }
 
+    /// <summary>A part's 1998 icon, as the art names it.</summary>
+    std::string PartSource(const MCLogInventoryItem& part)
+    {
+        return std::format("{}logart/lscicc{:02}", MCRmlArt::Scheme, part.RangeIndex);
+    }
+
     /// <summary>The store's or the lab's picture of a part: its 1998 icon.</summary>
     std::string PartPicture(const MCLogInventoryItem& part)
     {
-        return std::format("image({}logart/lscicc{:02} contain center center)", MCRmlArt::Scheme, part.RangeIndex);
+        return std::format("image({} contain center center)", PartSource(part));
+    }
+
+    /// <summary>A MechWarrior for hire's portrait, as the art names it.</summary>
+    std::string PilotForHireSource(int32_t nameIndex)
+    {
+        return std::format("{}logart/pilot{:02}", MCRmlArt::Scheme, nameIndex);
     }
 
     std::string PilotPicture(int32_t nameIndex)
     {
-        return MCCampaignMenu::Portrait(std::format("{}logart/pilot{:02}", MCRmlArt::Scheme, nameIndex));
+        return MCCampaignMenu::Portrait(PilotForHireSource(nameIndex));
     }
 
     /// <summary>A part's line under its name: its range (a weapon's) and its tons as fitted.</summary>
@@ -767,6 +779,55 @@ void MCLogisticsTabs::Show(MCTab tab)
 
     _Fingerprint = 0;
     Fill();
+
+    // Port-only (SPEC-menus.md: no late read): the store's other kinds' pictures as it stands now, read ahead.
+    if (tab == MCTab::Purchasing)
+    {
+        _Screen.ReadLaterPictures();
+    }
+}
+
+std::vector<std::string> MCLogisticsTabs::PicturesAhead() const
+{
+    std::vector<std::string> sources;
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    // No campaign's data yet (the screen prepared before its load): none.
+    if (logistics == nullptr || logistics->PurchaseComponents == nullptr || logistics->ComponentInventory == nullptr ||
+        logistics->PurPilotList == nullptr || logistics->WarriorList == nullptr)
+    {
+        return sources;
+    }
+
+    // COMPONENTS: the store's and the INVENTORY's parts (FillStore's and FillStock's).
+    for (const std::shared_ptr<MCLogInventoryItem>& item : MCStore::ListedParts())
+    {
+        sources.push_back(PartSource(*item));
+    }
+
+    for (const std::shared_ptr<MCLogInventoryItem>& item : logistics->ComponentInventory->Items)
+    {
+        if (item->ListIndex >= 0)
+        {
+            sources.push_back(PartSource(*item));
+        }
+    }
+
+    // MECHWARRIORS: those for hire, and those no mech carries (their portraits, the lab's pilot's too).
+    for (const std::shared_ptr<MCPurPilotData>& pilot : logistics->PurPilotList->Pilots)
+    {
+        if (pilot->Status == MCPurPilotData::ForHire)
+        {
+            sources.push_back(PilotForHireSource(pilot->NameIndex));
+        }
+    }
+
+    for (const std::shared_ptr<MCLogWarrior>& warrior : logistics->WarriorList->Warriors)
+    {
+        sources.push_back(MCCampaignMenu::PilotSource(warrior->Picture));
+    }
+
+    return sources;
 }
 
 void MCLogisticsTabs::Leave()

@@ -8,6 +8,7 @@
 #include "platform/MCInput.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
+#include "ui/MCRmlSystem.h"
 
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
@@ -41,8 +42,18 @@ namespace
     /// <summary>The result a player who leaves a match gets (1998's: gui/MCGuiInput.cpp's Enter while asked).</summary>
     constexpr uint32_t LeftMatchResult = 3;
 
-    /// <summary>The pause shown, if any (the mission's layer owns it).</summary>
+    /// <summary>
+    /// The mission's pause (the mission's layer owns it): read under its loading bar, or made as it first opened; kept,
+    /// hidden between its opens, until the mission ends.
+    /// </summary>
     MCGuiHandle<MCPauseScreen> ThePause;
+
+    /// <summary>A pause made on <paramref name="menus"/>' mission layer, hidden, its Back RESUME.</summary>
+    MCGuiHandle<MCPauseScreen> MakePause(MCRmlMenus& menus, bool multiplayer)
+    {
+        return menus.Mission().CreateChild<MCPauseScreen>([](MCPauseScreen& made)
+                                                          { made.Back = [&made] { made.Resume(); }; }, multiplayer);
+    }
 
     std::string_view QuickGroup(MCQuick quick)
     {
@@ -70,9 +81,55 @@ namespace
 
 MCPauseScreen::MCPauseScreen(bool multiplayer) : MCSettingsScreen(true), _Multiplayer(multiplayer)
 {
-    MCSettingsModel::Opened(true);
     SetDocument(PauseDocument);
     Keys = {{"Esc", "Resume"}};
+}
+
+void MCPauseScreen::ReadFilesAhead()
+{
+    if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); menus.has_value())
+    {
+        menus->get().Files().ReadAhead(PauseDocument);
+    }
+}
+
+void MCPauseScreen::ReadAhead()
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    if (!menus.has_value())
+    {
+        return;
+    }
+
+    // A pause left from a mission before (one that ended without MissionEnding: a test's) goes first.
+    if (const std::shared_ptr<MCPauseScreen> left = ThePause.Lock(); left != nullptr)
+    {
+        left->Close();
+    }
+
+    ThePause = MakePause(menus->get(), MultiPlayer() != nullptr);
+    const std::shared_ptr<MCPauseScreen> pause = ThePause.Lock();
+
+    if (pause == nullptr)
+    {
+        SDL_Log("Menus: the pause %s couldn't be made ahead", PauseDocument);
+        return;
+    }
+
+    // Under the loading bar: read, styled and laid out at once, its pictures made on the menus' readers meanwhile.
+    for (const MCScreenChange::MCPiece& piece : pause->Prepare())
+    {
+        piece.Run();
+    }
+
+    // One that can't be read is made again as the pause opens, which stops the game (OpenOverMission).
+    if (!pause->Error().empty())
+    {
+        SDL_Log("Menus: the pause can't be read ahead: %s", pause->Error().c_str());
+        pause->Close();
+        ThePause.reset();
+    }
 }
 
 void MCPauseScreen::OpenOverMission()
@@ -83,16 +140,35 @@ void MCPauseScreen::OpenOverMission()
     }
 
     const bool multiplayer = MultiPlayer() != nullptr;
-    const MCGuiHandle<MCPauseScreen> pause = MCRmlFlow::Menus().Mission().CreateChild<MCPauseScreen>(
-        [](MCPauseScreen& made) { made.Back = [&made] { made.Resume(); }; }, multiplayer);
+    std::shared_ptr<MCPauseScreen> pause = ThePause.Lock();
+
+    // The mission's, read under its loading bar or kept from its last open; made now where there's none (a mission
+    // no load started: the tests').
+    if (pause == nullptr || pause->_Multiplayer != multiplayer)
+    {
+        if (pause != nullptr)
+        {
+            pause->Close();
+        }
+
+        ThePause = MakePause(MCRmlFlow::Menus(), multiplayer);
+        pause = ThePause.Lock();
+    }
 
     // Port-only (stage 9): no 1998 pause in its place.
+    if (pause == nullptr)
+    {
+        MCRmlFlow::Broken(std::format("the pause {} can't be made", PauseDocument));
+    }
+
+    MCSettingsModel::Opened(true);
+
     if (const std::expected<void, std::string> opened = pause->Open(); !opened)
     {
         MCRmlFlow::Broken(std::format("the pause {} can't open: {}", PauseDocument, opened.error()));
     }
 
-    ThePause = pause;
+    pause->_Open = true;
 
     // The pause takes the keys and the mouse: what the battle had held down is let go, or it would act on after.
     MCInput::LetGoOfKeys();
@@ -112,15 +188,19 @@ void MCPauseScreen::OpenOverMission()
 
 bool MCPauseScreen::Shows()
 {
-    return ThePause != nullptr;
+    const std::shared_ptr<MCPauseScreen> pause = ThePause.Lock();
+    return pause != nullptr && pause->_Open;
 }
 
 void MCPauseScreen::MissionEnding()
 {
+    // Its changes kept, and what is open over it closed, as it goes (OnDestroy).
     if (const std::shared_ptr<MCPauseScreen> pause = ThePause.Lock(); pause != nullptr)
     {
-        pause->Resume();
+        pause->Close();
     }
+
+    ThePause.reset();
 }
 
 void MCPauseScreen::OnLoaded(Rml::ElementDocument& document)
@@ -195,13 +275,20 @@ void MCPauseScreen::OnLoaded(Rml::ElementDocument& document)
     Refresh();
 }
 
+void MCPauseScreen::OnShow()
+{
+    // Kept between opens: each show (and its return from Preferences) on the settings as they are now.
+    Refresh();
+}
+
 void MCPauseScreen::Resume()
 {
     // The mission's end in a match can come while Preferences is open over it: its changes aren't kept.
     CloseOver();
     Keep();
     Unpause();
-    Close();
+    _Open = false;
+    Hide();
 }
 
 void MCPauseScreen::Keep()
@@ -313,5 +400,6 @@ void MCPauseScreen::OnDestroy()
     CloseOver();
     Keep();
     Unpause();
+    _Open = false;
     MCSettingsScreen::OnDestroy();
 }

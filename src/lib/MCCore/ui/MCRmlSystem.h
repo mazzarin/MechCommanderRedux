@@ -86,6 +86,15 @@ public:
     /// <summary>Whether the folder has the file <paramref name="path"/>.</summary>
     bool Has(std::string_view path) const;
 
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no stutter): the document <paramref name="document"/> (a path under the folder) and
+    /// the files its head links (its style sheets, its templates) that RmlUi hasn't opened yet, read on the menus'
+    /// readers (MCRmlArt::OnReader) ahead of the document's read: RmlUi's <see cref="Open"/> of each then takes its
+    /// bytes, waiting for a read not done yet, and the game's thread reads none of them. One read ahead serves one
+    /// open. The game's thread's.
+    /// </summary>
+    void ReadAhead(std::string_view document) const;
+
     Rml::FileHandle Open(const Rml::String& path) override;
     void Close(Rml::FileHandle file) override;
     size_t Read(void* buffer, size_t size, Rml::FileHandle file) override;
@@ -100,10 +109,18 @@ public:
         size_t At = 0;
     };
 
+    /// <summary>The files read ahead (ReadAhead), shared with the readers reading them.</summary>
+    struct MCAhead;
+
 private:
     /// <summary>The open file <paramref name="file"/> stands for; none for a handle this didn't give.</summary>
     MCOptionalRef<MCOpenFile> Find(Rml::FileHandle file);
+    /// <summary>
+    /// The bytes of <paramref name="path"/> read ahead, taken (waited for if not read yet); none when not read ahead.
+    /// </summary>
+    std::optional<std::expected<std::vector<char>, std::string>> TakeAhead(const std::string& path);
 
     std::filesystem::path _Folder;
     std::map<Rml::FileHandle, std::unique_ptr<MCOpenFile>> _Open;
+    std::shared_ptr<MCAhead> _Ahead;
 };

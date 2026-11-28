@@ -784,7 +784,15 @@ int32_t MCMultiPlayer::SendWorldStateUpdate()
 
 int32_t MCMultiPlayer::SendFileInquiry(std::string_view fileName, std::optional<uint32_t> to)
 {
-    AskedFileHash = MCMissionDataHash(fileName);
+    // Port-only (Redux HD): the map's hash worked out as it's first asked about, then kept while it's the one asked
+    // about (each newcomer's inquiry, each showing of the room again), where the room hashed the mission and its data
+    // again at every arrival.
+    if (AskedFileHash == 0 || fileName != AskedFile)
+    {
+        AskedFileHash = MCMissionDataHash(fileName);
+        AskedFile = fileName;
+    }
+
     StartGuaranteedMessage(MCMPMessageType::FileInquiry);
     fileName = fileName.substr(0, MsgBufferSize - sizeof(MCFIGuaranteedMessageHeader) - 1);
     std::memcpy(MsgBuffer.data() + sizeof(MCFIGuaranteedMessageHeader), fileName.data(), fileName.size());

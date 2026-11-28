@@ -446,6 +446,18 @@ namespace MCTestGuest
         /// </summary>
         void AnswerFiles(uint32_t value) { _FileAnswer = value; }
 
+        /// <summary>
+        /// Keeps the host's file inquiries unanswered from now on, as a game slow to hash its data (or one that never
+        /// answers) does, until <see cref="ReleaseFileAnswers"/>.
+        /// </summary>
+        void HoldFileAnswers() { _HoldAnswers = true; }
+
+        /// <summary>
+        /// Answers the inquiries kept (<see cref="HoldFileAnswers"/>), in the order they came, with
+        /// <see cref="AnswerFiles"/>'s value as they're answered, and the next ones as they come.
+        /// </summary>
+        void ReleaseFileAnswers() { _HoldAnswers = false; }
+
         /// <summary>The host's messages telling this guest to load a mission, so far.</summary>
         int32_t MissionsLoaded() const { return _MissionsLoaded; }
 
@@ -555,9 +567,17 @@ namespace MCTestGuest
             }
         }
 
-        /// <summary>A ping, while <see cref="Ping"/>'s time lasts.</summary>
+        /// <summary>A ping, while <see cref="Ping"/>'s time lasts; the inquiries kept, once no longer held.</summary>
         void EachPass() override
         {
+            if (!_HoldAnswers)
+            {
+                for (const auto& [from, name] : std::exchange(_HeldInquiries, {}))
+                {
+                    SendFileReport(from, name);
+                }
+            }
+
             const auto now = std::chrono::steady_clock::now();
 
             if (now >= _PingUntil.load() || now < _NextPing)
@@ -617,7 +637,24 @@ namespace MCTestGuest
             }
 
             const std::span<const uint8_t> rest = message.subspan(NameOffset);
-            const std::string name(rest.begin(), std::ranges::find(rest, uint8_t{0}));
+            std::string name(rest.begin(), std::ranges::find(rest, uint8_t{0}));
+
+            // Held (or after inquiries held): kept, answered in order once let go.
+            if (_HoldAnswers || !_HeldInquiries.empty())
+            {
+                _HeldInquiries.emplace_back(from, std::move(name));
+                return;
+            }
+
+            SendFileReport(from, name);
+        }
+
+        /// <summary>
+        /// The file report to player <paramref name="from"/>'s inquiry about <paramref name="name"/>:
+        /// <see cref="AnswerFiles"/>'s value and the name.
+        /// </summary>
+        void SendFileReport(uint32_t from, const std::string& name)
+        {
             MCMPFileNameMessage report{};
             report.Header = PlainHeader(MCMPMessageType::FileReport);
             report.Value = static_cast<int32_t>(_FileAnswer.load());
@@ -680,6 +717,12 @@ namespace MCTestGuest
         std::atomic<uint32_t> _FileAnswer = 0;
         /// <summary>The load missions the host sent.</summary>
         std::atomic<int32_t> _MissionsLoaded = 0;
+        /// <summary>
+        /// Whether the file inquiries are held unanswered (<see cref="HoldFileAnswers"/>), and the ones kept, each its
+        /// sender and the file asked about (the listener's own).
+        /// </summary>
+        std::atomic<bool> _HoldAnswers = false;
+        std::vector<std::pair<uint32_t, std::string>> _HeldInquiries;
         /// <summary>The inquiries and load missions taken, and the messages kept (the listener's own).</summary>
         std::set<std::vector<uint8_t>> _Taken;
         std::set<std::vector<uint8_t>> _Kept;
@@ -1502,5 +1545,42 @@ namespace MCTestGuest
             });
         Settle();
         return shown && OnScreen(MCMenuScreens::Room());
+    }
+
+    /// <summary>
+    /// <paramref name="guest"/> joins the game's room at <paramref name="address"/> as this build's game does: its rules,
+    /// then its word that it seats a player who joins after it (MCMPMessageType::SeatsInPlace) as its room opens, then
+    /// its pings (its room up); whether the game's room came to show it (unless <paramref name="untilShown"/> is false:
+    /// whether the host took its word). A game's guaranteed words wait until the host has numbered it
+    /// (MCSessionManager's PreIDServerMessages); this peer's plain ones wait until the host knows it.
+    /// </summary>
+    inline bool JoinSeatingInPlace(Guest& guest, std::string_view address, bool untilShown = true)
+    {
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+
+        if (!guest.Join(*manager.DirectPlay, address, false) ||
+            !SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }))
+        {
+            return false;
+        }
+
+        guest.SendRules(manager.MyPlayerID, MCMatchRule::Supported);
+        guest.SendSeatsInPlace(manager.MyPlayerID);
+
+        if (!SettleUntil([&] { return GlobalLog()->Room.SeatingGuests.contains(guest.Id()); }))
+        {
+            return false;
+        }
+
+        guest.Ping();
+
+        if (!untilShown)
+        {
+            return true;
+        }
+
+        const bool shown = SettleUntil([&] { return RoomShows(guest.Id()); });
+        Settle();
+        return shown;
     }
 }

@@ -66,6 +66,11 @@ namespace
     /// again, as a game without the word is.
     /// </summary>
     constexpr uint32_t SeatsInPlaceGraceMs = 1000;
+    /// <summary>
+    /// Port-only (Redux HD): how long (the game clock) the host waits for a newcomer asked alone for the mission's file
+    /// (GiveNewcomerTheRoom) to answer before everyone is shown the room again, as for a player whose game didn't ping.
+    /// </summary>
+    constexpr uint32_t NewcomerFilesMs = ShowAnywayMs;
     /// <summary>The characters the 1998 room's points' box holds (its 8-byte buffer, the last a NUL).</summary>
     constexpr size_t PointsBoxChars = 7;
     /// <summary>The description box's fonts: the mission's, and the check-in's wait.</summary>
@@ -194,19 +199,7 @@ namespace
     {
         // The 1998 room's mission pick (its load screen) put back, the room shown again through the flow.
         Room().LeftMissionPick();
-
-        // Port-only (the personal build): a player who joined meanwhile wasn't asked for the file: the room is shown
-        // again first, which asks everyone (MCRoomModel::WatchRoom).
-        if (!Room().AllShown())
-        {
-            return;
-        }
-
-        SendFileName(GuaranteedHeader(MCMPMessageType::LoadMission), Room().MissionFile);
-        // Port-only (the personal build): then the points as the host has them: a guest's load sets the mission's own,
-        // and the host may have changed them since (or set them again as it showed the room again).
-        SendTwoLongs(GuaranteedHeader(MCMPMessageType::RPUpdate), Room().Team1Points, 1);
-        SendTwoLongs(GuaranteedHeader(MCMPMessageType::RPUpdate), Room().Team2Points, 2);
+        Room().TellLoad();
     }
 
     /// <summary>Tells every player to start the loaded mission.</summary>
@@ -730,6 +723,17 @@ auto MCRoomModel::Activate(bool refresh) -> void
         ++index;
     } while (index < MaxPlayers && ids[index] != NoPlayer);
 
+    // Port-only (Redux HD): no host's move waits for a seat in a room opened afresh.
+    HeldMoves.clear();
+
+    // Port-only (Redux HD): the seats past the players emptied. The 1998 room kept their last players' ids, hidden, so
+    // a room hosted again after a fuller one asked them for its map's file ("Checking for game file" until CANCEL), and
+    // had no free seat for a newcomer seated in place.
+    for (; index < MaxPlayers; ++index)
+    {
+        Seat(index, NoPlayer);
+    }
+
     // Port-only (Redux HD): a guest tells its host it seats a player who joins after it (WatchRoom), before its first
     // ping says its room is up.
     if (!isHost)
@@ -1001,7 +1005,7 @@ auto MCRoomModel::WatchRoom() -> void
     // the host's picks for it come as they're made. Its host shows the room again instead where that's its way.
     if (game.IsHost == 0)
     {
-        if (!Locked && !CheckingIn && !game.InLogistics && !game.InMission)
+        if (GuestSeatsNewcomers())
         {
             for (const auto& player : players)
             {
@@ -1021,14 +1025,6 @@ auto MCRoomModel::WatchRoom() -> void
     {
         SDL_Log("Session screen: this game hosts the room now (its host has gone), %zu players in it", players.size());
         game.MatchOptions = game.Played;
-
-        // The seats are filled afresh for the players left: one fewer than the room showed, so a seat past them would
-        // keep its player's id (Activate sets only as many as there are).
-        for (size_t seat = 0; seat < Seats.size(); ++seat)
-        {
-            Seat(seat, NoPlayer);
-        }
-
         ShowRoomAgain();
         return;
     }
@@ -1110,10 +1106,23 @@ auto MCRoomModel::WatchRoom() -> void
 
     // Nothing under way in the room: a match, the wait for check-ins after one, a configured match's or a mission's
     // wait for the players' files, a dialog.
-    const bool asking = AskingFiles();
+    const bool busy = game.InLogistics || game.InMission || MPConfiguredMatchWaiting() ||
+                      GlobalLog()->Message->IsShowing() || GlobalLog()->Question->IsShowing();
 
-    if ((!showAgain && newcomers.empty()) || game.InLogistics || game.InMission || asking ||
-        MPConfiguredMatchWaiting() || GlobalLog()->Message->IsShowing() || GlobalLog()->Question->IsShowing())
+    // Port-only (Redux HD): a newcomer asked alone for the mission's file that hasn't answered in a while (its game
+    // never will): everyone is shown the room again, whose check of everyone says whom it waits for, with its CANCEL.
+    // Nothing else in the room went on meanwhile: no newcomer seated, START off.
+    if (!busy && !Inquiry.Newcomers.empty() && now - Inquiry.AskedAt >= NewcomerFilesMs && AskingFiles())
+    {
+        SDL_Log(
+            "Session screen: %zu newcomers asked for the mission's file haven't answered in %u ms; showing everyone "
+            "the room again",
+            Inquiry.Newcomers.size(), NewcomerFilesMs);
+        ShowRoomAgain();
+        return;
+    }
+
+    if ((!showAgain && newcomers.empty()) || busy || AskingFiles())
     {
         return;
     }
@@ -1126,8 +1135,18 @@ auto MCRoomModel::WatchRoom() -> void
 
     for (const uint32_t newcomer : newcomers)
     {
-        GiveNewcomerTheRoom(newcomer);
+        // A newcomer who couldn't be seated in place was shown the room with everyone, the others too.
+        if (!GiveNewcomerTheRoom(newcomer))
+        {
+            return;
+        }
     }
+}
+
+auto MCRoomModel::GuestSeatsNewcomers() const -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    return game != nullptr && game->IsHost == 0 && !Locked && !CheckingIn && !game->InLogistics && !game->InMission;
 }
 
 auto MCRoomModel::SeatNewcomer(uint32_t playerId) -> bool
@@ -1150,6 +1169,15 @@ auto MCRoomModel::SeatNewcomer(uint32_t playerId) -> bool
     AssignPlayer(playerId, NoTeam, 0, true);
     lights.SetPlayerID(static_cast<int32_t>(seat), playerId);
     lights.SetPlayerStatus(playerId, LightIdle);
+
+    // Port-only (Redux HD): on a guest, the host's move of it that came before it could be seated.
+    if (const auto held = HeldMoves.find(playerId); held != HeldMoves.end())
+    {
+        const auto [team, slot] = held->second;
+        HeldMoves.erase(held);
+        AssignPlayer(playerId, team, slot, false);
+    }
+
     return true;
 }
 
@@ -1170,11 +1198,42 @@ auto MCRoomModel::SendPointsTo(uint32_t playerId) const -> void
     SendTwoLongs(GuaranteedHeader(MCMPMessageType::RPUpdate), Team2Points, 2, playerId);
 }
 
-auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> void
+auto MCRoomModel::TellLoad() const -> void
 {
+    if (AllShown())
+    {
+        SendFileName(GuaranteedHeader(MCMPMessageType::LoadMission), MissionFile);
+        // Port-only (the personal build): then the points as the host has them: a guest's load sets the mission's own,
+        // and the host may have changed them since (or set them again as it showed the room again).
+        SendTwoLongs(GuaranteedHeader(MCMPMessageType::RPUpdate), Team1Points, 1);
+        SendTwoLongs(GuaranteedHeader(MCMPMessageType::RPUpdate), Team2Points, 2);
+        return;
+    }
+
+    // Port-only (Redux HD): a player who joined meanwhile wasn't asked for the file, so isn't told to load it: each
+    // player seated is, alone, and the newcomer is given the room, or everyone shown it again, in its turn
+    // (WatchRoom). The personal build told nobody, and the guests' rooms went on showing the map before.
+    const uint32_t me = MultiPlayer()->SessionManager->MyPlayerID;
+
+    for (const MCSeat& seat : Seats)
+    {
+        if (seat.Id != NoPlayer && seat.Id != me)
+        {
+            SendFileName(GuaranteedHeader(MCMPMessageType::LoadMission), MissionFile, seat.Id);
+            SendPointsTo(seat.Id);
+        }
+    }
+}
+
+auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> bool
+{
+    // No seat for it (none free, or the room's lights not made): everyone is shown the room again, which seats every
+    // player, rather than a try on every tick.
     if (!SeatNewcomer(playerId))
     {
-        return;
+        SDL_Log("Session screen: player %u couldn't be seated in place; showing everyone the room again", playerId);
+        ShowRoomAgain();
+        return false;
     }
 
     const MCOptionalRef<MCSeat> seat = SeatOf(playerId);
@@ -1182,14 +1241,17 @@ auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> void
             seat.has_value() ? seat->get().Name.c_str() : "a newcomer");
     ShownReady.insert(playerId);
 
-    // Each placed player's team and slot.
+    // A rematch's player back in its slot, told to everyone (network/MCRoomEnd.h), as the room shown again places it.
+    MCRoomEnd::PlaceReturning(*this);
+
+    // Each placed player's team and slot (the newcomer's own told to everyone already).
     for (const int8_t team : {Team1, Team2})
     {
         const std::array<uint32_t, TeamSlots>& placed = team == Team1 ? Team1Players : Team2Players;
 
         for (size_t slot = 0; slot < TeamSlots; ++slot)
         {
-            if (placed[slot] == NoPlayer)
+            if (placed[slot] == NoPlayer || placed[slot] == playerId)
             {
                 continue;
             }
@@ -1211,7 +1273,9 @@ auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> void
     if (!MissionFile.empty() && seat.has_value())
     {
         seat->get().Files = MCFileStatus::Waiting;
-        NewcomersAsked.insert(playerId);
+        Inquiry.Mission = MissionFile;
+        Inquiry.Newcomers.insert(playerId);
+        Inquiry.AskedAt = MCPort::Milliseconds();
         MultiPlayer()->SendFileInquiry(MissionFile, playerId);
     }
     else
@@ -1223,17 +1287,21 @@ auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> void
     MultiPlayer()->SendPlayerRules();
     MultiPlayer()->SendMatchOptions();
     CheckGoodToGo();
+    return true;
 }
 
-auto MCRoomModel::LayOutUnassigned(uint32_t skipId, size_t names, bool skipEmpty) -> void
+auto MCRoomModel::LayOutUnassigned(uint32_t skipId) -> void
 {
     NumUnassigned = 0;
 
-    for (size_t index = 0; index < names; ++index)
+    // Port-only (Redux HD): over every seat, the empty ones skipped. The 1998 room counted a player placed on a team over
+    // as many seats as there were players, which a player's leaving (port-only: the room goes on) left a hole in: the
+    // last seat's player went uncounted, and START lit with that player on no team.
+    for (size_t index = 0; index < Seats.size(); ++index)
     {
         const uint32_t id = Seats[index].Id;
 
-        if (skipEmpty ? id == NoPlayer : id == skipId)
+        if (id == NoPlayer || id == skipId)
         {
             continue;
         }
@@ -1250,6 +1318,27 @@ auto MCRoomModel::LayOutUnassigned(uint32_t skipId, size_t names, bool skipEmpty
 
 auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote) -> void
 {
+    // Port-only (Redux HD): a guest seats a newcomer itself, on its room's tick (WatchRoom), which the host's move of it
+    // can beat: the move seats it now, or waits for its seat while the session hasn't numbered it yet. Dropped, the
+    // newcomer stayed on no team in this guest's room, and in its match.
+    if (!remote && playerId != NoPlayer && !SeatIndexOf(playerId).has_value() && GuestSeatsNewcomers())
+    {
+        const MCOptionalRef<MCSessionManager> manager = Manager();
+        const std::shared_ptr<MCFidpPlayer> player = manager.has_value() ? manager->get().GetPlayer(playerId) : nullptr;
+
+        if (player == nullptr || !player->HasPlayerNumber)
+        {
+            if (HeldMoves.size() < MaxPlayers || HeldMoves.contains(playerId))
+            {
+                HeldMoves.insert_or_assign(playerId, std::pair{team, slot});
+            }
+
+            return;
+        }
+
+        SeatNewcomer(playerId);
+    }
+
     const std::optional<size_t> seat = SeatIndexOf(playerId);
     const bool onTeam = team == Team1 || team == Team2;
 
@@ -1291,7 +1380,7 @@ auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool
         }
         else
         {
-            LayOutUnassigned(NoPlayer, MaxPlayers, true);
+            LayOutUnassigned(NoPlayer);
         }
 
         GlobalLog()->PlayerLights->SetPlayerStatus(playerId, LightIdle);
@@ -1318,7 +1407,7 @@ auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool
         }
         else
         {
-            LayOutUnassigned(playerId, static_cast<size_t>(NumPlayers), false);
+            LayOutUnassigned(playerId);
         }
 
         teamPlayers[slotIndex] = playerId;
@@ -1385,11 +1474,11 @@ auto MCRoomModel::RemovePlayer(uint32_t playerId) -> void
     ShowSeat(*seat, false);
     Seat(*seat, NoPlayer);
     NumPlayers = std::max(NumPlayers - 1, 0);
-    LayOutUnassigned(NoPlayer, MaxPlayers, true);
+    LayOutUnassigned(NoPlayer);
     ShownReady.erase(playerId);
     SeenSince.erase(playerId);
     PingedSince.erase(playerId);
-    NewcomersAsked.erase(playerId);
+    Inquiry.Newcomers.erase(playerId);
     SeatingGuests.erase(playerId);
     CheckGoodToGo();
 
@@ -1493,13 +1582,22 @@ auto MCRoomModel::SomeoneCheckedIn() -> void
     }
 }
 
-auto MCRoomModel::FileReport(uint32_t playerId, MCFileCheck check) -> void
+auto MCRoomModel::FileReport(uint32_t playerId, MCFileCheck check, std::string_view file) -> void
 {
     using Status = MCFileStatus;
 
     // Nothing to do unless an inquiry is out.
     if (std::ranges::all_of(Seats, [](const MCSeat& seat) { return seat.Files == Status::NotAsked; }))
     {
+        return;
+    }
+
+    // Port-only (Redux HD): an answer about another map, asked before this one (the map changed while it was on its
+    // way), answers nothing now: judged against this map's data, it read as differing.
+    if (!file.empty() && file != Inquiry.Mission)
+    {
+        SDL_Log("Session screen: player %u's answer about %.*s goes unheeded: the room asks about %s now", playerId,
+                static_cast<int>(file.size()), file.data(), Inquiry.Mission.c_str());
         return;
     }
 
@@ -1568,9 +1666,9 @@ auto MCRoomModel::FilesAnswered() -> void
 
         // Port-only (Redux HD): newcomers asked alone (GiveNewcomerTheRoom) are told alone to load it, the points after;
         // nobody else's room loads it again.
-        if (!NewcomersAsked.empty())
+        if (!Inquiry.Newcomers.empty())
         {
-            for (const uint32_t newcomer : std::exchange(NewcomersAsked, {}))
+            for (const uint32_t newcomer : std::exchange(Inquiry.Newcomers, {}))
             {
                 SendFileName(GuaranteedHeader(MCMPMessageType::LoadMission), MissionFile, newcomer);
                 SendPointsTo(newcomer);
@@ -1630,7 +1728,7 @@ auto MCRoomModel::FilesAnswered() -> void
         }
     }
 
-    NewcomersAsked.clear();
+    Inquiry = {};
     ShowDialog(text, MPCancel, "bh_okay.tga", "bg_okay.tga", nullptr);
 }
 
@@ -1804,6 +1902,9 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
                 // Ask everyone whether they have the file, and wait for the answers.
                 MissionFile = path;
                 LoadedMission = fileName;
+                // Port-only (Redux HD): this inquiry, of everyone, retires any before it (a newcomer's alone among
+                // them, whose answer would have sent the load to the newcomer alone, the check's wait never closing).
+                Inquiry = MCInquiry{.Mission = MissionFile};
                 MultiPlayer()->SendFileInquiry(MissionFile.data());
                 // The server has it already.
                 const uint32_t serverId = MultiPlayer()->SessionManager->ServerID;
@@ -1891,6 +1992,9 @@ auto MCRoomModel::CancelMission() -> void
     {
         seat.Files = MCFileStatus::NotAsked;
     }
+
+    // Port-only (Redux HD): no inquiry stays out for a map called off.
+    Inquiry = {};
 }
 
 auto MCRoomModel::PublishMatchState() -> void
@@ -1916,20 +2020,24 @@ auto MCRoomModel::CheckGoodToGo() -> void
     // there on each team, and a guest away unpicked doesn't hold it.
     const auto there = [](uint32_t id) { return id != NoPlayer && !MCLobbyUpdate::Away(id); };
     const auto filled = [&](const auto& players) { return std::ranges::any_of(players, there); };
-    const auto awayUnpicked =
-        static_cast<int32_t>(std::ranges::count_if(Seats,
-                                                   [&](const MCSeat& seat)
-                                                   {
-                                                       return MCLobbyUpdate::Away(seat.Id) &&
-                                                              FindSlot(Team1Players, seat.Id) < 0 &&
-                                                              FindSlot(Team2Players, seat.Id) < 0;
-                                                   }));
     const std::optional<std::vector<uint32_t>> homeTeam = MultiPlayer()->PlayersOnHomeTeam();
     const std::optional<std::vector<uint32_t>> enemyTeam = MultiPlayer()->PlayersOnEnemyTeam();
+    // Port-only (Redux HD): every seated player still in the session is on a team, read from the seats themselves (the
+    // 1998 room compared its running count of the players on no team, which a player's leaving could leave short: a
+    // player on no team started with no drop slots of its own, and its game crashed).
+    const MCOptionalRef<MCSessionManager> manager = Manager();
+    const bool everyonePlaced =
+        std::ranges::all_of(Seats,
+                            [&](const MCSeat& seat)
+                            {
+                                return seat.Id == NoPlayer || !manager.has_value() ||
+                                       manager->get().GetPlayer(seat.Id) == nullptr || MCLobbyUpdate::Away(seat.Id) ||
+                                       FindSlot(Team1Players, seat.Id) >= 0 || FindSlot(Team2Players, seat.Id) >= 0;
+                            });
 
-    const bool goodToGo = NumUnassigned == awayUnpicked && !MissionFile.empty() && homeTeam.has_value() &&
-                          filled(*homeTeam) && enemyTeam.has_value() && filled(*enemyTeam) && filled(Team1Players) &&
-                          filled(Team2Players) && AllShown() && !AskingFiles();
+    const bool goodToGo = everyonePlaced && !MissionFile.empty() && homeTeam.has_value() && filled(*homeTeam) &&
+                          enemyTeam.has_value() && filled(*enemyTeam) && filled(Team1Players) && filled(Team2Players) &&
+                          AllShown() && !AskingFiles();
 
     // Port-only: while a guest away updating has its place kept, its line is in the update's line's place, and START
     // asks before it starts without it.

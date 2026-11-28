@@ -854,6 +854,8 @@ public:
     /// before.
     /// </summary>
     uint32_t AskedFileHash = 0;
+    /// <summary>Port-only (Redux HD): the mission file <see cref="AskedFileHash"/> is of (kept while it's asked about).</summary>
+    std::string AskedFile;
     /// <summary>
     /// Port: the rules the match plays by (MCMatchRule bits; the server's rules message): none, the original's game,
     /// until the server sends them.

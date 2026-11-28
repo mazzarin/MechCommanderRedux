@@ -1807,16 +1807,7 @@ TEST_CASE_ISOLATED("game: a newcomer whose game seats in place is given the room
             guest.Watch(type);
         }
 
-        REQUIRE(guest.Join(*manager.DirectPlay, NewcomersHostAddress, false));
-        // A game's guaranteed words wait until the host has numbered it (MCSessionManager's PreIDServerMessages), its
-        // rules before its word, as its room opens; this peer's plain ones wait until the host knows it.
-        REQUIRE(SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
-        guest.SendRules(hostId, MCMatchRule::Supported);
-        guest.SendSeatsInPlace(hostId);
-        REQUIRE(SettleUntil([&] { return room.SeatingGuests.contains(guest.Id()); }));
-        guest.Ping();
-        REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guest.Id()); }));
-        Settle();
+        REQUIRE(MCTestGuest::JoinSeatingInPlace(guest, NewcomersHostAddress));
     };
 
     Guest ann("Ann");
@@ -1857,6 +1848,269 @@ TEST_CASE_ISOLATED("game: a newcomer whose game seats in place is given the room
     REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(dan.Id()); }));
     CHECK(SettleUntil([&] { return !ann.Watched(MCMPMessageType::SwitchScreen).empty(); }));
     CHECK(!dan.Watched(MCMPMessageType::SwitchScreen).empty());
+
+    dan.Leave();
+    cal.Leave();
+    ann.Leave();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The room hosted again's test's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view AgainHostAddress = "127.0.0.1:29151";
+}
+
+/// <summary>
+/// Port-only (Redux HD): a host who leaves a full room and hosts another keeps none of the first room's players in its
+/// seats. Its map's file check, with the host alone in it, is done at once (no "Checking for game file" waiting for
+/// players who aren't there), and a newcomer whose game seats in place is given the room alone (the first room's six
+/// had every seat).
+/// </summary>
+TEST_CASE_ISOLATED("game: a room hosted again after a full one keeps none of its players: its map is checked at once, "
+                   "a newcomer seated in place")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(AgainHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Full game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomModel& room = GlobalLog()->Room;
+
+    // Five guests fill the room's six seats (each shown the room with everyone: they don't seat in place).
+    std::vector<std::unique_ptr<Guest>> guests;
+
+    for (size_t guest = 1; guest < MCRoomModel::MaxPlayers; guest++)
+    {
+        guests.push_back(std::make_unique<Guest>(std::format("Guest {}", guest)));
+        REQUIRE(guests.back()->Join(*manager.DirectPlay, AgainHostAddress));
+    }
+
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            return std::ranges::all_of(guests, [](const std::unique_ptr<Guest>& guest)
+                                       { return MCTestGuest::RoomShows(guest->Id()); });
+        }));
+    Settle();
+    REQUIRE(std::ranges::none_of(room.Seats,
+                                 [](const MCRoomModel::MCSeat& seat) { return seat.Id == MCRoomModel::NoPlayer; }));
+
+    // The host leaves, and the guests with it; then hosts again, alone in the room.
+    MCTestGuest::PressInRoom("leave");
+
+    for (const std::unique_ptr<Guest>& guest : guests)
+    {
+        guest->Leave();
+    }
+
+    REQUIRE(SettleUntil(MCTestGuest::OnLan));
+    MCTestGuest::HostFromLan(AgainHostAddress, "Commander", "Again game",
+                             static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    REQUIRE(SettleUntil(MCTestGuest::InRoom));
+    Settle();
+    CHECK_EQ(std::ranges::count_if(room.Seats,
+                                   [](const MCRoomModel::MCSeat& seat) { return seat.Id != MCRoomModel::NoPlayer; }),
+             1);
+
+    // A map: nobody else to ask, so no wait.
+    room.LoadMission("ARENA");
+    Settle();
+    CHECK(!room.AskingFiles());
+    CHECK(!GlobalLog()->Message->IsShowing());
+    CHECK(MCTestGuest::DialogText().empty());
+
+    // Cal's game seats in place: given the room alone, his file asked of him and the mission loaded, nobody's room
+    // opening again.
+    Guest cal("Cal");
+    cal.Watch(MCMPMessageType::SwitchScreen);
+    cal.AnswerFiles(MCMissionDataHash(GamePath(SavePath, "ARENA", ".mpk")));
+    CHECK(MCTestGuest::JoinSeatingInPlace(cal, AgainHostAddress));
+    CHECK(SettleUntil([&] { return cal.MissionsLoaded() == 1; }));
+    CHECK(cal.Watched(MCMPMessageType::SwitchScreen).empty());
+    cal.Leave();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The leaving player's hole test's address.</summary>
+    constexpr std::string_view HoleHostAddress = "127.0.0.1:29153";
+}
+
+/// <summary>
+/// Port-only (Redux HD): a player's leaving leaves a hole in the room's seats; the players on no team are counted over
+/// every seat, so START stays off while the last seat's player is on no team (its game would start with no drop slots
+/// of its own), and lights once that player is placed.
+/// </summary>
+TEST_CASE_ISOLATED("game: after a player leaves the room, START waits for every player left to be on a team")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(HoleHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Hole game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomModel& room = GlobalLog()->Room;
+    const uint32_t hostId = manager.MyPlayer()->Id;
+    const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, "ARENA", ".mpk"));
+    constexpr size_t Guests = 3;
+    std::vector<std::unique_ptr<Guest>> guests;
+
+    for (size_t guest = 0; guest < Guests; guest++)
+    {
+        guests.push_back(std::make_unique<Guest>(std::format("Guest {}", guest), MCMatchRule::Supported));
+        REQUIRE(guests.back()->Join(*manager.DirectPlay, HoleHostAddress));
+        REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guests.back()->Id()); }));
+        guests.back()->AnswerFiles(sameData);
+    }
+
+    Settle();
+
+    for (const std::unique_ptr<Guest>& guest : guests)
+    {
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest->Id()));
+    }
+
+    // The host on team 1 and the map; the guests in seats 1-3 on no team.
+    room.Assign(hostId, MCRoomModel::Team1, 0);
+    room.LoadMission("ARENA");
+    REQUIRE(SettleUntil([&] { return !room.AskingFiles() && !GlobalLog()->Message->IsShowing(); }));
+    const auto inSeat = [&](size_t seat) -> Guest&
+    {
+        const auto found =
+            std::ranges::find(guests, room.Seats.at(seat).Id, [](const auto& guest) { return guest->Id(); });
+        REQUIRE(found != guests.end());
+        return **found;
+    };
+
+    Guest& second = inSeat(2);
+    Guest& last = inSeat(3);
+
+    // Seat 1's player leaves: a hole. Seat 2's goes on team 2; seat 3's is still on no team, so START stays off.
+    inSeat(1).Leave();
+    REQUIRE(SettleUntil([&] { return room.Seats[1].Id == MCRoomModel::NoPlayer; }));
+    room.Assign(second.Id(), MCRoomModel::Team2, 0);
+    Settle();
+    CHECK_EQ(room.NumUnassigned, 1);
+    CHECK(!room.CanStart);
+
+    // Placed too: START lights.
+    room.Assign(last.Id(), MCRoomModel::Team2, 1);
+    CHECK(SettleUntil([&] { return room.CanStart; }));
+    CHECK_EQ(room.NumUnassigned, 0);
+
+    second.Leave();
+    last.Leave();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The file checks' test's address.</summary>
+    constexpr std::string_view ChecksHostAddress = "127.0.0.1:29155";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host's checks of the map's file as players join in place. A player who joins during the
+/// room's check is given the room once it's done, and the players who were asked are each told to load the map (none
+/// were). A map changed while a newcomer's answer is on its way: that answer, about the map before, goes unheeded, and
+/// the new map's check closes and is loaded by everyone. A newcomer who never answers: after a while everyone is shown
+/// the room again, whose check waits for him, said; his leaving ends it.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: the host's file checks go on as players join in place, the map changes and a newcomer is silent")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(ChecksHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Checks game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+    MCRoomModel& room = GlobalLog()->Room;
+    MCMenuDialog& dialog = *GlobalLog()->Message;
+    const uint32_t arena = MCMissionDataHash(GamePath(SavePath, "ARENA", ".mpk"));
+    const uint32_t base = MCMissionDataHash(GamePath(SavePath, "CPTRBASE", ".mpk"));
+    REQUIRE(arena != 0);
+    REQUIRE(base != 0);
+    // As a game does once the host's setup arrives: in the group the room's inquiries go to.
+    const auto inGroup = [&](Guest& guest)
+    { REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id())); };
+
+    Guest ann("Ann");
+    ann.Watch(MCMPMessageType::SwitchScreen);
+    ann.AnswerFiles(arena);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(ann, ChecksHostAddress));
+    inGroup(ann);
+
+    // Ann slow to answer ARENA's check; Cal joins meanwhile (his game seats in place), then her answer comes.
+    ann.HoldFileAnswers();
+    room.LoadMission("ARENA");
+    REQUIRE(SettleUntil([&] { return dialog.IsShowing(); }));
+    Guest cal("Cal");
+    cal.AnswerFiles(arena);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(cal, ChecksHostAddress, false));
+    ann.ReleaseFileAnswers();
+
+    // Ann is told to load it (alone: Cal wasn't asked), and Cal is given the room, its map loaded.
+    CHECK(SettleUntil([&] { return ann.MissionsLoaded() == 1 && cal.MissionsLoaded() == 1; }));
+    CHECK(MCTestGuest::RoomShows(cal.Id()));
+    CHECK(!dialog.IsShowing());
+    inGroup(cal);
+
+    // Dan joins, slow to answer ARENA's check of him alone; CAPTURE BASE is chosen meanwhile. His answer about ARENA
+    // goes unheeded, the new map's check closes once he answers it, and everyone loads it.
+    Guest dan("Dan");
+    dan.HoldFileAnswers();
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(dan, ChecksHostAddress));
+    inGroup(dan);
+    REQUIRE(room.AskingFiles());
+    ann.AnswerFiles(base);
+    cal.AnswerFiles(base);
+    dan.AnswerFiles(base);
+    room.LoadMission("CPTRBASE");
+    REQUIRE(SettleUntil([&] { return dialog.IsShowing(); }));
+    Settle();
+    dan.ReleaseFileAnswers();
+    CHECK(SettleUntil([&] { return dan.MissionsLoaded() == 1 && ann.MissionsLoaded() == 2 && !dialog.IsShowing(); }));
+    CHECK_EQ(cal.MissionsLoaded(), 2);
+    CHECK(MCTestGuest::DialogText().empty());
+    CHECK(!room.AskingFiles());
+    CHECK(ann.Watched(MCMPMessageType::SwitchScreen).empty());
+
+    // Eve never answers: in a while everyone is shown the room again, the check of everyone waiting for her, said.
+    Guest eve("Eve");
+    eve.HoldFileAnswers();
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(eve, ChecksHostAddress));
+    inGroup(eve);
+    CHECK(SettleUntil([&] { return !ann.Watched(MCMPMessageType::SwitchScreen).empty() && dialog.IsShowing(); }));
+    CHECK_EQ(dialog.Text, LoadGameString(0xac, 0xfe));
+
+    // She leaves: the check goes on without her, done.
+    eve.Leave();
+    CHECK(SettleUntil([&] { return !dialog.IsShowing() && !room.AskingFiles(); }));
 
     dan.Leave();
     cal.Leave();
@@ -1928,6 +2182,30 @@ TEST_CASE_ISOLATED("game: a LAN guest seats a player who joins after it, its own
                 });
         }));
 
+    // Dan joins, and Bob puts him on team 2 as soon as Ann's game knows him, before her room's tick has seated him:
+    // her room seats him on the move, on team 2.
+    const auto onTeam2 = [](const std::string& name, size_t slot)
+    {
+        return RoomShowsThat([&name, slot](const MCRoomScreen::MCSeen& now)
+                             { return now.Team2.size() > slot && now.Team2[slot] == name; });
+    };
+
+    const std::string address = std::format("127.0.0.1:{}", SeatingGuestHostPort);
+    Guest dan("Dan");
+    REQUIRE(dan.Join(*MultiPlayer()->SessionManager->DirectPlay, address, false));
+    REQUIRE(SettleUntil([&] { return MultiPlayer()->SessionManager->GetPlayer(dan.Id()) != nullptr; }));
+    bob.SendJoinTeam(ann, dan.Id(), MCRoomModel::Team2, 0);
+    CHECK(SettleUntil([&] { return onTeam2("Dan", 0); }));
+
+    // Eve's move goes as she joins, before Ann's game knows her: kept until Ann's room seats her, then made.
+    Guest eve("Eve");
+    REQUIRE(eve.Join(*MultiPlayer()->SessionManager->DirectPlay, address, false));
+    bob.SendJoinTeam(ann, eve.Id(), MCRoomModel::Team2, 1);
+    CHECK(SettleUntil([&] { return onTeam2("Eve", 1); }));
+    CHECK(GlobalLog()->Room.HeldMoves.empty());
+
+    dan.Leave();
+    eve.Leave();
     bob.Close();
     Settle();
 }

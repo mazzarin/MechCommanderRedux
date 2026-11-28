@@ -167,7 +167,8 @@ public:
         MCFileStatus Files = MCFileStatus::NotAsked;
         /// <summary>
         /// Whether the room shows the seat's name: hidden as the room opens, shown as it seats the player, hidden as the
-        /// player leaves. A seat past the players the room last opened with keeps its id, hidden.
+        /// player leaves. A seat past the players the room opens with is emptied (port-only, Redux HD: the 1998 room's
+        /// kept its last player's id, hidden).
         /// </summary>
         bool Shown = false;
     };
@@ -196,10 +197,27 @@ public:
     /// </summary>
     std::map<uint32_t, uint32_t> PingedSince;
     /// <summary>
-    /// Port-only (Redux HD): the newcomers asked alone for the mission's file (GiveNewcomerTheRoom): each told alone to
-    /// load it once every answer is in.
+    /// Port-only (Redux HD): the host's inquiry of the mission's file, the last one asked (its seats' files say whose
+    /// answers it waits for). A new map's inquiry, asked of everyone, or the map called off retires the one before it.
     /// </summary>
-    std::set<uint32_t> NewcomersAsked;
+    struct MCInquiry
+    {
+        /// <summary>
+        /// The file asked about (MissionFile as it was asked): an answer naming another is to an inquiry retired since,
+        /// and goes unheeded. Empty: none asked.
+        /// </summary>
+        std::string Mission;
+        /// <summary>
+        /// The newcomers asked alone (GiveNewcomerTheRoom), each told alone to load it once every answer is in; none for
+        /// an inquiry of everyone (LoadMission).
+        /// </summary>
+        std::set<uint32_t> Newcomers;
+        /// <summary>When (the game clock) the newcomers were last asked, their answers waited for a while from there.</summary>
+        uint32_t AskedAt = 0;
+    };
+
+    /// <summary>Port-only (Redux HD): the host's inquiry of the mission's file (<see cref="MCInquiry"/>).</summary>
+    MCInquiry Inquiry;
     /// <summary>
     /// Port-only (Redux HD): on the host, the guests whose games said they seat a newcomer themselves
     /// (MCMPMessageType::SeatsInPlace), so a player joining after them need not have the room opened again for everyone.
@@ -207,6 +225,11 @@ public:
     std::set<uint32_t> SeatingGuests;
     /// <summary>Port-only (Redux HD): the host told guest <paramref name="playerId"/>'s game seats a newcomer itself.</summary>
     void GuestSeatsInPlace(uint32_t playerId);
+    /// <summary>
+    /// Port-only (Redux HD): on a guest, the host's moves (team and slot) of newcomers the session hasn't numbered yet,
+    /// each made as the guest seats its player (at most one a player, and as many players as a room holds).
+    /// </summary>
+    std::map<uint32_t, std::pair<int8_t, int8_t>> HeldMoves;
 
     /// <summary>
     /// Player <paramref name="playerId"/> put in seat <paramref name="seat"/> (<see cref="NoPlayer"/> empties it), with
@@ -401,9 +424,18 @@ public:
     /// <summary>
     /// Player <paramref name="playerId"/> reports whether it has the mission file (<paramref name="check"/>, as the host
     /// checked it). When every player has: the load goes on (port: once the host is told whose game couldn't check its
-    /// data); else the players without it are named, and (port) those whose data differ from the host's.
+    /// data); else the players without it are named, and (port) those whose data differ from the host's. Port-only
+    /// (Redux HD): a report naming a file other than the one last asked about (<paramref name="file"/>; empty: unnamed)
+    /// answers an inquiry retired since, and goes unheeded.
     /// </summary>
-    void FileReport(uint32_t playerId, MCFileCheck check);
+    void FileReport(uint32_t playerId, MCFileCheck check, std::string_view file = {});
+
+    /// <summary>
+    /// The mission's files answered and the check's wait closed (the 1998 room's MPLoadWorked): every player told to load
+    /// it, the points after. Port-only (Redux HD): while a player who joined meanwhile isn't seated (it wasn't asked),
+    /// each seated player is told alone; the newcomer is given the room, or everyone shown it again, in its turn.
+    /// </summary>
+    void TellLoad() const;
 
     /// <summary>
     /// Port-only (the personal build): player <paramref name="playerId"/> is gone from the room for good (it left before
@@ -481,8 +513,11 @@ private:
     /// <summary>Seat <paramref name="seat"/>'s name shown or hidden, on the view too.</summary>
     void ShowSeat(size_t seat, bool shown);
 
-    /// <summary>Lays the players on no team down the list of them (see the callers for the skips).</summary>
-    void LayOutUnassigned(uint32_t skipId, size_t names, bool skipEmpty);
+    /// <summary>
+    /// Lays the players on no team down the list of them, counting them (<see cref="NumUnassigned"/>): every seated
+    /// player but <paramref name="skipId"/> (one being placed on a team).
+    /// </summary>
+    void LayOutUnassigned(uint32_t skipId);
 
     /// <summary>
     /// Port-only (the personal build): the host's tech bases (told to everyone) and points again, unless the mission
@@ -509,11 +544,18 @@ private:
     bool SeatNewcomer(uint32_t playerId);
 
     /// <summary>
+    /// Port-only (Redux HD): whether this game, a guest, seats a newcomer itself now: not on the host, nor while it
+    /// checks in after a match or plays one.
+    /// </summary>
+    bool GuestSeatsNewcomers() const;
+
+    /// <summary>
     /// Port-only (Redux HD): the host seats newcomer <paramref name="playerId"/> and sends it alone the room as it stands:
     /// each placed player's team and slot, the tech bases, the mission (its file asked of the newcomer only) and the
     /// points; the players' rules and the match options go to everyone, as at any opening. Nobody's room opens again.
+    /// Whether it was seated so: when it can't be (no seat free), everyone is shown the room again instead.
     /// </summary>
-    void GiveNewcomerTheRoom(uint32_t playerId);
+    bool GiveNewcomerTheRoom(uint32_t playerId);
 
     /// <summary>Port-only (Redux HD): each team's points as the host has them, to player <paramref name="playerId"/> alone.</summary>
     void SendPointsTo(uint32_t playerId) const;

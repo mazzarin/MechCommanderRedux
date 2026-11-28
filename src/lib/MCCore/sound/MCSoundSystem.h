@@ -222,6 +222,12 @@ public:
     /// playing.</summary>
     /// <returns>0, or -0x5445fff2 when it is already playing or a fade is under way.</returns>
     int32_t PlayDigitalMusic(int32_t musicId, bool loop);
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="MusicLevel"/> changed (the settings' Music, CANCEL putting it back): the music
+    /// playing takes it at once, never stopped, so at zero it plays on unheard and comes back where it has got to. A
+    /// stream fading takes it at its next step (UpdateStreamFade reads the level).
+    /// </summary>
+    void ApplyMusicLevel();
     /// <summary>Plays Betty sample <paramref name="bettyId"/> on her channel.</summary>
     /// <returns>Her channel, or -1.</returns>
     int32_t PlayBettySample(uint32_t bettyId);

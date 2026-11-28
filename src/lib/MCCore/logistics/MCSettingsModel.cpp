@@ -198,6 +198,21 @@ namespace
                    : std::format("Needs an HD {} pack in the HD folder beside your saved games.", pack);
     }
 
+    /// <summary>
+    /// Sets the sound system's <paramref name="level"/> (0..127). Port-only (Redux HD): the music playing takes Music's
+    /// at once (MCSoundSystem::ApplyMusicLevel), in a mission too, never stopped; the other sounds take theirs as each
+    /// plays.
+    /// </summary>
+    void SetVolume(MCSoundSystem& sound, uint8_t MCSoundSystem::* level, int32_t volume)
+    {
+        sound.*level = static_cast<uint8_t>(std::clamp(volume, 0, VolumeMost));
+
+        if (level == &MCSoundSystem::MusicLevel)
+        {
+            sound.ApplyMusicLevel();
+        }
+    }
+
     /// <summary>A volume slider: the sound system's level as a percent.</summary>
     MCSetting Volume(std::string_view id, std::string_view name, uint8_t MCSoundSystem::* level,
                      std::function<int32_t()> byDefault, std::function<void(bool inMission)> preview)
@@ -221,8 +236,8 @@ namespace
             {
                 if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
                 {
-                    (*sound).*level = static_cast<uint8_t>(
-                        std::clamp(std::lround(percent * double{VolumeMost} / PercentMost), 0L, long{VolumeMost}));
+                    SetVolume(*sound, level,
+                              static_cast<int32_t>(std::lround(percent * double{VolumeMost} / PercentMost)));
                 }
             },
             .Preview = std::move(preview),
@@ -231,7 +246,7 @@ namespace
             {
                 if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
                 {
-                    (*sound).*level = static_cast<uint8_t>(std::clamp(byDefault(), 0, VolumeMost));
+                    SetVolume(*sound, level, byDefault());
                 }
             },
             .Quick = MCQuick::Sound,
@@ -694,7 +709,8 @@ namespace
             "music", "Music", &MCSoundSystem::MusicLevel, [] { return MCPrefsDefaults::MusicVolume; },
             [](bool inMission)
             {
-                // The menus' music again at its new level; a mission's plays on at it.
+                // The menus' music again from its start, as 1998's slider did; a mission's plays on, at the new level
+                // since the slider moved (SetVolume).
                 if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr && !inMission)
                 {
                     sound->StopDigitalMusic();
@@ -792,11 +808,6 @@ namespace
     bool MissionHolds(const MCSetting& setting, bool inMission)
     {
         return inMission && setting.InMission != MCInMission::Free;
-    }
-
-    void RestoreVolume(uint8_t& level, int32_t saved)
-    {
-        level = static_cast<uint8_t>(std::clamp(saved, 0, VolumeMost));
     }
 }
 
@@ -901,10 +912,10 @@ void MCSettingsModel::Restore(const MCSaved& saved)
 
     if (const std::shared_ptr<MCSoundSystem> sound = SoundSystem(); sound != nullptr)
     {
-        RestoreVolume(sound->MusicLevel, saved.Music);
-        RestoreVolume(sound->RadioLevel, saved.Radio);
-        RestoreVolume(sound->DigitalMasterVolume, saved.Effects);
-        RestoreVolume(sound->InterfaceLevel, saved.Interface);
+        SetVolume(*sound, &MCSoundSystem::MusicLevel, saved.Music);
+        SetVolume(*sound, &MCSoundSystem::RadioLevel, saved.Radio);
+        SetVolume(*sound, &MCSoundSystem::DigitalMasterVolume, saved.Effects);
+        SetVolume(*sound, &MCSoundSystem::InterfaceLevel, saved.Interface);
     }
 
     GameDifficulty = saved.Difficulty;

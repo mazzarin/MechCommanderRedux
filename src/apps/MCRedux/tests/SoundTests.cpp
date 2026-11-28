@@ -5,6 +5,8 @@
 #include "fakes/MCNullAudioDevice.h"
 #include "gameos/MCSoundChannel.h"
 #include "gameos/MCSoundRenderer.h"
+#include "gui/MCGuiSystem.h"
+#include "logistics/MCSettingsModel.h"
 #include "main/MCGameContext.h"
 #include "platform/MCAudio.h"
 #include "platform/MCFileSystem.h"
@@ -292,6 +294,47 @@ TEST_CASE("sound: a bite's volume lowers it by its original decibels at any effe
     // Out of range volumes clamp.
     CHECK_EQ(SoundBiteGain(2.0f), 1.0f);
     CHECK_EQ(SoundBiteGain(-1.0f), SoundBiteGain(0.0f));
+}
+
+/// <summary>
+/// Port-only (Redux HD): Music moved while a track plays (the pause's slider in a mission, where nothing restarts it)
+/// sets the track's volume at once. At zero it plays on unheard, never stopped, and raised again, or put back by CANCEL,
+/// it's heard again where it has got to. A track not playing is left alone.
+/// </summary>
+TEST_CASE("sound: Music moved while a track plays sets its volume at once, and at zero it plays on unheard")
+{
+    MCSoundFixture fixture;
+    // The settings CANCEL puts back hold the interface's too.
+    fixture.scope.Context().SetGuiSystem(std::make_unique<MCGuiSystem>());
+    MCSoundSystem& sound = *fixture.sound;
+    MCSoundRenderer& renderer = *fixture.renderer;
+    const MCOptionalRef<const MCSettingsModel::MCSetting> music = MCSettingsModel::Find("music");
+    REQUIRE(music.has_value());
+    constexpr uint8_t Level = 64;
+    constexpr float Heard = Level / 128.0f;
+    sound.MusicLevel = Level;
+    const MCSettingsModel::MCSaved saved = MCSettingsModel::Save();
+
+    // A track settled at the level (its fade in done, as UpdateStreamFade leaves it); the other stream silent.
+    sound.Streams[0] = MCMusicStream{.Playing = true, .Fade = 0.0f};
+    renderer.SetChannelVolume(MUSIC_CHANNEL_A, Heard);
+    renderer.SetChannelVolume(MUSIC_CHANNEL_A + 1, 0.0f);
+
+    music->get().Set(0);
+    CHECK_EQ(sound.MusicLevel, 0);
+    CHECK_EQ(renderer.ChannelVolume(MUSIC_CHANNEL_A), 0.0f);
+    CHECK(sound.Streams[0].Playing);
+
+    music->get().Set(music->get().Most);
+    CHECK_EQ(renderer.ChannelVolume(MUSIC_CHANNEL_A), 127 / 128.0f);
+    CHECK_EQ(renderer.ChannelVolume(MUSIC_CHANNEL_A + 1), 0.0f);
+
+    // CANCEL: the level it opened with, heard at once.
+    music->get().Set(0);
+    MCSettingsModel::Restore(saved);
+    CHECK_EQ(sound.MusicLevel, Level);
+    CHECK_EQ(renderer.ChannelVolume(MUSIC_CHANNEL_A), Heard);
+    CHECK(sound.Streams[0].Playing);
 }
 
 /// <summary>

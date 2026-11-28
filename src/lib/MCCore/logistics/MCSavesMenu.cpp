@@ -424,7 +424,8 @@ void MCSavesScreen::SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campai
     _Does = _Saving ? "Save" : "Load";
     _Name = _Saving ? MCSaves::FreeName().value_or(std::string()) : std::string();
     _Picked = -1;
-    MCSaves::Game().Refresh();
+    // The saves as the opening's look found them (Kind's saves.look).
+    MCSaves::Game().Update();
     Fill(std::nullopt);
 }
 
@@ -834,9 +835,20 @@ MCScreenFlow::MCScreenKind MCSavesMenu::Kind(MCSavesScreen::MCMode mode)
 
         if (!pieces.empty())
         {
+            // Port-only (Redux HD): the saves looked at again off the game's thread from the change's start, the fill
+            // waiting for the look.
+            const auto looked = []
+            {
+                MCSaves::Game().Update();
+                return !MCSaves::Game().Looking();
+            };
+
             const auto read = std::ranges::find(pieces, ReadPart, &MCScreenChange::MCPiece::Part);
-            pieces.insert(read != pieces.end() ? read + 1 : pieces.begin(),
-                          MCScreenChange::MCPiece{.Part = "saves.fill", .Run = fill});
+            const auto at = pieces.insert(read != pieces.end() ? read + 1 : pieces.begin(),
+                                          MCScreenChange::MCPiece{.Part = "saves.fill", .Run = fill});
+            pieces.insert(at, MCScreenChange::MCPiece{.Part = "saves.looked", .Until = looked});
+            pieces.insert(pieces.begin(),
+                          MCScreenChange::MCPiece{.Part = "saves.look", .Run = [] { MCSaves::Game().Look(); }});
         }
 
         return pieces;

@@ -5,7 +5,9 @@
 // files, the user folder's first, two a mission written by the game (PortArthurBefore_Op%i_Mis%i as it begins,
 // PortArthurAfter_Op%i_Mis%i as the next briefing opens; Cermak's in the expansion) and those the player names on SAVE
 // GAME. Each is read as the list is refreshed: its campaign, mission and RP (its first packet), the mission's
-// briefing's name for it (MCMissionNames) and when it was written (the file's time).
+// briefing's name for it (MCMissionNames) and when it was written (the file's time). Port-only (Redux HD): a save is
+// read again only once its file changes (its size or time), and the screens that show the saves have them looked at off
+// the game's thread (Look), showing what's known meanwhile.
 
 #include "gui/MCScreenChange.h"
 #include "lib/MCOptionalRef.h"
@@ -30,7 +32,8 @@ class MCSaves
 public:
     /// <summary>
     /// Port-only (stage 9, step 2): the load of save <paramref name="name"/> (a campaign's .sav, or a single mission's
-    /// .sol) begun (LOAD GAME's, the main menu's CONTINUE and PLAY, 1998's LOAD).
+    /// .sol) begun (LOAD GAME's, the main menu's CONTINUE and PLAY, 1998's LOAD). Its first piece checks the save; one
+    /// that can't be read is refused there, the campaign playing kept.
     /// </summary>
     static MCSavedGameLoad LoadSavedGameAhead(std::string_view name, bool campaign);
 
@@ -125,6 +128,8 @@ public:
         /// <summary>Its MissionNumber: the scenario of its campaign's master mission file it opens on.</summary>
         int32_t MissionNumber = 0;
         uint32_t ResourcePoints = 0;
+
+        bool operator==(const MCSettings&) const = default;
     };
 
     /// <summary>
@@ -140,8 +145,29 @@ public:
     /// <summary>The game's list (read when a screen refreshes it).</summary>
     static MCSaves& Game();
 
-    /// <summary>The saves on disk read again, newest first.</summary>
+    /// <summary>
+    /// The saves on disk looked at again now, newest first (a look under way taken in first): only a save whose file
+    /// changed since it was read (its size or time) is read again.
+    /// </summary>
     void Refresh();
+
+    /// <summary>
+    /// Port-only (Redux HD): the saves on disk looked at again off the game's thread, as <see cref="Refresh"/> looks;
+    /// the list stays as it is until <see cref="Update"/> takes the look in. Asked while a look runs, nothing more.
+    /// </summary>
+    void Look();
+
+    /// <summary>
+    /// Port-only (Redux HD): a look ended (<see cref="Look"/>) taken in: the list as it found it, and
+    /// <see cref="Revision"/> counting it when a save changed. From the game's thread, each frame a screen shows saves.
+    /// </summary>
+    void Update();
+
+    /// <summary>Whether a look runs (<see cref="Look"/>), or has ended and waits for <see cref="Update"/>.</summary>
+    bool Looking() const { return _Look != nullptr; }
+
+    /// <summary>Whether the save folder holds a single mission (a .sol), as the last look found.</summary>
+    bool HasSolos() const { return _Solos; }
 
     /// <summary>Every save, newest first.</summary>
     const std::vector<MCSave>& All() const;
@@ -155,16 +181,20 @@ public:
     /// <summary>The save named <paramref name="name"/> (case ignored, as the file systems do); none if there's none.</summary>
     MCOptionalRef<const MCSave> Find(std::string_view name) const;
 
-    /// <summary>The save named <paramref name="name"/> deleted (both folders' copies) and the list read again.</summary>
+    /// <summary>
+    /// The save named <paramref name="name"/> deleted (both folders' copies) and the list read again; a name with a
+    /// folder's mark in it (\ or /) is refused, as it names another file.
+    /// </summary>
     /// <returns>Whether it's gone.</returns>
     bool Delete(std::string_view name);
 
     /// <summary>
     /// The campaign saved now as <paramref name="name"/>, over a save of that name as the game writes its own, and the
     /// list read again. A name no file can have, and a disk without room for a save, are refused before anything is
-    /// written, so the old save is kept. Past them the game writes the save's file afresh where it is, as 1998's did,
-    /// so a save that fails once its file is begun loses the old one. 1998's OVERWRITE also deleted the save first, to
-    /// clear a CD install's read-only flag; the port's saves are written in the user folder, so it doesn't.
+    /// written. OB-200 (fixed): past them the save is written beside the old one and renamed over it once it's
+    /// whole on the disk (MCMissionLogisticsBridge::LogisticsSaveGame), so one that fails, or a crash or power cut while
+    /// it's written, keeps the old save; 1998's wrote the file afresh where it was, and its OVERWRITE deleted the save
+    /// first (to clear a CD install's read-only flag), so either lost the old one.
     /// </summary>
     MCWritten Write(std::string_view name);
 
@@ -209,7 +239,13 @@ public:
     /// <summary>For the tests: how a save's file is deleted, whether it's gone (MCFileSystem::RemoveSave without one).</summary>
     void SetRemove(std::function<bool(std::string_view gamePath)> remove) { _Remove = std::move(remove); }
 
+    /// <summary>For the tests: the saves read (their files opened) since the game started, by refreshes and looks.</summary>
+    uint64_t ReadCount() const { return _Reads; }
+
 private:
+    /// <summary>The campaigns (<see cref="MCCampaign"/>'s).</summary>
+    static constexpr size_t Campaigns = 2;
+
     /// <summary>A campaign's master mission file's scenarios: each one's file and its operation and mission numbers.</summary>
     struct MCScenario
     {
@@ -218,28 +254,96 @@ private:
         int32_t Mission = 0;
     };
 
-    /// <summary>What a scenario's briefing names, read once a refresh.</summary>
+    /// <summary>What a scenario's briefing names, read once (the game's data doesn't change while it runs).</summary>
     struct MCNamed
     {
         std::string Operation;
         std::string Mission;
     };
 
+    /// <summary>A save's file as a look found it: its name, where it is, its size and time, and its settings as read.</summary>
+    struct MCSeen
+    {
+        std::string Name;
+        bool InUserFolder = false;
+        bool InGameFolder = false;
+        std::filesystem::path File;
+        std::uintmax_t Size = 0;
+        std::filesystem::file_time_type Written;
+        /// <summary>When it was written, as SDL tells time (0 if that can't be told).</summary>
+        SDL_Time Saved = 0;
+        /// <summary>Its settings; none for a damaged save.</summary>
+        std::optional<MCSettings> Settings;
+
+        /// <summary>Whether it's the same file as <paramref name="other"/>, unchanged.</summary>
+        bool Same(const MCSeen& other) const;
+    };
+
+    /// <summary>What a look found: the save folder it looked in, its saves (and how many it read), whether it has a .sol.</summary>
+    struct MCLooked
+    {
+        std::string Folder;
+        std::vector<MCSeen> Saves;
+        uint64_t Reads = 0;
+        bool Solos = false;
+    };
+
+    /// <summary>A look off the game's thread (<see cref="Look"/>): its thread, and what it found once it's done.</summary>
+    struct MCLookJob
+    {
+        std::atomic<bool> Done = false;
+        MCLooked Looked;
+        std::jthread Thread;
+    };
+
+    /// <summary>
+    /// The saves in save folder <paramref name="folder"/>, each read unless <paramref name="known"/> has its file
+    /// unchanged. From any thread: it reads the save folder's files only, as the read-ahead's threads do.
+    /// </summary>
+    static MCLooked LookIn(const std::string& folder, const std::vector<MCSeen>& known);
+
+    /// <summary>A look taken in: the list made again from it when a save changed; none of it when the folder has since.</summary>
+    void TakeIn(MCLooked looked);
+
+    /// <summary>The look running or done, waited for and taken in; nothing without one.</summary>
+    void FinishLook();
+
+    /// <summary>Campaign <paramref name="campaign"/>'s scenarios (its master mission file's), read once.</summary>
+    const std::vector<MCScenario>& ScenariosOf(MCCampaign campaign);
+    /// <summary>
+    /// Whether the game's data folders changed since the scenarios and names were read (the tests' own installs): they're
+    /// forgotten then, to be read again.
+    /// </summary>
+    bool DataChanged();
+
     /// <summary>The single mission <paramref name="name"/>'s .sol read (<see cref="SoloMissions"/>).</summary>
     static MCSolo ReadSolo(std::string name);
 
     /// <summary>The scenarios a campaign's master mission file lists; none when it can't be read.</summary>
     static std::vector<MCScenario> ReadScenarios(std::string_view master);
-    /// <summary><paramref name="save"/>'s mission <paramref name="scenario"/>, named by its briefing (read once in <paramref name="named"/>).</summary>
-    static void NameMission(MCSave& save, const MCScenario& scenario, std::unordered_map<std::string, MCNamed>& named);
-    void ReadSave(MCSave& save, std::span<const std::vector<MCScenario>> campaigns,
-                  std::unordered_map<std::string, MCNamed>& named) const;
+    /// <summary><paramref name="save"/>'s mission <paramref name="scenario"/>, named by its briefing (read once).</summary>
+    void NameMission(MCSave& save, const MCScenario& scenario);
+    /// <summary><paramref name="save"/> told from its <paramref name="settings"/>: its campaign, mission and points.</summary>
+    void ReadSave(MCSave& save, const MCSettings& settings);
     SDL_Time Now() const;
     /// <summary>Whether the saves' disk has room for a save.</summary>
     bool HasRoom() const;
 
     std::vector<MCSave> _Saves;
     uint64_t _Revision = 0;
+    /// <summary>The save files as the last look found them, in the save folder it looked in.</summary>
+    std::vector<MCSeen> _Seen;
+    std::string _SeenFolder;
+    bool _Solos = false;
+    uint64_t _Reads = 0;
+    std::unique_ptr<MCLookJob> _Look;
+    /// <summary>
+    /// The campaigns' scenarios, by campaign, and their names by scenario (lower case), read once from the game's data
+    /// folders (the game's, the launcher's).
+    /// </summary>
+    std::array<std::optional<std::vector<MCScenario>>, Campaigns> _Scenarios;
+    std::unordered_map<std::string, MCNamed> _Named;
+    std::array<std::filesystem::path, 2> _DataRoots;
     std::function<SDL_Time()> _Clock;
     std::function<std::uintmax_t()> _Room;
     std::function<bool(std::string_view gamePath)> _Remove;

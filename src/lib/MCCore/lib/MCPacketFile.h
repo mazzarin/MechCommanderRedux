@@ -124,6 +124,19 @@ public:
     /// <summary>Finishes the packet table (when writing) and closes.</summary>
     void Close() override;
 
+    /// <summary>
+    /// Port-only (Redux HD): finishes a file written (its table and checksum, as <see cref="Close"/> does) and closes
+    /// it, telling whether all of it is there.
+    /// </summary>
+    /// <returns>0, or WRITE_ERR when a write to it came up short (<see cref="WriteFailed"/>) or it wasn't written.</returns>
+    int32_t Finish();
+
+    /// <summary>
+    /// Port-only (Redux HD): whether a write to the file since it was created came up short (a full disk, a failing
+    /// drive), so it doesn't hold all it was given.
+    /// </summary>
+    bool WriteFailed() const { return _WriteFailed; }
+
     MCFileClass GetFileClass() const override { return MCFileClass::Packet; }
 
     /// <summary>
@@ -222,6 +235,13 @@ public:
     /// </summary>
     void SetMostUnpacked(int32_t bytes) { _MostUnpacked = bytes; }
 
+    /// <summary>
+    /// Port-only: the longest file <see cref="Open"/> takes to read, set before it; a longer one is refused before its
+    /// checksum or its packet table is read, which allocated the length of the file or of the table it claims (a
+    /// damaged or made-up save). Kept across opens; 0: any.
+    /// </summary>
+    void SetMostLength(uint32_t bytes) { _MostLength = bytes; }
+
     int32_t GetNumPackets() const { return _NumPackets; }
     /// <summary>
     /// Port-only: the packets' seek table as the file holds it, read as it opens (each packet's offset, its storage in
@@ -254,6 +274,10 @@ protected:
     void Clear();
     /// <summary>Resolves the table's forward references and writes the checksum, if the file was written.</summary>
     void AtClose();
+    /// <summary>The written file's table, its forward references resolved, and its checksum written.</summary>
+    void WriteTable();
+    /// <summary>Port-only: notes whether a write wrote all it was given (<see cref="WriteFailed"/>).</summary>
+    void Wrote(bool whole);
     /// <summary>Checks the header and reads the packet table.</summary>
     int32_t AfterOpen();
     /// <summary>The sum of every byte after the first word.</summary>
@@ -285,6 +309,10 @@ protected:
     bool _UsesCheckSum = false;
     /// <summary>Port-only: the most an LZ packet may unpack to (SetMostUnpacked; 0: what its LZ data can).</summary>
     int32_t _MostUnpacked = 0;
+    /// <summary>Port-only: the longest file read (SetMostLength; 0: any).</summary>
+    uint32_t _MostLength = 0;
+    /// <summary>Port-only: whether a write came up short since the file was created (<see cref="WriteFailed"/>).</summary>
+    bool _WriteFailed = false;
 
     /// <summary>Port-only: a packet held (HoldPackets): where it lies, and what ReadPacket gives for it.</summary>
     struct MCHeldPacket

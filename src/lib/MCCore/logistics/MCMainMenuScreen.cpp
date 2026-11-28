@@ -368,11 +368,25 @@ void MCMainMenuScreen::Refresh()
     switch (_Panel)
     {
         case MCMainPanel::Main:
-            RefreshMain();
-            break;
         case MCMainPanel::Campaigns:
-            RefreshCampaigns();
+        {
+            MCSaves& saves = MCSaves::Game();
+
+            // The game's first show takes in the look begun as the main menu was made (MCMainMenuScreens::Kind), so
+            // CONTINUE shows from the first frame, the focus on it; every other looks again off the game's thread.
+            if (saves.Revision() == 0)
+            {
+                saves.Refresh();
+            }
+            else
+            {
+                saves.Update();
+                saves.Look();
+            }
+
+            RefreshSaves();
             break;
+        }
         case MCMainPanel::Solo:
             RefreshSolo();
             break;
@@ -386,6 +400,20 @@ void MCMainMenuScreen::Refresh()
     if (_Model != nullptr)
     {
         _Model->Changed();
+    }
+}
+
+void MCMainMenuScreen::RefreshSaves()
+{
+    _SavesRevision = MCSaves::Game().Revision();
+
+    if (_Panel == MCMainPanel::Main)
+    {
+        RefreshMain();
+    }
+    else if (_Panel == MCMainPanel::Campaigns)
+    {
+        RefreshCampaigns();
     }
 }
 
@@ -468,6 +496,23 @@ void MCMainMenuScreen::RefreshFoot()
 void MCMainMenuScreen::OnFrame()
 {
     RefreshFoot();
+
+    // A look at the saves finished (Refresh's): shown again where it found a change.
+    if (_Panel == MCMainPanel::Main || _Panel == MCMainPanel::Campaigns)
+    {
+        MCSaves& saves = MCSaves::Game();
+        saves.Update();
+
+        if (saves.Revision() != _SavesRevision)
+        {
+            RefreshSaves();
+
+            if (_Model != nullptr)
+            {
+                _Model->Changed();
+            }
+        }
+    }
 
     if (_Count != nullptr && _Count->Done())
     {
@@ -643,6 +688,21 @@ MCScreenFlow::MCScreenKind MCMainMenuScreens::Kind(MCMainPanel panel)
     if (panel != MCMainPanel::Main)
     {
         kind.Leave = [panel] { SwapBack(panel); };
+    }
+    else
+    {
+        // Port-only (Redux HD): the saves looked at off the game's thread while the main menu is made, for its first show.
+        kind.Prepare = [made = std::move(kind.Prepare)]
+        {
+            std::vector<MCScreenChange::MCPiece> pieces = made();
+
+            if (!pieces.empty())
+            {
+                pieces.insert(pieces.begin(), {.Part = "saves.look", .Run = [] { MCSaves::Game().Look(); }});
+            }
+
+            return pieces;
+        };
     }
 
     // SOLO MISSIONS gives way to the briefing its PLAY opens (Escape there goes to the main menu, as 1998's LOAD

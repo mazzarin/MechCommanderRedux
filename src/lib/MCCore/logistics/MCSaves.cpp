@@ -8,6 +8,7 @@
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
+#include "main/MCTelemetry.h"
 #include "platform/MCFileSystem.h"
 #include "sound/MCSoundSystem.h"
 
@@ -15,16 +16,21 @@ namespace
 {
     /// <summary>A save's load result before its job has run (LoadCampaign's are 0 or its errors).</summary>
     constexpr int32_t NotLoaded = -1;
+    /// <summary>A save's load result when the save was refused by its check, before its load began.</summary>
+    constexpr int32_t RefusedUnread = -2;
     /// <summary>The briefing's music, on once a save is loaded (MCMission's BriefingTrack).</summary>
     constexpr int32_t BriefingMusic = 0x16;
     constexpr std::string_view SaveExtension = ".sav";
     /// <summary>Port-only (stage 7): a single mission's file, and its campaign's master file's name before its own.</summary>
     constexpr std::string_view SoloExtension = ".sol";
     constexpr std::string_view SoloMasterPrefix = "campaign";
+    /// <summary>The marks the game's paths take for a folder's end ("data\savegame\"), and the disk's.</summary>
+    constexpr std::string_view FolderMarks = "\\/";
     /// <summary>Between the thousands of resource points (<see cref="MCSaves::PointsText"/>).</summary>
     constexpr char ThousandsMark = ',';
     /// <summary>The campaigns' master mission files, by the saves' [Planet] Setting (Port Arthur's, Cermak's).</summary>
     constexpr std::array<std::string_view, 2> MasterFiles = {"mechcmdr1", "xmechcmdr1"};
+    static_assert(MasterFiles.size() == static_cast<size_t>(MCSaves::MCCampaign::Expansion) + 1);
     /// <summary>The game's names for its own saves ("PortArthurBefore_Op%i_Mis%i"), by campaign, and their length.</summary>
     constexpr std::array<uint32_t, 2> BeforeNames = {0x37b, 0x387};
     constexpr std::array<uint32_t, 2> AfterNames = {0x37a, 0x386};
@@ -42,6 +48,11 @@ namespace
     /// The most a save's packet may unpack to (MCLogisticsCampaign.cpp's MostSavePacket: far over any real save's).
     /// </summary>
     constexpr int32_t MostSavePacket = 16 << 20;
+    /// <summary>
+    /// OB-201 (fixed): the longest save file read (MCLogisticsCampaign.cpp's MostSaveFile: far over any the game
+    /// writes).
+    /// </summary>
+    constexpr uint32_t MostSaveFile = 16 << 20;
     /// <summary>
     /// The room a save needs on the disk: a campaign's save is some tens of kilobytes, so with less than this the disk
     /// is as good as full and the save is refused before it's half written.
@@ -146,19 +157,9 @@ namespace
         return Months[static_cast<size_t>(std::clamp(date.month, 1, static_cast<int>(Months.size())) - 1)];
     }
 
-    /// <summary>When <paramref name="file"/> was last written, as SDL tells time; 0 if that can't be told.</summary>
-    SDL_Time WrittenAt(const std::filesystem::path& file)
+    /// <summary>A file's time <paramref name="written"/>, as SDL tells time.</summary>
+    SDL_Time SdlTimeOf(std::filesystem::file_time_type written)
     {
-        std::error_code error;
-        const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, error);
-
-        if (error)
-        {
-            SDL_Log("MCSaves: when %s was written can't be told (%s)", MCFileSystem::ToUtf8(file).c_str(),
-                    error.message().c_str());
-            return 0;
-        }
-
         // The file clock's epoch is the library's own: measured from now on both clocks.
         const auto sinceNow = written - std::filesystem::file_time_type::clock::now();
         const auto atSystem = std::chrono::system_clock::now() +
@@ -234,6 +235,7 @@ namespace
     /// </summary>
     bool OpenSettings(const std::string& gamePath, MCPacketFile& packets, MCFitIniFile& settings)
     {
+        packets.SetMostLength(MostSaveFile);
         const int32_t opened = packets.Open(gamePath);
         packets.SetMostUnpacked(MostSavePacket);
 
@@ -348,26 +350,110 @@ MCSaves& MCSaves::Game()
     return saves;
 }
 
-void MCSaves::Refresh()
+bool MCSaves::MCSeen::Same(const MCSeen& other) const
 {
-    std::array<std::vector<MCScenario>, MasterFiles.size()> campaigns;
+    return Name == other.Name && InUserFolder == other.InUserFolder && InGameFolder == other.InGameFolder &&
+           File == other.File && Size == other.Size && Written == other.Written;
+}
 
-    for (size_t index = 0; index < MasterFiles.size(); index++)
+auto MCSaves::LookIn(const std::string& folder, const std::vector<MCSeen>& known) -> MCLooked
+{
+    MCLooked looked{.Folder = folder};
+    looked.Solos = !MCFileSystem::FindFileSources(GamePath(folder, "*", SoloExtension)).empty();
+
+    for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(folder, "*", SaveExtension)))
     {
-        campaigns[index] = ReadScenarios(MasterFiles[index]);
+        MCSeen seen{.Name = MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem()),
+                    .InUserFolder = found.InUserFolder,
+                    .InGameFolder = found.InGameFolder};
+        const std::string gamePath = GamePath(folder, seen.Name, SaveExtension);
+        seen.File = MCFileSystem::Resolve(gamePath);
+
+        // Port-only (Redux HD): a file the game's path for its name doesn't name (a Mac save renamed with a backslash
+        // in it, "\Kaio.sav", whose path reads as Kaio.sav's) is left off, so nothing reads, loads or deletes another
+        // save in its name.
+        if (Lowered(MCFileSystem::ToUtf8(seen.File.filename())) != Lowered(found.Name))
+        {
+            SDL_Log("MCSaves: the save file %s is left off: its name reads as %s's", found.Name.c_str(),
+                    MCFileSystem::ToUtf8(seen.File).c_str());
+            continue;
+        }
+
+        std::error_code error;
+        seen.Size = std::filesystem::file_size(seen.File, error);
+
+        if (!error)
+        {
+            seen.Written = std::filesystem::last_write_time(seen.File, error);
+        }
+
+        if (error)
+        {
+            SDL_Log("MCSaves: the save %s's size and time can't be told (%s)", MCFileSystem::ToUtf8(seen.File).c_str(),
+                    error.message().c_str());
+            seen.Size = 0;
+            seen.Written = {};
+        }
+        else
+        {
+            seen.Saved = SdlTimeOf(seen.Written);
+        }
+
+        // A save whose file is as it was is as it was read.
+        if (const auto was = std::ranges::find_if(known, [&](const MCSeen& entry) { return entry.Same(seen); });
+            was != known.end())
+        {
+            seen.Saved = was->Saved;
+            seen.Settings = was->Settings;
+        }
+        else
+        {
+            seen.Settings = ReadSettings(gamePath);
+            looked.Reads++;
+        }
+
+        looked.Saves.push_back(std::move(seen));
     }
 
-    std::unordered_map<std::string, MCNamed> named;
+    return looked;
+}
+
+void MCSaves::TakeIn(MCLooked looked)
+{
+    _Reads += looked.Reads;
+
+    // A look begun before the save folder changed (the tests' own) tells of the other folder: the next look tells.
+    if (looked.Folder != SavePath)
+    {
+        return;
+    }
+
+    const bool same = !DataChanged() && looked.Folder == _SeenFolder && looked.Solos == _Solos &&
+                      std::ranges::equal(looked.Saves, _Seen, [](const MCSeen& a, const MCSeen& b)
+                                         { return a.Same(b) && a.Settings == b.Settings; });
+
+    if (same)
+    {
+        return;
+    }
+
+    _Seen = std::move(looked.Saves);
+    _SeenFolder = std::move(looked.Folder);
+    _Solos = looked.Solos;
     _Saves.clear();
 
-    for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(SavePath, "*", SaveExtension)))
+    for (const MCSeen& seen : _Seen)
     {
-        MCSave& save = _Saves.emplace_back();
-        save.Name = MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem());
-        save.InUserFolder = found.InUserFolder;
-        save.InGameFolder = found.InGameFolder;
-        save.Saved = WrittenAt(MCFileSystem::Resolve(SaveFile(save.Name)));
-        ReadSave(save, campaigns, named);
+        MCSave& save = _Saves.emplace_back(MCSave{.Name = seen.Name,
+                                                  .Saved = seen.Saved,
+                                                  .InUserFolder = seen.InUserFolder,
+                                                  .InGameFolder = seen.InGameFolder});
+
+        // A damaged save is listed by its name alone, off CONTINUE and CAMPAIGNS (Latest).
+        if (seen.Settings.has_value())
+        {
+            ReadSave(save, *seen.Settings);
+        }
     }
 
     std::ranges::stable_sort(_Saves, [](const MCSave& a, const MCSave& b)
@@ -375,22 +461,85 @@ void MCSaves::Refresh()
     _Revision++;
 }
 
-void MCSaves::ReadSave(MCSave& save, std::span<const std::vector<MCScenario>> campaigns,
-                       std::unordered_map<std::string, MCNamed>& named) const
+void MCSaves::FinishLook()
 {
-    // A damaged save is listed by its name alone, off CONTINUE and CAMPAIGNS (Latest).
-    const std::optional<MCSettings> settings = ReadSettings(SaveFile(save.Name));
-
-    if (!settings.has_value())
+    if (_Look == nullptr)
     {
         return;
     }
 
-    const size_t campaign = static_cast<size_t>(settings->Campaign);
-    const std::vector<MCScenario>& scenarios = campaigns[campaign];
-    save.Campaign = settings->Campaign;
-    save.ResourcePoints = settings->ResourcePoints;
-    const int32_t missionNumber = settings->MissionNumber;
+    const std::unique_ptr<MCLookJob> look = std::move(_Look);
+    look->Thread.join();
+    TakeIn(std::move(look->Looked));
+}
+
+void MCSaves::Refresh()
+{
+    FinishLook();
+    TakeIn(LookIn(SavePath, _Seen));
+}
+
+void MCSaves::Look()
+{
+    if (_Look != nullptr)
+    {
+        return;
+    }
+
+    _Look = std::make_unique<MCLookJob>();
+    MCLookJob& look = *_Look;
+    look.Thread = std::jthread(
+        [&look, folder = SavePath, known = _Seen]
+        {
+            look.Looked = LookIn(folder, known);
+            look.Done.store(true, std::memory_order_release);
+        });
+}
+
+void MCSaves::Update()
+{
+    if (_Look != nullptr && _Look->Done.load(std::memory_order_acquire))
+    {
+        FinishLook();
+    }
+}
+
+bool MCSaves::DataChanged()
+{
+    const std::array<std::filesystem::path, 2> roots = {MCFileSystem::GameRoot(), MCFileSystem::LauncherRoot()};
+
+    if (roots == _DataRoots)
+    {
+        return false;
+    }
+
+    _DataRoots = roots;
+    _Scenarios = {};
+    _Named.clear();
+    return true;
+}
+
+auto MCSaves::ScenariosOf(MCCampaign campaign) -> const std::vector<MCScenario>&
+{
+    DataChanged();
+    std::optional<std::vector<MCScenario>>& scenarios = _Scenarios[static_cast<size_t>(campaign)];
+
+    // Kept once read: one that can't be read yet (the game's data not found) is looked for again next time.
+    if (!scenarios.has_value() || scenarios->empty())
+    {
+        scenarios = ReadScenarios(MasterFiles[static_cast<size_t>(campaign)]);
+    }
+
+    return *scenarios;
+}
+
+void MCSaves::ReadSave(MCSave& save, const MCSettings& settings)
+{
+    const size_t campaign = static_cast<size_t>(settings.Campaign);
+    const std::vector<MCScenario>& scenarios = ScenariosOf(settings.Campaign);
+    save.Campaign = settings.Campaign;
+    save.ResourcePoints = settings.ResourcePoints;
+    const int32_t missionNumber = settings.MissionNumber;
     // The game's own saves name their mission (the one begun or played); a named save is the briefing's it was made at.
     std::optional<size_t> scenario;
 
@@ -436,7 +585,7 @@ void MCSaves::ReadSave(MCSave& save, std::span<const std::vector<MCScenario>> ca
         return;
     }
 
-    NameMission(save, scenarios[*scenario], named);
+    NameMission(save, scenarios[*scenario]);
 
     // A save whose number names no mission of its campaign opens on the one it names.
     if (save.OpensOperation == 0)
@@ -448,12 +597,12 @@ void MCSaves::ReadSave(MCSave& save, std::span<const std::vector<MCScenario>> ca
     save.Read = true;
 }
 
-void MCSaves::NameMission(MCSave& save, const MCScenario& scenario, std::unordered_map<std::string, MCNamed>& named)
+void MCSaves::NameMission(MCSave& save, const MCScenario& scenario)
 {
     save.Operation = scenario.Operation;
     save.Mission = scenario.Mission;
     save.Scenario = scenario.File;
-    auto [names, made] = named.try_emplace(Lowered(scenario.File));
+    auto [names, made] = _Named.try_emplace(Lowered(scenario.File));
 
     if (made)
     {
@@ -468,7 +617,8 @@ void MCSaves::NameMission(MCSave& save, const MCScenario& scenario, std::unorder
 auto MCSaves::Unsaved(MCCampaign campaign, int32_t mission, uint32_t points) -> MCSave
 {
     MCSave save{.Campaign = campaign, .When = MCWhen::Named, .ResourcePoints = points};
-    const std::vector<MCScenario> scenarios = ReadScenarios(MasterFiles[static_cast<size_t>(campaign)]);
+    MCSaves& saves = Game();
+    const std::vector<MCScenario>& scenarios = saves.ScenariosOf(campaign);
 
     if (mission < 0 || static_cast<size_t>(mission) >= scenarios.size())
     {
@@ -476,8 +626,7 @@ auto MCSaves::Unsaved(MCCampaign campaign, int32_t mission, uint32_t points) -> 
         return save;
     }
 
-    std::unordered_map<std::string, MCNamed> named;
-    NameMission(save, scenarios[static_cast<size_t>(mission)], named);
+    saves.NameMission(save, scenarios[static_cast<size_t>(mission)]);
     save.OpensOperation = save.Operation;
     save.OpensMission = save.Mission;
     save.Read = true;
@@ -575,6 +724,15 @@ MCOptionalRef<const MCSaves::MCSave> MCSaves::Find(std::string_view name) const
 
 bool MCSaves::Delete(std::string_view name)
 {
+    // Port-only (Redux HD): a name with a folder's mark in it names another save's file (the list leaves such files
+    // off).
+    if (name.find_first_of(FolderMarks) != std::string_view::npos)
+    {
+        SDL_Log("MCSaves: the save %.*s isn't deleted: its name names another file", static_cast<int>(name.size()),
+                name.data());
+        return false;
+    }
+
     // The original cleared the file's read-only attribute first.
     const std::string file = SaveFile(name);
     const bool removed = _Remove ? _Remove(file) : MCFileSystem::RemoveSave(file);
@@ -625,6 +783,11 @@ MCSaves::MCWritten MCSaves::Write(std::string_view name)
     }
 
     const int32_t result = MCLogistics::SaveCampaign(name);
+    // Read again whatever its file's size and time say (a disk whose times are coarse may give the old one's), a look
+    // under way taken in first.
+    FinishLook();
+    const std::string written = Lowered(name);
+    std::erase_if(_Seen, [&](const MCSeen& seen) { return Lowered(seen.Name) == written; });
     Refresh();
 
     if (result == 0)
@@ -789,13 +952,38 @@ SDL_Time MCSaves::Now() const
 MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign)
 {
     MCSavedGameLoad load{.Result = std::make_shared<int32_t>(NotLoaded)};
-    load.Job.push_back({.Run = [campaign]
-                        {
-                            Solo = !campaign;
-                            LastLogisticsMissionState = 0;
-                        }});
-    std::ranges::move(GlobalLog()->LoadCampaignPieces(name, campaign ? ".sav" : ".sol", false, true, load.Result),
-                      std::back_inserter(load.Job));
+    load.Job.push_back(
+        {.Part = "saves.check",
+         .Run = [name = std::string(name), campaign, result = load.Result]
+         {
+             const std::string_view extension = campaign ? SaveExtension : SoloExtension;
+             const std::string gamePath = GamePath(SavePath, name, extension);
+             MCPacketFile packets;
+             MCFitIniFile settings;
+
+             // Port-only (Redux HD): the save checked before the campaign playing is let go (the load empties its lists
+             // as it begins, and a refused one leaves no campaign): one that doesn't open, whose checksum is wrong or
+             // whose settings don't read is refused with the campaign kept, RETURN TO GAME back to it.
+             if (!OpenSettings(gamePath, packets, settings))
+             {
+                 SDL_Log("MCSaves: the save %s isn't loaded; the campaign playing is kept", gamePath.c_str());
+                 *result = RefusedUnread;
+                 MCTelemetry::LoadRefused({.Reason = FileExists(gamePath) ? MCTelemetry::MCLoadRefusal::Unreadable
+                                                                          : MCTelemetry::MCLoadRefusal::Unopened,
+                                           .Kind = std::string(extension.substr(1)),
+                                           .Player = true});
+                 return;
+             }
+
+             std::vector<MCScreenChange::MCPiece> pieces{{.Run = [campaign]
+                                                          {
+                                                              Solo = !campaign;
+                                                              LastLogisticsMissionState = 0;
+                                                          }}};
+             std::ranges::move(GlobalLog()->LoadCampaignPieces(name, extension, false, true, result),
+                               std::back_inserter(pieces));
+             MCScreenChange::RunNext(std::move(pieces));
+         }});
     return load;
 }
 

@@ -38,7 +38,6 @@ namespace
     constexpr std::string_view OnlineFormat = "{} players online";
     constexpr std::string_view OneOnline = "1 player online";
     constexpr std::string_view SoloReturn = "Solo mission";
-    constexpr std::string_view SoloExtension = ".sol";
     /// <summary>The campaigns, and their own names under CAMPAIGNS' rows.</summary>
     constexpr std::array<MCCampaign, 2> CampaignOrder = {MCCampaign::Original, MCCampaign::Expansion};
     constexpr std::array<std::string_view, 2> CampaignTitles = {"MechCommander", "Desperate Measures"};
@@ -69,8 +68,8 @@ namespace
 
 auto MCMainMenuModel::Choices() -> MCChoices
 {
-    MCSaves& saves = MCSaves::Game();
-    saves.Refresh();
+    // Port-only (Redux HD): the saves as known (MCSaves::Look reads them again off the game's thread).
+    const MCSaves& saves = MCSaves::Game();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
     MCChoices choices;
 
@@ -93,14 +92,14 @@ auto MCMainMenuModel::Choices() -> MCChoices
         choices.ContinueLine = OpensAt(latest->get());
     }
 
-    choices.Solo = !MCFileSystem::FindFileSources(GamePath(SavePath, "*", SoloExtension)).empty();
+    choices.Solo = saves.HasSolos();
     return choices;
 }
 
 auto MCMainMenuModel::Campaigns() -> MCCampaignList
 {
-    MCSaves& saves = MCSaves::Game();
-    saves.Refresh();
+    // Port-only (Redux HD): the saves as known (MCSaves::Look reads them again off the game's thread).
+    const MCSaves& saves = MCSaves::Game();
     MCCampaignList list;
     std::optional<size_t> newest;
     SDL_Time newestSaved = 0;

@@ -314,6 +314,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The purchase and repair tickers no longer show garbage text.
 - The marks of a fourth or later drop zone no longer overwrite the drop zone data.
 - Fixed several memory leaks in the logistics screens.
+- A save, the game's own between missions or one you make, is written beside the old save of its name and replaces it
+  only once it is all on the disk. A save that fails, or a crash or power cut while it's written, leaves the old one
+  as it was, and the game no longer says the game was saved when a write came up short (OB-200). The original wrote
+  the file afresh in its place, so the old save was gone as soon as the new one began.
+- A save file far longer than any the game writes (damaged, or made up) is refused before it's read. The original copied
+  the whole file into memory to check it, whatever its length (OB-201).
 - **Redux HD.** The menus are remade, and the 1998 screens are gone with these bugs of theirs:
   - A component picked up with the right mouse button could be lost when it couldn't be mounted (OB-079).
   - Ticker text wider than the ticker never scrolled (OB-072). The ticker is gone: the hint line and the players' row

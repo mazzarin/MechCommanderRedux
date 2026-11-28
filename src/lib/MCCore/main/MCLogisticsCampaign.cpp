@@ -210,9 +210,20 @@ namespace
     /// </summary>
     constexpr int32_t MostSavePacket = 16 << 20;
 
-    /// <summary>Opens the save (or a mission's results) at <paramref name="path"/>, its packets held to MostSavePacket.</summary>
+    /// <summary>
+    /// OB-201 (fixed): the longest save (or mission's results) file read: over a thousand times a campaign's first save
+    /// (about 10 KB; a packet for its settings and one for each unit and pilot), so no real save meets it. The original
+    /// copied the whole file to sum its checksum, whatever its length.
+    /// </summary>
+    constexpr uint32_t MostSaveFile = 16 << 20;
+
+    /// <summary>
+    /// Opens the save (or a mission's results) at <paramref name="path"/>, its length held to MostSaveFile and its
+    /// packets to MostSavePacket.
+    /// </summary>
     int32_t OpenSave(MCPacketFile& file, const std::string& path)
     {
+        file.SetMostLength(MostSaveFile);
         const int32_t result = file.Open(path);
         file.SetMostUnpacked(MostSavePacket);
         return result;

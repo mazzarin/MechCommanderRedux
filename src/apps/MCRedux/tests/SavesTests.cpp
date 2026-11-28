@@ -2,6 +2,8 @@
 #include "MCTest.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
+#include "MCTestGuest.h"
+#include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
@@ -9,7 +11,9 @@
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFile.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCSaves.h"
@@ -29,6 +33,8 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+
+#include <fstream>
 
 // Port-only (SPEC-menus.md's stage 5, "Models and views"): the saves list LOAD GAME and SAVE GAME view (and CONTINUE
 // will), the missions' names it shows them by, and the dates it tells them by.
@@ -69,12 +75,36 @@ namespace
         }
     }
 
+    /// <summary>The bytes of the file at game path <paramref name="gamePath"/> on the disk; none when there's none.</summary>
+    std::vector<uint8_t> FileBytes(std::string_view gamePath)
+    {
+        std::ifstream in(MCFileSystem::Resolve(gamePath), std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
+
     /// <summary>Sets when the save <paramref name="name"/> was written to <paramref name="secondsAgo"/> seconds ago.</summary>
     void SetSavedAgo(std::string_view name, int64_t secondsAgo)
     {
         const std::filesystem::path file = MCFileSystem::Resolve(GamePath(SavePath, name, ".sav"));
         std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() -
                                                    std::chrono::seconds(secondsAgo));
+    }
+
+    /// <summary>The saves list's look off the game's thread (MCSaves::Look) waited for and taken in; false if it ran on.</summary>
+    bool LookTakenIn()
+    {
+        constexpr auto MostWait = std::chrono::seconds(10);
+        const auto until = std::chrono::steady_clock::now() + MostWait;
+        MCSaves& saves = MCSaves::Game();
+        saves.Update();
+
+        while (saves.Looking() && std::chrono::steady_clock::now() < until)
+        {
+            SDL_Delay(1);
+            saves.Update();
+        }
+
+        return !saves.Looking();
     }
 }
 
@@ -298,6 +328,243 @@ TEST_CASE_ISOLATED("game: the saves list names each save by its mission, newest 
     CHECK(MCSaves::FreeName() != free);
 }
 
+/// <summary>
+/// OB-200 (fixed): a save written over another (SAVE GAME's OVERWRITE, the game's own before and after each mission) is
+/// written beside it and renamed over it once it's all on the disk, so the old save stays whole while it's written, and
+/// one that fails partway leaves it as it was.
+/// </summary>
+TEST_CASE_ISOLATED("game: a save written over another keeps the old one whole until it's on the disk, and one that "
+                   "fails keeps it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    const std::string before = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
+    const std::string file = GamePath(SavePath, before, ".sav");
+    const std::string beside = file + ".tmp";
+    REQUIRE_EQ(MCLogistics::SaveCampaign(before), 0);
+    const std::vector<uint8_t> first = FileBytes(file);
+    REQUIRE(!first.empty());
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+    const uint32_t points = MCSaves::ReadSettings(file)->ResourcePoints;
+    constexpr int32_t MorePoints = 500;
+
+    // Written again with more points: as each packet is written, the old save is all there, the new one beside it.
+    ResourcePoints += MorePoints;
+    int32_t packets = 0;
+    bool whole = true;
+    MCMissionLogisticsBridge::SetPacketCheck(
+        [&](int32_t)
+        {
+            packets++;
+            whole = whole && FileBytes(file) == first && FileExists(beside);
+            return true;
+        });
+    CHECK_EQ(MCLogistics::SaveCampaign(before), 0);
+    MCMissionLogisticsBridge::SetPacketCheck({});
+    CHECK(packets > 2);
+    CHECK(whole);
+    CHECK(!FileExists(beside));
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+    CHECK_EQ(MCSaves::ReadSettings(file)->ResourcePoints, points + MorePoints);
+
+    // A write that comes up short partway (a failing drive), in the game's own save and in SAVE GAME's: refused, the
+    // save as it was, nothing left beside it, and the list naming only the save.
+    const std::vector<uint8_t> second = FileBytes(file);
+    ResourcePoints += MorePoints;
+    constexpr int32_t FailingPacket = 2;
+    MCMissionLogisticsBridge::SetPacketCheck([](int32_t packet) { return packet < FailingPacket; });
+    CHECK(MCLogistics::SaveCampaign(before) != 0);
+    CHECK(MCSaves::Game().Write(before) == MCSaves::MCWritten::Failed);
+    MCMissionLogisticsBridge::SetPacketCheck({});
+    CHECK(FileBytes(file) == second);
+    CHECK(!FileExists(beside));
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+    CHECK_EQ(MCSaves::ReadSettings(file)->ResourcePoints, points + MorePoints);
+    MCSaves::Game().Refresh();
+    REQUIRE_EQ(MCSaves::Game().All().size(), size_t{1});
+    CHECK_EQ(MCSaves::Game().All()[0].Name, before);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the saves list reads a save again only once its file changes (its size or time), and a look
+/// off the game's thread (MCSaves::Look) leaves the list as it was until it's taken in (MCSaves::Update).
+/// </summary>
+TEST_CASE_ISOLATED("game: the saves list reads again only the saves that changed, and a look off the game's thread "
+                   "shows once taken in")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    constexpr std::array<std::string_view, 3> Names = {"Kaio", "Kaio, second try", "Kaio, third try"};
+    constexpr uint32_t MorePoints = 500;
+
+    for (size_t index = 0; index < Names.size(); index++)
+    {
+        REQUIRE_EQ(MCLogistics::SaveCampaign(Names[index]), 0);
+        SetSavedAgo(Names[index], static_cast<int64_t>(Names.size() - index) * SecondsPerHour);
+    }
+
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+    REQUIRE_EQ(saves.All().size(), Names.size());
+    const uint64_t reads = saves.ReadCount();
+    const uint64_t revision = saves.Revision();
+
+    // Looked at again, nothing changed: none read, the list as it was.
+    saves.Refresh();
+    CHECK_EQ(saves.ReadCount(), reads);
+    CHECK_EQ(saves.Revision(), revision);
+
+    // One save written again, with more points and an older time: it alone read, the list newest first again.
+    ResourcePoints += MorePoints;
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Names[2]), 0);
+    SetSavedAgo(Names[2], static_cast<int64_t>(Names.size() + 1) * SecondsPerHour);
+    saves.Refresh();
+    CHECK_EQ(saves.ReadCount(), reads + 1);
+    CHECK(saves.Revision() > revision);
+    REQUIRE_EQ(saves.All().size(), Names.size());
+    CHECK_EQ(saves.All().front().Name, std::string(Names[1]));
+    CHECK_EQ(saves.All().back().Name, std::string(Names[2]));
+    CHECK_EQ(saves.All().back().ResourcePoints, saves.All().front().ResourcePoints + MorePoints);
+
+    // A save written behind the list's back (as the game's own is, as a mission begins), looked at off the game's
+    // thread: the list as it was until the look is taken in, then the save in it, newest, read once.
+    constexpr std::string_view Behind = "Kaio, fourth try";
+    const uint64_t looked = saves.Revision();
+    const uint64_t readsBefore = saves.ReadCount();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Behind), 0);
+    saves.Look();
+    CHECK(saves.Looking());
+    CHECK(!saves.Find(Behind).has_value());
+    CHECK_EQ(saves.Revision(), looked);
+    REQUIRE(LookTakenIn());
+    REQUIRE(saves.Find(Behind).has_value());
+    CHECK_EQ(saves.All().front().Name, std::string(Behind));
+    CHECK_EQ(saves.ReadCount(), readsBefore + 1);
+    CHECK(saves.Revision() > looked);
+
+    // Deleted behind its back: gone once a look finds it, nothing read.
+    REQUIRE(MCFileSystem::RemoveFile(GamePath(SavePath, Names[0], ".sav")));
+    saves.Look();
+    REQUIRE(LookTakenIn());
+    CHECK(!saves.Find(Names[0]).has_value());
+    CHECK_EQ(saves.All().size(), Names.size());
+    CHECK_EQ(saves.ReadCount(), readsBefore + 1);
+}
+
+#if !defined(_WIN32)
+/// <summary>
+/// Port-only (Redux HD): on the Mac a save's file can be renamed with a backslash in its name ("\Kaio.sav"), which
+/// the game's paths read as a folder's mark, naming Kaio.sav: it's left off the list, and DELETE refuses its name, so
+/// Kaio's save stays. (Windows takes no backslash in a file's name.)
+/// </summary>
+TEST_CASE_ISOLATED("game: a save renamed on the Mac with a backslash in its name is left off, and DELETE leaves the "
+                   "save its name reads as")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    constexpr std::string_view Kaio = "Kaio";
+    constexpr std::string_view Renamed = "\\Kaio";
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Kaio), 0);
+    const std::filesystem::path kaio = MCFileSystem::Resolve(GamePath(SavePath, Kaio, ".sav"));
+    const std::filesystem::path renamed = kaio.parent_path() / (std::string(Renamed) + ".sav");
+    std::error_code error;
+    std::filesystem::copy_file(kaio, renamed, error);
+    REQUIRE(!error);
+
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+    REQUIRE_EQ(saves.All().size(), size_t{1});
+    CHECK_EQ(saves.All()[0].Name, std::string(Kaio));
+    CHECK(!saves.Find(Renamed).has_value());
+    CHECK(!saves.Delete(Renamed));
+    CHECK(std::filesystem::exists(kaio));
+    CHECK(std::filesystem::exists(renamed));
+    CHECK(saves.Find(Kaio).has_value());
+}
+#endif
+
+/// <summary>
+/// OB-201 (fixed): a save's file is read only up to 16 MB, far over any the game writes: a longer one (damaged, or
+/// made up) is refused before its checksum is read, which copied the whole file first. The test's is a real save made
+/// longer with zeros and its checksum made right again, which reads whole without the limit.
+/// </summary>
+TEST_CASE_ISOLATED("game: a save's file longer than any the game writes is refused before it's read")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    constexpr std::string_view Long = "Kaio, made long";
+    constexpr std::uintmax_t MostSaveFile = 16 << 20;
+    constexpr size_t SumAt = 0;
+    constexpr size_t WordBytes = sizeof(int32_t);
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Long), 0);
+    const std::string file = GamePath(SavePath, Long, ".sav");
+    const std::filesystem::path path = MCFileSystem::Resolve(file);
+    const std::vector<uint8_t> bytes = FileBytes(file);
+    REQUIRE(bytes.size() > 3 * WordBytes);
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+
+    // Zeros to past the limit (a sparse file), and the checksum as MCPacketFile sums it: every byte after it but the
+    // file's last word, so the old last word now counts.
+    std::error_code error;
+    std::filesystem::resize_file(path, MostSaveFile + 1, error);
+    REQUIRE(!error);
+    uint32_t sum = 0;
+
+    for (size_t index = WordBytes; index < bytes.size(); index++)
+    {
+        sum += bytes[index];
+    }
+
+    {
+        std::fstream out(path, std::ios::binary | std::ios::in | std::ios::out);
+        out.seekp(SumAt);
+        out.write(reinterpret_cast<const char*>(&sum), WordBytes);
+        REQUIRE(out.good());
+    }
+
+    // Listed by its name, unread; the campaign load refuses it (asserting, as on any save it can't open).
+    CHECK(!MCSaves::ReadSettings(file).has_value());
+    MCSaves::Game().Refresh();
+    REQUIRE(MCSaves::Game().Find(Long).has_value());
+    CHECK(!MCSaves::Game().Find(Long)->get().Read);
+    {
+        MCTest::ExpectAssert expected("campaign file NOT Valid", 1);
+        CHECK(GlobalLog()->LoadCampaign(Long, ".sav", false, true) != 0);
+    }
+}
+
 namespace
 {
     constexpr float FlowFrame = 1.0f / 60.0f;
@@ -426,6 +693,141 @@ TEST_CASE_ISOLATED("game: LOAD GAME lists the saves, picks the newest and loads 
     CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
     CHECK_EQ(GlobalLog()->CurrentMission, 0);
     CHECK_EQ(MCScreenFlow::StackText(), std::string("main > campaign"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): the main menu and CAMPAIGNS show the saves as known as they show, and look at them again off
+/// the game's thread: a save put in the save folder meanwhile (copied in, or the game's own as a mission begins) shows
+/// once the look finds it, a frame or so later.
+/// </summary>
+TEST_CASE_ISOLATED("game: the main menu shows the saves as known, then one put in meanwhile once a look finds it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    SaveFirstMission();
+
+    // A save at the second mission, kept out of the save folder (another name) until the main menu shows.
+    constexpr std::string_view Later = "Kaio, the second mission";
+    GlobalLog()->CurrentMission = 1;
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Later), 0);
+    GlobalLog()->CurrentMission = 0;
+    const std::filesystem::path later = MCFileSystem::Resolve(GamePath(SavePath, Later, ".sav"));
+    const std::filesystem::path aside = MCFileSystem::FromUtf8(MCFileSystem::ToUtf8(later) + ".aside");
+    std::error_code error;
+    std::filesystem::rename(later, aside, error);
+    REQUIRE(!error);
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCScreenFlow::StackText(), std::string("main"));
+
+    // The main menu as a start of the game finds it (no campaign loaded): CONTINUE the newest save.
+    GlobalLog()->CurrentMission = -1;
+    MCMainMenuScreen& main = MCTestGuest::Panel(MCMainPanel::Main);
+    main.Refresh();
+    REQUIRE(LookTakenIn());
+    MCTestGame::RunFrame(FlowFrame);
+    const std::string first = "Original campaign · Operation 1, mission 1";
+    CHECK_EQ(main.ContinueLine(), first);
+
+    // Put in, the main menu shown again: CONTINUE as known, the saves looked at off the game's thread.
+    REQUIRE(LookTakenIn());
+    std::filesystem::rename(aside, later, error);
+    REQUIRE(!error);
+    main.Refresh();
+    CHECK(MCSaves::Game().Looking());
+    CHECK_EQ(main.ContinueLine(), first);
+    CHECK(!MCSaves::Game().Find(Later).has_value());
+
+    // Frames until the look is taken in: CONTINUE the new save, CAMPAIGNS' too.
+    for (int32_t frame = 0; frame < MostChangeFrames && MCSaves::Game().Looking(); frame++)
+    {
+        SDL_Delay(1);
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!MCSaves::Game().Looking());
+    CHECK_EQ(main.ContinueLine(), "Original campaign · Operation 1, mission 2");
+    const MCMainMenuModel::MCCampaignList campaigns = MCMainMenuModel::Campaigns();
+    REQUIRE(!campaigns.Latest.empty());
+    CHECK_EQ(campaigns.Latest[0], std::string(Later));
+}
+
+/// <summary>
+/// Port-only (Redux HD): LOAD GAME checks a save before it lets go of the campaign playing (the load empties its lists
+/// as it begins, and a refused one leaves no campaign): a damaged one is refused, saying so, with the campaign as it
+/// was, RETURN TO GAME back to it with what was done since its last save.
+/// </summary>
+TEST_CASE_ISOLATED("game: a damaged save's LOAD is refused with the campaign playing kept, RETURN TO GAME back to it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    static constexpr std::array<std::string_view, 1> Damaged = {"Broken"};
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(Damaged); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const int32_t mission = logistics->CurrentMission;
+    REQUIRE(mission >= 0);
+
+    // Points come by since the campaign's last save: a load of its autosave would lose them.
+    constexpr int32_t MorePoints = 500;
+    ResourcePoints += MorePoints;
+    const int32_t points = ResourcePoints;
+    const size_t mechs = logistics->ForceMechList->Mechs.size();
+    const size_t pilots = logistics->AssignedWarriorList->Warriors.size();
+    REQUIRE(mechs > 0);
+
+    // The main menu between missions, and LOAD GAME's LOAD of the damaged save: refused, saying so.
+    logistics->SetUpMainScreen();
+    RunWhileChanging();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    RunWhileChanging();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& load = MCSavesMenu::Screen()->get();
+    const auto damaged = std::ranges::find(load.Saves(), std::string(Damaged[0]));
+    REQUIRE(damaged != load.Saves().end());
+    load.Pick(static_cast<int>(damaged - load.Saves().begin()));
+    load.PressMain();
+    RunWhileChanging();
+    CHECK(load.Shown());
+    REQUIRE(load.Dialog());
+    CHECK(load.Dialog()->Shown());
+    CHECK_EQ(load.Dialog()->Saying().Question, std::string(MCSavesMenu::RefusedText));
+
+    // The campaign as it was.
+    CHECK_EQ(logistics->CurrentMission, mission);
+    CHECK_EQ(ResourcePoints, points);
+    CHECK_EQ(logistics->ForceMechList->Mechs.size(), mechs);
+    CHECK_EQ(logistics->AssignedWarriorList->Warriors.size(), pilots);
+
+    // OK, then Escape: the main menu's RETURN TO GAME, back to the briefing as it was.
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    RunWhileChanging();
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    RunWhileChanging();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
+    CHECK(MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "return"));
+    MCScreenFlow::Via("return to game", ReturnToGame)();
+    RunWhileChanging();
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    CHECK_EQ(logistics->CurrentMission, mission);
+    CHECK_EQ(ResourcePoints, points);
+    CHECK_EQ(logistics->ForceMechList->Mechs.size(), mechs);
 }
 
 namespace
@@ -759,6 +1161,18 @@ TEST_CASE_ISOLATED("game: SAVE GAME saves under the name typed, asks before writ
     // The disk refused before anything was written: the old save is kept.
     CHECK_EQ(screen.Saves().size(), size_t{1});
     CHECK(FileExists(GamePath(SavePath, first, ".sav")));
+    // OB-200 (fixed): a write that comes up short as it's packed (a failing drive) says so, not "Game saved.", and
+    // the old save is as it was.
+    const std::vector<uint8_t> kept = FileBytes(GamePath(SavePath, first, ".sav"));
+    MCMissionLogisticsBridge::SetPacketCheck([](int32_t packet) { return packet == 0; });
+    screen.PressMain();
+    screen.Dialog()->Answer();
+    MCMissionLogisticsBridge::SetPacketCheck({});
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SaveFailedText));
+    screen.Dialog()->Answer();
+    CHECK(screen.Shown());
+    CHECK(FileBytes(GamePath(SavePath, first, ".sav")) == kept);
+    CHECK_EQ(screen.Saves().size(), size_t{1});
     // Escape with the focus in NAME: the main menu again.
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     RunWhileChanging();

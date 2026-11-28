@@ -397,11 +397,17 @@ namespace
         return MCRmlRecorder::MakeTexture(width, height, std::move(pixels), true);
     }
 
-    /// <summary>The app's picture <paramref name="path"/>, its HD copy in its place when asked and there.</summary>
+    /// <summary>
+    /// The app's picture <paramref name="path"/>, its HD copy in its place when asked and there (the 1998 file's header
+    /// alone read then, for its size); any thread.
+    /// </summary>
     std::expected<MCRmlRecorder::MCLoaded, std::string> LoadAppArt(std::string_view path, bool hd,
                                                                    const MCRmlFiles& files)
     {
-        const std::expected<std::vector<char>, std::string> bytes = files.ReadFile(path);
+        const std::string hdPath = MCRmlArt::HdPath(path);
+        const bool hdCopy = hd && files.Has(hdPath);
+        std::expected<std::vector<char>, std::string> bytes =
+            hdCopy ? files.ReadStart(path, PngHeaderBytes) : files.ReadFile(path);
 
         if (!bytes)
         {
@@ -415,20 +421,24 @@ namespace
             return std::unexpected(size.error());
         }
 
-        const std::string hdPath = MCRmlArt::HdPath(path);
-
-        if (hd && files.Has(hdPath))
+        if (hdCopy)
         {
-            if (const std::expected<std::vector<char>, std::string> hdBytes = files.ReadFile(hdPath); hdBytes)
+            const std::expected<std::vector<char>, std::string> hdBytes = files.ReadFile(hdPath);
+            std::expected<std::shared_ptr<const MCUiTexture>, std::string> texture =
+                hdBytes ? DecodePng(*hdBytes, hdPath) : std::unexpected(hdBytes.error());
+
+            if (texture)
             {
-                if (auto texture = DecodePng(*hdBytes, hdPath); texture)
-                {
-                    return MCRmlRecorder::MCLoaded{.Texture = std::move(*texture), .Width = size->x, .Height = size->y};
-                }
-                else
-                {
-                    SDL_Log("Menus: %s; the 1998 size drawn instead", texture.error().c_str());
-                }
+                return MCRmlRecorder::MCLoaded{.Texture = std::move(*texture), .Width = size->x, .Height = size->y};
+            }
+
+            SDL_Log("Menus: %s; the 1998 picture drawn instead", texture.error().c_str());
+            // The 1998 picture drawn: read whole now.
+            bytes = files.ReadFile(path);
+
+            if (!bytes)
+            {
+                return std::unexpected(bytes.error());
             }
         }
 

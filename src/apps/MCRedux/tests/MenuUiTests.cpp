@@ -1272,6 +1272,37 @@ TEST_CASE("menus: pictures read ahead are made off the game's thread, and their 
 }
 
 /// <summary>
+/// Port-only: the app's art drawn by its HD copy reads the 1998 file's header alone, for the size RmlUi is told (a
+/// painting's 1998 file is read whole only when it's drawn: HD art off, or no copy).
+/// </summary>
+TEST_CASE("menus: the app's art drawn by its HD copy reads only the 1998 picture's header")
+{
+    constexpr int Width = 64;
+    constexpr int Height = 48;
+    constexpr int HdScale = 4;
+    // A PNG's signature and its IHDR chunk, up to its width and height.
+    constexpr uint64_t PngHeaderBytes = 24;
+    constexpr SDL_Color Painted{40, 80, 120, 255};
+    const MCScratchFolder scratch("mc_menu_ui_tests", "app-art-header");
+    const std::filesystem::path& folder = scratch.Path();
+    WriteRgbPng(folder / "art" / "painting.png", Width, Height, Painted);
+    WriteRgbPng(folder / "art" / "hd" / "painting.png", Width * HdScale, Height * HdScale, Painted);
+    const MCRmlFiles files(folder);
+    const uint64_t original = std::filesystem::file_size(folder / "art" / "painting.png");
+    const uint64_t copy = std::filesystem::file_size(folder / "art" / "hd" / "painting.png");
+
+    const uint64_t before = MCRmlFiles::BytesRead;
+    const auto drawn = MCRmlArt::Load("art/painting.png", true, files);
+    REQUIRE(drawn.has_value());
+    CHECK_EQ(drawn->Width, Width);
+    CHECK_EQ(MCRmlFiles::BytesRead - before, PngHeaderBytes + copy);
+
+    const uint64_t off = MCRmlFiles::BytesRead;
+    REQUIRE(MCRmlArt::Load("art/painting.png", false, files).has_value());
+    CHECK_EQ(MCRmlFiles::BytesRead - off, original);
+}
+
+/// <summary>
 /// The app's menus' files are checked at the game's start (Main.cpp, before anything opens): a copy whose ui folder is
 /// gone, or lacks or has a damaged face or look, says the menus' files are missing, the reason naming the file, and
 /// leaves no menus started (it shows no screen: there are none to fall back to); the app's own folder loads.

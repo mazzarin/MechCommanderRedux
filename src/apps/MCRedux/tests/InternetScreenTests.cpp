@@ -279,6 +279,8 @@ TEST_CASE_ISOLATED("game: MULTIPLAYER offers INTERNET, with how many are online,
     MCServiceScript::SetupScope scope(MCServiceScript::ListOpener(list),
                                       MCServiceScript::Answering(R"({"online":37})", asked), Service, Version);
     REQUIRE(MCTestGame::StartLogistics());
+    // A name entered before, for HOST GAME and JOIN GAME (the worker's user folder may hold an earlier test's none).
+    SaveUserName("Commander");
 
     // MULTIPLAYER (the main menu's panel): INTERNET and LAN, the count under INTERNET once the service answers.
     MCMainMenuScreens::ShowNow(MCMainPanel::Multiplayer);

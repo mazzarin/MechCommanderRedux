@@ -646,3 +646,116 @@ TEST_CASE("linkup: the host's game gone, the machine the session rolls over to h
     REQUIRE(Exchange(ann, cat, [&] { return !annReceived.empty(); }));
     CHECK_EQ(ReadLinkupMessage<MCFIValueMessage>(annReceived[0]).Value, 0x2468u);
 }
+
+/// <summary>
+/// Port-only (Redux HD): a full room's host gone, its session rolled over to Ann's machine with the five players'
+/// numbers kept (1 to 5): the next player to join takes the host's number 0, and the room has its six again. The
+/// original's search began at 1, so the newcomer was numbered 6, past the six a session holds, and left out.
+/// </summary>
+TEST_CASE("linkup: after a rollover the next joiner takes the old host's number 0, so a full room fills again")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr std::string_view address = "127.0.0.1:29273";
+    // A search of the network on the port (the process's own network reaches every machine on it): the session's hub
+    // is Ann's machine after the rollover, on its own port.
+    constexpr std::string_view search = ":29273";
+    constexpr auto RoomSize = static_cast<size_t>(MaxLinkupPlayers);
+    constexpr size_t GuestCount = RoomSize - 1;
+    constexpr std::array<std::string_view, GuestCount> names = {"Ann", "Cat", "Dan", "Eve", "Fay"};
+    constexpr int32_t Rounds = 400;
+    constexpr uint32_t RoundMs = 5;
+    std::optional<MCSessionManager> host(std::in_place, TestApplication);
+    host->ConnectTcp(address);
+    MCFidpSession hosted(TestApplication);
+    hosted.SetName("Rolling full");
+    REQUIRE_EQ(host->HostSession(hosted, "Bob"), 0);
+    std::array<std::optional<MCSessionManager>, GuestCount> guests;
+    std::optional<MCSessionManager> gus;
+
+    // Every machine handles what it was sent until done (at most two seconds).
+    const auto everyone = [&](const std::function<bool()>& done)
+    {
+        for (int32_t round = 0; round < Rounds; round++)
+        {
+            for (std::optional<MCSessionManager>& machine : guests)
+            {
+                if (machine.has_value())
+                {
+                    machine->ProcessMessages();
+                }
+            }
+
+            if (host.has_value())
+            {
+                host->ProcessMessages();
+            }
+
+            if (gus.has_value())
+            {
+                gus->ProcessMessages();
+            }
+
+            if (done())
+            {
+                return true;
+            }
+
+            SDL_Delay(RoundMs);
+        }
+
+        return false;
+    };
+
+    // Five guests fill the room's six places, numbered 1 to 5.
+    for (size_t index = 0; index < GuestCount; index++)
+    {
+        MCSessionManager& guest = guests.at(index).emplace(TestApplication);
+        guest.ConnectTcp(address);
+        const std::shared_ptr<MCFidpSession> found = FindSession(*host, guest);
+        REQUIRE(found != nullptr);
+        const _GUID instance = found->SessionDesc.guidInstance;
+        REQUIRE_EQ(WhilePumping(*host, [&] { return guest.JoinSession(instance, names.at(index)); }), 0);
+        REQUIRE(everyone([&] { return guest.HasPlayerNumber; }));
+        CHECK_EQ(guest.MyPlayer()->PlayerNumber, static_cast<int32_t>(index + 1));
+    }
+
+    REQUIRE(everyone(
+        [&]
+        {
+            return std::ranges::all_of(guests, [](const std::optional<MCSessionManager>& guest)
+                                       { return guest->Players.size() == RoomSize; });
+        }));
+
+    // The host's game gone: the session rolls over to Ann's machine, the earliest joined, each number kept.
+    host.reset();
+    MCSessionManager& ann = *guests.front();
+    REQUIRE(everyone(
+        [&]
+        {
+            return ann.IsHost &&
+                   std::ranges::all_of(
+                       guests, [&](const std::optional<MCSessionManager>& guest)
+                       { return guest->ServerID == ann.MyPlayerID && guest->Players.size() == GuestCount; });
+        }));
+    CHECK_EQ(ann.MyPlayer()->PlayerNumber, 1);
+
+    // Gus finds the room, Ann's now: numbered 0, the old host's, and listed on every machine.
+    MCSessionManager& joiner = gus.emplace(TestApplication);
+    joiner.ConnectTcp(search);
+    const std::shared_ptr<MCFidpSession> found = FindSession(ann, joiner);
+    REQUIRE(found != nullptr);
+    const _GUID instance = found->SessionDesc.guidInstance;
+    REQUIRE_EQ(WhilePumping(ann, [&] { return joiner.JoinSession(instance, "Gus"); }), 0);
+    CHECK(everyone([&] { return joiner.HasPlayerNumber; }));
+    REQUIRE(joiner.MyPlayer() != nullptr);
+    CHECK_EQ(joiner.MyPlayer()->PlayerNumber, 0);
+    REQUIRE(ann.GetPlayer(joiner.MyPlayerID) != nullptr);
+    CHECK_EQ(ann.GetPlayer(joiner.MyPlayerID)->PlayerNumber, 0);
+    CHECK(everyone(
+        [&]
+        {
+            return std::ranges::all_of(guests, [](const std::optional<MCSessionManager>& guest)
+                                       { return guest->Players.size() == RoomSize; });
+        }));
+}

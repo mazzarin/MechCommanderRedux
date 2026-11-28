@@ -68,31 +68,22 @@ void MCSessionManager::ProcessLatencyMessage(const MCFIValueMessage& msg, uint32
 
 void MCSessionManager::GivePlayerAnID(MCFidpPlayer& player)
 {
-    // numbers[0] is a sentinel; numbers[1..count] are the listed players' numbers, sorted.
-    std::array<int32_t, MaxLinkupPlayers + 1> numbers;
-    numbers.fill(30000);
-    numbers[0] = 0;
-    // Port fix: at most six numbers fit (the original would write past the array with more players listed).
-    const size_t count = std::min<size_t>(Players.size(), MaxLinkupPlayers);
+    // Port-only (Redux HD): the first number no listed player has, 0 included. The original searched from 1 (0 was its
+    // host's for the session's life); a room rolled over to a guest (platform/MCDirectPlay.h) has lost its host's 0, and
+    // with its other numbers kept, the sixth player of a full room was numbered 6 and left out. Past the last number
+    // (every one taken), the caller leaves the player out.
+    std::array<bool, MaxLinkupPlayers> taken{};
 
-    for (size_t i = 0; i < count; i++)
+    for (const std::shared_ptr<MCFidpPlayer>& listed : Players)
     {
-        numbers[i + 1] = Players[i]->PlayerNumber;
-    }
-
-    std::sort(numbers.begin() + 1, numbers.begin() + 1 + static_cast<ptrdiff_t>(count));
-    int32_t number = numbers[count] + 1;
-
-    for (size_t i = 1; i < count; i++)
-    {
-        if (numbers[i] + 1 < numbers[i + 1])
+        if (listed != nullptr && listed.get() != &player && listed->PlayerNumber >= 0 &&
+            listed->PlayerNumber < MaxLinkupPlayers)
         {
-            number = numbers[i] + 1;
-            break;
+            taken.at(static_cast<size_t>(listed->PlayerNumber)) = true;
         }
     }
 
-    player.PlayerNumber = number;
+    player.PlayerNumber = static_cast<int32_t>(std::ranges::find(taken, false) - taken.begin());
     player.HasPlayerNumber = true;
 }
 

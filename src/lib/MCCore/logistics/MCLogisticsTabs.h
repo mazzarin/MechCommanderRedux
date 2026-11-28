@@ -343,10 +343,16 @@ private:
     /// <summary>The thing a card at <paramref name="place"/> <paramref name="index"/> stands for.</summary>
     std::optional<MCThing> ThingAt(MCPlace place, size_t index) const;
     /// <summary>
-    /// <paramref name="thing"/> where it is now: a FORCE or INVENTORY unit picked or shown on PURCHASING stays picked as
-    /// the 'MECH BAY moves it between the two, so its place is read again from the force's and the INVENTORY's lists.
+    /// <paramref name="thing"/> where it is now: a pick stays as the tabs change while the 'MECH BAY moves what it stands
+    /// for, so its place is read again from the logistics' lists. A unit is in the force or the INVENTORY; a MechWarrior
+    /// a spare (Stock) or aboard a 'Mech (Aboard); a part a spare (Stock) or a 'Mech's own (Fitted).
     /// </summary>
     static MCThing Now(const MCThing& thing);
+    /// <summary>
+    /// Whether <paramref name="now"/> (where it is now, <see cref="Now"/>) sells, <paramref name="count"/> of it: SELL
+    /// lights for it, its sale opens and is confirmed only so.
+    /// </summary>
+    static bool Sells(const MCThing& now, int32_t count = 1);
     /// <summary>The card the element is in (its id: force3, store0), if any.</summary>
     static std::optional<std::pair<MCPlace, size_t>> CardOf(MCOptionalRef<const Rml::Element> element);
     /// <summary>Where a drag is let go: the column, and the card under it if any (its index in its list).</summary>

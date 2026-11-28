@@ -596,10 +596,14 @@ namespace
         return std::format(PercentFormat, rating / FullRating * WholePercent);
     }
 
-    /// <summary>A unit's own list of the force or the INVENTORY's MECHS it is in.</summary>
-    template <typename Part> bool In(const std::vector<std::shared_ptr<Part>>& list, const MCLogPart& part)
+    /// <summary>
+    /// Whether <paramref name="thing"/> is in <paramref name="list"/>: a unit in the force's or the INVENTORY's list, a
+    /// MechWarrior among the spares, a part among the spare components.
+    /// </summary>
+    template <typename Listed, typename Thing>
+    bool In(const std::vector<std::shared_ptr<Listed>>& list, const Thing& thing)
     {
-        return std::ranges::any_of(list, [&part](const std::shared_ptr<Part>& in) { return in.get() == &part; });
+        return std::ranges::any_of(list, [&thing](const std::shared_ptr<Listed>& in) { return in.get() == &thing; });
     }
 
     /// <summary>
@@ -1457,10 +1461,15 @@ void MCLogisticsTabs::FillDetails()
         }
         else
         {
-            _InfoCost = MCGroupedPoints(MCStore::SalePrice(*part));
-            _InfoNote = std::format("{} {}", part->Count, OwnedNote);
+            // A spare sells; a 'Mech's own (picked in its payload) doesn't.
             _DealWord = std::string(SellWord);
-            _CanDeal = part->Count > 0;
+            _CanDeal = Sells(thing);
+
+            if (thing.Place == MCPlace::Stock)
+            {
+                _InfoCost = MCGroupedPoints(MCStore::SalePrice(*part));
+                _InfoNote = std::format("{} {}", part->Count, OwnedNote);
+            }
         }
     }
     else if (const std::shared_ptr<MCLogWarrior> warrior = thing.Warrior.lock(); warrior != nullptr)
@@ -1472,9 +1481,14 @@ void MCLogisticsTabs::FillDetails()
         _Stats = SkillStats(warrior->Skills);
 
         _Description = MCBriefingText::Plain(warrior->Description);
-        _InfoCost = MCGroupedPoints(MCStore::SalePrice(*warrior));
         _DealWord = std::string(SellWord);
-        _CanDeal = true;
+        _CanDeal = Sells(thing);
+
+        // A spare sells; one aboard a 'Mech doesn't (1998 sold from the INVENTORY's rows alone).
+        if (_CanDeal)
+        {
+            _InfoCost = MCGroupedPoints(MCStore::SalePrice(*warrior));
+        }
     }
     else if (const std::shared_ptr<MCLogPart> unit = thing.Unit.lock(); unit != nullptr)
     {
@@ -1502,7 +1516,7 @@ void MCLogisticsTabs::FillDetails()
         {
             _InfoNote = std::string(RequiredWhy);
         }
-        else if (thing.Place == MCPlace::Stored)
+        else if (Sells(thing))
         {
             _InfoCost = MCGroupedPoints(unit->PartType == 1 ? MCStore::SalePrice(static_cast<MCLogMech&>(*unit))
                                                             : MCStore::SalePrice(static_cast<MCLogVehicle&>(*unit)));
@@ -1781,27 +1795,63 @@ std::optional<MCLogisticsTabs::MCSpot> MCLogisticsTabs::SpotAt(float x, float y)
 
 MCLogisticsTabs::MCThing MCLogisticsTabs::Now(const MCThing& thing)
 {
-    const std::shared_ptr<MCLogPart> unit = thing.Unit.lock();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
-    if (unit == nullptr || logistics == nullptr || (thing.Place != MCPlace::Force && thing.Place != MCPlace::Stored))
+    if (logistics == nullptr || thing.Place == MCPlace::Store)
     {
         return thing;
     }
 
     MCThing now = thing;
-    const bool mech = unit->PartType == 1;
 
-    if (mech ? In(logistics->ForceMechList->Mechs, *unit) : In(logistics->ForceVehicleList->Vehicles, *unit))
+    if (const std::shared_ptr<MCLogPart> unit = thing.Unit.lock();
+        unit != nullptr && (thing.Place == MCPlace::Force || thing.Place == MCPlace::Stored))
     {
-        now.Place = MCPlace::Force;
+        const bool mech = unit->PartType == 1;
+
+        if (mech ? In(logistics->ForceMechList->Mechs, *unit) : In(logistics->ForceVehicleList->Vehicles, *unit))
+        {
+            now.Place = MCPlace::Force;
+        }
+        else if (mech ? In(logistics->MechList->Mechs, *unit) : In(logistics->VehicleList->Vehicles, *unit))
+        {
+            now.Place = MCPlace::Stored;
+        }
     }
-    else if (mech ? In(logistics->MechList->Mechs, *unit) : In(logistics->VehicleList->Vehicles, *unit))
+    else if (const std::shared_ptr<MCLogWarrior> warrior = thing.Warrior.lock(); warrior != nullptr)
     {
-        now.Place = MCPlace::Stored;
+        // A MechWarrior picked among the spares that the 'MECH BAY has since put aboard a 'Mech is its: aboard.
+        now.Place = In(logistics->WarriorList->Warriors, *warrior) ? MCPlace::Stock : MCPlace::Aboard;
+    }
+    else if (const std::shared_ptr<MCLogInventoryItem> part = thing.Part.lock(); part != nullptr)
+    {
+        // A spare part, or a 'Mech's own item (the 'MECH BAY's payload: picked there, it stays the 'Mech's).
+        now.Place = In(logistics->ComponentInventory->Items, *part) ? MCPlace::Stock : MCPlace::Fitted;
     }
 
     return now;
+}
+
+bool MCLogisticsTabs::Sells(const MCThing& now, int32_t count)
+{
+    // As 1998's INVENTORY rows alone sold: a stored unit the mission doesn't need, a MechWarrior no 'Mech carries, a
+    // spare part with the copies left.
+    if (const std::shared_ptr<MCLogPart> unit = now.Unit.lock(); unit != nullptr)
+    {
+        return now.Place == MCPlace::Stored && !unit->Required;
+    }
+
+    if (!now.Warrior.expired())
+    {
+        return now.Place == MCPlace::Stock;
+    }
+
+    if (const std::shared_ptr<MCLogInventoryItem> part = now.Part.lock(); part != nullptr)
+    {
+        return now.Place == MCPlace::Stock && part->Count >= count;
+    }
+
+    return false;
 }
 
 std::optional<MCLogisticsTabs::MCThing> MCLogisticsTabs::ThingAt(MCPlace place, size_t index) const
@@ -2973,8 +3023,9 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
         }
         else
         {
-            // None left to sell (the last sold, the part still picked): no sale, as 1998's empty row offered none.
-            if (part->Count <= 0)
+            // None left to sell (the last sold, the part still picked), or a 'Mech's own (picked in its payload): no
+            // sale, as 1998's empty row offered none and its payload none at all.
+            if (!Sells(thing))
             {
                 PlayLogSound(RefusedSound);
                 return;
@@ -2989,6 +3040,13 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     }
     else if (const std::shared_ptr<MCLogWarrior> warrior = thing.Warrior.lock(); warrior != nullptr)
     {
+        // A spare picked that the 'MECH BAY has since put aboard: no sale (it fired them while still aboard).
+        if (!Sells(thing))
+        {
+            PlayLogSound(RefusedSound);
+            return;
+        }
+
         deal = {.Thing = thing, .Sale = true, .Each = MCStore::SalePrice(*warrior), .Most = 1, .Type = FireType};
         _DealName = warrior->Callsign;
         what = RankWord(warrior->Rank);
@@ -2998,7 +3056,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     {
         // Only a stored unit sells (a force's isn't on PURCHASING), and none the mission needs: 1998 never offered
         // its sale, and its card says why.
-        if (thing.Place != MCPlace::Stored || unit->Required)
+        if (!Sells(thing))
         {
             PlayLogSound(RefusedSound);
 
@@ -3106,9 +3164,14 @@ void MCLogisticsTabs::DealConfirm()
 
     const MCDeal deal = *_Deal;
     _Deal.reset();
-    const MCThing& thing = deal.Thing;
+    // A sale where it is now, as its offer was: one moved meanwhile (a match's teammate, the tests) isn't sold.
+    const MCThing thing = Now(deal.Thing);
 
-    if (const std::shared_ptr<MCPurMech> purMech = thing.StoreMech.lock(); purMech != nullptr)
+    if (deal.Sale && !Sells(thing, deal.Count))
+    {
+        PlayLogSound(RefusedSound);
+    }
+    else if (const std::shared_ptr<MCPurMech> purMech = thing.StoreMech.lock(); purMech != nullptr)
     {
         MCStore::BuyMechs(*purMech, deal.Count, deal.Each);
         GlobalLog()->NumberMechs();

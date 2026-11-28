@@ -4598,6 +4598,113 @@ TEST_CASE_ISOLATED("game: PURCHASING doesn't sell a picked 'Mech the MECH BAY ha
 }
 
 /// <summary>
+/// PURCHASING sells a MechWarrior or a part only from the INVENTORY's spares, as 1998's rows did. A spare MechWarrior
+/// picked there whom the 'MECH BAY has since put aboard, and a part picked in the 'MECH BAY's payload, open no sale, SELL
+/// dark (WIP 14 fired the MechWarrior while still aboard, their 'Mech left on an empty seat that crashed the game as it
+/// left the force; and it sold the fitted part for its RP while the 'Mech kept it). A MechWarrior's sale opened while a
+/// spare and confirmed once aboard isn't made either.
+/// </summary>
+TEST_CASE_ISOLATED("game: PURCHASING sells a MechWarrior or a part only from the INVENTORY's spares")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    REQUIRE(!logistics->ForceMechList->Mechs.empty());
+    const std::shared_ptr<MCLogMech> mech = logistics->ForceMechList->Mechs.front();
+    const std::shared_ptr<MCLogWarrior> own = PilotOf(*mech);
+    REQUIRE(own != nullptr);
+    const int32_t points = ResourcePoints;
+    const auto dealDark = [&screen]
+    {
+        MCTestGame::RunFrame(FlowFrame);
+        return ElementOf(screen, "deal").IsClassSet("dark");
+    };
+
+    // Its MechWarrior out to the INVENTORY by the lab's photo; picked among PURCHASING's MechWarriors, where they sell.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(PilotOf(*mech) == nullptr);
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::MechWarriors);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Stock, WarriorCard(own));
+    CHECK(!dealDark());
+
+    // The sale opened while a spare; aboard again before it's confirmed (as the 'MECH BAY boards them): not made.
+    tabs.PressDeal();
+    REQUIRE(tabs.DealOpen());
+    MCMechBay::Assign(*own);
+    MCMechBay::Board(*own, *mech, mech->SlotIndex);
+    logistics->NumberPilots();
+    REQUIRE(PilotOf(*mech) == own);
+    tabs.DealConfirm();
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(PilotOf(*mech) == own);
+    CHECK(!own->Sold);
+    CHECK_EQ(ResourcePoints, points);
+
+    // Picked still, aboard now: DEAL opens no sale, SELL dark.
+    CHECK(dealDark());
+    tabs.PressDeal();
+    CHECK(!tabs.DealOpen());
+
+    if (tabs.DealOpen())
+    {
+        tabs.DealConfirm();
+    }
+
+    // The 'Mech out of the force and back by the 'MECH BAY's right button, its MechWarrior with it.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, ForceCardOf(tabs, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::contains(logistics->MechList->Mechs, mech));
+    CHECK(std::ranges::contains(logistics->WarriorList->Warriors, own));
+    tabs.Send(MCLogisticsTabs::MCPlace::Stored, UnitCardOf(tabs, MCLogisticsTabs::MCPlace::Stored, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::contains(logistics->ForceMechList->Mechs, mech));
+    REQUIRE(tabs.LabUnit() == mech);
+
+    // A part picked in the lab's payload: on PURCHASING, no sale, the 'Mech keeping it and the spares as they were.
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Components);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!tabs.FittedRows().empty());
+    const std::string name = tabs.FittedRows()[0].Name;
+    const auto item = std::ranges::find(mech->Inventory->Items, name, &MCLogInventoryItem::Name);
+    REQUIRE(item != mech->Inventory->Items.end());
+    const int32_t fitted = (*item)->Count;
+    REQUIRE(fitted > 0);
+    const int32_t spares = SpareCount((*item)->MasterID);
+    const float used = mech->UsedTonnage;
+    tabs.Pick(MCLogisticsTabs::MCPlace::Fitted, 0);
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    CHECK(dealDark());
+    tabs.PressDeal();
+    CHECK(!tabs.DealOpen());
+
+    if (tabs.DealOpen())
+    {
+        tabs.DealConfirm();
+    }
+
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(ResourcePoints, points);
+    CHECK_EQ((*item)->Count, fitted);
+    CHECK_EQ(SpareCount((*item)->MasterID), spares);
+    CHECK_EQ(mech->UsedTonnage, used);
+}
+
+/// <summary>
 /// A 'Mech the 'MECH BAY takes out of the drop takes its tons with it: REPAIR ALL on the deployed 'Mech, then its
 /// MechWarrior out. DEPLOY weighs the drop without it: BEGIN MISSION dark with the drop empty, and the 'Mech fits again
 /// under a limit of its own tons (WIP 13 kept its tons: a full drop refused every unit as too heavy, the weight bar

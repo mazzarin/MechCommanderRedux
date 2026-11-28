@@ -89,8 +89,9 @@ public:
     void PressUpdate();
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): the host's REMOVE on another player's card (a right-click
-    /// on it, or Enter with the keys on it), asked first: "Remove Ann from the game?", its REMOVE taking them out
-    /// (MCRemove::Player). Nothing for a guest, or on the host's own card.
+    /// on it, or Enter with the keys on it), asked first: "Remove Ann from the game? They can't come back for 10
+    /// minutes." (MCRemove::KeptOutFor), its REMOVE taking them out (MCRemove::Player). Nothing for a guest, or on the
+    /// host's own card.
     /// </summary>
     void PressRemove(uint32_t playerId);
     /// <summary>The host's REMOVE on the card of MCO's waiting player <paramref name="name"/>, asked the same way.</summary>

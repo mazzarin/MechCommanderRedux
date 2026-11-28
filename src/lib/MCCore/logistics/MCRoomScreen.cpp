@@ -72,7 +72,9 @@ namespace
     constexpr const char* RemovableClass = "removable";
     constexpr const char* RemoveAttribute = "data-remove";
     constexpr const char* RemoveNameAttribute = "data-remove-name";
-    constexpr std::string_view RemoveQuestionFormat = "Remove {} from the game?";
+    /// <summary>REMOVE's question names the player and how long they're kept out (MCRemove::KeptOutFor, every side's).</summary>
+    constexpr std::string_view RemoveQuestionFormat = "Remove {} from the game? They can't come back for {} minutes.";
+    static_assert(MCRemove::KeptOutFor > std::chrono::minutes(1), "REMOVE's question says the minutes in the plural");
     constexpr std::string_view RemoveWord = "Remove";
     /// <summary>RmlUi's mouse buttons' numbers: the right one's.</summary>
     constexpr int RightButton = 1;
@@ -449,8 +451,8 @@ void MCRoomScreen::AskRemove(std::string_view name, std::function<void()> remove
     }
 
     SDL_Log("Room: REMOVE asked of %.*s", static_cast<int>(name.size()), name.data());
-    _Question = MCQuestionWindow::Ask(*this, std::format(RemoveQuestionFormat, name), std::string(RemoveWord),
-                                      std::move(remove), {});
+    _Question = MCQuestionWindow::Ask(*this, std::format(RemoveQuestionFormat, name, MCRemove::KeptOutFor.count()),
+                                      std::string(RemoveWord), std::move(remove), {});
 }
 
 void MCRoomScreen::RemoveCard(const Rml::Element& card)

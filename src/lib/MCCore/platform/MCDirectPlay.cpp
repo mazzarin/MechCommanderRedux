@@ -2999,6 +2999,15 @@ bool MCDirectPlay::RemovePlayer(uint32_t playerID, std::chrono::milliseconds gra
     Link& joiner = impl.Joiners[found->second.Owner];
     const uint64_t by = NowMs() + static_cast<uint64_t>(std::max<int64_t>(grace.count(), 0));
     joiner.DropBy = std::min(joiner.DropBy.value_or(by), by);
+
+    // Port-only (Redux HD): out of the machines a rollover picks from at once, its link alone kept for the farewell's
+    // grace: should the host go meanwhile, the removed guest never takes the session over (nor comes back to the one
+    // that does), even one that ignores its removal. It's told nothing more of them.
+    if (std::erase_if(impl.Machines, [&](const Machine& known) { return known.Id == joiner.Machine; }) != 0)
+    {
+        impl.ShareMachines();
+    }
+
     return true;
 }
 

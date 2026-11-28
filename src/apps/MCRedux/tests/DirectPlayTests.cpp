@@ -890,6 +890,30 @@ TEST_CASE("directplay: the host's link cut, the session rolls over to the earlie
 }
 
 /// <summary>
+/// Port-only (Redux HD): a player the host removes (REMOVE) is out of the machines a rollover picks from at once, though
+/// its link stays for the farewell's grace: should the host go meanwhile, the session goes on under the next machine
+/// (Cat's), never the removed one (Ann's, the earliest joined), and the removed player isn't in it.
+/// </summary>
+TEST_CASE("directplay: a removed player's machine never takes the session over during its farewell's grace")
+{
+    constexpr auto Grace = std::chrono::milliseconds(10000);
+    ThreeMachines session(28994);
+    REQUIRE(session.Host->SuccessorPlayer() == std::optional(session.Ann));
+    REQUIRE(session.Host->RemovePlayer(session.Ann, Grace));
+    CHECK(session.Host->SuccessorPlayer() == std::optional(session.Cat));
+    // Cat's machine hears the machines without Ann's before the host goes.
+    Drain(session.CatMachine, {*session.Host, session.AnnMachine});
+    session.Host.reset();
+
+    const std::vector<Received> cat = Drain(session.CatMachine, {session.AnnMachine});
+    CHECK(HubLeft(cat, session.Bob, session.Team));
+    CHECK(std::ranges::contains(SystemTypes(cat), uint32_t{DPSYS_HOST}));
+    CHECK(session.CatMachine.IsSessionHostPlayer(session.Cat));
+    const std::map<uint32_t, std::string> players{{session.Cat, "Cat"}};
+    CHECK(Listed(session.CatMachine, false) == players);
+}
+
+/// <summary>
 /// A host that leaves the session (Leave, the game's EXIT and quit) hands it on as one whose link is cut; one that
 /// closes it (Close: a host restarting into an update, whose guests wait for it) ends it for everyone.
 /// </summary>

@@ -466,6 +466,46 @@ TEST_CASE_ISOLATED("game: the saves list reads again only the saves that changed
     CHECK_EQ(saves.ReadCount(), readsBefore + 1);
 }
 
+#if !defined(_WIN32)
+/// <summary>
+/// Port-only (Redux HD): on the Mac a save's file can be renamed with a backslash in its name ("\Kaio.sav"), which
+/// the game's paths read as a folder's mark, naming Kaio.sav: it's left off the list, and DELETE refuses its name, so
+/// Kaio's save stays. (Windows takes no backslash in a file's name.)
+/// </summary>
+TEST_CASE_ISOLATED("game: a save renamed on the Mac with a backslash in its name is left off, and DELETE leaves the "
+                   "save its name reads as")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    constexpr std::string_view Kaio = "Kaio";
+    constexpr std::string_view Renamed = "\\Kaio";
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Kaio), 0);
+    const std::filesystem::path kaio = MCFileSystem::Resolve(GamePath(SavePath, Kaio, ".sav"));
+    const std::filesystem::path renamed = kaio.parent_path() / (std::string(Renamed) + ".sav");
+    std::error_code error;
+    std::filesystem::copy_file(kaio, renamed, error);
+    REQUIRE(!error);
+
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+    REQUIRE_EQ(saves.All().size(), size_t{1});
+    CHECK_EQ(saves.All()[0].Name, std::string(Kaio));
+    CHECK(!saves.Find(Renamed).has_value());
+    CHECK(!saves.Delete(Renamed));
+    CHECK(std::filesystem::exists(kaio));
+    CHECK(std::filesystem::exists(renamed));
+    CHECK(saves.Find(Kaio).has_value());
+}
+#endif
+
 namespace
 {
     constexpr float FlowFrame = 1.0f / 60.0f;

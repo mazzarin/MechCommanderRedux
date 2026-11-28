@@ -21,6 +21,8 @@ namespace
     /// <summary>Port-only (stage 7): a single mission's file, and its campaign's master file's name before its own.</summary>
     constexpr std::string_view SoloExtension = ".sol";
     constexpr std::string_view SoloMasterPrefix = "campaign";
+    /// <summary>The marks the game's paths take for a folder's end ("data\savegame\"), and the disk's.</summary>
+    constexpr std::string_view FolderMarks = "\\/";
     /// <summary>Between the thousands of resource points (<see cref="MCSaves::PointsText"/>).</summary>
     constexpr char ThousandsMark = ',';
     /// <summary>The campaigns' master mission files, by the saves' [Planet] Setting (Port Arthur's, Cermak's).</summary>
@@ -357,6 +359,17 @@ auto MCSaves::LookIn(const std::string& folder, const std::vector<MCSeen>& known
                     .InGameFolder = found.InGameFolder};
         const std::string gamePath = GamePath(folder, seen.Name, SaveExtension);
         seen.File = MCFileSystem::Resolve(gamePath);
+
+        // Port-only (Redux HD): a file the game's path for its name doesn't name (a Mac save renamed with a backslash
+        // in it, "\Kaio.sav", whose path reads as Kaio.sav's) is left off, so nothing reads, loads or deletes another
+        // save in its name.
+        if (Lowered(MCFileSystem::ToUtf8(seen.File.filename())) != Lowered(found.Name))
+        {
+            SDL_Log("MCSaves: the save file %s is left off: its name reads as %s's", found.Name.c_str(),
+                    MCFileSystem::ToUtf8(seen.File).c_str());
+            continue;
+        }
+
         std::error_code error;
         seen.Size = std::filesystem::file_size(seen.File, error);
 
@@ -702,6 +715,15 @@ MCOptionalRef<const MCSaves::MCSave> MCSaves::Find(std::string_view name) const
 
 bool MCSaves::Delete(std::string_view name)
 {
+    // Port-only (Redux HD): a name with a folder's mark in it names another save's file (the list leaves such files
+    // off).
+    if (name.find_first_of(FolderMarks) != std::string_view::npos)
+    {
+        SDL_Log("MCSaves: the save %.*s isn't deleted: its name names another file", static_cast<int>(name.size()),
+                name.data());
+        return false;
+    }
+
     // The original cleared the file's read-only attribute first.
     const std::string file = SaveFile(name);
     const bool removed = _Remove ? _Remove(file) : MCFileSystem::RemoveSave(file);

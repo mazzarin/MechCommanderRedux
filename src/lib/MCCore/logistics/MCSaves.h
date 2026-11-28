@@ -180,7 +180,10 @@ public:
     /// <summary>The save named <paramref name="name"/> (case ignored, as the file systems do); none if there's none.</summary>
     MCOptionalRef<const MCSave> Find(std::string_view name) const;
 
-    /// <summary>The save named <paramref name="name"/> deleted (both folders' copies) and the list read again.</summary>
+    /// <summary>
+    /// The save named <paramref name="name"/> deleted (both folders' copies) and the list read again; a name with a
+    /// folder's mark in it (\ or /) is refused, as it names another file.
+    /// </summary>
     /// <returns>Whether it's gone.</returns>
     bool Delete(std::string_view name);
 

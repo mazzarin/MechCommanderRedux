@@ -4,8 +4,12 @@
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlModel.h"
+#include "lib/MCFile.h"
+#include "main/MCGamePaths.h"
+#include "platform/MCFileSystem.h"
 
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Input.h>
 
@@ -44,6 +48,20 @@ namespace
         return map.Seconds.has_value() && *map.Seconds > 0
                    ? std::format(TimeFormat, *map.Seconds / SecondsAMinute, *map.Seconds % SecondsAMinute)
                    : std::string();
+    }
+
+    /// <summary>Whether <paramref name="map"/>'s file is <paramref name="file"/>, whatever its capitals.</summary>
+    bool IsFile(const MCMatchMap& map, std::string_view file)
+    {
+        return std::ranges::equal(
+            map.File, file, [](char a, char b)
+            { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+    }
+
+    /// <summary>A map's picture, its briefing picture's source (MCRmlArt::TerrainScheme).</summary>
+    std::string PreviewOf(const MCMatchMap& map)
+    {
+        return std::format("{}{}", MCRmlArt::TerrainScheme, map.MapFile);
     }
 
     /// <summary>The points each team starts with as the list writes them: one figure, or each team's.</summary>
@@ -190,20 +208,24 @@ void MCChooseMapWindow::OnDestroy()
 
 void MCChooseMapWindow::OpenOver(std::string_view roomsMap)
 {
-    _Maps = MCMatchMaps();
+    _Maps = ReadMaps();
+    // Port-only (the WIP 13 review): the room's map's picture (an NA map's too), which the room shows; the one it showed
+    // before the last CHOOSE let go of once it shows another.
+    const auto rooms = std::ranges::find_if(_Maps, [roomsMap](const MCMatchMap& map) { return IsFile(map, roomsMap); });
+    _RoomsPreview = rooms != _Maps.end() ? PreviewOf(*rooms) : std::string();
+
+    if (!_RoomsPreviewBefore.empty() && _RoomsPreviewBefore != _RoomsPreview)
+    {
+        Rml::ReleaseTexture(_RoomsPreviewBefore);
+    }
+
+    _RoomsPreviewBefore.clear();
     // Port-only (the menus' playtest, 24 Nov): 1998's NA maps left out, the match options' ARTILLERY OFF and PROBES OFF
     // in their place. Only the list: a room whose host picked one (another build's) loads and plays it as before.
     const size_t read = _Maps.size();
     std::erase_if(_Maps, [](const MCMatchMap& map) { return map.NoArtillery; });
     SDL_Log("CHOOSE MAP: %zu maps (%zu NA maps left out)", _Maps.size(), read - _Maps.size());
-    const auto found = std::ranges::find_if(
-        _Maps,
-        [roomsMap](const MCMatchMap& map)
-        {
-            return std::ranges::equal(
-                map.File, roomsMap, [](char a, char b)
-                { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
-        });
+    const auto found = std::ranges::find_if(_Maps, [roomsMap](const MCMatchMap& map) { return IsFile(map, roomsMap); });
     _Picked = _Maps.empty() ? -1 : found != _Maps.end() ? static_cast<int>(found - _Maps.begin()) : 0;
     _FocusPicked = true;
     ShowMaps();
@@ -266,6 +288,72 @@ void MCChooseMapWindow::ShowPick()
             _Model->Changed(name);
         }
     }
+
+    ShowPreview(any ? PreviewOf(_Maps[static_cast<size_t>(_Picked)]) : std::string());
+}
+
+const std::vector<MCMatchMap>& MCChooseMapWindow::ReadMaps()
+{
+    std::vector<MCMapFile> files;
+
+    for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(SavePath, "*", MCMatchMapExtension)))
+    {
+        MCMapFile file{.Name = found.Name,
+                       .InUserFolder = found.InUserFolder,
+                       .InLauncherFolder = found.InLauncherFolder,
+                       .InGameFolder = found.InGameFolder};
+        // A file that can't be looked at keeps none (MCMatchMaps says why it can't be read).
+        const std::filesystem::path path = MCFileSystem::Resolve(GamePath(SavePath, found.Name));
+        std::error_code error;
+
+        if (const uintmax_t bytes = std::filesystem::file_size(path, error); !error)
+        {
+            file.Bytes = bytes;
+        }
+
+        if (const std::filesystem::file_time_type written = std::filesystem::last_write_time(path, error); !error)
+        {
+            file.Written = written;
+        }
+
+        files.push_back(std::move(file));
+    }
+
+    if (_ReadFrom != files)
+    {
+        _Read = MCMatchMaps();
+        _ReadFrom = std::move(files);
+        _MapsRead++;
+    }
+
+    return _Read;
+}
+
+void MCChooseMapWindow::ShowPreview(std::string source)
+{
+    if (source == _Preview)
+    {
+        return;
+    }
+
+    LetPreviewGo();
+    _Preview = std::move(source);
+}
+
+void MCChooseMapWindow::LetPreviewGo()
+{
+    // Drawn again, it's read again; the frames drawing it keep theirs meanwhile (MCRmlRecorder).
+    if (!_Preview.empty() && _Preview != _RoomsPreview)
+    {
+        Rml::ReleaseTexture(_Preview);
+    }
+
+    _Preview.clear();
+}
+
+void MCChooseMapWindow::OnHide()
+{
+    LetPreviewGo();
 }
 
 void MCChooseMapWindow::Pick(int at)
@@ -288,6 +376,13 @@ void MCChooseMapWindow::PressChoose()
 
     const std::string file = _Maps[static_cast<size_t>(_Picked)].File;
     SDL_Log("CHOOSE MAP: %s chosen", file.c_str());
+
+    // The map chosen is the room's from now on: its picture stays as the window hides.
+    if (_Preview != _RoomsPreview)
+    {
+        _RoomsPreviewBefore = std::exchange(_RoomsPreview, _Preview);
+    }
+
     Hide();
 
     if (Choosing)

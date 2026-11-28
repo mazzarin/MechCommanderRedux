@@ -34,6 +34,8 @@ struct MCMatchMap
 
 /// <summary>The line an NA map's description has (CPTBASNA's, FORTNA's and the six others').</summary>
 inline constexpr std::string_view NoArtilleryLine = "**NO FUNCTIONING ARTILLERY CRATES**";
+/// <summary>A room packet's extension.</summary>
+inline constexpr std::string_view MCMatchMapExtension = ".mpk";
 
 /// <summary>Room packet <paramref name="file"/> (its name without the extension) read; none when it can't be.</summary>
 std::optional<MCMatchMap> MCReadMatchMap(std::string_view file);

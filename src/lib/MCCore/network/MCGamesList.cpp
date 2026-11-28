@@ -50,9 +50,13 @@ namespace
 
     /// <summary>This network's games read again every two seconds, as the 1998 LAN screen's poll did.</summary>
     constexpr auto LanReadEvery = std::chrono::milliseconds(2000);
-    /// <summary>A guest's search for its host's room over the link: every half second, for ten seconds.</summary>
-    constexpr auto JoinEvery = std::chrono::milliseconds(500);
-    constexpr int32_t JoinTries = 20;
+    /// <summary>
+    /// A guest's search for its host's room over the link: for ten seconds, each search asking again and listing what
+    /// answered the ones before (MCDirectPlay's search without its 60 ms listen, which held the frame), so often that
+    /// the room is found about a round trip after the first.
+    /// </summary>
+    constexpr auto JoinEvery = std::chrono::milliseconds(100);
+    constexpr int32_t JoinTries = 100;
     /// <summary>Where an MCO match's guest's bridge listens: this computer.</summary>
     constexpr std::string_view LoopbackHost = "127.0.0.1";
     constexpr int64_t SecondsPerMinute = 60;
@@ -249,6 +253,7 @@ void MCGamesList::Open()
         _McoSwitch.reset();
         _OpenedAt = Clock::now();
         _ListHeard = false;
+        _ReadDue = true;
         KeepMcoLobby();
         return;
     }
@@ -308,6 +313,7 @@ void MCGamesList::Retry()
         SDL_Log("Games list: RETRY: the service's list opened again");
         _List = MCInternetList::Open();
         _Games.clear();
+        _ReadDue = true;
         return;
     }
 
@@ -342,6 +348,20 @@ bool MCGamesList::Update()
             changed = true;
         }
 
+        // Read again only as what the games are made from changes (the service's listing, MCO's rooms, the switch, the
+        // end of MCO's wait for our list), not every frame INTERNET shows.
+        if (const bool waitOver = McoWaitOver(); waitOver != _McoWaitWasOver)
+        {
+            _McoWaitWasOver = waitOver;
+            changed = true;
+        }
+
+        if (!changed && !std::exchange(_ReadDue, false))
+        {
+            return false;
+        }
+
+        _ReadDue = false;
         return ReadInternetGames() || changed;
     }
 
@@ -852,7 +872,7 @@ auto MCGameJoin::FindAndJoin(MCSessionManager& manager, const std::string& unrea
         return _End;
     }
 
-    const std::optional<std::vector<std::shared_ptr<MCFidpSession>>> rooms = manager.GetSessions();
+    const std::optional<std::vector<std::shared_ptr<MCFidpSession>>> rooms = manager.GetSessions(false);
 
     if (!rooms.has_value() || rooms->empty())
     {

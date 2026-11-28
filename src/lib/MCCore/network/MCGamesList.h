@@ -205,6 +205,12 @@ private:
     /// <summary>INTERNET: when it opened, and whether the service's list has come since.</summary>
     std::chrono::steady_clock::time_point _OpenedAt;
     bool _ListHeard = false;
+    /// <summary>
+    /// INTERNET: its games read again at the next update, whatever changed (opened, RETRY), and whether MCO's wait for
+    /// the service's list was over at the last read: the games are read only as one of what they're made from changes.
+    /// </summary>
+    bool _ReadDue = true;
+    bool _McoWaitWasOver = false;
     /// <summary>LAN: whether this network has been asked and its answers read once (Looking until then).</summary>
     bool _LanListed = false;
     /// <summary>LAN: the next time this network's games are read (its answers come in between).</summary>

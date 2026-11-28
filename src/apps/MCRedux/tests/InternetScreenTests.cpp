@@ -12,6 +12,7 @@
 #include "fakes/MCServiceScript.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -1419,4 +1420,136 @@ TEST_CASE_ISOLATED("game: a public game's guest, started again from the rejoin n
                               { return path.starts_with(std::format("/join/{}?", MCFakeGames::GameCode)); }));
     CHECK(!service.GuestSignals().empty());
     CHECK(!service.GuestOfferedOwnAddress());
+}
+
+namespace
+{
+    /// <summary>The frames run while a join waits (<see cref="FramesWhile"/>): how many, the longest, and how long in all.</summary>
+    struct MCFramesRun
+    {
+        int32_t Frames = 0;
+        std::chrono::steady_clock::duration Longest{};
+        std::chrono::steady_clock::duration Took{};
+    };
+
+    /// <summary>
+    /// <paramref name="press"/> (a player's press, which runs the frame's work it starts), then frames, until
+    /// <paramref name="done"/> says so or <paramref name="most"/> has passed; each timed.
+    /// </summary>
+    MCFramesRun FramesWhile(const std::function<void()>& press, const std::function<bool()>& done,
+                            std::chrono::steady_clock::duration most)
+    {
+        using Clock = std::chrono::steady_clock;
+        MCFramesRun run;
+        const Clock::time_point start = Clock::now();
+        const auto timed = [&run](const std::function<void()>& frame)
+        {
+            const Clock::time_point began = Clock::now();
+            frame();
+            run.Longest = std::max(run.Longest, Clock::now() - began);
+        };
+
+        timed(press);
+
+        while (!done() && Clock::now() - start < most)
+        {
+            timed(Step);
+            run.Frames++;
+        }
+
+        run.Took = Clock::now() - start;
+        return run;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a LAN game's join whose host is slow to answer waits with the game's frames running (the waits
+/// for its host's answers, up to 5 s each, held one frame): quiet a moment, then "Joining BOB'S GAME..." with CANCEL,
+/// which calls it off; a host that never answers is given up on after the same 5 s, as before ("Couldn't connect to
+/// BOB'S GAME."); and the host's answers let go, the room opens.
+/// </summary>
+TEST_CASE_ISOLATED("game: a LAN join waits for a slow host with the game's frames running, CANCEL calls it off, and "
+                   "it joins as the host answers")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using namespace std::chrono_literals;
+    constexpr std::string_view Port = "29021";
+    constexpr std::string_view Joining = "Joining BOB'S GAME...";
+    constexpr std::string_view NotReached = "Couldn't connect to BOB'S GAME.";
+    // A frame that waited for the held host's answer took its 5 s (MCDirectPlay's wait); one that doesn't, a moment.
+    constexpr auto LongestFrame = 1s;
+    constexpr auto ReplyWait = 5s;
+    // Longer than the LAN's quiet moment before its wait shows (half a second), and the frames it runs at the least.
+    constexpr auto Moment = 1s;
+    constexpr int32_t LeastFrames = 20;
+    // Long enough for the list's search (every 2 s) to be answered again, the host let go after a hold.
+    constexpr auto FreshAnswer = 2500ms;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    MCTestGuest::Host bob;
+    REQUIRE(bob.Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(std::format("127.0.0.1:{}", Port));
+    MCGamesScreen& lan = *MCTestGuest::Games(MCGamesWhere::Lan);
+    lan.SetPlayerName("ANN");
+    // Picked once listed, the host answering the list's search again after its hold (the listing lasts 4 s unanswered),
+    // then the host held.
+    const auto pickHeld = [&](bool afterHold)
+    {
+        bob.Hold(false);
+
+        if (afterHold)
+        {
+            FramesWhile([] {}, [] { return false; }, FreshAnswer);
+        }
+
+        REQUIRE(SettleUntil([&] { return !lan.Seen().Rows.empty(); }));
+        lan.PickRow(0);
+        REQUIRE(lan.Seen().CanJoin);
+        bob.Hold(true);
+    };
+
+    // JOIN GAME, the host silent: the frames go on, its wait shown after a moment; CANCEL calls it off.
+    pickHeld(false);
+    const MCFramesRun waited = FramesWhile([&] { lan.PressJoin(); }, [] { return false; }, Moment);
+    CHECK(waited.Longest < LongestFrame);
+    CHECK(waited.Frames >= LeastFrames);
+    CHECK(manager.Joining());
+    CHECK(!MCTestGuest::InSession());
+    CHECK_EQ(DialogText(), Joining);
+    PressDialogCancel();
+    CHECK(!manager.Joining());
+    CHECK(!MCTestGuest::InSession());
+    CHECK(DialogText().empty());
+    CHECK(OnLan());
+
+    // A host that never answers: given up on after the join's wait, the frames going on throughout.
+    pickHeld(true);
+    const MCFramesRun refused =
+        FramesWhile([&] { lan.PressJoin(); }, [&] { return DialogText() == NotReached; }, ReplyWait + Moment);
+    CHECK_EQ(DialogText(), NotReached);
+    CHECK(refused.Longest < LongestFrame);
+    CHECK(refused.Took >= ReplyWait);
+    CHECK(!manager.Joining());
+    CHECK(!MCTestGuest::InSession());
+    PressDialogCancel();
+
+    // The host's answers let go after a moment: the room opens with this game in it.
+    pickHeld(true);
+    const MCFramesRun joined = FramesWhile([&] { lan.PressJoin(); }, [] { return false; }, Moment);
+    CHECK(joined.Longest < LongestFrame);
+    CHECK_EQ(DialogText(), Joining);
+    bob.Hold(false);
+    REQUIRE(SettleUntil([] { return MCTestGuest::OnScreen(MCMenuScreens::Room()) && MCTestGuest::InSession(); }));
+    CHECK(!manager.Joining());
+    CHECK(manager.CurrentSession()->Name == "BOB'S GAME");
+    REQUIRE(manager.MyPlayer() != nullptr);
+    CHECK_EQ(manager.MyPlayer()->Name, "ANN");
+    REQUIRE(SettleUntil([&] { return !bob.Joined().empty(); }));
+    CHECK((bob.Joined() == std::vector<uint32_t>{manager.MyPlayerID}));
+    bob.Close();
 }

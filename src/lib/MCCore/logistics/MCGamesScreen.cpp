@@ -82,6 +82,11 @@ namespace
     constexpr std::string_view RetryWord = "Retry";
     constexpr std::string_view UpdateWord = "Update";
     constexpr std::string_view CancelWord = "Cancel";
+    /// <summary>
+    /// Port-only (Redux HD), LAN: how long a join waits for its host's answers before its wait shows (a host on this
+    /// network answers within a few frames).
+    /// </summary>
+    constexpr std::chrono::milliseconds LanWaitAfter{500};
 
     /// <summary>The service's games' codes' length.</summary>
     constexpr size_t CodeLength = 4;
@@ -690,6 +695,17 @@ void MCGamesScreen::OnFrame()
         Ended(_Join.Tend());
     }
 
+    // Port-only (Redux HD), LAN: a join whose host is slow to answer shows its wait, with CANCEL.
+    if (_LanWaitAt.has_value() && (!_Join.Pending() || std::chrono::steady_clock::now() >= *_LanWaitAt))
+    {
+        _LanWaitAt.reset();
+
+        if (_Join.Pending())
+        {
+            ShowWait();
+        }
+    }
+
     TendMco();
 
     if (_FocusFirstRow)
@@ -1198,13 +1214,26 @@ void MCGamesScreen::Begin(MCGameJoin::MCAsk ask)
         return;
     }
 
-    // This network's game: joined or made at once, as the 1998 LAN screen's were.
+    // This network's game: made at once, and joined as its host answers (port-only, Redux HD: over frames, its wait
+    // shown if it's slow), as the 1998 LAN screen's were.
     if (_Where == MCGamesWhere::Lan)
     {
+        _LanWaitAt.reset();
         Ended(_Join.Tend());
+
+        if (_Join.Pending())
+        {
+            _LanWaitAt = std::chrono::steady_clock::now() + LanWaitAfter;
+        }
+
         return;
     }
 
+    ShowWait();
+}
+
+void MCGamesScreen::ShowWait()
+{
     // The service's: a job with the list live under its wait ("Joining Steel Rain..." with CANCEL); joined, the list
     // fades out and the room opens dark.
     const MCGameJoin::MCAsk& asked = *_Join.Asked();

@@ -130,6 +130,12 @@ namespace MCTestGuest
         /// <summary>Whether this player's session was lost under it (DPSYS_SESSIONLOST: its host gone or ended it).</summary>
         bool Lost() const { return _Lost; }
 
+        /// <summary>
+        /// Holds this player's game back on the network from now on (<paramref name="held"/>): its listener does nothing,
+        /// so what comes for it waits unread and it answers nothing, as a host slow to answer; or lets it go on.
+        /// </summary>
+        void Hold(bool held) { _Held = held; }
+
     protected:
         Peer() = default;
         virtual ~Peer() { StopListening(); }
@@ -150,6 +156,12 @@ namespace MCTestGuest
                 {
                     while (!_Stop)
                     {
+                        if (_Held)
+                        {
+                            SDL_Delay(1);
+                            continue;
+                        }
+
                         std::array<uint8_t, 4096> buffer{};
                         uint32_t size = 0;
                         uint32_t from = 0;
@@ -296,6 +308,8 @@ namespace MCTestGuest
         std::atomic<int32_t> _Updatings = 0;
         std::atomic<int32_t> _RestartOffs = 0;
         std::atomic<bool> _Lost = false;
+        /// <summary>Whether the listener is held back (<see cref="Hold"/>).</summary>
+        std::atomic<bool> _Held = false;
         /// <summary>What each RoomEnds said (guarded by <see cref="_Mutex"/>).</summary>
         std::vector<int32_t> _RoomEnds;
     };

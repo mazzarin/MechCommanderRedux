@@ -581,6 +581,7 @@ bool MCGameJoin::Begin(MCAsk ask)
     _NeedsUpdate = false;
     _Searches = 0;
     _NextSearch = Clock::now();
+    _Joining = false;
     const std::shared_ptr<MCMultiPlayer> multiPlayer = ManagedGame();
 
     if (multiPlayer == nullptr)
@@ -639,6 +640,7 @@ void MCGameJoin::Refuse(std::string text, bool canRetry, bool needsUpdate)
     _CanRetry = canRetry;
     _NeedsUpdate = needsUpdate;
     _End = MCEnd::Refused;
+    CallOffRoomJoin();
 
     if (const std::shared_ptr<MCMultiPlayer> multiPlayer = ManagedGame();
         multiPlayer != nullptr && _Ask.has_value() && _Ask->Where == MCGamesWhere::Internet)
@@ -745,34 +747,51 @@ auto MCGameJoin::TendLan() -> MCEnd
         return MCEnd::Joined;
     }
 
-    // The session as last heard (the list's read doesn't wait for answers, nor does this).
     MCSessionManager& manager = *multiPlayer->SessionManager;
-    const std::optional<std::vector<std::shared_ptr<MCFidpSession>>> sessions = manager.GetSessions(false);
-    std::shared_ptr<MCFidpSession> room;
+    int32_t result = MCSessionManager::JoinUnderWay;
 
-    for (size_t i = 0; sessions.has_value() && i < sessions->size() && room == nullptr; i++)
+    if (_Joining)
     {
-        if (KeyOf((*sessions)[i]->SessionDesc.guidInstance) == ask.Key)
+        result = manager.TendJoin();
+    }
+    else
+    {
+        // The session as last heard (the list's read doesn't wait for answers, nor does this).
+        const std::optional<std::vector<std::shared_ptr<MCFidpSession>>> sessions = manager.GetSessions(false);
+        std::shared_ptr<MCFidpSession> room;
+
+        for (size_t i = 0; sessions.has_value() && i < sessions->size() && room == nullptr; i++)
         {
-            room = (*sessions)[i];
+            if (KeyOf((*sessions)[i]->SessionDesc.guidInstance) == ask.Key)
+            {
+                room = (*sessions)[i];
+            }
         }
+
+        if (room == nullptr)
+        {
+            Refuse(std::format(ClosedFormat, ask.Shown));
+            return _End;
+        }
+
+        if (room->SessionDesc.dwCurrentPlayers >= room->SessionDesc.dwMaxPlayers)
+        {
+            Refuse(std::format(FullFormat, ask.Shown));
+            return _End;
+        }
+
+        result = manager.BeginJoin(room->SessionDesc.guidInstance, ask.PlayerName);
     }
 
-    if (room == nullptr)
+    const std::optional<bool> joined = JoinedRoom(manager, result);
+
+    if (!joined.has_value())
     {
-        Refuse(std::format(ClosedFormat, ask.Shown));
-        return _End;
+        return MCEnd::None;
     }
 
-    if (room->SessionDesc.dwCurrentPlayers >= room->SessionDesc.dwMaxPlayers)
+    if (*joined)
     {
-        Refuse(std::format(FullFormat, ask.Shown));
-        return _End;
-    }
-
-    if (manager.JoinSession(room->SessionDesc.guidInstance, ask.PlayerName) == 0)
-    {
-        NumLanPlayers = static_cast<int32_t>(manager.GetPlayers(nullptr).size());
         return MCEnd::Joined;
     }
 
@@ -818,7 +837,8 @@ auto MCGameJoin::TendInternet() -> MCEnd
         return _End;
     }
 
-    if (stage != MCInternetGame::Stage::Ready)
+    // The room's join under way goes on as the link holds.
+    if (stage != MCInternetGame::Stage::Ready && !_Joining)
     {
         return MCEnd::None;
     }
@@ -857,39 +877,56 @@ auto MCGameJoin::TendMco() -> MCEnd
 auto MCGameJoin::FindAndJoin(MCSessionManager& manager, const std::string& unreachable, bool canRetry) -> MCEnd
 {
     const MCAsk& ask = *_Ask;
-    const Clock::time_point now = Clock::now();
+    int32_t result = MCSessionManager::JoinUnderWay;
 
-    if (now < _NextSearch)
+    if (_Joining)
+    {
+        result = manager.TendJoin();
+    }
+    else
+    {
+        const Clock::time_point now = Clock::now();
+
+        if (now < _NextSearch)
+        {
+            return MCEnd::None;
+        }
+
+        _NextSearch = now + JoinEvery;
+
+        if (++_Searches > JoinTries)
+        {
+            Refuse(unreachable, canRetry);
+            return _End;
+        }
+
+        const std::optional<std::vector<std::shared_ptr<MCFidpSession>>> rooms = manager.GetSessions(false);
+
+        if (!rooms.has_value() || rooms->empty())
+        {
+            return MCEnd::None;
+        }
+
+        const MCFidpSession& room = *rooms->front();
+
+        if (room.SessionDesc.dwCurrentPlayers >= room.SessionDesc.dwMaxPlayers)
+        {
+            Refuse(std::format(FullFormat, ask.Shown));
+            return _End;
+        }
+
+        result = manager.BeginJoin(room.SessionDesc.guidInstance, ask.PlayerName);
+    }
+
+    const std::optional<bool> joined = JoinedRoom(manager, result);
+
+    if (!joined.has_value())
     {
         return MCEnd::None;
     }
 
-    _NextSearch = now + JoinEvery;
-
-    if (++_Searches > JoinTries)
+    if (*joined)
     {
-        Refuse(unreachable, canRetry);
-        return _End;
-    }
-
-    const std::optional<std::vector<std::shared_ptr<MCFidpSession>>> rooms = manager.GetSessions(false);
-
-    if (!rooms.has_value() || rooms->empty())
-    {
-        return MCEnd::None;
-    }
-
-    const MCFidpSession& room = *rooms->front();
-
-    if (room.SessionDesc.dwCurrentPlayers >= room.SessionDesc.dwMaxPlayers)
-    {
-        Refuse(std::format(FullFormat, ask.Shown));
-        return _End;
-    }
-
-    if (manager.JoinSession(room.SessionDesc.guidInstance, ask.PlayerName) == 0)
-    {
-        NumLanPlayers = static_cast<int32_t>(manager.GetPlayers(nullptr).size());
         return MCEnd::Joined;
     }
 
@@ -897,6 +934,37 @@ auto MCGameJoin::FindAndJoin(MCSessionManager& manager, const std::string& unrea
     const std::string refusal = manager.RefusalReason();
     Refuse(!refusal.empty() ? DoorText(refusal, ask.Shown) : unreachable, refusal.empty() && canRetry);
     return _End;
+}
+
+std::optional<bool> MCGameJoin::JoinedRoom(MCSessionManager& manager, int32_t result)
+{
+    _Joining = result == MCSessionManager::JoinUnderWay;
+
+    if (_Joining)
+    {
+        return std::nullopt;
+    }
+
+    if (result != 0)
+    {
+        return false;
+    }
+
+    NumLanPlayers = static_cast<int32_t>(manager.GetPlayers(nullptr).size());
+    return true;
+}
+
+void MCGameJoin::CallOffRoomJoin()
+{
+    if (!std::exchange(_Joining, false))
+    {
+        return;
+    }
+
+    if (const std::shared_ptr<MCMultiPlayer> multiPlayer = ManagedGame(); multiPlayer != nullptr)
+    {
+        multiPlayer->SessionManager->CallOffJoin();
+    }
 }
 
 void MCGameJoin::CallOff()
@@ -908,6 +976,8 @@ void MCGameJoin::CallOff()
 
     SDL_Log("Games: %s %s called off", _Ask->Hosting ? "hosting" : "joining", _Ask->Shown.c_str());
     _End = MCEnd::CalledOff;
+    // The room's join under way too (MCO's match's, and this network's, have no internet game to end it with).
+    CallOffRoomJoin();
 
     if (const std::shared_ptr<MCMultiPlayer> multiPlayer = ManagedGame();
         multiPlayer != nullptr && _Ask->Where == MCGamesWhere::Internet)

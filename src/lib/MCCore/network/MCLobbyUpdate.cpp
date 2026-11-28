@@ -525,7 +525,15 @@ namespace
             return;
         }
 
-        const MCLobbyJoin tried = manager.TryLobbyJoin(HostWait->PlayerName);
+        // Port-only (Redux HD): over the menus, a try doesn't wait for the host's answers to its join (which held the
+        // frames): the join under way is moved along the next frame.
+        const MCLobbyJoin tried = manager.TryLobbyJoin(HostWait->PlayerName, false);
+
+        if (tried == MCLobbyJoin::Joining)
+        {
+            HostWait->NextTry = now;
+            return;
+        }
 
         if (tried == MCLobbyJoin::Joined)
         {

@@ -100,6 +100,8 @@ namespace
     constexpr uint32_t MaxAnswersPerSecond = 20;
     /// <summary>How long a join or a create waits for the host's answer.</summary>
     constexpr uint64_t ReplyTimeoutMs = 5000;
+    /// <summary>How often a request that waits for the host's answer (WaitForReply) pumps the link.</summary>
+    constexpr uint32_t ReplyPumpEveryMs = 1;
     /// <summary>How long connecting to a host may take.</summary>
     constexpr int ConnectTimeoutMs = 3000;
     /// <summary>How long a typed host name that couldn't be resolved waits before EnumSessions looks it up again.</summary>
@@ -619,9 +621,35 @@ struct MCDirectPlay::Impl
     uint64_t AnswerWindowStart = 0;
     uint32_t AnswersInWindow = 0;
 
-    /// <summary>Joiner: the answers the host sent to blocking requests (JoinReply, CreateReply) not yet taken.</summary>
+    /// <summary>Joiner: the answers the host sent to its requests (JoinReply, CreateReply) not yet taken.</summary>
     std::deque<std::pair<FrameType, std::vector<uint8_t>>> Replies;
     uint32_t NextToken = 1;
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner: its join under way (Open), its request sent: the session's instance, where its
+    /// host was reached, and when the host's answer is given up on.
+    /// </summary>
+    struct Opening
+    {
+        _GUID Instance{};
+        MCSocket::Address Address;
+        uint64_t Until = 0;
+    };
+
+    std::optional<Opening> Joining;
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner: its player asked for (BeginCreatePlayer): the request's token, the player as
+    /// asked, and when the host's answer is given up on.
+    /// </summary>
+    struct Asking
+    {
+        uint32_t Token = 0;
+        Entity Player;
+        uint64_t Until = 0;
+    };
+
+    std::optional<Asking> PlayerAsked;
     /// <summary>Host: its say on a joiner's players (MCDirectPlay::SetAdmission).</summary>
     MCDirectPlay::Admission Admit;
     /// <summary>Port-only (Redux HD), a host: the session's name a joiner is told, by its address (SetJoinName).</summary>
@@ -2350,43 +2378,212 @@ struct MCDirectPlay::Impl
         QueueSystem(std::move(host));
     }
 
+    /// <summary>Joiner: the host's answer of <paramref name="type"/> (and the token, for creates), taken, if it has come.</summary>
+    std::optional<std::vector<uint8_t>> TakeReply(FrameType type, std::optional<uint32_t> token)
+    {
+        for (auto it = Replies.begin(); it != Replies.end(); ++it)
+        {
+            if (it->first != type)
+            {
+                continue;
+            }
+
+            if (token)
+            {
+                Reader peek(it->second);
+
+                if (peek.U32() != *token)
+                {
+                    continue;
+                }
+            }
+
+            std::vector<uint8_t> reply = std::move(it->second);
+            Replies.erase(it);
+            return reply;
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>Joiner: what a request's answer has come to (<see cref="LookForReply"/>).</summary>
+    enum class ReplyState
+    {
+        /// <summary>Not come yet, and it still may.</summary>
+        Awaited,
+        /// <summary>Come, and taken.</summary>
+        Came,
+        /// <summary>It can't come: the link gone, or the host silent past the request's time.</summary>
+        Failed
+    };
+
+    /// <summary>
+    /// Joiner: one look for the host's answer of <paramref name="type"/> (and the token, for creates) into
+    /// <paramref name="reply"/>, the link pumped once, the answer given up on after <paramref name="until"/>.
+    /// </summary>
+    ReplyState LookForReply(FrameType type, std::optional<uint32_t> token, uint64_t until, std::vector<uint8_t>& reply)
+    {
+        std::optional<std::vector<uint8_t>> taken = TakeReply(type, token);
+
+        if (!taken.has_value())
+        {
+            if (Lost || Server.Dead || NowMs() > until)
+            {
+                return ReplyState::Failed;
+            }
+
+            JoinerPump();
+            taken = TakeReply(type, token);
+        }
+
+        if (!taken.has_value())
+        {
+            return ReplyState::Awaited;
+        }
+
+        reply = std::move(*taken);
+        return ReplyState::Came;
+    }
+
     /// <summary>Joiner: pumps until the host answers with <paramref name="type"/> (and the token, for creates).</summary>
     std::optional<std::vector<uint8_t>> WaitForReply(FrameType type, std::optional<uint32_t> token)
     {
         const uint64_t deadline = NowMs() + ReplyTimeoutMs;
+        std::vector<uint8_t> reply;
 
         for (;;)
         {
-            for (auto it = Replies.begin(); it != Replies.end(); ++it)
+            switch (LookForReply(type, token, deadline, reply))
             {
-                if (it->first != type)
-                {
-                    continue;
-                }
-
-                if (token)
-                {
-                    Reader peek(it->second);
-
-                    if (peek.U32() != *token)
-                    {
-                        continue;
-                    }
-                }
-
-                std::vector<uint8_t> reply = std::move(it->second);
-                Replies.erase(it);
-                return reply;
+                case ReplyState::Came:
+                    return reply;
+                case ReplyState::Failed:
+                    return std::nullopt;
+                case ReplyState::Awaited:
+                    break;
             }
 
-            if (Lost || Server.Dead || NowMs() > deadline)
-            {
-                return std::nullopt;
-            }
-
-            JoinerPump();
-            SDL_Delay(1);
+            SDL_Delay(ReplyPumpEveryMs);
         }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner: its join under way (<see cref="Joining"/>) moved along: DPERR_CONNECTING while its
+    /// host's answer is awaited; then DP_OK, the session's state taken in, or why not (the joiner shut down).
+    /// </summary>
+    uint32_t TendJoining()
+    {
+        std::vector<uint8_t> reply;
+        const ReplyState state = LookForReply(FrameType::JoinReply, std::nullopt, Joining->Until, reply);
+
+        if (state == ReplyState::Awaited)
+        {
+            return DPERR_CONNECTING;
+        }
+
+        const MCSocket::Address address = Joining->Address;
+        Joining.reset();
+        uint32_t result = DPERR_TIMEOUT;
+
+        if (state == ReplyState::Came)
+        {
+            Reader in(reply);
+            result = in.U32();
+
+            if (result == DP_OK)
+            {
+                std::optional<SessionState> joined = ReadSessionState(in);
+
+                if (joined.has_value())
+                {
+                    Session = std::move(joined->Session);
+
+                    // Merged: what the host announced as its answer came is kept.
+                    for (auto& [id, entity] : joined->Entities)
+                    {
+                        Entities.insert_or_assign(id, std::move(entity));
+                    }
+
+                    RollsOver = joined->RollsOver;
+                    SelfMachine = joined->Machine;
+                }
+                else
+                {
+                    result = DPERR_GENERIC;
+                }
+            }
+        }
+
+        if (result != DP_OK)
+        {
+            SDL_Log("MCDirectPlay: joining at %s failed (%#x)", MCSocket::ToString(address).c_str(), result);
+            Shutdown();
+            return result;
+        }
+
+        SDL_Log("MCDirectPlay: joined \"%s\" at %s", Session.Name.c_str(), MCSocket::ToString(address).c_str());
+        return DP_OK;
+    }
+
+    /// <summary>A joiner's join under way (<see cref="Joining"/>) waited for: its end, as <see cref="TendJoining"/> says it.</summary>
+    uint32_t FinishJoining()
+    {
+        uint32_t result = TendJoining();
+
+        while (result == DPERR_CONNECTING)
+        {
+            SDL_Delay(ReplyPumpEveryMs);
+            result = TendJoining();
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner: its player asked for (<see cref="PlayerAsked"/>) looked for: DPERR_CONNECTING while
+    /// the host's answer is awaited; then DP_OK with its id in <paramref name="playerID"/>, or why not (the host's
+    /// reason kept: MCDirectPlay::LastRefusal).
+    /// </summary>
+    uint32_t TendAsked(uint32_t& playerID)
+    {
+        std::vector<uint8_t> reply;
+        const ReplyState state = LookForReply(FrameType::CreateReply, PlayerAsked->Token, PlayerAsked->Until, reply);
+
+        if (state == ReplyState::Awaited)
+        {
+            return DPERR_CONNECTING;
+        }
+
+        Entity entity = std::move(PlayerAsked->Player);
+        PlayerAsked.reset();
+
+        if (state == ReplyState::Failed)
+        {
+            return DPERR_TIMEOUT;
+        }
+
+        Reader in(reply);
+        in.U32();
+        const uint32_t result = in.U32();
+        const uint32_t id = in.U32();
+
+        if (result != DP_OK)
+        {
+            // Port: the host's reason, if it gave one (an older host's reply ends here).
+            if (std::string refusal = in.String(); in.Ok)
+            {
+                Refusal = std::move(refusal);
+            }
+
+            return result;
+        }
+
+        entity.Id = id;
+        entity.Machine = SelfMachine;
+        Entities[id] = std::move(entity);
+        LocalPlayers.insert(id);
+        playerID = id;
+        return DP_OK;
     }
 
     // ---- session search ------------------------------------------------------------------------------------------
@@ -2492,6 +2689,8 @@ struct MCDirectPlay::Impl
         LocalPlayers.clear();
         Inbox.clear();
         Replies.clear();
+        Joining.reset();
+        PlayerAsked.reset();
         Machines.clear();
         SelfMachine = 0;
         HubMachine = 0;
@@ -2715,6 +2914,17 @@ uint32_t MCDirectPlay::Open(const DPSESSIONDESC2& desc, uint32_t flags)
         return DPERR_UNINITIALIZED;
     }
 
+    // Port-only (Redux HD): a join under way (MCOPEN_NOWAIT) is moved along by each call naming its session.
+    if (impl.Joining.has_value())
+    {
+        if ((flags & DPOPEN_JOIN) == 0 || !MCSameGuid(impl.Joining->Instance, desc.guidInstance))
+        {
+            return DPERR_INVALIDPARAMS;
+        }
+
+        return (flags & MCOPEN_NOWAIT) != 0 ? impl.TendJoining() : impl.FinishJoining();
+    }
+
     if (impl.State != Impl::Mode::None)
     {
         return DPERR_INVALIDPARAMS;
@@ -2800,46 +3010,9 @@ uint32_t MCDirectPlay::Open(const DPSESSIONDESC2& desc, uint32_t flags)
     request.U16(impl.ListenPort);
     request.Blob(MCSha256::Of(impl.Key));
     Impl::Queue(impl.Server, FrameType::JoinRequest, request);
-    std::optional<std::vector<uint8_t>> reply = impl.WaitForReply(FrameType::JoinReply, std::nullopt);
-    uint32_t result = DPERR_TIMEOUT;
-
-    if (reply)
-    {
-        Reader in(*reply);
-        result = in.U32();
-
-        if (result == DP_OK)
-        {
-            std::optional<Impl::SessionState> state = Impl::ReadSessionState(in);
-
-            if (state.has_value())
-            {
-                impl.Session = std::move(state->Session);
-
-                // Merged: what the host announced as its answer came is kept.
-                for (auto& [id, entity] : state->Entities)
-                {
-                    impl.Entities.insert_or_assign(id, std::move(entity));
-                }
-
-                impl.RollsOver = state->RollsOver;
-                impl.SelfMachine = state->Machine;
-            }
-            else
-            {
-                result = DPERR_GENERIC;
-            }
-        }
-    }
-
-    if (result != DP_OK)
-    {
-        impl.Shutdown();
-        return result;
-    }
-
-    SDL_Log("MCDirectPlay: joined \"%s\" at %s", impl.Session.Name.c_str(), MCSocket::ToString(found->Address).c_str());
-    return DP_OK;
+    // Port-only (Redux HD): the host's answer waited for here, or (MCOPEN_NOWAIT) over the calls that follow.
+    impl.Joining = Impl::Opening{desc.guidInstance, found->Address, NowMs() + ReplyTimeoutMs};
+    return (flags & MCOPEN_NOWAIT) != 0 ? impl.TendJoining() : impl.FinishJoining();
 }
 
 std::optional<std::string> MCDirectPlay::JoinedAddress() const
@@ -3014,6 +3187,20 @@ bool MCDirectPlay::RemovePlayer(uint32_t playerID, std::chrono::milliseconds gra
 uint32_t MCDirectPlay::CreatePlayer(uint32_t& playerID, const DPNAME& name, std::span<const uint8_t> data,
                                     uint32_t flags)
 {
+    uint32_t result = BeginCreatePlayer(playerID, name, data, flags);
+
+    while (result == DPERR_CONNECTING)
+    {
+        SDL_Delay(ReplyPumpEveryMs);
+        result = CreatedPlayer(playerID);
+    }
+
+    return result;
+}
+
+uint32_t MCDirectPlay::BeginCreatePlayer(uint32_t& playerID, const DPNAME& name, std::span<const uint8_t> data,
+                                         uint32_t flags)
+{
     Impl& impl = *_Impl;
     Entity entity;
     entity.Type = DPPLAYERTYPE_PLAYER;
@@ -3033,7 +3220,8 @@ uint32_t MCDirectPlay::CreatePlayer(uint32_t& playerID, const DPNAME& name, std:
         return DP_OK;
     }
 
-    if (impl.State != Impl::Mode::Joiner || impl.Lost)
+    // Port-only (Redux HD): one player asked for at a time (its answer looked for by CreatedPlayer).
+    if (impl.State != Impl::Mode::Joiner || impl.Lost || impl.PlayerAsked.has_value())
     {
         return DPERR_INVALIDOBJECT;
     }
@@ -3044,35 +3232,20 @@ uint32_t MCDirectPlay::CreatePlayer(uint32_t& playerID, const DPNAME& name, std:
     entity.Write(request);
     Impl::Queue(impl.Server, FrameType::CreatePlayer, request);
     impl.Refusal.clear();
-    std::optional<std::vector<uint8_t>> reply = impl.WaitForReply(FrameType::CreateReply, token);
+    impl.PlayerAsked = Impl::Asking{token, std::move(entity), NowMs() + ReplyTimeoutMs};
+    return impl.TendAsked(playerID);
+}
 
-    if (!reply)
+uint32_t MCDirectPlay::CreatedPlayer(uint32_t& playerID)
+{
+    Impl& impl = *_Impl;
+
+    if (!impl.PlayerAsked.has_value())
     {
-        return DPERR_TIMEOUT;
+        return DPERR_INVALIDOBJECT;
     }
 
-    Reader in(*reply);
-    in.U32();
-    const uint32_t result = in.U32();
-    const uint32_t id = in.U32();
-
-    if (result != DP_OK)
-    {
-        // Port: the host's reason, if it gave one (an older host's reply ends here).
-        if (std::string refusal = in.String(); in.Ok)
-        {
-            impl.Refusal = std::move(refusal);
-        }
-
-        return result;
-    }
-
-    entity.Id = id;
-    entity.Machine = impl.SelfMachine;
-    impl.Entities[id] = std::move(entity);
-    impl.LocalPlayers.insert(id);
-    playerID = id;
-    return DP_OK;
+    return impl.TendAsked(playerID);
 }
 
 uint32_t MCDirectPlay::CreateGroup(uint32_t& groupID, const DPNAME& name, std::span<const uint8_t> data, uint32_t flags)

@@ -421,6 +421,7 @@ auto MCSaves::LookIn(const std::string& folder, const std::vector<MCSeen>& known
 void MCSaves::TakeIn(MCLooked looked)
 {
     _Reads += looked.Reads;
+    _Looks++;
 
     // A look begun before the save folder changed (the tests' own) tells of the other folder: the next look tells.
     if (looked.Folder != SavePath)
@@ -477,6 +478,17 @@ void MCSaves::Refresh()
 {
     FinishLook();
     TakeIn(LookIn(SavePath, _Seen));
+}
+
+void MCSaves::TakeLook()
+{
+    if (_Look == nullptr)
+    {
+        Refresh();
+        return;
+    }
+
+    FinishLook();
 }
 
 void MCSaves::Look()

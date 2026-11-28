@@ -864,6 +864,24 @@ TEST_CASE_ISOLATED("game: the main menu shows the saves as known, then one put i
 }
 
 /// <summary>
+/// Port-only (Redux HD): the game's first main menu takes in the look at the save folder begun off the game's thread as
+/// it was made (MCMainMenuScreens' "saves.look"), and doesn't look at the folder again on the game's thread for it.
+/// </summary>
+TEST_CASE_ISOLATED("game: the first main menu takes in the saves' look begun as it was made, the folder looked at once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCMainMenuScreens::MainOnTop());
+    CHECK(MCSaves::Game().Revision() > 0);
+    CHECK_EQ(MCSaves::Game().LookCount(), uint64_t{1});
+}
+
+/// <summary>
 /// Port-only (Redux HD): LOAD GAME checks a save before it lets go of the campaign playing (the load empties its lists
 /// as it begins, and a refused one leaves no campaign): a damaged one is refused, saying so, with the campaign as it
 /// was, RETURN TO GAME back to it with what was done since its last save.

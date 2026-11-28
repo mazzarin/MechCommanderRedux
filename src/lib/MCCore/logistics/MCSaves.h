@@ -166,6 +166,12 @@ public:
     /// <summary>Whether a look runs (<see cref="Look"/>), or has ended and waits for <see cref="Update"/>.</summary>
     bool Looking() const { return _Look != nullptr; }
 
+    /// <summary>
+    /// Port-only (Redux HD): the look under way (<see cref="Look"/>) waited for and taken in, the disk not looked at
+    /// again (the main menu's first show, whose look began as it was made); with none, a look now (<see cref="Refresh"/>).
+    /// </summary>
+    void TakeLook();
+
     /// <summary>Whether the save folder holds a single mission (a .sol), as the last look found.</summary>
     bool HasSolos() const { return _Solos; }
 
@@ -241,6 +247,9 @@ public:
 
     /// <summary>For the tests: the saves read (their files opened) since the game started, by refreshes and looks.</summary>
     uint64_t ReadCount() const { return _Reads; }
+
+    /// <summary>Port-only: how many looks at the save folder were taken in (the tests').</summary>
+    uint64_t LookCount() const { return _Looks; }
 
 private:
     /// <summary>The campaigns (<see cref="MCCampaign"/>'s).</summary>
@@ -336,6 +345,7 @@ private:
     std::string _SeenFolder;
     bool _Solos = false;
     uint64_t _Reads = 0;
+    uint64_t _Looks = 0;
     std::unique_ptr<MCLookJob> _Look;
     /// <summary>
     /// The campaigns' scenarios, by campaign, and their names by scenario (lower case), read once from the game's data

@@ -3,6 +3,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
+#include "lib/MCFirstUse.h"
 #include <atomic>
 
 namespace
@@ -165,6 +166,11 @@ auto MCRmlFiles::Find(Rml::FileHandle file) -> MCOptionalRef<MCOpenFile>
 
 std::expected<std::vector<char>, std::string> MCRmlFiles::ReadFile(std::string_view path) const
 {
+    return ReadStart(path, std::numeric_limits<size_t>::max());
+}
+
+std::expected<std::vector<char>, std::string> MCRmlFiles::ReadStart(std::string_view path, size_t most) const
+{
     const std::filesystem::path relative = MCFileSystem::FromUtf8(std::string(path)).lexically_normal();
 
     if (path.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory() ||
@@ -174,14 +180,26 @@ std::expected<std::vector<char>, std::string> MCRmlFiles::ReadFile(std::string_v
     }
 
     const std::filesystem::path file = _Folder / relative;
+    // Port-only (lib/MCFirstUse.h): a menus' file the game's thread reads in play (a screen over the battlefield).
+    MCFirstUseScope use(
+        MCFirstUseKind::Read, [&file] { return std::format("a menus' file: {}", MCFirstUses::FileName(file)); }, 0);
     std::ifstream stream(file, std::ios::binary);
+    std::error_code error;
+    const uintmax_t size = std::filesystem::file_size(file, error);
 
-    if (!stream)
+    if (!stream || error)
     {
-        return std::unexpected(std::format("can't open {}", MCFileSystem::ToUtf8(file)));
+        return std::unexpected(std::format("can't open {}{}", MCFileSystem::ToUtf8(file),
+                                           error ? std::format(": {}", error.message()) : std::string()));
     }
 
-    return std::vector<char>(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    // In one read (a byte at a time took 17 ms for the 7.75 MB HD painting on the M4 Pro).
+    std::vector<char> bytes(static_cast<size_t>(std::min<uintmax_t>(size, most)));
+    stream.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    bytes.resize(static_cast<size_t>(std::max<std::streamsize>(stream.gcount(), 0)));
+    use.Bytes = bytes.size();
+    BytesRead += bytes.size();
+    return bytes;
 }
 
 bool MCRmlFiles::Has(std::string_view path) const

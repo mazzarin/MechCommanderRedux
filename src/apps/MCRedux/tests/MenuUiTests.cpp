@@ -1261,6 +1261,124 @@ TEST_CASE("menus: the app's art reads as RGB, its HD copy in its place at the 19
 }
 
 /// <summary>
+/// Port-only (SPEC-menus.md: a screen fades in once its first frame is whole, every picture in, no late read): pictures
+/// read ahead (MCRmlArt::ReadAhead, a screen's as it's prepared) are read and decoded on the menus' readers; their
+/// first draw (Load, RmlUi's) takes them made, reading nothing, the HD copy in its place and a missing one's error
+/// kept. One being read or drawn isn't read ahead again until RmlUi lets go of its pictures (an HD switch).
+/// </summary>
+TEST_CASE("menus: pictures read ahead are made off the game's thread, and their first draw reads nothing")
+{
+    constexpr int Width = 6;
+    constexpr int Height = 4;
+    constexpr int HdScale = 4;
+    constexpr SDL_Color Painted{40, 80, 120, 255};
+    constexpr std::chrono::seconds MostWait{10};
+    const MCScratchFolder scratch("mc_menu_ui_tests", "pictures-ahead");
+    const std::filesystem::path& folder = scratch.Path();
+    WriteRgbPng(folder / "art" / "painting.png", Width, Height, Painted);
+    WriteRgbPng(folder / "art" / "hd" / "painting.png", Width * HdScale, Height * HdScale, Painted);
+    const MCRmlFiles files(folder);
+    const std::vector<std::string> sources{"art/painting.png", "art/missing.png"};
+    // What earlier tests drew forgotten, as when the menus start; the pictures made on the readers, as the app's are.
+    MCRmlArt::Forget();
+    const bool atOnce = MCRmlArt::ReadsAtOnce();
+    MCRmlArt::SetReadsAtOnce(false);
+
+    const std::shared_ptr<MCRmlArt::MCPicturesAhead> ahead = MCRmlArt::ReadAhead(sources, true, files);
+    CHECK_EQ(ahead->Count(), sources.size());
+    CHECK_EQ(MCRmlArt::ReadAhead(sources, true, files)->Count(), 0);
+    const auto until = std::chrono::steady_clock::now() + MostWait;
+
+    while (!ahead->Advance() && std::chrono::steady_clock::now() < until)
+    {
+        SDL_Delay(1);
+    }
+
+    REQUIRE(ahead->Advance());
+    const uint64_t read = MCRmlFiles::BytesRead;
+    const auto loaded = MCRmlArt::Load("art/painting.png", true, files);
+    CHECK_EQ(MCRmlFiles::BytesRead.load(), read);
+    REQUIRE(loaded.has_value());
+    CHECK_EQ(loaded->Width, Width);
+    CHECK_EQ(loaded->Texture->Width, Width * HdScale);
+    CHECK(!MCRmlArt::Load("art/missing.png", true, files).has_value());
+
+    // Drawn: not read ahead again, until RmlUi lets go of its pictures; then read for the 1998 art as for HD.
+    CHECK_EQ(MCRmlArt::ReadAhead(sources, true, files)->Count(), 0);
+    CHECK_EQ(MCRmlArt::ReadAhead(sources, false, files)->Count(), sources.size());
+    MCRmlArt::TexturesReleased();
+    CHECK_EQ(MCRmlArt::ReadAhead(sources, true, files)->Count(), sources.size());
+    MCRmlArt::Forget();
+    MCRmlArt::SetReadsAtOnce(atOnce);
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: no late read): a document's pictures as a screen reads them ahead: those shown
+/// (MCRmlArt::SourcesOf, its fade waiting for them) apart from those it hides now (HiddenSourcesOf: another tab's, a
+/// picture its style sheet puts in, read ahead too), and none of a list's template (data-for's, which draws nothing).
+/// </summary>
+TEST_CASE("menus: a document's hidden pictures are named apart from its shown ones, a list's template's left out")
+{
+    auto made = MCRmlMenus::Create(MCRmlMenus::MCOptions{.Width = 1280, .Height = 720});
+    REQUIRE(made.has_value());
+    const std::unique_ptr<MCRmlMenus> menus = std::move(*made);
+    Rml::Context& context = menus->Menus().Context();
+    Rml::ElementDocument* const document = context.LoadDocumentFromMemory(
+        "<rml><head><style>body { width: 100%; height: 100%; } .tile { width: 8px; height: 8px; decorator: "
+        "image(art/tile.png); }</style></head><body><img src=\"art/shown.png\"/><div style=\"display: none;\"><img "
+        "src=\"art/tab.png\"/><div class=\"tile\"></div></div><div data-for=\"row : rows\" style=\"display: "
+        "none;\"><img "
+        "src=\"art/row.png\"/></div></body></rml>",
+        "sources.rml");
+    REQUIRE(document != nullptr);
+    document->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+    context.Update();
+
+    const auto named = [](const std::vector<std::string>& sources, std::string_view name)
+    { return std::ranges::count_if(sources, [name](const std::string& source) { return source.ends_with(name); }); };
+    const std::vector<std::string> shown = MCRmlArt::SourcesOf(*document);
+    const std::vector<std::string> hidden = MCRmlArt::HiddenSourcesOf(*document);
+    CHECK_EQ(shown.size(), 1u);
+    CHECK_EQ(named(shown, "art/shown.png"), 1);
+    CHECK_EQ(hidden.size(), 2u);
+    CHECK_EQ(named(hidden, "art/tab.png"), 1);
+    CHECK_EQ(named(hidden, "art/tile.png"), 1);
+    document->Close();
+    context.Update();
+}
+
+/// <summary>
+/// Port-only: the app's art drawn by its HD copy reads the 1998 file's header alone, for the size RmlUi is told (a
+/// painting's 1998 file is read whole only when it's drawn: HD art off, or no copy).
+/// </summary>
+TEST_CASE("menus: the app's art drawn by its HD copy reads only the 1998 picture's header")
+{
+    constexpr int Width = 64;
+    constexpr int Height = 48;
+    constexpr int HdScale = 4;
+    // A PNG's signature and its IHDR chunk, up to its width and height.
+    constexpr uint64_t PngHeaderBytes = 24;
+    constexpr SDL_Color Painted{40, 80, 120, 255};
+    const MCScratchFolder scratch("mc_menu_ui_tests", "app-art-header");
+    const std::filesystem::path& folder = scratch.Path();
+    WriteRgbPng(folder / "art" / "painting.png", Width, Height, Painted);
+    WriteRgbPng(folder / "art" / "hd" / "painting.png", Width * HdScale, Height * HdScale, Painted);
+    const MCRmlFiles files(folder);
+    const uint64_t original = std::filesystem::file_size(folder / "art" / "painting.png");
+    const uint64_t copy = std::filesystem::file_size(folder / "art" / "hd" / "painting.png");
+
+    const uint64_t before = MCRmlFiles::BytesRead;
+    const auto drawn = MCRmlArt::Load("art/painting.png", true, files);
+    REQUIRE(drawn.has_value());
+    CHECK_EQ(drawn->Width, Width);
+    CHECK_EQ(MCRmlFiles::BytesRead - before, PngHeaderBytes + copy);
+
+    const uint64_t off = MCRmlFiles::BytesRead;
+    REQUIRE(MCRmlArt::Load("art/painting.png", false, files).has_value());
+    CHECK_EQ(MCRmlFiles::BytesRead - off, original);
+}
+
+/// <summary>
 /// The app's menus' files are checked at the game's start (Main.cpp, before anything opens): a copy whose ui folder is
 /// gone, or lacks or has a damaged face or look, says the menus' files are missing, the reason naming the file, and
 /// leaves no menus started (it shows no screen: there are none to fall back to); the app's own folder loads.

@@ -73,6 +73,15 @@ namespace MCFilesAhead
     /// <summary>Drops <paramref name="gamePath"/> (written, removed, renamed or put), read ahead or still to be.</summary>
     void Drop(std::string_view gamePath);
 
+    /// <summary>
+    /// Port-only (SPEC-menus.md: a screen's pictures read off the game's thread): <paramref name="gamePath"/> read now
+    /// on the calling thread (any) as MCFile::Open would read it: a loose file in the user folder or the install,
+    /// whole, else the first of <paramref name="archives"/>' entries of that name (the game's, open until the call
+    /// returns), unpacked, through a handle of the call's own; not found when none has it; none when MCFile::Open must
+    /// read it itself (a file the game put, a match's release copy, a test's in memory, an entry past MostFileBytes).
+    /// </summary>
+    std::optional<MCAheadFile> ReadOnAnyThread(std::string_view gamePath, MCFastFileSet& archives);
+
     /// <summary>Lets go of what was read ahead and not taken, stopping the reads still running.</summary>
     void Forget();
 

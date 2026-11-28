@@ -1,8 +1,12 @@
 #include "stdafx.h"
 #include "ui/MCRmlArt.h"
+#include "lib/MCFile.h"
+#include "lib/MCFilesAhead.h"
+#include "lib/MCFirstUse.h"
 #include "logistics/MCLogPort.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogVehicle.h"
+#include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
 #include "mission/MCMission.h"
@@ -12,6 +16,23 @@
 #include "sprite/MCShapeFile.h"
 #include "ui/MCRmlSystem.h"
 #include "vfx/MCVfxFunctions.h"
+
+#include <RmlUi/Core/ComputedValues.h>
+#include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Property.h>
+#include <RmlUi/Core/PropertyDictionary.h>
+#include <RmlUi/Core/StringUtilities.h>
+#include <RmlUi/Core/StyleSheetTypes.h>
+#include <RmlUi/Core/SystemInterface.h>
+#include <RmlUi/Core/URL.h>
+
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <set>
+#include <thread>
 
 namespace
 {
@@ -59,6 +80,15 @@ namespace
         return file;
     }
 
+    /// <summary>
+    /// The missions' briefing maps' files found (MapFile's), until the menus stop (MCRmlArt::Forget).
+    /// </summary>
+    std::map<std::string, std::string, std::less<>>& MapFiles()
+    {
+        static std::map<std::string, std::string, std::less<>> files;
+        return files;
+    }
+
     /// <summary>The briefing map a mission's name stands for (its mission file's MapFile's <c>.log.tga</c>).</summary>
     std::expected<std::string, std::string> MapFile(std::string_view scenario)
     {
@@ -67,8 +97,15 @@ namespace
             return std::unexpected(std::format("'{}' isn't the name of a mission", scenario));
         }
 
+        // Port-only: each mission's map kept, its mission file read once (the game's thread's, as its read).
+        if (const auto kept = MapFiles().find(scenario); kept != MapFiles().end())
+        {
+            return kept->second;
+        }
+
         if (std::optional<std::string> path = MCLogistics::BriefingMapFile(scenario); path.has_value())
         {
+            MapFiles().emplace(std::string(scenario), *path);
             return std::move(*path);
         }
 
@@ -106,32 +143,41 @@ namespace
         return ArtFile(source.substr(MCRmlArt::Scheme.size()));
     }
 
-    /// <summary>The game's picture <paramref name="source"/> names (<c>art:</c>'s, <c>map:</c>'s or <c>terrain:</c>'s), with its colours.</summary>
-    std::expected<MCArtPicture, std::string> ReadArt(std::string_view source)
+    /// <summary>Why a game file the menus name can't be read.</summary>
+    std::string NotInGameFiles(std::string_view path)
     {
-        const std::expected<std::string, std::string> path = GameFile(source);
+        return std::format("{} isn't in the game's files", path);
+    }
 
-        if (!path)
-        {
-            return std::unexpected(path.error());
-        }
-
+    /// <summary>
+    /// The game's file <paramref name="path"/>, read as the logistics screens read their art (the game's thread).
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> ReadGameBytes(const std::string& path)
+    {
         MCShapeFile file;
 
-        if (file.Open(*path) != 0)
+        if (file.Open(path) != 0)
         {
-            return std::unexpected(std::format("{} isn't in the game's files", *path));
+            return std::unexpected(NotInGameFiles(path));
         }
 
         std::vector<uint8_t> data(file.FileSize());
         file.Read(data);
         file.Close();
+        return data;
+    }
+
+    /// <summary>
+    /// The TGA <paramref name="data"/> (the file <paramref name="path"/>'s) as a picture with its colours; any thread.
+    /// </summary>
+    std::expected<MCArtPicture, std::string> ParseArt(std::span<const uint8_t> data, std::string_view path)
+    {
         const MCLogTga tga = ReadLogTga(data);
 
         if (tga.Width <= 0 || tga.Height <= 0 || tga.Pixels.empty() ||
             data.size() < ColorMapAt + ColorCount * ColorBytes)
         {
-            return std::unexpected(std::format("{} is too short for its picture", *path));
+            return std::unexpected(std::format("{} is too short for its picture", path));
         }
 
         MCArtPicture picture{.Width = tga.Width, .Height = tga.Height};
@@ -144,6 +190,23 @@ namespace
         }
 
         return picture;
+    }
+
+    /// <summary>
+    /// The game's picture <paramref name="source"/> names (<c>art:</c>'s, <c>map:</c>'s or <c>terrain:</c>'s), with its
+    /// colours.
+    /// </summary>
+    std::expected<MCArtPicture, std::string> ReadArt(std::string_view source)
+    {
+        const std::expected<std::string, std::string> path = GameFile(source);
+
+        if (!path)
+        {
+            return std::unexpected(path.error());
+        }
+
+        const std::expected<std::vector<uint8_t>, std::string> data = ReadGameBytes(*path);
+        return data ? ParseArt(*data, *path) : std::unexpected(data.error());
     }
 
     /// <summary>The 1998 picture in its colours, premultiplied (its key transparent).</summary>
@@ -167,8 +230,30 @@ namespace
         return rgba;
     }
 
-    /// <summary>The pack's HD copy of <paramref name="picture"/> in RGBA8, its key pixels left out; none without one.</summary>
-    std::optional<MCRmlRecorder::MCLoaded> HdCopy(const MCArtPicture& picture)
+    /// <summary>The 1998 picture in its colours as a texture (drawn by its pixels).</summary>
+    MCRmlRecorder::MCLoaded ColouredTexture(const MCArtPicture& picture)
+    {
+        return MCRmlRecorder::MCLoaded{
+            .Texture = MCRmlRecorder::MakeTexture(picture.Width, picture.Height, Coloured(picture), false),
+            .Width = picture.Width,
+            .Height = picture.Height,
+        };
+    }
+
+    /// <summary>An HD copy's colours' shape: their size, HD pixels per 1998 pixel, and format.</summary>
+    struct MCHdShape
+    {
+        int32_t Width = 0;
+        int32_t Height = 0;
+        int32_t Scale = 1;
+        MCHdArt::ColorFormat Format = MCHdArt::ColorFormat::Rgba8;
+    };
+
+    /// <summary>
+    /// The pack's HD copy of <paramref name="picture"/>: its shape and its colours as the cache holds them (valid until
+    /// the cache next changes); none without one. The game's thread's.
+    /// </summary>
+    std::optional<std::pair<MCHdShape, std::span<const uint8_t>>> FindHd(const MCArtPicture& picture)
     {
         const std::shared_ptr<const MCHdArt::Frame> frame =
             MCHdArt::FindPicture(picture.Pixels, picture.Width, picture.Height);
@@ -178,17 +263,27 @@ namespace
             return std::nullopt;
         }
 
-        const std::span<const uint8_t> colors = MCHdArt::ColorsOf(*frame);
-        const size_t bytes = static_cast<size_t>(frame->Width) * static_cast<size_t>(frame->Height) * PixelBytes;
+        return std::pair(MCHdShape{frame->Width, frame->Height, std::max(frame->Scale, 1), frame->Format},
+                         MCHdArt::ColorsOf(*frame));
+    }
+
+    /// <summary>
+    /// The HD copy of <paramref name="picture"/> shaped <paramref name="shape"/> from its <paramref name="colors"/>, in
+    /// RGBA8, its key pixels left out; none when they don't make one. Any thread.
+    /// </summary>
+    std::optional<MCRmlRecorder::MCLoaded> MakeHdCopy(const MCArtPicture& picture, const MCHdShape& shape,
+                                                      std::span<const uint8_t> colors)
+    {
+        const size_t bytes = static_cast<size_t>(shape.Width) * static_cast<size_t>(shape.Height) * PixelBytes;
         std::vector<uint8_t> rgba;
 
-        if (frame->Format == MCHdArt::ColorFormat::Rgba8 && colors.size() >= bytes)
+        if (shape.Format == MCHdArt::ColorFormat::Rgba8 && colors.size() >= bytes)
         {
             rgba.assign(colors.begin(), colors.begin() + static_cast<ptrdiff_t>(bytes));
         }
-        else if (frame->Format == MCHdArt::ColorFormat::Bc7 && !colors.empty())
+        else if (shape.Format == MCHdArt::ColorFormat::Bc7 && !colors.empty())
         {
-            rgba = MCBc7::Decode(colors, frame->Width, frame->Height);
+            rgba = MCBc7::Decode(colors, shape.Width, shape.Height);
         }
 
         if (rgba.size() != bytes)
@@ -196,19 +291,17 @@ namespace
             return std::nullopt;
         }
 
-        const int32_t scale = std::max(frame->Scale, 1);
-
-        for (int32_t y = 0; y < frame->Height; ++y)
+        for (int32_t y = 0; y < shape.Height; ++y)
         {
-            for (int32_t x = 0; x < frame->Width; ++x)
+            for (int32_t x = 0; x < shape.Width; ++x)
             {
-                const size_t original = static_cast<size_t>(y / scale) * static_cast<size_t>(picture.Width) +
-                                        static_cast<size_t>(x / scale);
+                const size_t original = static_cast<size_t>(y / shape.Scale) * static_cast<size_t>(picture.Width) +
+                                        static_cast<size_t>(x / shape.Scale);
 
                 if (IsKey(picture.Colors[picture.Pixels[original]]))
                 {
                     const size_t at =
-                        (static_cast<size_t>(y) * static_cast<size_t>(frame->Width) + static_cast<size_t>(x)) *
+                        (static_cast<size_t>(y) * static_cast<size_t>(shape.Width) + static_cast<size_t>(x)) *
                         PixelBytes;
                     std::fill_n(rgba.begin() + static_cast<ptrdiff_t>(at), PixelBytes, uint8_t{0});
                 }
@@ -216,10 +309,19 @@ namespace
         }
 
         return MCRmlRecorder::MCLoaded{
-            .Texture = MCRmlRecorder::MakeTexture(frame->Width, frame->Height, std::move(rgba), true),
+            .Texture = MCRmlRecorder::MakeTexture(shape.Width, shape.Height, std::move(rgba), true),
             .Width = picture.Width,
             .Height = picture.Height,
         };
+    }
+
+    /// <summary>
+    /// The pack's HD copy of <paramref name="picture"/>, made now; none without one. The game's thread's.
+    /// </summary>
+    std::optional<MCRmlRecorder::MCLoaded> HdCopy(const MCArtPicture& picture)
+    {
+        const std::optional<std::pair<MCHdShape, std::span<const uint8_t>>> found = FindHd(picture);
+        return found.has_value() ? MakeHdCopy(picture, found->first, found->second) : std::nullopt;
     }
 }
 
@@ -300,11 +402,17 @@ namespace
         return MCRmlRecorder::MakeTexture(width, height, std::move(pixels), true);
     }
 
-    /// <summary>The app's picture <paramref name="path"/>, its HD copy in its place when asked and there.</summary>
+    /// <summary>
+    /// The app's picture <paramref name="path"/>, its HD copy in its place when asked and there (the 1998 file's header
+    /// alone read then, for its size); any thread.
+    /// </summary>
     std::expected<MCRmlRecorder::MCLoaded, std::string> LoadAppArt(std::string_view path, bool hd,
                                                                    const MCRmlFiles& files)
     {
-        const std::expected<std::vector<char>, std::string> bytes = files.ReadFile(path);
+        const std::string hdPath = MCRmlArt::HdPath(path);
+        const bool hdCopy = hd && files.Has(hdPath);
+        std::expected<std::vector<char>, std::string> bytes =
+            hdCopy ? files.ReadStart(path, PngHeaderBytes) : files.ReadFile(path);
 
         if (!bytes)
         {
@@ -318,20 +426,24 @@ namespace
             return std::unexpected(size.error());
         }
 
-        const std::string hdPath = MCRmlArt::HdPath(path);
-
-        if (hd && files.Has(hdPath))
+        if (hdCopy)
         {
-            if (const std::expected<std::vector<char>, std::string> hdBytes = files.ReadFile(hdPath); hdBytes)
+            const std::expected<std::vector<char>, std::string> hdBytes = files.ReadFile(hdPath);
+            std::expected<std::shared_ptr<const MCUiTexture>, std::string> texture =
+                hdBytes ? DecodePng(*hdBytes, hdPath) : std::unexpected(hdBytes.error());
+
+            if (texture)
             {
-                if (auto texture = DecodePng(*hdBytes, hdPath); texture)
-                {
-                    return MCRmlRecorder::MCLoaded{.Texture = std::move(*texture), .Width = size->x, .Height = size->y};
-                }
-                else
-                {
-                    SDL_Log("Menus: %s; the 1998 size drawn instead", texture.error().c_str());
-                }
+                return MCRmlRecorder::MCLoaded{.Texture = std::move(*texture), .Width = size->x, .Height = size->y};
+            }
+
+            SDL_Log("Menus: %s; the 1998 picture drawn instead", texture.error().c_str());
+            // The 1998 picture drawn: read whole now.
+            bytes = files.ReadFile(path);
+
+            if (!bytes)
+            {
+                return std::unexpected(bytes.error());
             }
         }
 
@@ -365,6 +477,59 @@ namespace
     constexpr char Unhurt = '-';
     constexpr char NoLocation = 'x';
     constexpr char FirstFade = '0';
+
+    /// <summary>
+    /// Port-only: the logistics' colours the outlines are drawn in, kept once read (read ahead with a screen's
+    /// pictures, MCRmlArt::ReadAhead), until the menus stop (MCRmlArt::Forget); any thread.
+    /// </summary>
+    struct MCOutlineColors
+    {
+        std::mutex Lock;
+        std::optional<std::array<SDL_Color, ColorCount>> Colors;
+    };
+
+    MCOutlineColors& OutlineColors()
+    {
+        static MCOutlineColors colors;
+        return colors;
+    }
+
+    void KeepOutlineColors(const std::array<SDL_Color, ColorCount>& colors)
+    {
+        MCOutlineColors& kept = OutlineColors();
+        const std::scoped_lock lock(kept.Lock);
+        kept.Colors = colors;
+    }
+
+    bool HasOutlineColors()
+    {
+        MCOutlineColors& kept = OutlineColors();
+        const std::scoped_lock lock(kept.Lock);
+        return kept.Colors.has_value();
+    }
+
+    /// <summary>The outlines' colours: kept, or read now (the game's thread's) and kept.</summary>
+    std::expected<std::array<SDL_Color, ColorCount>, std::string> LogisticsOutlineColors()
+    {
+        {
+            MCOutlineColors& kept = OutlineColors();
+            const std::scoped_lock lock(kept.Lock);
+
+            if (kept.Colors.has_value())
+            {
+                return *kept.Colors;
+            }
+        }
+
+        std::expected<std::array<SDL_Color, ColorCount>, std::string> colors = MCRmlArt::Colors(LogisticsColors);
+
+        if (colors)
+        {
+            KeepOutlineColors(*colors);
+        }
+
+        return colors;
+    }
 
     char StateMark(std::optional<int32_t> state)
     {
@@ -425,7 +590,7 @@ namespace
 
         const std::span<const uint8_t> table =
             mech ? logistics->MechIconShapes[index].Bytes() : logistics->VehicleIconShapes[index].Bytes();
-        const std::expected<std::array<SDL_Color, 256>, std::string> colors = MCRmlArt::Colors(LogisticsColors);
+        const std::expected<std::array<SDL_Color, ColorCount>, std::string> colors = LogisticsOutlineColors();
 
         if (table.empty() || !colors)
         {
@@ -471,6 +636,630 @@ namespace
             .Height = OutlineHeight,
         };
     }
+}
+
+/// <summary>
+/// A picture read ahead: its source and how it's read, and where its read has got to, which the readers and the game's
+/// thread take in turn (<see cref="MCStep"/>), under its lock.
+/// </summary>
+struct MCRmlArt::MCPicturesAhead::MCPart
+{
+    /// <summary>
+    /// The app's art (a PNG, its HD copy beside it), the game's (a TGA, its HD copy the pack's), or the outlines'
+    /// colours.
+    /// </summary>
+    enum class MCKind : uint8_t
+    {
+        App,
+        Game,
+        OutlineColors,
+    };
+
+    /// <summary>
+    /// Where the read has got to: its file read on a reader; read, the game's thread's (its HD copy asked of HD art's
+    /// readers, then found); made on a reader (decoded, keyed); made.
+    /// </summary>
+    enum class MCStep : uint8_t
+    {
+        Reading,
+        Read,
+        Making,
+        Made,
+    };
+
+    std::string Source;
+    /// <summary>
+    /// Its key among the pictures read ahead and drawn (KeyOf: the source with the art it's read for).
+    /// </summary>
+    std::string Key;
+    bool Hd = false;
+    MCKind Kind = MCKind::App;
+    /// <summary>The app's art's folder (the menus' files', MCRmlFiles::Folder).</summary>
+    std::filesystem::path Folder;
+    /// <summary>
+    /// The game's art's file, and its bytes when the pack has them (MCShapeFile's copy, PackShapeFile).
+    /// </summary>
+    std::string GamePath;
+    std::optional<std::vector<uint8_t>> PackBytes;
+    /// <summary>The game whose files it is read from (their archives, open while it lives).</summary>
+    std::shared_ptr<MCGameContext> Context;
+    /// <summary>
+    /// Whether HD art's guard is told of the game's file read (MCShapeFile notes its reads so), once read.
+    /// </summary>
+    bool GuardsRead = false;
+    /// <summary>
+    /// Taken by whoever runs the reader's step (a reader, or the game's thread finishing it); set to drop it.
+    /// </summary>
+    std::atomic<bool> Claimed = false;
+
+    std::mutex Lock;
+    std::condition_variable Changed;
+    MCStep Step = MCStep::Reading;
+    /// <summary>
+    /// The file left to the game's thread (MCFilesAhead::ReadOnAnyThread can't: a test's, a file the game put).
+    /// </summary>
+    bool ReadHere = false;
+    bool ReadOriginal = false;
+    /// <summary>The game's art read: the picture, and its pixels' hash (the pack's name for its HD copy).</summary>
+    MCArtPicture Picture;
+    uint64_t Hash = 0;
+    /// <summary>The game's thread's: the HD copy asked for, when, and its colours found.</summary>
+    bool Asked = false;
+    std::chrono::steady_clock::time_point AskedAt;
+    std::optional<MCHdShape> Shape;
+    std::vector<uint8_t> HdColors;
+    /// <summary>What Load gives for it, once made (none for the outlines' colours).</summary>
+    std::optional<std::expected<MCRmlRecorder::MCLoaded, std::string>> Result;
+};
+
+namespace
+{
+    using MCPart = MCRmlArt::MCPicturesAhead::MCPart;
+
+    /// <summary>The menus' readers: how many threads read and decode the pictures read ahead.</summary>
+    constexpr size_t MenusReaders = 3;
+    /// <summary>
+    /// The longest a picture waits on HD art's readers for its HD copy before its read is left to FindPicture (readers
+    /// held, or busy with a large read): its screen shows then.
+    /// </summary>
+    constexpr std::chrono::milliseconds MostHdWait{2000};
+    /// <summary>
+    /// RmlUi's names (SourcesOf): an img and its attributes; a tile left out (DecoratorTiled); a raw source.
+    /// </summary>
+    constexpr std::string_view ImageTag = "img";
+    constexpr std::string_view SpriteAttribute = "sprite";
+    constexpr std::string_view SourceAttribute = "src";
+    constexpr std::string_view ListTemplateAttribute = "data-for";
+    constexpr std::string_view NoTile = "auto";
+    constexpr char RawSource = '?';
+    /// <summary>KeyOf's marks of the art a picture is read for.</summary>
+    constexpr std::string_view HdKey = "hd|";
+    constexpr std::string_view OriginalKey = "1998|";
+
+    /// <summary>Threads running work in turn: the menus' readers.</summary>
+    class MCArtReaders
+    {
+    public:
+        MCArtReaders() = default;
+
+        ~MCArtReaders()
+        {
+            {
+                const std::scoped_lock lock(_Lock);
+                _Stopping = true;
+                _Queue.clear();
+            }
+
+            _Changed.notify_all();
+            _Threads.clear();
+        }
+
+        MCArtReaders(const MCArtReaders&) = delete;
+        MCArtReaders& operator=(const MCArtReaders&) = delete;
+
+        /// <summary>Runs <paramref name="work"/> on a reader (started at the first).</summary>
+        void Run(std::function<void()> work)
+        {
+            {
+                const std::scoped_lock lock(_Lock);
+
+                while (_Threads.size() < MenusReaders)
+                {
+                    _Threads.emplace_back([this] { Serve(); });
+                }
+
+                _Queue.push_back(std::move(work));
+            }
+
+            _Changed.notify_one();
+        }
+
+    private:
+        void Serve()
+        {
+            for (;;)
+            {
+                std::function<void()> work;
+
+                {
+                    std::unique_lock lock(_Lock);
+                    _Changed.wait(lock, [this] { return _Stopping || !_Queue.empty(); });
+
+                    if (_Stopping)
+                    {
+                        return;
+                    }
+
+                    work = std::move(_Queue.front());
+                    _Queue.pop_front();
+                }
+
+                work();
+            }
+        }
+
+        std::mutex _Lock;
+        std::condition_variable _Changed;
+        std::deque<std::function<void()>> _Queue;
+        bool _Stopping = false;
+        std::vector<std::jthread> _Threads;
+    };
+
+    MCArtReaders& Readers()
+    {
+        static MCArtReaders readers;
+        return readers;
+    }
+
+    /// <summary>
+    /// The game's thread's record of the pictures: those being read ahead (by KeyOf), those RmlUi was given since it
+    /// last let go of them all (it asks for each once), and the outlines' colours' read.
+    /// </summary>
+    struct MCAheadState
+    {
+        std::map<std::string, std::weak_ptr<MCPart>, std::less<>> Reading;
+        std::set<std::string, std::less<>> Given;
+        std::weak_ptr<MCPart> OutlineColorsRead;
+    };
+
+    MCAheadState& AheadState()
+    {
+        static MCAheadState state;
+        return state;
+    }
+
+    /// <summary>Pictures read ahead made at once (MCRmlArt::SetReadsAtOnce: the tests').</summary>
+    bool& AtOnce()
+    {
+        static bool atOnce = false;
+        return atOnce;
+    }
+
+    std::string KeyOf(std::string_view source, bool hd)
+    {
+        return std::format("{}{}", hd ? HdKey : OriginalKey, source);
+    }
+
+    bool IsGameArt(std::string_view source)
+    {
+        return source.starts_with(MCRmlArt::Scheme) || source.starts_with(MCRmlArt::MapScheme) ||
+               source.starts_with(MCRmlArt::TerrainScheme);
+    }
+
+    /// <summary>The part's step reached (with what it made), and whoever waits on it woken.</summary>
+    void Reached(MCPart& part, MCPart::MCStep step,
+                 std::optional<std::expected<MCRmlRecorder::MCLoaded, std::string>> result = std::nullopt)
+    {
+        {
+            const std::scoped_lock lock(part.Lock);
+            part.Step = step;
+
+            if (result.has_value())
+            {
+                part.Result = std::move(result);
+            }
+        }
+
+        part.Changed.notify_all();
+    }
+
+    MCPart::MCStep StepOf(MCPart& part)
+    {
+        const std::scoped_lock lock(part.Lock);
+        return part.Step;
+    }
+
+    /// <summary>
+    /// The game's picture read for <paramref name="part"/>: the outlines' colours kept, a picture for the 1998 art made
+    /// in its colours, one for HD art left to the game's thread to find its HD copy. Any thread.
+    /// </summary>
+    void Parsed(MCPart& part, std::expected<MCArtPicture, std::string> picture)
+    {
+        if (!picture)
+        {
+            Reached(part, MCPart::MCStep::Made, std::unexpected(picture.error()));
+            return;
+        }
+
+        if (part.Kind == MCPart::MCKind::OutlineColors)
+        {
+            KeepOutlineColors(picture->Colors);
+            Reached(part, MCPart::MCStep::Made);
+            return;
+        }
+
+        if (!part.Hd)
+        {
+            Reached(part, MCPart::MCStep::Made, ColouredTexture(*picture));
+            return;
+        }
+
+        const uint64_t hash = MCHdArt::PictureHash(picture->Pixels, picture->Width, picture->Height);
+
+        {
+            const std::scoped_lock lock(part.Lock);
+            part.Picture = std::move(*picture);
+            part.Hash = hash;
+            part.Step = MCPart::MCStep::Read;
+        }
+
+        part.Changed.notify_all();
+    }
+
+    /// <summary>A reader's read of <paramref name="part"/>'s file (the app's art made whole).</summary>
+    void ReadPart(MCPart& part)
+    {
+        if (part.Kind == MCPart::MCKind::App)
+        {
+            Reached(part, MCPart::MCStep::Made, LoadAppArt(part.Source, part.Hd, MCRmlFiles(part.Folder)));
+            return;
+        }
+
+        std::vector<uint8_t> bytes;
+
+        if (part.PackBytes.has_value())
+        {
+            bytes = std::move(*part.PackBytes);
+        }
+        else
+        {
+            std::optional<MCFilesAhead::MCAheadFile> read =
+                MCFilesAhead::ReadOnAnyThread(part.GamePath, part.Context->FastFiles());
+
+            if (!read.has_value())
+            {
+                {
+                    const std::scoped_lock lock(part.Lock);
+                    part.ReadHere = true;
+                    part.Step = MCPart::MCStep::Read;
+                }
+
+                part.Changed.notify_all();
+                return;
+            }
+
+            if (!read->Found)
+            {
+                Reached(part, MCPart::MCStep::Made, std::unexpected(NotInGameFiles(part.GamePath)));
+                return;
+            }
+
+            bytes = std::move(read->Bytes);
+            const std::scoped_lock lock(part.Lock);
+            part.ReadOriginal = true;
+        }
+
+        Parsed(part, ParseArt(bytes, part.GamePath));
+    }
+
+    /// <summary>
+    /// A reader's making of <paramref name="part"/>'s picture: its HD copy decoded and keyed, else its colours.
+    /// </summary>
+    void MakePart(MCPart& part)
+    {
+        std::optional<MCRmlRecorder::MCLoaded> made =
+            part.Shape.has_value() ? MakeHdCopy(part.Picture, *part.Shape, part.HdColors) : std::nullopt;
+
+        if (!made.has_value())
+        {
+            made = ColouredTexture(part.Picture);
+        }
+
+        part.HdColors = {};
+        part.Picture = {};
+        Reached(part, MCPart::MCStep::Made, std::move(*made));
+    }
+
+    /// <summary>The reader's step <paramref name="part"/> is at (reading or making), on the calling thread.</summary>
+    void Work(MCPart& part)
+    {
+        try
+        {
+            switch (StepOf(part))
+            {
+                case MCPart::MCStep::Reading:
+                    ReadPart(part);
+                    break;
+                case MCPart::MCStep::Making:
+                    MakePart(part);
+                    break;
+                case MCPart::MCStep::Read:
+                case MCPart::MCStep::Made:
+                    break;
+            }
+        }
+        catch (const std::exception& error)
+        {
+            SDL_Log("Menus: the picture %s couldn't be read ahead: %s", part.Source.c_str(), error.what());
+            Reached(part, MCPart::MCStep::Made,
+                    std::unexpected(std::format("the picture {} couldn't be read: {}", part.Source, error.what())));
+        }
+    }
+
+    /// <summary>
+    /// Has a reader take <paramref name="part"/>'s step (unless it's taken first: by a finish, or dropped).
+    /// </summary>
+    void Start(const std::shared_ptr<MCPart>& part)
+    {
+        part->Claimed.store(false);
+        Readers().Run(
+            [part]
+            {
+                if (!part->Claimed.exchange(true))
+                {
+                    Work(*part);
+                }
+            });
+    }
+
+    /// <summary>
+    /// The game's art's file found for <paramref name="part"/>, as MCShapeFile finds it (the pack's copy with HD art's
+    /// numbered folders, which the guard then hears no read of); an error when the source names none. The game's
+    /// thread's.
+    /// </summary>
+    void Gather(MCPart& part, std::expected<std::string, std::string> path, std::shared_ptr<MCGameContext> context)
+    {
+        if (!path)
+        {
+            part.Step = MCPart::MCStep::Made;
+            part.Result = std::unexpected(path.error());
+            return;
+        }
+
+        part.GamePath = std::move(*path);
+
+        if (MCHdArt::NumberedFolders())
+        {
+            if (const std::optional<uint32_t> size = FileSizeOf(part.GamePath); size.has_value())
+            {
+                part.PackBytes = MCHdArt::PackShapeFile(part.GamePath, std::nullopt, *size);
+            }
+
+            part.GuardsRead = !part.PackBytes.has_value();
+        }
+
+        part.Context = std::move(context);
+
+        // No game (a tool's): its file read on the game's thread.
+        if (part.Context == nullptr && !part.PackBytes.has_value())
+        {
+            part.ReadHere = true;
+            part.Step = MCPart::MCStep::Read;
+        }
+    }
+
+    /// <summary>
+    /// The guard told of the game's file the readers read, as MCShapeFile tells it (the game's thread).
+    /// </summary>
+    void GuardRead(MCPart& part)
+    {
+        bool read = false;
+
+        {
+            const std::scoped_lock lock(part.Lock);
+            read = part.ReadOriginal;
+            part.ReadOriginal = false;
+        }
+
+        if (read && part.GuardsRead)
+        {
+            MCHdArt::NoteOriginalRead(MCShapeFile::FileRead, part.GamePath);
+        }
+    }
+
+    /// <summary>
+    /// The game's thread's steps of <paramref name="part"/>: a file left to it read; an HD copy asked of HD art's
+    /// readers, then (once they have read it, after MostHdWait, or now when <paramref name="finishing"/>) found and
+    /// handed to a reader to make. Whether it's made.
+    /// </summary>
+    bool Advance(const std::shared_ptr<MCPart>& part, bool finishing)
+    {
+        MCPart::MCStep step = MCPart::MCStep::Reading;
+        bool here = false;
+
+        {
+            const std::scoped_lock lock(part->Lock);
+            step = part->Step;
+            here = part->ReadHere;
+            part->ReadHere = false;
+        }
+
+        // Read: the game's archives no longer needed (a part kept past its game, the next briefing's map, holds none).
+        if (step != MCPart::MCStep::Reading)
+        {
+            part->Context.reset();
+        }
+
+        if (step == MCPart::MCStep::Made)
+        {
+            GuardRead(*part);
+            return true;
+        }
+
+        if (step != MCPart::MCStep::Read)
+        {
+            return false;
+        }
+
+        if (here)
+        {
+            // MCShapeFile tells the guard of its own reads; a first use, one of the menus' pictures.
+            MCFirstUseScope use(
+                MCFirstUseKind::Read, [&part] { return std::format("a menus' picture: {}", part->Source); }, 0);
+            const std::expected<std::vector<uint8_t>, std::string> bytes = ReadGameBytes(part->GamePath);
+            Parsed(*part, bytes ? ParseArt(*bytes, part->GamePath) : std::unexpected(bytes.error()));
+            return Advance(part, finishing);
+        }
+
+        GuardRead(*part);
+
+        if (MCHdArt::Active())
+        {
+            const auto now = std::chrono::steady_clock::now();
+
+            // Finishing: found now, read here if it must be (asking the readers first would only wait on them).
+            if (!part->Asked && !finishing)
+            {
+                const MCHdArt::PictureAhead picture{part->Picture.Pixels, part->Picture.Width, part->Picture.Height};
+                part->Asked = true;
+                part->AskedAt = now;
+                MCHdArt::ReadPicturesAhead(std::span(&picture, 1), MCHdArt::ReadAs::Load);
+            }
+
+            if (!finishing && now - part->AskedAt < MostHdWait && MCHdArt::PictureBeingRead(part->Hash))
+            {
+                return false;
+            }
+
+            if (const std::optional<std::pair<MCHdShape, std::span<const uint8_t>>> found = FindHd(part->Picture);
+                found.has_value())
+            {
+                part->Shape = found->first;
+                part->HdColors.assign(found->second.begin(), found->second.end());
+            }
+        }
+
+        Reached(*part, MCPart::MCStep::Making);
+        Start(part);
+        return false;
+    }
+
+    /// <summary>
+    /// <paramref name="part"/> made now: its steps run on the calling thread (the game's), or waited for on a reader.
+    /// </summary>
+    void Finish(const std::shared_ptr<MCPart>& part)
+    {
+        while (!Advance(part, true))
+        {
+            if (!part->Claimed.exchange(true))
+            {
+                Work(*part);
+                continue;
+            }
+
+            std::unique_lock lock(part->Lock);
+            const MCPart::MCStep step = part->Step;
+
+            if (step == MCPart::MCStep::Reading || step == MCPart::MCStep::Making)
+            {
+                part->Changed.wait(lock, [&part, step] { return part->Step != step; });
+            }
+        }
+    }
+
+    /// <summary>The picture <paramref name="source"/> names, made now (the game's thread's).</summary>
+    std::expected<MCRmlRecorder::MCLoaded, std::string> LoadNow(std::string_view source, bool hd,
+                                                                const MCRmlFiles& files)
+    {
+        if (source.starts_with(MCRmlArt::UnitScheme))
+        {
+            return LoadUnit(source);
+        }
+
+        // Port-only (SPEC-menus.md: no late read): a picture made on the game's thread, not read ahead, is a first use
+        // (the menus' screens' check finds it).
+        MCFirstUseScope use(
+            MCFirstUseKind::Unpack, [source] { return std::format("a menus' picture: {}", source); }, 0);
+
+        if (!IsGameArt(source))
+        {
+            return LoadAppArt(source, hd, files);
+        }
+
+        const std::expected<MCArtPicture, std::string> picture = ReadArt(source);
+
+        if (!picture)
+        {
+            return std::unexpected(picture.error());
+        }
+
+        if (hd)
+        {
+            if (std::optional<MCRmlRecorder::MCLoaded> copy = HdCopy(*picture); copy.has_value())
+            {
+                return std::move(*copy);
+            }
+        }
+
+        return ColouredTexture(*picture);
+    }
+}
+
+MCRmlArt::MCPicturesAhead::MCPicturesAhead(std::vector<std::shared_ptr<MCPart>> parts) : _Parts(std::move(parts))
+{
+}
+
+MCRmlArt::MCPicturesAhead::~MCPicturesAhead()
+{
+    MCAheadState& state = AheadState();
+
+    for (const std::shared_ptr<MCPart>& part : _Parts)
+    {
+        // A step no reader has taken yet is dropped; one running ends on its own.
+        part->Claimed.store(true);
+
+        if (const auto found = state.Reading.find(part->Key);
+            found != state.Reading.end() && found->second.lock() == part)
+        {
+            state.Reading.erase(found);
+        }
+    }
+}
+
+bool MCRmlArt::MCPicturesAhead::Advance()
+{
+    if (!_Made)
+    {
+        bool made = true;
+
+        for (const std::shared_ptr<MCPart>& part : _Parts)
+        {
+            made = ::Advance(part, false) && made;
+        }
+
+        _Made = made;
+    }
+
+    return _Made;
+}
+
+void MCRmlArt::MCPicturesAhead::Finish()
+{
+    for (const std::shared_ptr<MCPart>& part : _Parts)
+    {
+        ::Finish(part);
+    }
+
+    _Made = true;
+}
+
+namespace
+{
+    /// <summary>
+    /// The pictures the elements under <paramref name="root"/> draw (MCRmlArt::SourcesOf): the shown ones', or with
+    /// <paramref name="hidden"/> those hidden now (MCRmlArt::HiddenSourcesOf).
+    /// </summary>
+    std::vector<std::string> Sources(Rml::Element& root, bool hidden);
 }
 
 namespace MCRmlArt
@@ -520,36 +1309,273 @@ namespace MCRmlArt
 
     std::expected<MCRmlRecorder::MCLoaded, std::string> Load(std::string_view source, bool hd, const MCRmlFiles& files)
     {
-        if (source.starts_with(UnitScheme))
-        {
-            return LoadUnit(source);
-        }
+        MCAheadState& state = AheadState();
+        const std::string key = KeyOf(source, hd);
+        state.Given.insert(key);
 
-        if (!source.starts_with(Scheme) && !source.starts_with(MapScheme) && !source.starts_with(TerrainScheme))
+        // Port-only (SPEC-menus.md: no late read): one read ahead taken made, or finished now if it isn't yet.
+        if (const auto found = state.Reading.find(key); found != state.Reading.end())
         {
-            return LoadAppArt(source, hd, files);
-        }
+            const std::shared_ptr<MCPart> part = found->second.lock();
+            state.Reading.erase(found);
 
-        const std::expected<MCArtPicture, std::string> picture = ReadArt(source);
-
-        if (!picture)
-        {
-            return std::unexpected(picture.error());
-        }
-
-        if (hd)
-        {
-            if (std::optional<MCRmlRecorder::MCLoaded> copy = HdCopy(*picture); copy.has_value())
+            if (part != nullptr && part->Kind != MCPart::MCKind::OutlineColors)
             {
-                return std::move(*copy);
+                if (StepOf(*part) != MCPart::MCStep::Made)
+                {
+                    MCFirstUseScope wait(
+                        MCFirstUseKind::Wait,
+                        [source] { return std::format("a menus' picture not read yet: {}", source); }, 0);
+                    ::Finish(part);
+                }
+
+                GuardRead(*part);
+                const std::scoped_lock lock(part->Lock);
+
+                if (part->Result.has_value())
+                {
+                    std::expected<MCRmlRecorder::MCLoaded, std::string> made = std::move(*part->Result);
+                    part->Result.reset();
+                    return made;
+                }
             }
         }
 
-        return MCRmlRecorder::MCLoaded{
-            .Texture = MCRmlRecorder::MakeTexture(picture->Width, picture->Height, Coloured(*picture), false),
-            .Width = picture->Width,
-            .Height = picture->Height,
+        return LoadNow(source, hd, files);
+    }
+
+    std::shared_ptr<MCPicturesAhead> ReadAhead(std::span<const std::string> sources, bool hd, const MCRmlFiles& files)
+    {
+        MCAheadState& state = AheadState();
+        const std::shared_ptr<MCGameContext> context = MCGameContext::CurrentShared();
+        std::vector<std::shared_ptr<MCPart>> parts;
+        bool outlines = false;
+
+        // The HD copies' archives opened on HD art's readers from the first screen on, before a picture is looked for
+        // in them (a screen's own read ahead, or the saves' map's).
+        if (hd)
+        {
+            MCHdArt::OpenPictureArchivesAhead();
+        }
+
+        for (const std::string& source : sources)
+        {
+            if (source.starts_with(UnitScheme))
+            {
+                outlines = true;
+                continue;
+            }
+
+            std::string key = KeyOf(source, hd);
+
+            if (source.empty() || source.starts_with(MCRmlRecorder::LiveScheme) || state.Given.contains(key))
+            {
+                continue;
+            }
+
+            if (const auto found = state.Reading.find(key); found != state.Reading.end() && !found->second.expired())
+            {
+                continue;
+            }
+
+            auto part = std::make_shared<MCPart>();
+            part->Source = source;
+            part->Key = key;
+            part->Hd = hd;
+
+            if (IsGameArt(source))
+            {
+                part->Kind = MCPart::MCKind::Game;
+                Gather(*part, GameFile(source), context);
+            }
+            else
+            {
+                part->Folder = files.Folder();
+            }
+
+            state.Reading.insert_or_assign(std::move(key), part);
+            parts.push_back(std::move(part));
+        }
+
+        // The outlines are drawn at their first draw (from the logistics' shapes), in colours read ahead.
+        if (outlines && !HasOutlineColors() && state.OutlineColorsRead.expired())
+        {
+            auto part = std::make_shared<MCPart>();
+            part->Source = LogisticsColors;
+            part->Kind = MCPart::MCKind::OutlineColors;
+            Gather(*part, ArtFile(LogisticsColors), context);
+            state.OutlineColorsRead = part;
+            parts.push_back(std::move(part));
+        }
+
+        for (const std::shared_ptr<MCPart>& part : parts)
+        {
+            if (part->Step == MCPart::MCStep::Reading && !AtOnce())
+            {
+                Start(part);
+            }
+        }
+
+        auto ahead = std::make_shared<MCPicturesAhead>(std::move(parts));
+
+        if (AtOnce())
+        {
+            ahead->Finish();
+        }
+
+        return ahead;
+    }
+
+    std::vector<std::string> SourcesOf(Rml::Element& root)
+    {
+        return Sources(root, false);
+    }
+
+    std::vector<std::string> HiddenSourcesOf(Rml::Element& root)
+    {
+        return Sources(root, true);
+    }
+
+    void AdvanceAhead()
+    {
+        for (const auto& [key, reading] : AheadState().Reading)
+        {
+            if (const std::shared_ptr<MCPart> part = reading.lock(); part != nullptr)
+            {
+                ::Advance(part, false);
+            }
+        }
+    }
+}
+
+namespace
+{
+    std::vector<std::string> Sources(Rml::Element& root, bool hidden)
+    {
+        std::vector<std::string> sources;
+        Rml::SystemInterface* const system = Rml::GetSystemInterface();
+
+        if (system == nullptr)
+        {
+            return sources;
+        }
+
+        // As RmlUi names them: an img's joined to its document's folder (ElementImage), a decorator's to the path of
+        // the sheet or document naming it (ElementEffects), through the system's JoinPath (RenderManager::LoadTexture).
+        const Rml::ElementDocument* const document = root.GetOwnerDocument();
+        const Rml::String url = document != nullptr ? document->GetSourceURL() : Rml::String();
+        const Rml::String folder = Rml::URL(url).GetPath();
+        const auto add = [&](const Rml::String& from, const Rml::String& name)
+        {
+            if (name.empty() || name == NoTile)
+            {
+                return;
+            }
+
+            Rml::String path;
+
+            if (name.front() == RawSource)
+            {
+                path = name;
+            }
+            else
+            {
+                system->JoinPath(path, Rml::StringUtilities::Replace(from, '|', ':'), name);
+            }
+
+            if (std::ranges::find(sources, path) == sources.end())
+            {
+                sources.push_back(std::move(path));
+            }
         };
+
+        // Each element with whether it or one above it is hidden.
+        std::vector<std::pair<Rml::Element*, bool>> elements{{&root, false}};
+
+        while (!elements.empty())
+        {
+            const auto [at, hiddenAbove] = elements.back();
+            Rml::Element& element = *at;
+            elements.pop_back();
+            const bool none = element.GetComputedValues().display() == Rml::Style::Display::None;
+            const bool hiddenHere = hiddenAbove || none;
+
+            // Hidden: none of it for the shown; a list's template (data-for's, hidden by RmlUi) draws nothing at all,
+            // its copies being the list's rows.
+            if ((none && !hidden) || (none && element.HasAttribute(Rml::String(ListTemplateAttribute))))
+            {
+                continue;
+            }
+
+            for (int child = element.GetNumChildren() - 1; child >= 0; --child)
+            {
+                elements.emplace_back(element.GetChild(child), hiddenHere);
+            }
+
+            if (hiddenHere != hidden)
+            {
+                continue;
+            }
+
+            if (element.GetTagName() == ImageTag &&
+                element.GetAttribute<Rml::String>(Rml::String(SpriteAttribute), "").empty())
+            {
+                add(folder, element.GetAttribute<Rml::String>(Rml::String(SourceAttribute), ""));
+            }
+
+            if (const Rml::Property* const decorator = element.GetProperty(Rml::PropertyId::Decorator);
+                decorator != nullptr && decorator->unit == Rml::Unit::DECORATOR)
+            {
+                if (const Rml::DecoratorsPtr declared = decorator->Get<Rml::DecoratorsPtr>(); declared != nullptr)
+                {
+                    const Rml::String& from = decorator->source != nullptr ? decorator->source->path : url;
+
+                    // An image decorator's picture is its one string (image-src; its fit and alignment are keywords).
+                    for (const Rml::DecoratorDeclaration& declaration : declared->list)
+                    {
+                        for (const auto& [id, property] : declaration.properties.GetProperties())
+                        {
+                            if (property.unit == Rml::Unit::STRING)
+                            {
+                                add(from, property.Get<Rml::String>());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return sources;
+    }
+}
+
+namespace MCRmlArt
+{
+
+    void SetReadsAtOnce(bool atOnce)
+    {
+        AtOnce() = atOnce;
+    }
+
+    bool ReadsAtOnce()
+    {
+        return AtOnce();
+    }
+
+    void TexturesReleased()
+    {
+        AheadState().Given.clear();
+    }
+
+    void Forget()
+    {
+        MCAheadState& state = AheadState();
+        state.Given.clear();
+        state.Reading.clear();
+        state.OutlineColorsRead.reset();
+        MapFiles().clear();
+        const std::scoped_lock lock(OutlineColors().Lock);
+        OutlineColors().Colors.reset();
     }
 
     std::expected<std::array<SDL_Color, 256>, std::string> Colors(std::string_view name)

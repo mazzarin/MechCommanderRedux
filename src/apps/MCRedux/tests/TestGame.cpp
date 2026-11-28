@@ -3,6 +3,7 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "ui/MCRmlDialog.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "fakes/MCManualClock.h"
 #include "camera/MCCamera.h"
@@ -756,6 +757,7 @@ namespace MCTestGame
             // The world view shows 480 lines (one world pixel per screen pixel in the 640x480 window) at any zoom
             // request, so what is on screen, and so updated, is the same every run.
             MCFixedZoomHeight = BootOptions.FixedZoomHeight;
+            MCRmlArt::SetReadsAtOnce(BootOptions.PicturesAtOnce);
             PaletteName = "palette.gif";
             MCGameContext::Current().SetGuiSystem(std::make_unique<MCGuiSystem>());
 

@@ -7,7 +7,11 @@
 #include "lib/MCFirstUse.h"
 #include "main/MCGameContext.h"
 #include "main/MCHdSettings.h"
+#include "logistics/MCCampaignMenu.h"
+#include "logistics/MCMainMenuModel.h"
+#include "logistics/MCMenuScreens.h"
 #include "mission/MCMission.h"
+#include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "mission/MCStagedBattle.h"
 #include "mission/MCTrailerMission.h"
@@ -23,6 +27,7 @@
 #include "sound/MCHdAudio.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCOpeningLists.h"
+#include "ui/MCRmlFlow.h"
 
 // Port-only (the workspace's SPEC-first-use.md, its guard: lib/MCFirstUse.h): once a mission's load is over, the
 // game's thread reads, unpacks and waits on nothing for the first time. The guard's tests play a mission's battle as a
@@ -50,29 +55,47 @@ namespace
     constexpr size_t ListedUses = 40;
 
     /// <summary>
+    /// The HD settings a player's are (the app's defaults), with the pack <paramref name="pack"/> (none: the original's
+    /// art alone, HD audio off).
+    /// </summary>
+    void UsePlayersHd(const std::filesystem::path& pack)
+    {
+        UseHdByDefault();
+        MCHdSettings::UseDefaults();
+
+        if (pack.empty())
+        {
+            GHdArt = 0;
+            GHdAudio = HdAudioOff;
+        }
+
+        MCHdArt::SetPackFolder(pack);
+    }
+
+    /// <summary>
     /// Boots mission <paramref name="mission"/> as a player's game: a player's window, the HD settings a player's are
     /// (the app's defaults) set before the load, the pack <paramref name="pack"/> (none: the original's art alone), and
-    /// HD audio into a device that plays nothing.
+    /// HD audio into a device that plays nothing; with <paramref name="menus"/>, the remade menus running before the load,
+    /// as the app's are (from its main menu).
     /// </summary>
-    void StartAsPlayer(MCTestContextScope& scope, int32_t mission, const std::filesystem::path& pack)
+    void StartAsPlayer(MCTestContextScope& scope, int32_t mission, const std::filesystem::path& pack,
+                       bool menus = false)
     {
         scope.Context().SetAudio(std::make_unique<MCNullAudioDevice>());
         MCTestGame::BootOptions.Sound = true;
+        // The menus' pictures made as the app makes them, on their readers.
+        MCTestGame::BootOptions.PicturesAtOnce = false;
         MCTestGame::BootOptions.WindowWidth = PlayerWindowWidth;
         MCTestGame::BootOptions.WindowHeight = PlayerWindowHeight;
         MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
-        MCTestGame::BootOptions.Started = [pack]
+        MCTestGame::BootOptions.Started = [pack, menus]
         {
-            UseHdByDefault();
-            MCHdSettings::UseDefaults();
+            UsePlayersHd(pack);
 
-            if (pack.empty())
+            if (menus)
             {
-                GHdArt = 0;
-                GHdAudio = HdAudioOff;
+                MCRmlFlow::Menus();
             }
-
-            MCHdArt::SetPackFolder(pack);
         };
 
         MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
@@ -570,6 +593,171 @@ TEST_CASE_ISOLATED("game: in the canyon's battle the game's thread reads and unp
     HdMemory memory;
     PlayStaged(spec, memory);
     RequireNoFirstUses(MCFirstUses::Take());
+}
+
+namespace
+{
+    /// <summary>
+    /// What a picture's first use names (SPEC-menus.md: no late read): one the menus read, made or waited for on the
+    /// game's thread (MCRmlArt names its own, the game's TGAs among them), an app's PNG read, a briefing map's 1998
+    /// file read, an HD copy read from the pack (or its archive's directory). Not the 1998 palette's TGA
+    /// (MCLogistics::ShowLogScreen's, as the main menu shows again): the game's own, listed.
+    /// </summary>
+    constexpr auto PictureMarks =
+        std::to_array<std::string_view>({"menus' picture", ".png", ".log.tga", "menus.hda", "maps.hda"});
+    /// <summary>
+    /// What the campaign's load reads at NEW CAMPAIGN's press besides its mission: its first map's 1998 file, for the
+    /// map's size (MCLogisticsCampaign's ReadZoneMarks): the game's own, listed.
+    /// </summary>
+    constexpr auto CampaignLoadMarks = std::to_array<std::string_view>({".log.tga"});
+
+    /// <summary>Whether <paramref name="use"/> names any of <paramref name="marks"/>, in any case.</summary>
+    bool UseNames(const MCFirstUse& use, std::span<const std::string_view> marks)
+    {
+        std::string what = use.What;
+        std::ranges::transform(what, what.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return std::ranges::any_of(marks, [&what](std::string_view mark) { return what.contains(mark); });
+    }
+
+    /// <summary>
+    /// <paramref name="uses"/> listed, each a line led by <paramref name="when"/>; failed when one is a picture's read
+    /// or decode on the game's thread (PictureMarks), but the game's own <paramref name="games"/> names (the menus'
+    /// documents' reads are listed, their own item).
+    /// </summary>
+    void RequireNoPictureUses(const std::vector<MCFirstUse>& uses, std::string_view when,
+                              std::span<const std::string_view> games = {})
+    {
+        for (const MCFirstUse& use : uses)
+        {
+            std::cout << std::format("  {}: {}\n", when, UseLine(use));
+        }
+
+        RequireNoGaps(
+            uses, [games](const MCFirstUse& use) { return !UseNames(use, PictureMarks) || UseNames(use, games); },
+            when);
+    }
+
+    /// <summary>The mission the results' test plays (mission 1: three pilots, a 'Mech each).</summary>
+    constexpr int32_t ResultsMission = 1;
+    /// <summary>The frames the results are watched for: the count's first second.</summary>
+    constexpr int32_t ResultsFrames = 15;
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: no late read): the remade results come up the frame a mission's end is decided, with no
+/// lead for a read; their pictures (the pilots' faces, their 'Mechs' outlines' colours, the objectives' marks) were
+/// read and made as the mission's interface started (MCResultsMenu::ReadPicturesAhead), so their first frames read and
+/// decode none on the game's thread. With the player's pack when there (GuardPack), else the 1998 art.
+/// </summary>
+TEST_CASE_ISOLATED("game: the remade results' first frames read and decode no picture on the game's thread")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestContextScope scope;
+    StartAsPlayer(scope, ResultsMission, GuardPack(), true);
+    MCFirstUses::Take();
+    MCResultsMenu::Show();
+
+    for (int32_t frame = 0; frame < ResultsFrames; ++frame)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    REQUIRE(MCResultsMenu::Up());
+    RequireNoPictureUses(MCFirstUses::Take(), "as the results came up");
+    MCResultsMenu::Close();
+}
+
+namespace
+{
+    /// <summary>
+    /// The frames a screen is watched for once its change is over: its fade's end and its first second.
+    /// </summary>
+    constexpr int32_t ScreenFrames = 15;
+
+    /// <summary>
+    /// The game's thread's first uses from a press (<paramref name="press"/>) through its change of screen and the new
+    /// screen's first frames, listed as <paramref name="name"/>'s; failed on a picture's (RequireNoPictureUses), but
+    /// the game's own <paramref name="games"/> names.
+    /// </summary>
+    void PressReadsNoPicture(std::string_view name, const std::function<void()>& press,
+                             std::span<const std::string_view> games = {})
+    {
+        MCFirstUses::PlayStarted();
+        press();
+        REQUIRE(MCTestGame::FinishChanges());
+
+        for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+        {
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        std::vector<MCFirstUse> uses = MCFirstUses::Take();
+        MCFirstUses::PlayEnded();
+        RequireNoPictureUses(uses, std::format("after {}'s press", name), games);
+    }
+
+    /// <summary>The longest a screen's hidden pictures are waited for (the menus' readers', in real time).</summary>
+    constexpr std::chrono::seconds MostHiddenWait{10};
+
+    /// <summary>Frames run until <paramref name="screen"/>'s hidden pictures are in (at most MostHiddenWait).</summary>
+    void WaitForHiddenPictures(const MCRmlScreen& screen)
+    {
+        const auto start = std::chrono::steady_clock::now();
+
+        while (!screen.HiddenPicturesIn() && std::chrono::steady_clock::now() - start < MostHiddenWait)
+        {
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        REQUIRE(screen.HiddenPicturesIn());
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: a screen fades in once its first frame is whole, every picture in, no late read): each
+/// remade screen the main menu opens (PREFERENCES, LOAD GAME, CAMPAIGNS, SOLO MISSIONS), back to the main menu, and the
+/// campaign's BRIEFING (NEW CAMPAIGN's) and its other tabs, as a player's app shows them (the player's pack when there,
+/// GuardPack), read and decode no picture on the game's thread from the press on: their pictures were read ahead as
+/// each was prepared, its fade waiting for those it shows. The documents' reads are listed (their own item).
+/// </summary>
+TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no picture on the game's thread")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::filesystem::path pack = GuardPack();
+    MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+    MCTestGame::BootOptions.PicturesAtOnce = false;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    REQUIRE(MCTestGame::StartLogistics());
+
+    const auto through = [](MCScreenFlow::MCScreenId id) { return [id] { REQUIRE(MCScreenFlow::Open(id)); }; };
+    const auto back = [] { REQUIRE(MCScreenFlow::Back()); };
+    PressReadsNoPicture("PREFERENCES", through(MCMenuScreens::Preferences()));
+    PressReadsNoPicture("PREFERENCES' BACK", back);
+    PressReadsNoPicture("LOAD GAME", through(MCMenuScreens::Load()));
+    PressReadsNoPicture("LOAD GAME's BACK", back);
+    PressReadsNoPicture("CAMPAIGNS", through(MCMenuScreens::Campaigns()));
+    PressReadsNoPicture("CAMPAIGNS' BACK", back);
+    PressReadsNoPicture("SOLO MISSIONS", through(MCMenuScreens::Solo()));
+    PressReadsNoPicture("SOLO MISSIONS' BACK", back);
+    PressReadsNoPicture(
+        "NEW CAMPAIGN", [] { MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original); }, CampaignLoadMarks);
+
+    // BRIEFING's other tabs: their pictures were read ahead with it, hidden (MCRmlArt::HiddenSourcesOf).
+    const MCOptionalRef<MCCampaignScreen> campaign = MCCampaignMenu::Screen();
+    REQUIRE(campaign.has_value());
+    MCCampaignScreen& screen = campaign->get();
+    WaitForHiddenPictures(screen);
+    PressReadsNoPicture("DEPLOY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Deploy); });
+    PressReadsNoPicture("PURCHASING", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing); });
+    PressReadsNoPicture("MECH BAY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::MechBay); });
 }
 
 /// <summary>

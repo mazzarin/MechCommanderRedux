@@ -46,6 +46,11 @@ class MCGameContext
 public:
     /// <summary>The context the game runs in now.</summary>
     static MCGameContext& Current();
+    /// <summary>
+    /// The context the game runs in now, shared (the first one when no other is installed): held by work on another
+    /// thread that reads its files (MCRmlArt's readers), so they outlive the work.
+    /// </summary>
+    static std::shared_ptr<MCGameContext> CurrentShared();
 
     /// <summary>
     /// A context with no services of its own: each comes from <paramref name="parent"/> (null only for the first
@@ -336,9 +341,6 @@ private:
         slot = std::move(service);
         return installed;
     }
-
-    /// <summary>The context the game runs in now, shared (the first one when no other is installed).</summary>
-    static std::shared_ptr<MCGameContext> CurrentShared();
 
     /// <summary>Makes <paramref name="context"/> the current one (null: the first one).</summary>
     static void SetCurrent(std::shared_ptr<MCGameContext> context);

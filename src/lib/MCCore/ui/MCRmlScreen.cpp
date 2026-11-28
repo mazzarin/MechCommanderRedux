@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "ui/MCRmlScreen.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Core.h>
@@ -177,6 +179,23 @@ void MCRmlScreen::LayOut()
     }
 }
 
+void MCRmlScreen::ReadPictures()
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    // Port-only (SPEC-menus.md: no late read): what its first frame draws, read and decoded on the menus' readers
+    // while the screen before shows; those drawn already (RmlUi keeps them) left out. Then what it hides now (its other
+    // tabs), not waited for: in before they show.
+    if (!_Destroyed && document.has_value() && menus.has_value())
+    {
+        _Pictures.push_back(
+            MCRmlArt::ReadAhead(MCRmlArt::SourcesOf(document->get()), menus->get().Hd(), menus->get().Files()));
+        _Hidden.push_back(
+            MCRmlArt::ReadAhead(MCRmlArt::HiddenSourcesOf(document->get()), menus->get().Hd(), menus->get().Files()));
+    }
+}
+
 void MCRmlScreen::Record()
 {
     // A hidden document draws nothing, so its first draw (its letters' textures and its pictures' reads) is made by
@@ -202,6 +221,14 @@ std::vector<MCScreenChange::MCPiece> MCRmlScreen::Prepare()
         MCScreenChange::MCPiece{.Part = "menus.style", .Run = step(&MCRmlScreen::ReadStyle)},
         MCScreenChange::MCPiece{.Part = "menus.read", .Run = step(&MCRmlScreen::Read)},
         MCScreenChange::MCPiece{.Part = "menus.layout", .Run = step(&MCRmlScreen::LayOut)},
+        MCScreenChange::MCPiece{.Part = "menus.pictures",
+                                .Run = step(&MCRmlScreen::ReadPictures),
+                                .Until =
+                                    [self]
+                                {
+                                    const std::shared_ptr<MCRmlScreen> screen = self.lock();
+                                    return screen == nullptr || screen->PicturesIn();
+                                }},
         MCScreenChange::MCPiece{.Part = "menus.record", .Run = step(&MCRmlScreen::Record)},
     };
 }
@@ -224,7 +251,27 @@ std::expected<void, std::string> MCRmlScreen::Open()
 
 bool MCRmlScreen::Ready() const
 {
-    return _Recorded && _Error.empty();
+    return _Recorded && _Error.empty() && PicturesIn();
+}
+
+namespace
+{
+    /// <summary>Whether every batch of <paramref name="batches"/> is made (each moved on a step first).</summary>
+    bool AllMade(const std::vector<std::shared_ptr<MCRmlArt::MCPicturesAhead>>& batches)
+    {
+        return std::ranges::all_of(batches, [](const std::shared_ptr<MCRmlArt::MCPicturesAhead>& pictures)
+                                   { return pictures->Advance(); });
+    }
+}
+
+bool MCRmlScreen::PicturesIn() const
+{
+    return AllMade(_Pictures);
+}
+
+bool MCRmlScreen::HiddenPicturesIn() const
+{
+    return AllMade(_Hidden);
 }
 
 MCOptionalRef<Rml::Element> MCRmlScreen::FirstFocus(Rml::ElementDocument& document)
@@ -289,6 +336,9 @@ void MCRmlScreen::Hide()
     if (_Shown)
     {
         _Shown = false;
+        // Its first frame took its pictures; any it didn't draw are dropped.
+        _Pictures.clear();
+        _Hidden.clear();
 
         if (_Layer.has_value())
         {
@@ -444,6 +494,8 @@ void MCRmlScreen::Destroy()
     OnDestroy();
     _Destroyed = true;
     Hide();
+    _Pictures.clear();
+    _Hidden.clear();
 
     if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
     {

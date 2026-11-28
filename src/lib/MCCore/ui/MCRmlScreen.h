@@ -18,6 +18,11 @@ namespace Rml
 
 class MCRmlLayer;
 
+namespace MCRmlArt
+{
+    class MCPicturesAhead;
+}
+
 /// <summary>A key the hint line names, with what it does on the screen (SPEC-menus.md, "Titles and bars").</summary>
 struct MCRmlKeyHint
 {
@@ -55,8 +60,9 @@ public:
 
     /// <summary>
     /// The work that makes the screen, a piece a frame (the screen flow's Prepare): its models made and its document
-    /// read, hidden; styled and laid out; its first frame recorded, which sets its letters and asks for its pictures.
-    /// A piece that fails leaves <see cref="Error"/> set, and the pieces after it do nothing.
+    /// read, hidden; styled and laid out; its pictures read ahead (MCRmlArt::ReadAhead: off the game's thread, waited
+    /// for); its first frame recorded, which sets its letters. A piece that fails leaves <see cref="Error"/> set, and the
+    /// pieces after it do nothing.
     /// </summary>
     std::vector<MCScreenChange::MCPiece> Prepare();
 
@@ -70,6 +76,16 @@ public:
     bool Shown() const { return _Shown; }
     /// <summary>Whether the screen's first frame is whole: prepared, its pictures read.</summary>
     bool Ready() const;
+    /// <summary>
+    /// Port-only (SPEC-menus.md: no late read): the pictures its document draws now read ahead (MCRmlArt::ReadAhead),
+    /// those drawn or being read left out: <see cref="Prepare"/>'s, and a screen's set up after it (the campaign's, in
+    /// the dark) again once set up.
+    /// </summary>
+    void ReadPictures();
+    /// <summary>Whether the pictures read ahead are made (none read ahead: so).</summary>
+    bool PicturesIn() const;
+    /// <summary>Whether those it hid as it was prepared (its other tabs'), read ahead too, are made (tests).</summary>
+    bool HiddenPicturesIn() const;
     /// <summary>What leaving the screen does before the one under it shows (the screen flow's Leave); nothing here.</summary>
     virtual void Leave() {}
 
@@ -219,6 +235,13 @@ private:
     };
 
     std::vector<MCListening> _Listening;
+    /// <summary>
+    /// Port-only (SPEC-menus.md: a screen fades in once its first frame is whole, every picture in): the pictures its
+    /// document draws, read ahead as it's prepared, until it hides (its first frame took them).
+    /// </summary>
+    std::vector<std::shared_ptr<MCRmlArt::MCPicturesAhead>> _Pictures;
+    /// <summary>Port-only: those it hides as it's prepared (its other tabs), read ahead too, until it hides.</summary>
+    std::vector<std::shared_ptr<MCRmlArt::MCPicturesAhead>> _Hidden;
     bool _Recorded = false;
     bool _Shown = false;
     bool _Destroyed = false;

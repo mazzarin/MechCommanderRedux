@@ -10,6 +10,7 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Core.h>
+#include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/StyleSheetContainer.h>
 
@@ -87,6 +88,8 @@ void MCRmlMenus::Shutdown()
         // and font faces, while the interfaces are still here.
         _Menus.reset();
         _Mission.reset();
+        _NewArt.reset();
+        MCRmlArt::Forget();
         Rml::Shutdown();
         _Started = false;
         RmlStarted = false;
@@ -103,6 +106,7 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
     auto menus = std::make_unique<MCRmlMenus>(Key{});
     MCRmlMenus& made = *menus;
     made._Hd = options.Hd;
+    made._ArtDrawn = options.Hd;
     made._System = std::make_unique<MCRmlSystem>(options.Window);
     made._Files = std::make_unique<MCRmlFiles>(options.Folder.empty() ? MCRmlFiles::AppFolder() : options.Folder);
     made._Recorder = std::make_unique<MCRmlRecorder>([&made](std::string_view source)
@@ -285,8 +289,46 @@ void MCRmlMenus::SetHd(bool hd)
     }
 
     _Hd = hd;
-    // The pictures are read again as they're next drawn.
+
+    // Back to the art drawn before its switch was through: nothing to switch.
+    if (hd == _ArtDrawn)
+    {
+        _NewArt.reset();
+        return;
+    }
+
+    // Port-only (SPEC-menus.md: no late read): the shown screens' pictures read for the new art off the game's thread,
+    // the old drawn meanwhile (SwitchArt lets go of them once these are in).
+    std::vector<std::string> sources;
+
+    for (MCRmlLayer* const layer : {_Mission.get(), _Menus.get()})
+    {
+        Rml::Context& context = layer->Context();
+
+        for (int at = 0; at < context.GetNumDocuments(); ++at)
+        {
+            if (Rml::ElementDocument* const document = context.GetDocument(at);
+                document != nullptr && document->IsVisible())
+            {
+                std::ranges::move(MCRmlArt::SourcesOf(*document), std::back_inserter(sources));
+            }
+        }
+    }
+
+    _NewArt = MCRmlArt::ReadAhead(sources, hd, *_Files);
+}
+
+void MCRmlMenus::SwitchArt()
+{
+    if (_ArtDrawn == _Hd || (_NewArt != nullptr && !_NewArt->Advance()))
+    {
+        return;
+    }
+
+    // The pictures are read again as they're next drawn: the shown screens' taken from _NewArt, made.
     Rml::ReleaseTextures();
+    MCRmlArt::TexturesReleased();
+    _ArtDrawn = _Hd;
     _Last.reset();
 }
 
@@ -341,6 +383,10 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::FrameFor(int32_t width, int32_t hei
 
 std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
 {
+    SwitchArt();
+    // Port-only (SPEC-menus.md: no late read): the pictures read ahead moved on, waited for or not (a hidden tab's).
+    MCRmlArt::AdvanceAhead();
+
     // Nothing shown: nothing drawn over the game's picture.
     if (!Showing())
     {

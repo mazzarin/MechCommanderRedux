@@ -533,7 +533,9 @@ void MCSavesScreen::ShowPick()
     }
 
     // The next map read ahead, so a pick's map draws at once on HD (as the briefing's way back reads its own).
-    if (read && !shown->Scenario.empty())
+    // Port-only (SPEC-menus.md: no late read): the screen's first is read ahead with its other pictures, off the game's
+    // thread, as it's prepared (MCRmlScreen::ReadPictures).
+    if (read && !shown->Scenario.empty() && Shown())
     {
         MCLogistics::ReadBriefingMapAhead(shown->Scenario);
     }

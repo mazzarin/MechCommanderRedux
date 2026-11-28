@@ -1244,6 +1244,10 @@ auto MCMission::StartInterface() -> void
         CraterManager().KeepHdArtForMission();
     }
 
+    // Port-only (SPEC-menus.md: no late read): the results' pictures, which they first draw the frame the mission's end
+    // is decided, read and made from here until they close.
+    MCResultsMenu::ReadPicturesAhead();
+
     // Port-only (SPEC-memory.md's fill): the mission's art was held under the loading bar (MCHdArt::StartLoadFill); the
     // hold goes on holding the archives the mission opens in play.
 }
@@ -1379,6 +1383,8 @@ auto MCMission::WayBackAhead(bool hold) const -> std::vector<MCScreenChange::MCP
                           .Run = [this, briefing, hold]
                           {
                               MCLogistics::ReadBriefingMapAhead(briefing);
+                              // Port-only (SPEC-menus.md: no late read): the remade BRIEFING's own picture of it.
+                              MCResultsMenu::ReadMapAhead(briefing);
 
                               // Port-only (SPEC-memory.md's "From the briefing": between missions): the next mission's
                               // hold from now, as its briefing would start it: a loss's replay keeps what's held, a win's

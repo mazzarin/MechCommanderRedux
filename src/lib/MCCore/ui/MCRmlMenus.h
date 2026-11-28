@@ -5,6 +5,11 @@
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
 
+namespace MCRmlArt
+{
+    class MCPicturesAhead;
+}
+
 class MCRmlFiles;
 class MCRmlRecorder;
 class MCRmlSystem;
@@ -102,8 +107,15 @@ public:
     int32_t Width() const { return _Width; }
     int32_t Height() const { return _Height; }
 
-    /// <summary>Turns HD art on or off: the pictures read again.</summary>
+    /// <summary>
+    /// Turns HD art on or off: the pictures read again. Port-only (SPEC-menus.md: no late read): the shown screens'
+    /// read ahead first, the old drawn until they're in (<see cref="Frame"/> lets go of them then).
+    /// </summary>
     void SetHd(bool hd);
+    /// <summary>Whether the menus' pictures are read with their HD copies.</summary>
+    bool Hd() const { return _Hd; }
+    /// <summary>The menus' files (their documents and the app's art).</summary>
+    const MCRmlFiles& Files() const { return *_Files; }
 
     /// <summary>
     /// Port-only (stage 8): the picture the live source <paramref name="source"/> (MCRmlRecorder::LiveScheme) draws from
@@ -151,6 +163,8 @@ public:
 private:
     /// <summary>Shuts RmlUi down, its contexts with it, before the interfaces go.</summary>
     void Shutdown();
+    /// <summary>The pictures of the art SetHd chose drawn in place of the old, once read (Frame's).</summary>
+    void SwitchArt();
 
     // The interfaces outlive RmlUi (it is shut down first, in the destructor).
     std::unique_ptr<MCRmlSystem> _System;
@@ -162,6 +176,11 @@ private:
     std::function<bool()> _InputHeld;
     std::function<void()> _PlayerInput;
     bool _Hd = false;
+    /// <summary>
+    /// Port-only: the art RmlUi's pictures are of (SetHd's until its switch), and the switch's pictures.
+    /// </summary>
+    bool _ArtDrawn = false;
+    std::shared_ptr<MCRmlArt::MCPicturesAhead> _NewArt;
     bool _Started = false;
     int32_t _Width = 0;
     int32_t _Height = 0;

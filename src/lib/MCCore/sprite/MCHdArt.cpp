@@ -6167,14 +6167,103 @@ void MCHdArt::Prepare(const MechShapeKey& key)
     OpenArchivesAhead(folder);
 }
 
+namespace
+{
+    /// <summary>
+    /// The readers asked to open the archives standing for the pack's <paramref name="folders"/> and read their
+    /// directories, ahead of everything else they read (MCHdArt::OpenArchivesAhead, MCHdArt::OpenPictureArchivesAhead).
+    /// </summary>
+    void AskArchiveOpens(std::span<const std::filesystem::path> folders)
+    {
+        if (folders.empty())
+        {
+            return;
+        }
+
+        State& state = TheState();
+        const std::filesystem::path pack = MCHdArt::PackFolder();
+        // Read before the readers' lock: the first time, it reads the file.
+        const std::shared_ptr<const MCZstd::Dictionaries> dictionaries = PackDictionaries();
+        ReadAhead& ahead = state.Ahead;
+        std::scoped_lock lock(ahead.Lock);
+        bool asked = false;
+
+        for (const std::filesystem::path& folder : folders)
+        {
+            // The folders ArchiveOf looks in, nearest first, up to one whose archive is found or asked for already.
+            ArchiveOpen open{{}, ahead.Generation, dictionaries};
+
+            for (std::filesystem::path at = pack / folder; at.has_relative_path() && at != pack; at = at.parent_path())
+            {
+                if (const auto known = state.Archives.find(KeyOfPath(at)); known != state.Archives.end())
+                {
+                    if (known->second != nullptr)
+                    {
+                        // Port-only (MCHdArt::StartLoadFill): one open from before is this mission's too, held with it.
+                        QueueHold(ahead, known->second);
+                        break;
+                    }
+
+                    continue;
+                }
+
+                // Port-only: one opened for the game's thread to take is held too; one being opened is as it opens.
+                // Either is this hold's from now (a briefing left for another mission's asks for some of the first's).
+                // A folder found to have no archive of its own is passed for those above it, as the game's thread's
+                // walk passes it.
+                if (const auto opened = ahead.Opened.find(at); opened != ahead.Opened.end())
+                {
+                    opened->second.HoldGeneration = ahead.Holding.Generation;
+
+                    if (opened->second.Archive.has_value() && *opened->second.Archive == nullptr)
+                    {
+                        continue;
+                    }
+
+                    if (opened->second.Archive.has_value())
+                    {
+                        QueueHold(ahead, *opened->second.Archive);
+                    }
+
+                    break;
+                }
+
+                if (const auto opening = ahead.Opening.find(at); opening != ahead.Opening.end())
+                {
+                    opening->second = ahead.Holding.Generation;
+                    break;
+                }
+
+                open.Folders.push_back(at);
+            }
+
+            if (!open.Folders.empty())
+            {
+                for (const std::filesystem::path& at : open.Folders)
+                {
+                    ahead.Opening.insert_or_assign(at, ahead.Holding.Generation);
+                }
+
+                ahead.Opens.push_back(std::move(open));
+                asked = true;
+            }
+        }
+
+        if (asked)
+        {
+            StopGpuRoomWaits(ahead);
+            StartReaders(ahead);
+            ahead.Changed.notify_all();
+        }
+    }
+}
+
 void MCHdArt::OpenArchivesAhead(std::span<const std::filesystem::path> folders)
 {
     if (!NumberedFolders() || folders.empty())
     {
         return;
     }
-
-    State& state = TheState();
 
     // Port-only (MCHdArt::LoadFolders): the folders of the types a load makes, among those it hands the hold; a hashed
     // one (a shape table's) as its parent, whose archive any of them opens.
@@ -6183,79 +6272,30 @@ void MCHdArt::OpenArchivesAhead(std::span<const std::filesystem::path> folders)
         NoteLoadFolder(IsHashName(folder.filename().generic_string()) ? folder.parent_path() : folder);
     }
 
+    AskArchiveOpens(folders);
+}
+
+void MCHdArt::OpenPictureArchivesAhead()
+{
+    if (!Active())
+    {
+        return;
+    }
+
+    // Those open, or found to have none, left out: an open one asked for again would be handed a mission's hold.
+    const State& state = TheState();
     const std::filesystem::path pack = PackFolder();
-    // Read before the readers' lock: the first time, it reads the file.
-    const std::shared_ptr<const MCZstd::Dictionaries> dictionaries = PackDictionaries();
-    ReadAhead& ahead = state.Ahead;
-    std::scoped_lock lock(ahead.Lock);
-    bool asked = false;
+    std::vector<std::filesystem::path> folders;
 
-    for (const std::filesystem::path& folder : folders)
+    for (const std::string_view folder : PictureFolders)
     {
-        // The folders ArchiveOf looks in, nearest first, up to one whose archive is found or asked for already.
-        ArchiveOpen open{{}, ahead.Generation, dictionaries};
-
-        for (std::filesystem::path at = pack / folder; at.has_relative_path() && at != pack; at = at.parent_path())
+        if (!state.Archives.contains(KeyOfPath(pack / folder)))
         {
-            if (const auto known = state.Archives.find(KeyOfPath(at)); known != state.Archives.end())
-            {
-                if (known->second != nullptr)
-                {
-                    // Port-only (MCHdArt::StartLoadFill): one open from before is this mission's too, and held with it.
-                    QueueHold(ahead, known->second);
-                    break;
-                }
-
-                continue;
-            }
-
-            // Port-only: one opened for the game's thread to take is held too; one being opened is as it opens. Either is
-            // this hold's from now (a briefing left for another mission's asks for some of the first's). A folder
-            // found to have no archive of its own is passed for those above it, as the game's thread's walk passes it.
-            if (const auto opened = ahead.Opened.find(at); opened != ahead.Opened.end())
-            {
-                opened->second.HoldGeneration = ahead.Holding.Generation;
-
-                if (opened->second.Archive.has_value() && *opened->second.Archive == nullptr)
-                {
-                    continue;
-                }
-
-                if (opened->second.Archive.has_value())
-                {
-                    QueueHold(ahead, *opened->second.Archive);
-                }
-
-                break;
-            }
-
-            if (const auto opening = ahead.Opening.find(at); opening != ahead.Opening.end())
-            {
-                opening->second = ahead.Holding.Generation;
-                break;
-            }
-
-            open.Folders.push_back(at);
-        }
-
-        if (!open.Folders.empty())
-        {
-            for (const std::filesystem::path& at : open.Folders)
-            {
-                ahead.Opening.insert_or_assign(at, ahead.Holding.Generation);
-            }
-
-            ahead.Opens.push_back(std::move(open));
-            asked = true;
+            folders.emplace_back(folder);
         }
     }
 
-    if (asked)
-    {
-        StopGpuRoomWaits(ahead);
-        StartReaders(ahead);
-        ahead.Changed.notify_all();
-    }
+    AskArchiveOpens(folders);
 }
 
 void MCHdArt::AttachFolder(const std::shared_ptr<MCShape>& shape)
@@ -6555,6 +6595,24 @@ void MCHdArt::ReadPicturesAhead(std::span<const PictureAhead> pictures, ReadAs a
     }
 
     AskAhead(asks, KindOf(as), RoomIn(RoomFor(as)));
+}
+
+bool MCHdArt::PictureBeingRead(uint64_t hash)
+{
+    if (!Active())
+    {
+        return false;
+    }
+
+    const FrameKey key{PictureFolderOf(hash), hash};
+    ReadAhead& ahead = TheState().Ahead;
+    const std::scoped_lock lock(ahead.Lock);
+    // A batch not yet made reads may hold it (AskAhead's asks become reads on a reader), but the fill's
+    // (MCHdArt::FillGpu), which wait on the GPU's room, as WaitForReadAhead leaves them; and a load's a reader is
+    // making reads of (LoadAsks: out of Asks before its pictures are asked, ExpandAsks), as a picture's are.
+    const auto asked = [](const AskBatch& batch) { return batch.Kind != AheadKind::Gpu; };
+    return ahead.LoadAsks > 0 || std::ranges::any_of(ahead.Asks, asked) || ahead.PicturesAsked.contains(key) ||
+           ahead.Reading.contains(key);
 }
 
 namespace

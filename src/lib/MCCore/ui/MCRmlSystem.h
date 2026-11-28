@@ -5,6 +5,8 @@
 #include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/SystemInterface.h>
 
+#include <atomic>
+
 /// <summary>
 /// Port-only (SPEC-menus.md, "How it's built"): what RmlUi asks of the system: the time (the game's clock unless a
 /// test gives its own, so a test's frames are the same each run), its messages in the game's log, the clipboard
@@ -69,8 +71,18 @@ public:
 
     const std::filesystem::path& Folder() const { return _Folder; }
 
-    /// <summary>The file <paramref name="path"/>'s bytes (a path under the folder), or why not.</summary>
+    /// <summary>
+    /// The file <paramref name="path"/>'s bytes (a path under the folder), or why not; from any thread.
+    /// </summary>
     std::expected<std::vector<char>, std::string> ReadFile(std::string_view path) const;
+    /// <summary>
+    /// The first <paramref name="most"/> bytes of the file <paramref name="path"/> (fewer in a shorter file), as
+    /// <see cref="ReadFile"/> reads them: a picture's header.
+    /// </summary>
+    std::expected<std::vector<char>, std::string> ReadStart(std::string_view path, size_t most) const;
+
+    /// <summary>The bytes read through any of the menus' files since the start (the tests: what a load read).</summary>
+    static inline std::atomic<uint64_t> BytesRead{0};
     /// <summary>Whether the folder has the file <paramref name="path"/>.</summary>
     bool Has(std::string_view path) const;
 

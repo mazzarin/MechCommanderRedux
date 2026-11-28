@@ -4851,6 +4851,63 @@ TEST_CASE_ISOLATED("game: a match's other players hear of every unit that leaves
     CHECK(removed() == both);
 }
 
+namespace
+{
+    /// <summary>The ready lock's test's port of its own (ready_lock).</summary>
+    constexpr std::string_view ReadyLockPort = "28871";
+}
+
+/// <summary>
+/// A match's player who has pressed BEGIN MISSION is ready: PURCHASING and the 'MECH BAY are held, as 1998's briefing
+/// held PURCHASE and REPAIR, so nothing there takes a deployed 'Mech out of the drop the others wait on (WIP 14 opened
+/// both: a fit, a MechWarrior swapped or the 'Mech sent to the INVENTORY emptied its slot, and the lock kept it out). Their
+/// tabs dim, chosen or clicked they refuse, Q and E pass over them; BRIEFING still shows.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's ready player can't open PURCHASING or the MECH BAY")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, ReadyLockPort);
+    ResourcePoints = RepairPoints;
+    FieldMechs(screen, 1);
+    const std::shared_ptr<MCLogPart> mech = MCDeploy::ReadyUnits()[0];
+    const size_t slot = DeployByRightButton(screen, mech);
+    Rml::Element& tabRow = ElementOf(screen, "tabs");
+    REQUIRE_EQ(tabRow.GetNumChildren(), 4);
+    CHECK(!tabRow.GetChild(static_cast<int>(MCTab::MechBay))->IsClassSet("off"));
+    REQUIRE(MCDeploy::CanBegin());
+    screen.PressBegin();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(MCDeploy::Locked());
+
+    // Both held: chosen, clicked, dim; DEPLOY stays.
+    for (const MCTab tab : {MCTab::Purchasing, MCTab::MechBay})
+    {
+        screen.ChooseTab(tab);
+        MCTestGame::RunFrame(FlowFrame);
+        CHECK(screen.Tab() == MCTab::Deploy);
+        CHECK(tabRow.GetChild(static_cast<int>(tab))->IsClassSet("off"));
+        ClickOn(*tabRow.GetChild(static_cast<int>(tab)));
+        MCTestGame::RunFrame(FlowFrame);
+        CHECK(screen.Tab() == MCTab::Deploy);
+    }
+
+    // Q from DEPLOY past both to BRIEFING, E back past them to DEPLOY.
+    MCScreenInput::RealKey(SDL_SCANCODE_Q);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(screen.Tab() == MCTab::Briefing);
+    MCScreenInput::RealKey(SDL_SCANCODE_E);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(screen.Tab() == MCTab::Deploy);
+    CHECK(MCDeploy::SlotUnit(slot) == mech);
+    CHECK(mech->Deployed != 0);
+}
+
 /// <summary>
 /// Z and C change the list a screen's switch shows as Q and E its tabs (the user's, 26 Nov): MECHS to VEHICLES on
 /// PURCHASING and the 'MECH BAY alike, C on and Z back, round from either end, the tab kept; the key hint line names them

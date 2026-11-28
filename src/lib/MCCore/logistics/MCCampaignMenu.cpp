@@ -256,6 +256,16 @@ namespace
 
         return false;
     }
+
+    /// <summary>
+    /// Whether <paramref name="tab"/> is held: PURCHASING and the 'MECH BAY once a match's player is ready
+    /// (MCDeploy::Locked), as 1998's briefing held PURCHASE and REPAIR.
+    /// </summary>
+    bool Held(MCCampaignScreen::MCTab tab)
+    {
+        return MCDeploy::Locked() &&
+               (tab == MCCampaignScreen::MCTab::Purchasing || tab == MCCampaignScreen::MCTab::MechBay);
+    }
 }
 
 /// <summary>The document's mouse: presses, releases and moves over DEPLOY's cards.</summary>
@@ -331,6 +341,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("weightMore", _WeightMore);
     model.Value("weightOver", _WeightOver);
     model.Value("canBegin", _CanBegin);
+    model.Value("locked", _Locked);
     model.Value("keysCarry", _KeysCarry);
     model.Value("hasMap", _HasMap);
     model.Value("deployMap", _DeployMap);
@@ -495,6 +506,13 @@ void MCCampaignScreen::SetUp(MCTab tab)
 {
     _Carry.reset();
     _WhyCard.reset();
+
+    // Back to a tab held since (a ready player's PURCHASING or 'MECH BAY): DEPLOY, where they pressed BEGIN MISSION.
+    if (Held(tab))
+    {
+        tab = MCTab::Deploy;
+    }
+
     _Tab = static_cast<int>(tab);
     _Multiplayer = MultiPlayer() != nullptr;
     _DeployMap = DeployMapShown;
@@ -1010,6 +1028,7 @@ void MCCampaignScreen::FillWeight()
     _WeightMore = weight.Adds && weight.Total != weight.Base;
     _WeightOver = weight.Refused || over > 0;
     _CanBegin = MCDeploy::CanBegin() && !MCDeploy::Locked();
+    _Locked = MCDeploy::Locked();
 }
 
 bool MCCampaignScreen::StepRamp(double now)
@@ -1105,6 +1124,16 @@ void MCCampaignScreen::Sound(uint32_t sample)
 
 void MCCampaignScreen::ChooseTab(MCTab tab)
 {
+    // A match's player ready (BEGIN MISSION pressed): PURCHASING and the 'MECH BAY are held, as 1998's briefing held its
+    // PURCHASE and REPAIR (ButtonsLocked), so nothing there takes a unit out of the drop the others wait on. The
+    // refusal's sound, the tab row put back.
+    if (Held(tab))
+    {
+        Layer().Kit().Refuse();
+        MarkTab();
+        return;
+    }
+
     if (_Carry.has_value())
     {
         PutBack();

@@ -467,6 +467,8 @@ private:
     bool _WeightMore = false;
     bool _WeightOver = false;
     bool _CanBegin = false;
+    /// <summary>A match's player ready (MCDeploy::Locked): PURCHASING's and the 'MECH BAY's tabs dim, held.</summary>
+    bool _Locked = false;
     /// <summary>A unit carried by the keys: the empty slots take the focus.</summary>
     bool _KeysCarry = false;
     std::vector<MCBarPlayer> _Ours;

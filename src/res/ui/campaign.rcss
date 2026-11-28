@@ -134,6 +134,8 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 #mainmenu { margin-right: 12dp; }
 .tabs { display: flex; flex-direction: row; }
 .tab { cursor: pointer; }
+/* A tab held (PURCHASING and the 'MECH BAY once a match's player is ready): dim, as an off button's words. */
+.tab.off, .tab.off:hover { color: #6c7a88; cursor: default; }
 .fire-label { margin-right: 12dp; }
 /* The lists' fade into the night, not the panels' well. */
 .night .scroll-box > .fade { decorator: vertical-gradient(#0b111600 #0b1116ff); }

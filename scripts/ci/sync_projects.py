@@ -35,6 +35,7 @@ PROJECTS = [
                                       "MCMcoProbe.h", "MCMemorySystem.h", "MCMemorySystemWin.cpp", "MCRestart.cpp",
                                       "MCRestart.h", "MCSetupRun.h", "MCSetupRunWin.cpp", "MCSystemTrust.h",
                                       "MCSystemTrustWin.cpp", "MCTelemetryBackend.h", "MCTelemetryWin.cpp",
+                                      "MCTouchpadWatch.h", "MCTouchpadWatchWin.cpp",
                                       "MCWebSocketOpen.h", "MCWebSocketWin.cpp", "MCWinHttp.h", "stdafx.cpp",
                                       "stdafx.h"]),
     ("apps/MCRedux/mc_tests.vcxproj", ["MCConsole.cpp", "MCConsole.h", "MCContentAtStart.cpp", "MCContentAtStart.h",

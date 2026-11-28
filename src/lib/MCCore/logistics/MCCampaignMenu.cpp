@@ -71,6 +71,8 @@ namespace
     constexpr std::string_view HideMapWords = "Hide map";
     /// <summary>The modifiers that make a letter a shortcut (Cmd+M minimizes), never DEPLOY's map key.</summary>
     constexpr int ShortcutModifiers = Rml::Input::KM_CTRL | Rml::Input::KM_ALT | Rml::Input::KM_META;
+    /// <summary>The keys' focus ring (the kit's pseudo-class): it shows while the keys are in use, not the mouse.</summary>
+    constexpr const char* FocusVisible = "focus-visible";
     constexpr const char* DropId = "drop";
     constexpr std::string_view ReadyPrefix = "ready";
     constexpr std::string_view SlotPrefix = "slot";
@@ -1779,7 +1781,12 @@ bool MCCampaignScreen::OnKey(int key, int modifiers)
         case Rml::Input::KI_2:
         case Rml::Input::KI_3:
         {
-            if (card.has_value() && card->first && !_Carry.has_value())
+            // The card the ring shows (the keys in use) to that group. Without the ring (the mouse in use) the key is
+            // held for the right button's send to the group (MCDeploy::HeldGroup), the card with the focus left alone.
+            const Rml::Element* focus = Layer().Context().GetFocusElement();
+
+            if (card.has_value() && card->first && !_Carry.has_value() && focus != nullptr &&
+                focus->IsPseudoClassSet(FocusVisible))
             {
                 SendReady(card->second, static_cast<size_t>(key - Rml::Input::KI_1));
             }

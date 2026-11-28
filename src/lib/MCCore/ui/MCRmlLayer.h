@@ -118,6 +118,13 @@ public:
     /// <summary>Whether a text box has the focus (its letters are typed, not keys).</summary>
     bool Typing() const;
 
+    /// <summary>
+    /// Port-only (SPEC-menus.md's cards): whether the menus' key <paramref name="key"/> (SDL's) is down now, as the
+    /// layers' key events say: DEPLOY's 1, 2 and 3 held while the right button sends (the game's own key state
+    /// never sees the keys the menus take).
+    /// </summary>
+    static bool Held(SDL_Keycode key);
+
 private:
     /// <summary>TakeKey's for one screen.</summary>
     bool TakeKeyOn(MCRmlScreen& screen, int key, int modifiers);

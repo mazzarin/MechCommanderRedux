@@ -16,6 +16,7 @@
 #include "object/MCMasterComponent.h"
 #include "platform/MCInput.h"
 #include "sprite/MCHdArt.h"
+#include "ui/MCRmlLayer.h"
 
 int32_t CurDeployTonnage = 0;
 int32_t MaxDeployTonnage = 0;
@@ -25,6 +26,8 @@ namespace
     /// <summary>The keys held with the right button to send a unit to group 1, 2 or 3, and the held bit of their state.</summary>
     constexpr std::array<int32_t, MCDeploy::Groups> GroupKeys = {'1', '2', '3'};
     constexpr int32_t KeyHeld = 0x8000;
+    /// <summary>The same keys as SDL names them, for the remade menus, which take them from the game (MCRmlLayer::Held).</summary>
+    constexpr std::array<SDL_Keycode, MCDeploy::Groups> GroupKeycodes = {SDLK_1, SDLK_2, SDLK_3};
     /// <summary>The original's strings: a unit too heavy, a damaged engine, a destroyed location, the units' limit.</summary>
     constexpr uint32_t TooHeavyString = 0x4c;
     constexpr uint32_t EngineDamagedString = 0x35d;
@@ -519,7 +522,7 @@ auto MCDeploy::HeldGroup() -> std::optional<size_t>
 {
     for (size_t group = 0; group < GroupKeys.size(); group++)
     {
-        if ((MCInput::GetAsyncKeyState(GroupKeys[group]) & KeyHeld) != 0)
+        if ((MCInput::GetAsyncKeyState(GroupKeys[group]) & KeyHeld) != 0 || MCRmlLayer::Held(GroupKeycodes[group]))
         {
             return group;
         }

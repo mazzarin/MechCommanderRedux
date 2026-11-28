@@ -845,6 +845,78 @@ TEST_CASE_ISOLATED("game: DEPLOY sends, carries and refuses units as the 1998 br
 }
 
 /// <summary>
+/// DEPLOY's 1, 2 and 3 as a player presses them, SDL's key events through the menus. Held while the right button
+/// clicks a READY AREA card (the hint line's way), that card goes to the key's group, the card with the focus (its ring
+/// hidden: the mouse in use) staying where it was. With the ring showing (the keys in use: Shift+Tab moved it), the
+/// card it shows goes to the group pressed, once however long the key is held (WIP 13's menus passed no digit on: the
+/// keys did nothing and the held right-click sent to the first open slot).
+/// </summary>
+TEST_CASE_ISOLATED("game: DEPLOY's 1, 2 and 3 send a unit to their group, pressed or held with the right button")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    // Every group open, the drop's limit out of the way.
+    constexpr int32_t RoomyTons = 10000;
+    GlobalLog()->LocalDropSlot.fill(true);
+    MaxDeployTonnage = RoomyTons;
+    MCDeploy::Changed();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(screen.ReadyCards().size() >= 3);
+    const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+    const auto groupSlot = [](size_t group) { return std::optional(group * MCDeploy::GroupSlots); };
+
+    // The mouse's way: the focus on READY AREA's first card unringed, the pointer over the second, 2 held while the
+    // right button clicks it.
+    ElementOf(screen, "ready0").Focus();
+    const Rml::Vector2f at = Middle(ElementOf(screen, "ready1"));
+    MCScreenInput::PixelMove(at.x, at.y, FlowFrame);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_2, true, SDL_KMOD_NONE);
+    CHECK(ready[0]->Deployed == 0);
+    MCScreenInput::PixelButton(SDL_BUTTON_RIGHT, true, at.x, at.y, FlowFrame);
+    MCScreenInput::PixelButton(SDL_BUTTON_RIGHT, false, at.x, at.y, FlowFrame);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_2, false, SDL_KMOD_NONE);
+    CHECK(MCDeploy::SlotOf(*ready[1]) == groupSlot(1));
+    CHECK(ready[0]->Deployed == 0);
+
+    // Let go, the right button sends to the first open slot again.
+    ClickOn(ElementOf(screen, "ready0"), SDL_BUTTON_RIGHT);
+    CHECK(MCDeploy::SlotOf(*ready[0]) == groupSlot(0));
+
+    // The keys' way, the second card back in READY AREA: Shift+Tab rings READY AREA's first card (from the second, the
+    // focus goes back onto it), 3 held (its repeats too): that card alone to group 3.
+    REQUIRE(MCDeploy::TakeOut(*groupSlot(1)));
+    MCTestGame::RunFrame(FlowFrame);
+    const std::vector<std::shared_ptr<MCLogPart>> left = MCDeploy::ReadyUnits();
+    REQUIRE(left.size() >= 2);
+    ElementOf(screen, "ready1").Focus();
+    MCScreenInput::RealKey(SDL_SCANCODE_TAB, SDL_KMOD_LSHIFT);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(MCRmlMenus::Running().has_value());
+    const Rml::Element* focus = MCRmlMenus::Running()->get().Menus().Context().GetFocusElement();
+    REQUIRE(focus != nullptr);
+    REQUIRE_EQ(focus->GetId(), std::string("ready0"));
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_3, true, SDL_KMOD_NONE);
+    SDL_Event repeat{};
+    repeat.type = SDL_EVENT_KEY_DOWN;
+    repeat.key.windowID = SDL_GetWindowID(&MCInput::Display()->Window());
+    repeat.key.scancode = SDL_SCANCODE_3;
+    repeat.key.key = SDLK_3;
+    repeat.key.down = true;
+    repeat.key.repeat = true;
+    MCInput::HandleEvent(repeat);
+    MCTestGame::RunFrame(FlowFrame);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_3, false, SDL_KMOD_NONE);
+    CHECK(MCDeploy::SlotOf(*left[0]) == groupSlot(2));
+    CHECK(left[1]->Deployed == 0);
+}
+
+/// <summary>
 /// BRIEFING, DEPLOY with a unit in the drop, and DEPLOY with a unit held too heavy over a slot, on the software
 /// renderer, the whole window at 640x480, 1280x720 and 1280x1024 (the 1998 briefing map and the units' 1998 outlines and
 /// pilots among it), the hashes recorded: the Mac's and Windows' alike with the game's data. With <c>--shots</c> each is

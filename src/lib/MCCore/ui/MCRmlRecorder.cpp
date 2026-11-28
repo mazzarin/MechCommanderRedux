@@ -30,9 +30,9 @@ std::shared_ptr<const MCUiDraws> MCRmlRecorder::Finish()
 }
 
 std::shared_ptr<const MCUiTexture> MCRmlRecorder::MakeTexture(int32_t width, int32_t height,
-                                                              std::vector<uint8_t> pixels, bool smooth)
+                                                              std::vector<uint8_t> pixels, bool smooth, uint64_t live)
 {
-    return MCUiMakeTexture(width, height, std::move(pixels), smooth);
+    return MCUiMakeTexture(width, height, std::move(pixels), smooth, live);
 }
 
 Rml::CompiledGeometryHandle MCRmlRecorder::CompileGeometry(Rml::Span<const Rml::Vertex> vertices,

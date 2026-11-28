@@ -35,6 +35,12 @@ struct MCUiTexture
 {
     /// <summary>A number no other picture in the run has (the renderers keep their copies by it).</summary>
     uint64_t Id = 0;
+    /// <summary>
+    /// Port-only (the WIP 13 review): a live picture's number (<see cref="MCUiNewLive"/>), which each of its frames has
+    /// (the operation's video's); 0: none. The GPU's menus keep one texture for it, each frame written over the last's
+    /// when it's the same size, rather than a new one made for each.
+    /// </summary>
+    uint64_t Live = 0;
     int32_t Width = 0;
     int32_t Height = 0;
     std::vector<uint8_t> Pixels;
@@ -44,10 +50,14 @@ struct MCUiTexture
 
 /// <summary>
 /// A picture of <paramref name="pixels"/> (RGBA8, premultiplied), numbered anew: no other picture of the run has its
-/// number, the menus' (MCRmlRecorder::MakeTexture) or the cursor's drawn over them (MCCursor::DrawShapeOver).
+/// number, the menus' (MCRmlRecorder::MakeTexture) or the cursor's drawn over them (MCCursor::DrawShapeOver); a frame of
+/// live picture <paramref name="live"/> (none: 0).
 /// </summary>
 std::shared_ptr<const MCUiTexture> MCUiMakeTexture(int32_t width, int32_t height, std::vector<uint8_t> pixels,
-                                                   bool smooth);
+                                                   bool smooth, uint64_t live = 0);
+
+/// <summary>A live picture's number (<see cref="MCUiTexture::Live"/>), one no other picture or live picture has.</summary>
+uint64_t MCUiNewLive();
 
 /// <summary>
 /// <paramref name="part"/> of <paramref name="picture"/> (inside it) scaled to <paramref name="width"/> x

@@ -5,6 +5,7 @@
 #include "logistics/MCCampaignMenu.h"
 #include "main/MCLogistics.h"
 #include "main/MCGamePaths.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCSmacker.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdMovie.h"
@@ -86,6 +87,7 @@ std::expected<std::unique_ptr<MCOperationVideo>, std::string> MCOperationVideo::
     }
 
     video->_Movie = std::move(movie);
+    video->_Live = MCUiNewLive();
     // The pack's frames whatever the game's screen (the remade briefing's is never a sharp 640x480 one: before 26 Nov
     // its video never showed them).
     video->_Hd = MCHdMovie::ForPicture(*video->_Movie);
@@ -135,7 +137,12 @@ bool MCOperationVideo::Step()
     }
 
     player.CopyFrame(_Indices, 0, 0, player.Width(), player.Height());
-    _Picture = Pictured(frame);
+
+    if (MCFrameLog::Scope part("menus.video.picture"); true)
+    {
+        _Picture = Pictured(frame);
+    }
+
     _Shown = frame + 1;
 
     if (_Shown >= player.Frames())
@@ -169,15 +176,15 @@ std::shared_ptr<const MCUiTexture> MCOperationVideo::Pictured(uint32_t frame)
         {
             if (_ScanLines > 0)
             {
-                if (_ScanRows.size() != static_cast<size_t>((*hd)->Height))
+                if (_ScanTables.size() != static_cast<size_t>((*hd)->Height))
                 {
-                    _ScanRows = MCVideoMenu::ScanLines((*hd)->Height, _ScanLines);
+                    _ScanTables = MCVideoMenu::ScanTables(MCVideoMenu::ScanLines((*hd)->Height, _ScanLines));
                 }
 
-                MCVideoMenu::ScanLinesOver(*colors, (*hd)->Width, _ScanRows);
+                MCVideoMenu::ScanLinesOver(*colors, (*hd)->Width, _ScanTables);
             }
 
-            return MCRmlRecorder::MakeTexture((*hd)->Width, (*hd)->Height, std::move(*colors), true);
+            return MCRmlRecorder::MakeTexture((*hd)->Width, (*hd)->Height, std::move(*colors), true, _Live);
         }
         else
         {
@@ -208,7 +215,7 @@ std::shared_ptr<const MCUiTexture> MCOperationVideo::Pictured(uint32_t frame)
         pixel[2] = palette[colour + 2];
     }
 
-    return MCRmlRecorder::MakeTexture(width, height, std::move(pixels), false);
+    return MCRmlRecorder::MakeTexture(width, height, std::move(pixels), false, _Live);
 }
 
 void MCOperationVideo::DropHd(std::string_view why)
@@ -504,19 +511,40 @@ std::vector<float> MCVideoMenu::ScanLines(int32_t height, int32_t lines)
 
 void MCVideoMenu::ScanLinesOver(std::vector<uint8_t>& rgba, int32_t width, std::span<const float> rows)
 {
+    ScanLinesOver(rgba, width, ScanTables(rows));
+}
+
+std::vector<MCVideoMenu::MCScanTable> MCVideoMenu::ScanTables(std::span<const float> rows)
+{
+    std::vector<MCScanTable> tables(rows.size());
+
+    for (size_t row = 0; row < rows.size(); ++row)
+    {
+        for (size_t value = 0; value < tables[row].size(); ++value)
+        {
+            tables[row][value] =
+                static_cast<uint8_t>(std::min(std::lround(static_cast<int>(value) * rows[row]), long{Opaque}));
+        }
+    }
+
+    return tables;
+}
+
+void MCVideoMenu::ScanLinesOver(std::vector<uint8_t>& rgba, int32_t width, std::span<const MCScanTable> tables)
+{
     const size_t rowBytes = static_cast<size_t>(std::max(width, 0)) * PixelBytes;
 
-    for (size_t row = 0; row < rows.size() && (row + 1) * rowBytes <= rgba.size(); ++row)
+    for (size_t row = 0; row < tables.size() && (row + 1) * rowBytes <= rgba.size(); ++row)
     {
         uint8_t* pixel = rgba.data() + row * rowBytes;
+        const MCScanTable& table = tables[row];
 
         for (size_t at = 0; at < rowBytes; at += PixelBytes)
         {
             // Red, green and blue; the alpha as it was (the frames are opaque).
             for (size_t channel = 0; channel < PixelBytes - 1; ++channel)
             {
-                pixel[at + channel] =
-                    static_cast<uint8_t>(std::min(std::lround(pixel[at + channel] * rows[row]), long{Opaque}));
+                pixel[at + channel] = table[pixel[at + channel]];
             }
         }
     }

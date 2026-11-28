@@ -77,9 +77,12 @@ private:
     /// <summary>The frame decoded last, its palette indices.</summary>
     std::vector<uint8_t> _Indices;
     /// <summary>The scan lines over the HD frames: how many (the 1998 movie's lit rows; none if it has no gaps), and
-    /// each of the HD frame's rows' brightness (MCVideoMenu::ScanLines, made at the first HD frame).</summary>
+    /// each of the HD frame's rows' brightness as a table (MCVideoMenu::ScanLines and ScanTables, made at the first HD
+    /// frame).</summary>
     int32_t _ScanLines = 0;
-    std::vector<float> _ScanRows;
+    std::vector<std::array<uint8_t, 256>> _ScanTables;
+    /// <summary>The live picture its frames are (MCUiTexture::Live): the GPU writes each over the last.</summary>
+    uint64_t _Live = 0;
     std::shared_ptr<const MCUiTexture> _Picture;
     uint32_t _Shown = 0;
     bool _Incoming = false;
@@ -160,6 +163,22 @@ namespace MCVideoMenu
 
     /// <summary>The rows of <paramref name="rgba"/> (RGBA8, <paramref name="width"/> pixels a row) times <paramref name="rows"/>.</summary>
     void ScanLinesOver(std::vector<uint8_t>& rgba, int32_t width, std::span<const float> rows);
+
+    /// <summary>
+    /// A row's brightness as a table: each value a colour's red, green or blue can have, times it, as
+    /// <see cref="ScanLinesOver"/> rounds it.
+    /// </summary>
+    using MCScanTable = std::array<uint8_t, 256>;
+
+    /// <summary>Port-only (the WIP 13 review): each of <paramref name="rows"/>' brightness as a table.</summary>
+    std::vector<MCScanTable> ScanTables(std::span<const float> rows);
+
+    /// <summary>
+    /// The rows of <paramref name="rgba"/> times their brightness, from its <paramref name="tables"/>: the same bytes as
+    /// the brightness's (each colour's product rounded once a row rather than once a pixel: 1998's scan lines over an HD
+    /// frame took about a millisecond a frame).
+    /// </summary>
+    void ScanLinesOver(std::vector<uint8_t>& rgba, int32_t width, std::span<const MCScanTable> tables);
     /// <summary>How far along: "0:24 of 0:49" (each a time as <see cref="TimeFormat"/> writes it).</summary>
     inline constexpr std::string_view AlongFormat = "{} of {}";
     inline constexpr std::string_view TimeFormat = "{}:{:02}";

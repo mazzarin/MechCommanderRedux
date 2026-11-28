@@ -146,27 +146,76 @@ auto MCUiGpu::Upload(SDL_GPUCopyPass& pass, std::span<const uint8_t> pixels, uin
         return std::unexpected(SdlError(std::format("a {}x{} picture's texture", width, height)));
     }
 
-    void* mapped = SDL_MapGPUTransferBuffer(_Device.get(), buffer.get(), false);
+    // The transfer buffer is let go of on return; SDL keeps it until the upload has run.
+    if (auto copied = CopyInto(pass, *buffer, *texture, pixels, width, height, false); !copied)
+    {
+        return std::unexpected(copied.error());
+    }
+
+    _TexturesMade++;
+    return texture;
+}
+
+std::expected<void, std::string> MCUiGpu::CopyInto(SDL_GPUCopyPass& pass, SDL_GPUTransferBuffer& transfer,
+                                                   SDL_GPUTexture& texture, std::span<const uint8_t> pixels,
+                                                   uint32_t width, uint32_t height, bool cycle)
+{
+    void* mapped = SDL_MapGPUTransferBuffer(_Device.get(), &transfer, cycle);
 
     if (mapped == nullptr)
     {
-        return std::unexpected(SdlError("SDL_MapGPUTransferBuffer(a picture)"));
+        return std::unexpected(SdlError(std::format("SDL_MapGPUTransferBuffer(a {}x{} picture)", width, height)));
     }
 
-    std::memcpy(mapped, pixels.data(), bytes);
-    SDL_UnmapGPUTransferBuffer(_Device.get(), buffer.get());
+    std::memcpy(mapped, pixels.data(), static_cast<size_t>(width) * height * PixelBytes);
+    SDL_UnmapGPUTransferBuffer(_Device.get(), &transfer);
     SDL_GPUTextureTransferInfo source{};
-    source.transfer_buffer = buffer.get();
+    source.transfer_buffer = &transfer;
     source.pixels_per_row = width;
     source.rows_per_layer = height;
     SDL_GPUTextureRegion region{};
-    region.texture = texture.get();
+    region.texture = &texture;
     region.w = width;
     region.h = height;
     region.d = 1;
-    // The transfer buffer is let go of now; SDL keeps it until the upload has run.
-    SDL_UploadToGPUTexture(&pass, &source, &region, false);
-    return texture;
+    SDL_UploadToGPUTexture(&pass, &source, &region, cycle);
+    return {};
+}
+
+std::expected<void, std::string> MCUiGpu::UploadOver(SDL_GPUCopyPass& pass, MCKept& kept, const MCUiTexture& picture)
+{
+    const auto width = static_cast<uint32_t>(picture.Width);
+    const auto height = static_cast<uint32_t>(picture.Height);
+    const size_t bytes = static_cast<size_t>(width) * height * PixelBytes;
+
+    if (picture.Pixels.size() < bytes)
+    {
+        return std::unexpected(std::format("the menus' live picture {} ({}x{}) has {} bytes", picture.Live, width,
+                                           height, picture.Pixels.size()));
+    }
+
+    if (kept.Transfer == nullptr)
+    {
+        SDL_GPUTransferBufferCreateInfo transfer{};
+        transfer.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        transfer.size = static_cast<uint32_t>(bytes);
+        kept.Transfer = MCGpuHandle<SDL_GPUTransferBuffer>(SDL_CreateGPUTransferBuffer(_Device.get(), &transfer),
+                                                           MCGpuRelease{_Device});
+
+        if (kept.Transfer == nullptr)
+        {
+            return std::unexpected(SdlError(std::format("live picture {}'s transfer buffer", picture.Live)));
+        }
+    }
+
+    // Both cycled: a frame still drawing the last one keeps it.
+    if (auto copied = CopyInto(pass, *kept.Transfer, *kept.Texture, picture.Pixels, width, height, true); !copied)
+    {
+        return copied;
+    }
+
+    kept.Shows = picture.Id;
+    return {};
 }
 
 auto MCUiGpu::UploadPicture(SDL_GPUCopyPass& pass, const MCUiTexture& picture)
@@ -379,7 +428,30 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
             if (draw.Texture != nullptr)
             {
                 const MCUiTexture& picture = *draw.Texture;
-                auto found = _Textures.find(picture.Id);
+                // Port-only (the WIP 13 review): a live picture's frames share one texture, each written over the
+                // last's when it's the same size (one that fits every GPU: not scaled); the video made a new one for
+                // each.
+                const uint64_t key = picture.Live != 0 ? picture.Live : picture.Id;
+                auto found = _Textures.find(key);
+
+                if (found != _Textures.end() && found->second.Shows != picture.Id)
+                {
+                    MCFrameLog::Scope part("present.menus.upload");
+
+                    if (found->second.Width == picture.Width && found->second.Height == picture.Height &&
+                        std::max(picture.Width, picture.Height) <= MCGpuLimits::VulkanLeast)
+                    {
+                        if (auto over = UploadOver(*pass, found->second, picture); !over)
+                        {
+                            return std::unexpected(over.error());
+                        }
+                    }
+                    else
+                    {
+                        _Textures.erase(found);
+                        found = _Textures.end();
+                    }
+                }
 
                 if (found == _Textures.end())
                 {
@@ -391,7 +463,13 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
                         return std::unexpected(made.error());
                     }
 
-                    found = _Textures.emplace(picture.Id, MCKept{.Picture = {}, .Texture = std::move(*made)}).first;
+                    found = _Textures
+                                .emplace(key, MCKept{.Picture = {},
+                                                     .Texture = std::move(*made),
+                                                     .Shows = picture.Id,
+                                                     .Width = picture.Width,
+                                                     .Height = picture.Height})
+                                .first;
                 }
 
                 found->second.Picture = draw.Texture;

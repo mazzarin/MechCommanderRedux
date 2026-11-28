@@ -54,9 +54,13 @@ public:
     /// <summary>The pictures' textures kept (each let go of once its picture is gone).</summary>
     size_t TexturesKept() const { return _Textures.size(); }
 
-    /// <summary>For the tests: the times the vertices were uploaded, and the draws packed into them, in all.</summary>
+    /// <summary>
+    /// For the tests: the times the vertices were uploaded, the draws packed into them, and the pictures' textures made,
+    /// in all.
+    /// </summary>
     uint64_t VertexUploads() const { return _VertexUploads; }
     uint64_t DrawsPacked() const { return _DrawsPacked; }
+    uint64_t TexturesMade() const { return _TexturesMade; }
 
 private:
     /// <summary>A vertex as ui.vshader reads it: its place and texture place, then its premultiplied colour.</summary>
@@ -123,14 +127,37 @@ private:
     /// </summary>
     std::expected<MCGpuHandle<SDL_GPUTexture>, std::string> UploadPicture(SDL_GPUCopyPass& pass,
                                                                           const MCUiTexture& picture);
+    /// <summary>
+    /// The <paramref name="width"/> x <paramref name="height"/> RGBA8 <paramref name="pixels"/> copied into
+    /// <paramref name="transfer"/> and uploaded on <paramref name="pass"/> over the whole of <paramref name="texture"/>,
+    /// both cycled when <paramref name="cycle"/> (the frames drawing what they held keep it).
+    /// </summary>
+    std::expected<void, std::string> CopyInto(SDL_GPUCopyPass& pass, SDL_GPUTransferBuffer& transfer,
+                                              SDL_GPUTexture& texture, std::span<const uint8_t> pixels, uint32_t width,
+                                              uint32_t height, bool cycle);
     /// <summary>The vertices' buffer, grown to hold <paramref name="bytes"/>, and their transfer buffer filled.</summary>
     std::expected<void, std::string> FillVertices(SDL_GPUCopyPass& pass, std::span<const std::byte> bytes);
 
+    /// <summary>
+    /// A picture's texture, kept by its number (a live picture's by its live number: MCUiTexture::Live), and which
+    /// picture it shows, at what size.
+    /// </summary>
     struct MCKept
     {
         std::weak_ptr<const MCUiTexture> Picture;
         MCGpuHandle<SDL_GPUTexture> Texture;
+        uint64_t Shows = 0;
+        int32_t Width = 0;
+        int32_t Height = 0;
+        /// <summary>A live picture's frames' transfer buffer (cycled), made at its second frame.</summary>
+        MCGpuHandle<SDL_GPUTransferBuffer> Transfer;
     };
+
+    /// <summary>
+    /// <paramref name="picture"/>, the next frame of the live picture <paramref name="kept"/> holds, written over it on
+    /// <paramref name="pass"/>.
+    /// </summary>
+    std::expected<void, std::string> UploadOver(SDL_GPUCopyPass& pass, MCKept& kept, const MCUiTexture& picture);
 
     std::shared_ptr<SDL_GPUDevice> _Device;
     MCGpuHandle<SDL_GPUShader> _Vertex;
@@ -149,6 +176,7 @@ private:
     MCPacked _Packed;
     uint64_t _VertexUploads = 0;
     uint64_t _DrawsPacked = 0;
+    uint64_t _TexturesMade = 0;
 };
 
 /// <summary>

@@ -108,11 +108,18 @@ namespace
     /// once it's in, asking for a restart when the page offers RESTART.
     /// </summary>
     constexpr std::string_view DueArtDownloadingLine = "NEW HD ART DOWNLOADING: {}";
+    /// <summary>
+    /// Port-only (Redux HD): the line once the player's STOP holds the download (UPDATE's RESUME goes on): the update's,
+    /// and that art's, at what's in of it (<c>{}</c>).
+    /// </summary>
+    constexpr std::string_view StoppedLine = "DOWNLOAD OF VERSION {} STOPPED";
+    constexpr std::string_view DueArtStoppedLine = "NEW HD ART STOPPED AT {}";
     constexpr std::string_view DueArtRestartLine = "NEW HD ART READY: PLEASE RESTART";
     constexpr std::string_view DueArtReadyLine = "NEW HD ART READY";
 
     /// <summary>The remade menus' words for that art (DueArtLineText): what's in of the whole (<c>{}</c>), then that it's in.</summary>
     constexpr std::string_view DueArtCountLine = "HD art: {}";
+    constexpr std::string_view DueArtStoppedCountLine = "HD art stopped at {}";
     constexpr std::string_view DueArtInLine = "New HD art is in";
 
     /// <summary>What the line under QUIT says while an update waits.</summary>
@@ -125,8 +132,16 @@ namespace
             case MCStage::Found:
                 return std::format("VERSION {} IS OUT", status.Version);
             case MCStage::Downloading:
+            {
+                if (MCUpdater::DownloadStopped())
+                {
+                    return MCUpdater::DueArt() ? std::format(DueArtStoppedLine, InHandText(status))
+                                               : std::format(StoppedLine, status.Version);
+                }
+
                 return MCUpdater::DueArt() ? std::format(DueArtDownloadingLine, InHandText(status))
                                            : std::format("DOWNLOADING VERSION {}", status.Version);
+            }
             case MCStage::Ready:
             {
                 if (MCUpdater::DueArt())
@@ -207,7 +222,11 @@ std::string DueArtLineText()
     switch (status.Stage)
     {
         case MCStage::Downloading:
-            return std::format(DueArtCountLine, MCUpdateWork::CountText(status.Received, status.Expected));
+        {
+            const std::string count = MCUpdateWork::CountText(status.Received, status.Expected);
+            return MCUpdater::DownloadStopped() ? std::format(DueArtStoppedCountLine, count)
+                                                : std::format(DueArtCountLine, count);
+        }
         case MCStage::Ready:
         case MCStage::Installing:
             return std::string(DueArtInLine);

@@ -666,10 +666,10 @@ namespace
         MCTestGame::RunFrame(1.0f / 15.0f);
     }
 
-    /// <summary>The tests' user folder's PREFS, which the game reads over the install's.</summary>
+    /// <summary>The test's PREFS, which the game reads over the install's.</summary>
     std::filesystem::path UserPrefsPath()
     {
-        return MCFileSystem::UserRoot() / "prefs.cfg";
+        return MCTestGame::PrefsPath();
     }
 
     /// <summary>The interface size saved in PREFS.</summary>

@@ -129,8 +129,8 @@ namespace
     constexpr int64_t SecondsPerDay = 86400;
 
     /// <summary>
-    /// A stand-in backend for the test's length, REPORTS off and no reports.cfg at its start and end (the user folder
-    /// is the tests'); <see cref="Restart"/> is the game started again, with the same black box and reports.cfg.
+    /// A stand-in backend for the test's length, REPORTS off and no reports.cfg at its start and end (the test's
+    /// settings folder's); <see cref="Restart"/> is the game started again, with the same black box and reports.cfg.
     /// </summary>
     class MCFakeReports
     {
@@ -175,8 +175,13 @@ namespace
     private:
         static void RemoveState()
         {
-            std::error_code error;
-            std::filesystem::remove(MCFileSystem::UserRoot() / StateFile, error);
+            const std::filesystem::path state = MCTest::SettingsFolder() / StateFile;
+
+            if (std::error_code error; !std::filesystem::remove(state, error) && error)
+            {
+                std::cout << "  can't remove the reports' state " << MCFileSystem::ToUtf8(state) << ": "
+                          << error.message() << "\n";
+            }
         }
     };
 

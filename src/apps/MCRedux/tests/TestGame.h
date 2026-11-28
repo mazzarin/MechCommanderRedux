@@ -119,8 +119,17 @@ namespace MCTestGame
     /// <returns>Whether logistics came up (the results are required).</returns>
     bool ReachFirstResults(uint32_t result);
 
-    /// <summary>The tests' user folder (under the temporary folder): the game writes its saves and settings there.</summary>
+    /// <summary>
+    /// The tests' user folder (under the temporary folder): the game writes its saves there, and its settings in the
+    /// test's own folder (MCTest::SettingsFolder).
+    /// </summary>
     std::filesystem::path UserFolder();
+
+    /// <summary>
+    /// The test's PREFS.CFG, where the game saves it (MCTest::SettingsFolder) and reads it first: none as the test
+    /// starts, so the game reads the user folder's or the install's until the test or the game writes this.
+    /// </summary>
+    std::filesystem::path PrefsPath();
 
     /// <summary>
     /// While it lives, the game's save folder (SavePath, and the folder logistics' file panes list) is a folder of the
@@ -187,9 +196,9 @@ namespace MCTestGame
     };
 
     /// <summary>
-    /// Keeps the test user folder's prefs.cfg as it was while it lives (Preferences' ACCEPT, the pause and the reports'
-    /// answer write PREFS): an isolated test's worker keeps its user folder for its next test, which would start with
-    /// this one's settings (the software renderer, say).
+    /// Keeps the test's prefs.cfg (<see cref="PrefsPath"/>) as it was while it lives (Preferences' ACCEPT, the pause and
+    /// the reports' answer write PREFS). Each test starts without one anyway (MCTest::SettingsFolder), so the next never
+    /// sees this one's settings (the software renderer, say): it's needed only to put PREFS back within a test.
     /// </summary>
     class KeepPrefs
     {

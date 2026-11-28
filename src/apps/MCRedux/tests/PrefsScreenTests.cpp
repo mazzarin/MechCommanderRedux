@@ -807,7 +807,7 @@ TEST_CASE_ISOLATED("game: a match that ends under its pause keeps the pause's ch
     CHECK_EQ(GScrollSpeed, quick);
     {
         MCFitIniFile kept;
-        REQUIRE_EQ(kept.Open(MCFileSystem::ToUtf8(MCFileSystem::UserRoot() / PrefsFile)), 0);
+        REQUIRE_EQ(kept.Open(MCFileSystem::ToUtf8(MCTestGame::PrefsPath())), 0);
         ReadPreferences(kept);
     }
 

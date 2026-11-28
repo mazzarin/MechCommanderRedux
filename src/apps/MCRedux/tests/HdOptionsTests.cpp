@@ -242,7 +242,7 @@ TEST_CASE_ISOLATED("game: PREFS keeps only what differs from the defaults, so a 
 
     REQUIRE(MCTestGame::StartLogistics());
     constexpr int32_t QuietMusic = MCPrefsDefaults::MusicVolume / 2;
-    const std::filesystem::path prefsPath = MCFileSystem::UserRoot() / "prefs.cfg";
+    const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     const auto readHd = [&] { ReadHdPrefs(prefsPath); };
 
     // An older build's PREFS: every HD setting, at its default but HD LIGHTING.
@@ -340,7 +340,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
     }
 
     REQUIRE(MCTestGame::StartLogistics());
-    const std::filesystem::path prefsPath = MCFileSystem::UserRoot() / "prefs.cfg";
+    const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     constexpr int32_t Gamma = 3;
     constexpr uint8_t Music = 0x21;
     constexpr uint8_t Radio = 0x22;
@@ -493,7 +493,7 @@ TEST_CASE_ISOLATED("game: the HD OPTIONS page sets the HD settings with a player
         return;
     }
 
-    const std::filesystem::path prefsPath = MCFileSystem::UserRoot() / "prefs.cfg";
+    const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     std::filesystem::remove(prefsPath);
     REQUIRE(MCHdSettings::Now() == OriginalSettings());
     REQUIRE(!MCHdAudio::HasOrchestral());
@@ -625,7 +625,7 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(GuiSystem().Display() != nullptr);
     REQUIRE(GuiSystem().Display()->RendererKind() == MCRendererKind::Software);
-    const std::filesystem::path prefsPath = MCFileSystem::UserRoot() / "prefs.cfg";
+    const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     std::filesystem::remove(prefsPath);
     GRenderer = static_cast<int>(MCRendererKind::Vulkan);
     GRendererPreference = GRenderer;

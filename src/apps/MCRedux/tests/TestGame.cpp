@@ -260,9 +260,12 @@ namespace MCTestGame
         MCHdArt::SetLineArtFrames({}, MCHdArt::LineArtSet::Logistics);
     }
 
-    // The test user folder the game boots into (Boot): MCFileSystem::UserRoot() names it only once the game is up, and
-    // the game folder before.
-    KeepPrefs::KeepPrefs() : _Path(UserFolder() / PrefsFile)
+    std::filesystem::path PrefsPath()
+    {
+        return MCTest::SettingsFolder() / PrefsFile;
+    }
+
+    KeepPrefs::KeepPrefs() : _Path(PrefsPath())
     {
         std::ifstream file(_Path, std::ios::binary);
         _Existed = file.is_open();

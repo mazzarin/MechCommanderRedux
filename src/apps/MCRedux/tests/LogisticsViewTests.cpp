@@ -27,8 +27,7 @@ TEST_CASE_ISOLATED("game: the preferences screen chooses the renderer and saves 
 
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::FinishChanges());
-    // The tests' user folder overlays the install, so a PREFS written here would be every later test's.
-    const std::filesystem::path prefsPath = MCFileSystem::UserRoot() / "prefs.cfg";
+    const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     std::filesystem::remove(prefsPath);
     const int32_t running = GRenderer;
     const int32_t chosen = GRendererPreference;
@@ -136,8 +135,7 @@ TEST_CASE_ISOLATED("game: SCROLL SPEED sets the scroll speed, CANCEL puts it bac
 
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::FinishChanges());
-    // The tests' user folder overlays the install, so a PREFS written here would be every later test's.
-    const std::filesystem::path prefsPath = MCFileSystem::UserRoot() / "prefs.cfg";
+    const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     std::filesystem::remove(prefsPath);
     REQUIRE_EQ(GScrollSpeed, AutoScrollSpeed);
 

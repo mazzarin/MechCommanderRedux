@@ -682,7 +682,7 @@ TEST_CASE_ISOLATED("game: an art mode the debug console showed ends at the prefe
 
     REQUIRE(MCTestGame::StartLogistics());
     Settle();
-    const std::filesystem::path prefsPath = MCFileSystem::UserRoot() / "prefs.cfg";
+    const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     const auto savedLighting = [&]
     {
         MCFitIniFile prefs;
@@ -733,7 +733,7 @@ TEST_CASE_ISOLATED("game: HD LIGHTING set to NIGHT on the HD OPTIONS page darken
     REQUIRE(MCTestGame::StartLogistics());
     Settle();
     REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::On);
-    const std::filesystem::path prefsPath = MCFileSystem::UserRoot() / "prefs.cfg";
+    const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     std::filesystem::remove(prefsPath);
     REQUIRE_EQ(GHdLighting, static_cast<int>(HdLightingOff));
 

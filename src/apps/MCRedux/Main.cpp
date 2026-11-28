@@ -659,19 +659,23 @@ namespace
         // Port-only (Redux HD): the switch's kept rooms part read now, never in INTERNET's frame.
         MCMcoSwitch::Load();
         const std::shared_ptr<const MCTlsLink::MCTrust> trust = MCMakeSystemTrust();
+        // Port-only (Redux HD): the game's quit ends a relay's connection or handshake under way (MCMcoSetup::Quit).
+        const auto quit = std::make_shared<std::atomic<bool>>(false);
         MCMcoRooms::Setup({.Get = MCMakeHttpGet,
                            .Client = std::move(*client),
                            .Keys = std::make_shared<MCMcoKeysFile>(options.UserFolder),
                            .Dial =
-                               [trust](const MCMcoApi::MCMatch& match)
+                               [trust, quit](const MCMcoApi::MCMatch& match)
                            {
                                return MCMcoBridge::TlsDial({.Host = match.RelayHost,
                                                             .Port = match.RelayPort,
                                                             .TimeoutMs = MCMcoBridge::RelayConnectMs,
-                                                            .Trust = std::cref(*trust)});
+                                                            .Trust = std::cref(*trust),
+                                                            .Quit = quit});
                            },
                            .Content = [game = options.DataFolder, user = options.UserFolder]
-                           { return MCMcoContent::Fingerprint(game, user); }});
+                           { return MCMcoContent::Fingerprint(game, user); },
+                           .Quit = quit});
     }
 }
 

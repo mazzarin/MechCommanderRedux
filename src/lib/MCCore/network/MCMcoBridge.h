@@ -38,6 +38,11 @@ namespace MCMcoBridge
         virtual int Read(std::span<uint8_t> data) = 0;
         /// <summary>Sends all of <paramref name="data"/> within <paramref name="timeoutMs"/>.</summary>
         virtual std::expected<void, std::string> Write(std::span<const uint8_t> data, int timeoutMs) = 0;
+        /// <summary>
+        /// Port-only (Redux HD): whether the game is quitting (MCTlsLink::MCSettings::Quit): a wait for the relay's
+        /// answer gives up at once.
+        /// </summary>
+        virtual bool Quitting() const { return false; }
     };
 
     /// <summary>Opens a connection to the relay.</summary>
@@ -46,7 +51,10 @@ namespace MCMcoBridge
     /// <summary>How long a connection to the relay and its handshake may take.</summary>
     inline constexpr int RelayConnectMs = 10000;
 
-    /// <summary>Connections to MCO's relay: TLS with <paramref name="settings"/> (their ALPN the relay's).</summary>
+    /// <summary>
+    /// Connections to MCO's relay: TLS with <paramref name="settings"/> (their ALPN the relay's). Port-only (Redux HD):
+    /// its quit (MCTlsLink::MCSettings::Quit) ends the connection's making and the wait for the relay's answer.
+    /// </summary>
     MCDial TlsDial(MCTlsLink::MCSettings settings);
 
     /// <summary>Told what happens (from the bridge's threads, so it must be safe to call from any).</summary>

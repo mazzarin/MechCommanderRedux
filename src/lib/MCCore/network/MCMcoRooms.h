@@ -59,6 +59,11 @@ struct MCMcoSetup
     /// </summary>
     static constexpr std::chrono::milliseconds DefaultRoomLostAfter{10000};
     std::chrono::milliseconds RoomLostAfter = DefaultRoomLostAfter;
+    /// <summary>
+    /// Port-only (Redux HD): set as MCO's thread is stopped (the game's quit), so a relay's connection or handshake under
+    /// way (MCMcoBridge::TlsDial's, given it) gives up at once; none, they take their time limits.
+    /// </summary>
+    std::shared_ptr<std::atomic<bool>> Quit;
     /// <summary>How long a guest waits before trying again a match the relay or its host wasn't ready for.</summary>
     static constexpr std::chrono::milliseconds DefaultMatchRetryEvery{3000};
     std::chrono::milliseconds MatchRetryEvery = DefaultMatchRetryEvery;

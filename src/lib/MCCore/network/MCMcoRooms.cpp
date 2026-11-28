@@ -229,6 +229,13 @@ MCMcoRooms::~MCMcoRooms()
     }
 
     _Cancel = true;
+
+    // Port-only (Redux HD): a relay's connection or handshake under way ends too (MCMcoSetup::Quit).
+    if (_Setup.Quit != nullptr)
+    {
+        *_Setup.Quit = true;
+    }
+
     // A request under way ends at once: quitting never waits on MCO (a stalled answer would hold the exit up to the
     // transfer's 30 s). Nothing is asked after: MCO drops a player whose polls stop.
     _Transfer->Cancel();

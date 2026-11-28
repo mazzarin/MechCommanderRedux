@@ -4,6 +4,7 @@
 #include "fakes/MCFakeSignaling.h"
 #include "fakes/MCFakeSplitNet.h"
 #include "fakes/MCLoopbackTransport.h"
+#include "fakes/MCUnansweredNet.h"
 #include "lib/MCOptionalRef.h"
 #include "linkup/MCSessionManager.h"
 #include "main/MCGameContext.h"
@@ -1367,6 +1368,55 @@ TEST_CASE("directplay: a rollover waits until the machine taking over can be rea
     SDL_Delay(static_cast<uint32_t>(shortWait.count()));
     CHECK(SystemTypes(Drain(unreached.CatMachine, {unreached.AnnMachine})) ==
           std::vector<uint32_t>{uint32_t{DPSYS_SESSIONLOST}});
+}
+
+/// <summary>
+/// Port-only (Redux HD): a rollover's connection to the machine taking over is begun and looked at over the pumps, never
+/// waited for, so a battle's frames go on (an internet game's try waited up to 1 s, a LAN game's 200 ms): one that's
+/// never answered holds no pump, and the session is lost after the rollover's wait, its connection closed with it.
+/// </summary>
+TEST_CASE("directplay: a rollover's connection to a machine taking over that never answers holds no pump")
+{
+    // Well under a try's connection time (the internet game's, RolloverConnectMs), which a pump waited out.
+    constexpr uint64_t LongestPumpMs = 250;
+    constexpr auto Wait = std::chrono::milliseconds(2500);
+    constexpr uint64_t LostWithinMs = 2000;
+    MCNetTransport& system = MCGameContext::Current().Net();
+    MCTestContextScope scope;
+    MCUnansweredNet& net = scope.Context().SetNet(std::make_unique<MCUnansweredNet>(system));
+    ThreeMachines session(29237);
+    // An internet game's rollover: the machine taking over reachable at once, by what the service says.
+    session.CatMachine.SetRolloverReach([] { return true; }, Wait);
+    net.UnanswerAll();
+    session.Host.reset();
+
+    uint64_t longest = 0;
+    bool lost = false;
+    const uint64_t until = SDL_GetTicks() + static_cast<uint64_t>(Wait.count()) + LostWithinMs;
+
+    while (!lost && SDL_GetTicks() < until)
+    {
+        session.AnnMachine.Pump();
+        std::array<uint8_t, 512> buffer{};
+        uint32_t size = 0;
+        Received received;
+        const uint64_t start = SDL_GetTicks();
+        const uint32_t result = session.CatMachine.Receive(received.From, received.To, DPRECEIVE_ALL, buffer, size);
+        longest = std::max(longest, SDL_GetTicks() - start);
+
+        if (result == DP_OK)
+        {
+            received.Bytes.assign(buffer.begin(), buffer.begin() + size);
+            lost = received.From == DPID_SYSMSG && received.SystemType() == DPSYS_SESSIONLOST;
+        }
+
+        SDL_Delay(1);
+    }
+
+    CHECK(longest < LongestPumpMs);
+    CHECK(lost);
+    CHECK(!session.CatMachine.RollingOver());
+    CHECK_EQ(net.Waiting(), size_t{0});
 }
 
 /// <summary>

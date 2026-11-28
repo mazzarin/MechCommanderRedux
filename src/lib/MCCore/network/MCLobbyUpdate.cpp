@@ -594,7 +594,8 @@ namespace
             return;
         }
 
-        const MCRoomRefusal refusal = manager.LobbyRoomRefusal();
+        // Over the menus: by what the tries' searches heard, without waiting for answers.
+        const MCRoomRefusal refusal = manager.LobbyRoomRefusal(false);
         SDL_Log("Lobby updates: the host's room didn't come back");
         manager.EndInternet();
         GiveUpHostWait(MCLobbyUpdate::RejoinFailedText(refusal));

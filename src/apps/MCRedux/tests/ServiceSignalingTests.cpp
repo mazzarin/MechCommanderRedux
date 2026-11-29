@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCFileSizeLimit.h"
 #include "MCTest.h"
 #include "lib/MCRandomId.h"
 #include "network/MCInternetCopy.h"
@@ -912,3 +913,35 @@ TEST_CASE(
     CHECK_EQ(MCInternetCopyId(), id);
     std::filesystem::remove(file, error);
 }
+
+#if !defined(_WIN32)
+/// <summary>
+/// Port-only (Redux HD): a run whose internet.cfg can be made but not written (a full disk, here no file past a few
+/// bytes) keeps its one ID until the file is read back holding it, where a file made at all ended the run's ID and the
+/// next join drew another (a removed player's 10 minutes dodged). Mac only (MCFileSizeLimit).
+/// </summary>
+TEST_CASE_ISOLATED("internet copy: a run whose internet.cfg is made but not written keeps its ID until it's read back")
+{
+    const std::filesystem::path file = MCFileSystem::UserRoot() / "internet.cfg";
+    std::error_code error;
+    std::filesystem::remove(file, error);
+    // The file's header fits; its ID doesn't.
+    constexpr rlim_t FullAt = 10;
+    std::string id;
+
+    {
+        const MCFileSizeLimit full(FullAt);
+        REQUIRE(full.Set());
+        id = MCInternetCopyId();
+        CHECK(MCIsRandomId(id));
+        CHECK(std::filesystem::is_regular_file(file));
+        CHECK_EQ(MCInternetCopyId(), id);
+        CHECK_EQ(MCInternetCopyId(), id);
+    }
+
+    // With room on the disk, the run's ID is kept in the file, and read from it.
+    CHECK_EQ(MCInternetCopyId(), id);
+    CHECK_EQ(MCInternetCopyId(), id);
+    std::filesystem::remove(file, error);
+}
+#endif

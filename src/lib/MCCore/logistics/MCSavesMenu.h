@@ -183,6 +183,8 @@ private:
     /// screen hides.
     /// </summary>
     std::shared_ptr<MCRmlArt::MCPicturesAhead> _MapAhead;
+    /// <summary>The map <see cref="_MapAhead"/> reads.</summary>
+    std::string _MapReading;
     int32_t _MapHeld = 0;
     MCGuiHandle<MCSavesDialog> _Dialog;
     /// <summary>

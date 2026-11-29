@@ -1007,6 +1007,88 @@ TEST_CASE_ISOLATED("menus: LOAD GAME's pick moved from save to save reads and de
     }
 }
 
+/// <summary>
+/// LOAD GAME's pick moved on to another save of the same mission before the first one's map is in (the usual list: a
+/// mission's saves side by side): the map read for the first is kept and drawn once made, none read on the game's
+/// thread. The second pick asked for a read of its own, which skipped the map being read and dropped the first's read,
+/// so the map's draw read and decoded it on the game's thread.
+/// </summary>
+TEST_CASE_ISOLATED("menus: LOAD GAME's pick moved to another save of the same mission keeps its map's read")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::filesystem::path pack = GuardPack();
+    MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+    MCTestGame::BootOptions.PicturesAtOnce = false;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+
+    // Two saves of a mission whose map nothing has drawn, and one of the mission the campaign opened on.
+    constexpr std::string_view First = "Mission 1";
+    constexpr std::string_view Second = "Mission 1 again";
+    constexpr std::string_view Opening = "Mission 0";
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+    REQUIRE(MCTestGame::FinishChanges());
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const int32_t mission = logistics->CurrentMission;
+    logistics->CurrentMission = 1;
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(First)), 0);
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(Second)), 0);
+    logistics->CurrentMission = 0;
+    REQUIRE_EQ(MCLogistics::SaveCampaign(std::string(Opening)), 0);
+    logistics->CurrentMission = mission;
+    MCMenuScreens::LeaveCampaign();
+    REQUIRE(MCTestGame::FinishChanges());
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    REQUIRE(MCTestGame::FinishChanges());
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+    const auto rowOf = [&screen](std::string_view name)
+    {
+        const auto found = std::ranges::find(screen.Saves(), name);
+        REQUIRE(found != screen.Saves().end());
+        return static_cast<int>(std::distance(screen.Saves().begin(), found));
+    };
+
+    // The opening mission's save picked and its map drawn, then the two saves of the other, one frame apart from none.
+    const auto waitForMap = [&screen]
+    {
+        const auto start = std::chrono::steady_clock::now();
+
+        while (screen.MapShown() != screen.MapSource() && std::chrono::steady_clock::now() - start < MostMapWait)
+        {
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        CHECK_EQ(screen.MapShown(), screen.MapSource());
+    };
+
+    screen.Pick(rowOf(Opening));
+    waitForMap();
+    const std::string opening = screen.MapSource();
+    MCFirstUses::PlayStarted();
+    screen.Pick(rowOf(First));
+    const std::string map = screen.MapSource();
+    REQUIRE(map != opening);
+    screen.Pick(rowOf(Second));
+    REQUIRE_EQ(screen.MapSource(), map);
+    CHECK(screen.MapShown() != map);
+    waitForMap();
+
+    for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    std::vector<MCFirstUse> uses = MCFirstUses::Take();
+    MCFirstUses::PlayEnded();
+    RequireNoPictureUses(uses, "after picking two saves of one mission");
+}
+
 namespace
 {
     /// <summary>The longest a change of screen is watched for, a frame at a time (its fades and its dark).</summary>

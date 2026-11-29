@@ -12,6 +12,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCMatchMaps.h"
 #include "main/MCAblDebuggerConsole.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
@@ -148,6 +149,9 @@ MCGameSession::~MCGameSession()
         MCGameContext::Current().SetMultiPlayer(nullptr);
     }
 
+    // Port-only (the WIP 15 review): the maps' look (CHOOSE MAP's, off the game's thread) ended before the files it
+    // reads are closed.
+    MCMatchMapCatalogue::Game().Finish();
     MCGameContext::Current().FastFiles().Clear();
     MCReleaseData::Close();
     MCGameContext::Current().DescriptionTexts().reset();

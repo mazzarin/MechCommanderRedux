@@ -492,21 +492,45 @@ float3 ShownShare(uint index)
     return CycledEntry(index) ? max(MadeWith(index), MadeWithFloor) : float3(0.0, 0.0, 0.0);
 }
 
+// Port-only (the expansion's palette): how far an entry's colour today may stray from its pack colour scaled by their
+// change of brightness, a channel at a time, and still be taken as only brighter or darker (a fade, the game's gamma
+// near 1, a near-black entry under MadeWithFloor): over it, the entry is recoloured.
+static const float RecolouredBy = 3.0 / 255.0;
+
 // An HD colour (premultiplied by a) made from original index `index`'s colour, as it shows now as index `shown` (the
 // same, or a table's): the same index takes each channel's change between the pack's colour and today's; another (a
 // paint scheme, the haze) takes its colour at the HD colour's brightness. Port-only: both before the game's brightness,
-// which then brightens the result by its curve (Brightened) as it did the entry shown.
+// which then brightens the result by its curve (Brightened) as it did the entry shown. Port-only (the expansion's
+// palette): an entry today's palette recolours (the expansion's ground: the pack's colours are the original
+// campaign's) takes the change of brightness, today's tint (its colour less its grey) and the HD colour's own tint
+// less the entry's, no stronger than today's tint over the pack's: the expansion's grey-tan takes the HD grass's
+// light and shade but not its green and blue. Scaled a channel at a time, a dark channel's 2.6 times blew the grass's
+// blues up into a violet cast.
 float3 Corrected(float3 color, float a, uint index, uint shown)
 {
     const float3 then = MadeWith(index);
     const uint times = BrightenedTimes(shown);
+    const float3 luma = float3(0.299, 0.587, 0.114);
 
     if (shown == index)
     {
-        return Brightened(color * clamp(ShownBefore(index) / max(then, MadeWithFloor), 0.0, MaxCorrection), a, times);
+        const float3 now = ShownBefore(index);
+        const float scale = clamp(dot(now, luma) / max(dot(then, luma), MadeWithFloor), 0.0, MaxCorrection);
+        const float3 left = now - then * scale;
+
+        if (!CycledEntry(index) && any(abs(left) > RecolouredBy))
+        {
+            const float3 nowTint = now - dot(now, luma);
+            const float3 thenTint = then - dot(then, luma);
+            const float tint = min(length(nowTint) / max(length(thenTint), MadeWithFloor), 1.0);
+            const float light = dot(color, luma);
+            return Brightened(max(light * scale + (color - light) * tint + a * (nowTint - thenTint * tint), 0.0), a,
+                              times);
+        }
+
+        return Brightened(color * clamp(now / max(then, MadeWithFloor), 0.0, MaxCorrection), a, times);
     }
 
-    const float3 luma = float3(0.299, 0.587, 0.114);
     const float brightness = dot(color, luma) / max(a * dot(then, luma), 1.0 / 255.0);
     return Brightened(saturate(ShownBefore(shown) * brightness) * a, a, times);
 }

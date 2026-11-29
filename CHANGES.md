@@ -391,6 +391,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   at a way point or a turn in a long move where the host's walk on (OB-189): the host says in its moves' messages
   whether a move ends there, and sends a mech's next steps as soon as they're planned. With an older host, guests see
   these as before.
+- **Redux HD.** The HD ground on the expansion's maps (and the maps made in its colours) is the expansion's grey-tan,
+  as in the original, not violet with blue specks: its HD art is coloured from the original campaign's palette, and the
+  expansion's recolours that ground.
 - **Redux HD.** Sensor contacts' blips spin at the same pace at any frame rate, showing every frame of their art, and
   ping once each time round. A turret's, train car's or elemental's spun and pinged four times as fast at 60 frames a
   second, and the others' skipped frames or slowed with the frame rate.

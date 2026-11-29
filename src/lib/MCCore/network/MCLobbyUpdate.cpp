@@ -401,10 +401,22 @@ namespace
         return !LobbyLaunchArgs.PlayerName.empty() ? LobbyLaunchArgs.PlayerName : MyGetUserName().value_or("Player");
     }
 
-    /// <summary>The address of the room (as SetupLobbyConnection joins it).</summary>
-    std::string RoomAddress()
+    /// <summary>
+    /// The address of the room (as SetupLobbyConnection joins it). Port-only (Redux HD): the host as this guest reached
+    /// it, when it's in its session: a name typed (or a launcher's) is looked up no more, as the rejoin's first search
+    /// did in its frame (each connection's DirectPlay looks a name up afresh).
+    /// </summary>
+    std::string RoomAddress(const MCSessionManager& manager)
     {
         constexpr std::string_view OwnMachine = "127.0.0.1";
+
+        if (const std::optional<std::string> reached =
+                manager.DirectPlay != nullptr ? manager.DirectPlay->JoinedAddress() : std::nullopt;
+            reached.has_value())
+        {
+            return *reached;
+        }
+
         return !LobbyLaunchArgs.Address.empty() ? LobbyLaunchArgs.Address : std::string(OwnMachine);
     }
 
@@ -437,7 +449,7 @@ namespace
         std::optional<std::string> code =
             manager.Internet != nullptr ? std::optional(manager.Internet->Code()) : std::nullopt;
         const bool relayOnly = manager.Internet != nullptr && manager.Internet->Public();
-        const std::string address = code.value_or(RoomAddress());
+        const std::string address = code.value_or(RoomAddress(manager));
         const std::shared_ptr<MCFidpPlayer> self = manager.MyPlayer();
         const std::string playerName = LobbyLaunchArgs.Active || self == nullptr ? PlayerName() : self->Name;
         SDL_Log("Lobby updates: the host %s restarts into an update; joining %s again", name.c_str(), address.c_str());

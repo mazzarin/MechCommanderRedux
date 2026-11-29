@@ -1256,6 +1256,46 @@ TEST_CASE_ISOLATED("game: a lobby's guest started from the rejoin note joins, an
 }
 
 /// <summary>
+/// Port-only (Redux HD): a lobby's guest whose host was typed by name ("localhost" here) waits for its host's restart at
+/// the address it reached, so the rejoin's searches never look the name up in a frame (each connection's DirectPlay
+/// looked it up afresh: seconds on a stalled resolver), and joins the host's new version there.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lobby's guest of a host typed by name waits for its restart at the address it reached")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCFakeUpdater updater;
+    constexpr std::string_view Port = "29283";
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, std::string(HostName), std::string(RoomName)));
+    REQUIRE(StartFromNote(
+        std::format("-join localhost:{} -player ANN -session \"{}\" -maxplayers 6 -rejoin", Port, RoomName)));
+    REQUIRE(InSession());
+    REQUIRE(SettleUntil([&] { return !bob->Joined().empty(); }));
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    CHECK_EQ(manager.TcpAddress(), std::format("localhost:{}", Port));
+
+    bob->Lock();
+    MultiPlayer()->ServerID = bob->Id();
+    bob->SendUpdating(manager.MyPlayerID);
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    CHECK_EQ(DialogText(), std::string("BOB is updating."));
+    CHECK_EQ(manager.TcpAddress(), std::format("127.0.0.1:{}", Port));
+
+    bob->Close();
+    bob.reset();
+    Settle();
+    Host newBob;
+    REQUIRE(newBob.Open(Port, std::string(HostName), std::string(RoomName)));
+    CHECK(SettleUntil([&] { return !newBob.Joined().empty(); }));
+    REQUIRE(MCTestGame::FinishChanges());
+    CHECK(InSession());
+}
+
+/// <summary>
 /// A lobby's guest restarting into an update from the session screen: its page says it joins the room again; RESTART
 /// tells every player, writes the rejoin note with the lobby's words for the update's build, then the update installs.
 /// </summary>

@@ -332,6 +332,11 @@ private:
         std::optional<Clock::time_point> DroppedAt;
         Clock::time_point NextTry;
         int32_t Tries = 0;
+        /// <summary>
+        /// Port-only (Redux HD), the host's: the guests it removed while its socket was away, said once it's back in its
+        /// place (so the service starts each one's time kept out).
+        /// </summary>
+        std::vector<std::string> Removals;
     };
 
     Socket& GameSocket(std::string_view game);
@@ -341,6 +346,8 @@ private:
     std::unique_ptr<MCWebSocket> Opened(std::string_view path, std::string_view token = {});
     /// <summary>A closed socket's end told once, and its coming back tried while its place waits.</summary>
     void Tend(Socket& socket, std::string_view game, Clock::time_point now, std::vector<Heard>& heard);
+    /// <summary>Port-only (Redux HD): says the host's removals kept while its socket was away (under the lock).</summary>
+    void SendRemovals();
     /// <summary>The peers a closed or away socket's links through the service went to: each heard as gone.</summary>
     void TellGone(std::string_view game, std::vector<Heard>& heard);
     /// <summary>The room, when it's due and the pace allows (under the lock).</summary>

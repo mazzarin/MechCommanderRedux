@@ -87,6 +87,12 @@ namespace
     constexpr std::string_view TakeoverPath = "/takeover/";
     /// <summary>Port-only (Redux HD): the service's answer to a takeover while the game's host's socket is in.</summary>
     constexpr std::string_view HostInType = "hostin";
+    /// <summary>
+    /// Port-only (Redux HD): the host's REMOVE (its type), and the service's answer naming the guest once it keeps the
+    /// guest's copy out (or the guest had no place).
+    /// </summary>
+    constexpr std::string_view RemoveType = "remove";
+    constexpr std::string_view GuestOutType = "guestout";
 
     /// <summary>What the service's refusals and endings are called in its messages.</summary>
     constexpr std::array<std::pair<std::string_view, MCServiceRefusal>, 12> Refusals{{
@@ -484,8 +490,21 @@ void MCServiceSignaling::Remove(std::string_view guest)
         return;
     }
 
-    // Port-only (Redux HD): a socket away (closed, or coming back to its place) says it once back (SendRemovals).
-    _Host->Removals.emplace_back(guest);
+    // The service answers only a guest's name as it gives them ("g3"): another would be said again till forgotten.
+    if (!GuestNumber(guest).has_value())
+    {
+        SDL_Log("MCServiceSignaling: the host's removal of \"%.*s\" not sent: not a guest as the service names them",
+                static_cast<int>(guest.size()), guest.data());
+        return;
+    }
+
+    // Port-only (Redux HD): kept until the service answers, said again each time the socket is back in its place
+    // (SendRemovals): one said on a socket that drops before the service has it would be lost. Its time is the first
+    // removal's.
+    if (std::ranges::none_of(_Host->Removals, [&](const Removal& removal) { return removal.Guest == guest; }))
+    {
+        _Host->Removals.push_back({.Guest = std::string(guest), .At = Clock::now()});
+    }
 
     if (!_Host->In || _Host->Ws->GetState() == MCWebSocket::State::Closed)
     {
@@ -494,16 +513,39 @@ void MCServiceSignaling::Remove(std::string_view guest)
         return;
     }
 
-    SendRemovals();
+    SendRemoval(guest);
 }
 
 void MCServiceSignaling::SendRemovals()
 {
-    for (const std::string& guest : std::exchange(_Host->Removals, {}))
+    for (const Removal& removal : _Host->Removals)
     {
-        SDL_Log("MCServiceSignaling: game \"%s\" removes its guest %s", _Host->Code.c_str(), guest.c_str());
-        _Host->Ws->SendText(Dumped(Json{{"t", "remove"}, {"guest", guest}}));
+        SendRemoval(removal.Guest);
     }
+}
+
+void MCServiceSignaling::SendRemoval(std::string_view guest)
+{
+    SDL_Log("MCServiceSignaling: game \"%s\" removes its guest %.*s", _Host->Code.c_str(),
+            static_cast<int>(guest.size()), guest.data());
+    _Host->Ws->SendText(Dumped(Json{{"t", RemoveType}, {"guest", guest}}));
+}
+
+void MCServiceSignaling::ForgetRemovals(Clock::time_point now)
+{
+    std::erase_if(_Host->Removals,
+                  [&](const Removal& removal)
+                  {
+                      if (now - removal.At < _Comeback.RemovalKept)
+                      {
+                          return false;
+                      }
+
+                      // A service from before its answer never gives one (a REMOVE said again is harmless to it).
+                      SDL_Log("MCServiceSignaling: game \"%s\" forgets its removal of %s, unanswered in its time",
+                              _Host->Code.c_str(), removal.Guest.c_str());
+                      return true;
+                  });
 }
 
 bool MCServiceSignaling::NameRefused()
@@ -817,6 +859,9 @@ std::vector<MCIceSignaling::Heard> MCServiceSignaling::Take()
 
     if (_Host.has_value())
     {
+        // Before what came: a socket back now says only the removals still in their time.
+        ForgetRemovals(now);
+
         for (const MCWebSocket::Message& message : _Host->Ws->Take())
         {
             HearHost(message, heard);
@@ -1097,6 +1142,25 @@ void MCServiceSignaling::HearHost(const MCWebSocket::Message& message, std::vect
         {
             _Guests.erase(*guest);
             heard.push_back({.Sender = From::Guest, .Peer = *guest});
+            return;
+        }
+    }
+    else if (type == GuestOutType)
+    {
+        const std::optional<std::string> guest = TextField(parsed, "guest", MaxSignalKind);
+
+        if (guest && GuestNumber(*guest))
+        {
+            // Port-only (Redux HD): the service keeps the guest's copy out (or the guest had no place): the removal
+            // isn't said again.
+            const auto answered = [&](const Removal& removal) { return removal.Guest == *guest; };
+
+            if (std::erase_if(_Host->Removals, answered) > 0)
+            {
+                SDL_Log("MCServiceSignaling: the service has game \"%s\"'s guest %s out", _Host->Code.c_str(),
+                        guest->c_str());
+            }
+
             return;
         }
     }

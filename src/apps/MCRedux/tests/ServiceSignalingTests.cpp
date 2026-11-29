@@ -832,6 +832,88 @@ TEST_CASE("service signaling: a host's removal while its socket is away is said 
 }
 
 /// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): a host's removal said on a socket that drops before the
+/// service has it is said again each time the socket is back in its place, until the service answers it (guestout),
+/// and forgotten after its time kept out whatever happens (a service from before the answer never gives one). It was
+/// lost, and the removed player could rejoin at once.
+/// </summary>
+TEST_CASE("service signaling: a host's removal is said again at each coming back until the service answers it")
+{
+    const auto hostIn = [](MCScriptedService& service, MCServiceSignaling& signaling)
+    {
+        signaling.Host();
+        service.At(HostUrl).Arrived.push_back(Text(HostedMessage));
+        CHECK(signaling.Take().empty());
+        signaling.SetRoom({.Name = "BOB'S GAME", .Public = false, .Max = 2, .Players = {"BOB", "ANN"}});
+    };
+
+    // The host's socket drops (its first Take finds it closed, its next opens it again) and comes back to its place:
+    // what it says once back.
+    const auto dropAndBack = [](MCScriptedService& service, MCServiceSignaling& signaling,
+                                MCScriptedEnd& in) -> MCScriptedEnd&
+    {
+        const size_t before = service.OpenedTo(BackUrl);
+        in.Now = MCWebSocket::State::Closed;
+        signaling.Take();
+        signaling.Take();
+        REQUIRE_EQ(service.OpenedTo(BackUrl), before + 1);
+        MCScriptedEnd& back = service.At(BackUrl);
+        back.Arrived.push_back(Text(R"({"t":"back"})"));
+        CHECK(signaling.Take().empty());
+        return back;
+    };
+
+    const std::string removeG1(R"({"guest":"g1","t":"remove"})");
+    MCScriptedService service;
+    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+    hostIn(service, signaling);
+    MCScriptedEnd& host = service.At(HostUrl);
+    signaling.Remove("g1");
+    REQUIRE_EQ(host.Sent.size(), size_t{2});
+    CHECK_EQ(host.Sent[1].Data, removeG1);
+
+    // Unanswered: said again after the room at each coming back.
+    MCScriptedEnd& back = dropAndBack(service, signaling, host);
+    REQUIRE_EQ(back.Sent.size(), size_t{2});
+    CHECK(back.Sent[0].Data.contains(R"("t":"room")"));
+    CHECK_EQ(back.Sent[1].Data, removeG1);
+    MCScriptedEnd& again = dropAndBack(service, signaling, back);
+    REQUIRE_EQ(again.Sent.size(), size_t{2});
+    CHECK_EQ(again.Sent[1].Data, removeG1);
+
+    // Answered (an answer for another guest, or a malformed one, changes nothing): not said again, and the game goes on.
+    again.Arrived.push_back(Text(R"({"t":"guestout","guest":"g2"})"));
+    again.Arrived.push_back(Text(R"({"t":"guestout"})"));
+    CHECK(signaling.Take().empty());
+    MCScriptedEnd& unanswered = dropAndBack(service, signaling, again);
+    REQUIRE_EQ(unanswered.Sent.size(), size_t{2});
+    CHECK_EQ(unanswered.Sent[1].Data, removeG1);
+    unanswered.Arrived.push_back(Text(R"({"t":"guestout","guest":"g1"})"));
+    CHECK(signaling.Take().empty());
+    CHECK(!signaling.Refusal().has_value());
+    CHECK(signaling.HostedCode() == std::optional<std::string>(GameCode));
+    MCScriptedEnd& answered = dropAndBack(service, signaling, unanswered);
+    REQUIRE_EQ(answered.Sent.size(), size_t{1});
+    CHECK(answered.Sent[0].Data.contains(R"("t":"room")"));
+
+    // A name the service never gives a guest isn't sent at all.
+    signaling.Remove("host");
+    CHECK_EQ(answered.Sent.size(), size_t{1});
+
+    // Past its time kept out, a removal the service never answered is forgotten: not said again.
+    MCScriptedService old;
+    MCServiceSignaling oldHost(std::string(Service), old.Opener(), Identity, false,
+                               {.PlaceKept = std::chrono::hours(1), .Tries = {}, .RemovalKept = {}});
+    hostIn(old, oldHost);
+    MCScriptedEnd& oldIn = old.At(HostUrl);
+    oldHost.Remove("g1");
+    REQUIRE_EQ(oldIn.Sent.size(), size_t{2});
+    MCScriptedEnd& oldBack = dropAndBack(old, oldHost, oldIn);
+    REQUIRE_EQ(oldBack.Sent.size(), size_t{1});
+    CHECK(oldBack.Sent[0].Data.contains(R"("t":"room")"));
+}
+
+/// <summary>
 /// Port-only (SPEC-mco-hosting.md's "REMOVE"): the host removes its guest as the service names it, and a removed copy's
 /// socket is refused with the time it's still kept out (none for any other refusal).
 /// </summary>

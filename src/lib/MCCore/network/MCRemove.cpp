@@ -18,6 +18,9 @@ namespace
 {
     using Clock = std::chrono::steady_clock;
 
+    // The host's REMOVE is said to the games service again for as long as the service keeps the copy out.
+    static_assert(MCServiceRemovedFor == MCRemove::KeptOutFor, "the service's time kept out is every side's");
+
     constexpr std::string_view RemovedFormat = "{} removed you from the game.";
     constexpr std::string_view KeptOutFormat = "You were removed from {}. Try again in {} {}.";
     constexpr std::string_view Minute = "minute";

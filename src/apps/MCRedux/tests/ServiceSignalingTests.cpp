@@ -851,3 +851,28 @@ TEST_CASE("internet copy: an ID made once and kept in internet.cfg, and one that
     CHECK_EQ(MCInternetCopyId(), again);
     std::filesystem::remove(file, error);
 }
+
+/// <summary>
+/// Port-only (Redux HD): a run that can't write internet.cfg (a folder in its place here) has one ID for every game it
+/// joins, not a new one at each (a removed player's cooldown went by it), and keeps it there once it can.
+/// </summary>
+TEST_CASE(
+    "internet copy: a run that can't keep its ID has the same one at every ask, kept once the file can be written")
+{
+    const std::filesystem::path file = MCFileSystem::UserRoot() / "internet.cfg";
+    std::error_code error;
+    std::filesystem::remove(file, error);
+    REQUIRE(std::filesystem::create_directory(file));
+
+    const std::string id = MCInternetCopyId();
+    CHECK(MCIsRandomId(id));
+    CHECK_EQ(MCInternetCopyId(), id);
+    CHECK_EQ(MCInternetCopyId(), id);
+
+    // The folder gone, the file can be written: the run's ID is kept in it.
+    std::filesystem::remove(file, error);
+    CHECK_EQ(MCInternetCopyId(), id);
+    CHECK(std::filesystem::is_regular_file(file));
+    CHECK_EQ(MCInternetCopyId(), id);
+    std::filesystem::remove(file, error);
+}

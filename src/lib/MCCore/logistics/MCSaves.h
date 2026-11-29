@@ -431,8 +431,9 @@ private:
     static MCSolo ReadSolo(std::string name);
 
     /// <summary>
-    /// The scenarios a campaign's master mission file lists; the error opening it gave when it can't be read (MCFile's,
-    /// FILE_NOT_FOUND for none, or BLOCK_NOT_FOUND without its Scenarios), the log told naming it.
+    /// The scenarios a campaign's master mission file lists, read as the load reads it (MCMission::ReadMissionLists);
+    /// the error when it can't be read (MCFile's, FILE_NOT_FOUND for none; a block or entry the load needs missing;
+    /// MCMission::EmptyList for no scenario), the log told naming it.
     /// </summary>
     static std::expected<std::vector<MCScenario>, int32_t> OpenScenarios(std::string_view master);
     /// <summary>The same, none when it can't be read.</summary>

@@ -13,6 +13,22 @@ class MCLogistics;
 struct MCLogisticsArt;
 
 /// <summary>
+/// Port-only (the WIP 15 review): what a mission file's Movies and Scenarios blocks list (MCMission::ReadLists'
+/// reading), read whole before any of it is kept.
+/// </summary>
+struct MCMissionLists
+{
+    std::vector<std::string> Movies;
+    /// <summary><c>WaitTime</c> (120 when missing).</summary>
+    float WaitTime = 0.0f;
+    /// <summary><c>InDemo</c>, when asked for.</summary>
+    std::optional<bool> InDemo;
+    std::vector<std::string> Scenarios;
+    /// <summary><c>LastScenario</c>, a campaign's.</summary>
+    std::optional<uint32_t> LastScenario;
+};
+
+/// <summary>
 /// The states of <see cref="MCMission::Run"/>. They are also read from the mission FIT (<c>GameState</c>,
 /// <c>NextGameState</c>), so they keep the original's numbers.
 /// </summary>
@@ -63,8 +79,32 @@ public:
     /// <returns>0, or an error code.</returns>
     int32_t Load(std::string_view missionName);
 
-    /// <summary>Reloads the movie and scenario lists from <paramref name="missionName"/> (a new campaign).</summary>
+    /// <summary>
+    /// Reloads the movie and scenario lists from <paramref name="missionName"/> (a new campaign). Port-only (the WIP 15
+    /// review): read whole first (<see cref="ReadCampaignLists"/>), so one that doesn't read leaves the lists as they
+    /// were, its error logged and given back.
+    /// </summary>
     int32_t ReloadCampaign(std::string_view missionName);
+
+    /// <summary>
+    /// Port-only (the WIP 15 review): campaign master file <paramref name="missionName"/>'s lists as
+    /// <see cref="ReloadCampaign"/> reads them, kept nowhere: the one reading of a campaign file, for the load, its check
+    /// before the campaign playing is let go (MCLogistics::RefusalAhead) and SOLO MISSIONS' (MCSaves). The error opening
+    /// or reading it (<see cref="EmptyList"/> for one listing no scenario).
+    /// </summary>
+    static std::expected<MCMissionLists, int32_t> ReadCampaignLists(std::string_view missionName);
+
+    /// <summary>
+    /// Port-only (the WIP 15 review): <paramref name="file"/>'s lists as <see cref="ReadLists"/> reads them, kept nowhere;
+    /// the error of the first that doesn't read.
+    /// </summary>
+    static std::expected<MCMissionLists, int32_t> ReadMissionLists(MCFitIniFile& file, bool campaign, bool readInDemo);
+
+    /// <summary>
+    /// A list of none (a campaign's scenarios, a game segment's movies), which the original's mission heap couldn't
+    /// make (its <c>malloc(0)</c> returned null): <see cref="ReadMissionLists"/>'s error.
+    /// </summary>
+    static constexpr int32_t EmptyList = static_cast<int32_t>(0xFACC0003);
 
     /// <summary>
     /// Reads the <c>GameSegment%d</c> block <paramref name="segment"/>: game state, movie, scenario and next state.
@@ -257,6 +297,8 @@ private:
     /// with <c>LastScenario</c> when <paramref name="readLastScenario"/>) of <paramref name="file"/>.
     /// </summary>
     int32_t ReadLists(MCFitIniFile& file, bool campaign, bool readInDemo);
+    /// <summary>Port-only (the WIP 15 review): <paramref name="lists"/>, read whole, kept as the mission's.</summary>
+    void KeepLists(MCMissionLists&& lists);
 
     /// <summary>The open mission FIT.</summary>
     std::unique_ptr<MCFitIniFile> _MissionFile;

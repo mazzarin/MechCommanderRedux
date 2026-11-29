@@ -108,10 +108,8 @@ namespace
         }
     }
 
-    /// <summary>
-    /// An empty movie or scenario name list (the port's name): the mission heap's <c>malloc(0)</c> returned null.
-    /// </summary>
-    constexpr int32_t NoRamForMissionLists = static_cast<int32_t>(0xFACC0003);
+    /// <summary>A mission file's <c>WaitTime</c> when it has none.</summary>
+    constexpr float DefaultWaitTime = 120.0f;
     /// <summary>The logistics music.</summary>
     constexpr int32_t LogisticsTrack = 0x17;
     /// <summary>The briefing music.</summary>
@@ -123,14 +121,14 @@ namespace
     /// Reads the names <c>&lt;prefix&gt;0</c> .. <c>&lt;prefix&gt;(count-1)</c> of the current block into
     /// <paramref name="names"/>.
     /// </summary>
-    /// <returns>0, a FIT read error, or NoRamForMissionLists for a count of 0.</returns>
+    /// <returns>0, a FIT read error, or MCMission::EmptyList for a count of 0.</returns>
     int32_t ReadNameList(MCFitIniFile& file, std::string_view prefix, uint32_t count, std::vector<std::string>& names)
     {
         names.assign(count, std::string());
 
         if (count == 0)
         {
-            return NoRamForMissionLists;
+            return MCMission::EmptyList;
         }
 
         for (uint32_t i = 0; i < count; i++)
@@ -332,13 +330,15 @@ MCMission::~MCMission()
     CloseResultsScreen();
 }
 
-auto MCMission::ReadLists(MCFitIniFile& file, bool campaign, bool readInDemo) -> int32_t
+auto MCMission::ReadMissionLists(MCFitIniFile& file, bool campaign, bool readInDemo)
+    -> std::expected<MCMissionLists, int32_t>
 {
+    MCMissionLists lists;
     int32_t result = file.SeekBlock("Movies");
 
     if (result != 0)
     {
-        return result;
+        return std::unexpected(result);
     }
 
     uint32_t numMovies = 0;
@@ -346,35 +346,34 @@ auto MCMission::ReadLists(MCFitIniFile& file, bool campaign, bool readInDemo) ->
 
     if (result != 0)
     {
-        return result;
+        return std::unexpected(result);
     }
 
     if (readInDemo)
     {
         bool inDemo = false;
-        InDemo = ReadLegacy(file, "InDemo", inDemo) == 0 && inDemo ? 1 : 0;
+        lists.InDemo = ReadLegacy(file, "InDemo", inDemo) == 0 && inDemo;
     }
 
     // A campaign may have no movies; a game segment must have some.
-    if (campaign && numMovies == 0)
+    if (!campaign || numMovies != 0)
     {
-        Movies.clear();
-    }
-    else if (result = ReadNameList(file, "Movie", numMovies, Movies); result != 0)
-    {
-        return result;
+        if (result = ReadNameList(file, "Movie", numMovies, lists.Movies); result != 0)
+        {
+            return std::unexpected(result);
+        }
     }
 
-    if (ReadLegacy(file, "WaitTime", WaitTime) != 0)
+    if (ReadLegacy(file, "WaitTime", lists.WaitTime) != 0)
     {
-        WaitTime = 120.0f;
+        lists.WaitTime = DefaultWaitTime;
     }
 
     result = file.SeekBlock("Scenarios");
 
     if (result != 0)
     {
-        return result;
+        return std::unexpected(result);
     }
 
     uint32_t numScenarios = 0;
@@ -382,20 +381,60 @@ auto MCMission::ReadLists(MCFitIniFile& file, bool campaign, bool readInDemo) ->
 
     if (result != 0)
     {
-        return result;
+        return std::unexpected(result);
     }
 
     if (campaign)
     {
-        result = ReadLegacy(file, "LastScenario", LastScenario);
+        uint32_t lastScenario = 0;
+        result = ReadLegacy(file, "LastScenario", lastScenario);
 
         if (result != 0)
         {
-            return result;
+            return std::unexpected(result);
         }
+
+        lists.LastScenario = lastScenario;
     }
 
-    return ReadNameList(file, "Scenario", numScenarios, Scenarios);
+    if (result = ReadNameList(file, "Scenario", numScenarios, lists.Scenarios); result != 0)
+    {
+        return std::unexpected(result);
+    }
+
+    return lists;
+}
+
+auto MCMission::ReadLists(MCFitIniFile& file, bool campaign, bool readInDemo) -> int32_t
+{
+    std::expected<MCMissionLists, int32_t> lists = ReadMissionLists(file, campaign, readInDemo);
+
+    if (!lists.has_value())
+    {
+        return lists.error();
+    }
+
+    KeepLists(std::move(*lists));
+    return 0;
+}
+
+void MCMission::KeepLists(MCMissionLists&& lists)
+{
+    // Port-only (the WIP 15 review): kept once all of them read; one that didn't left the lists before it changed and
+    // those after it as they were (a campaign's movies new, its scenarios the last campaign's).
+    Movies = std::move(lists.Movies);
+    WaitTime = lists.WaitTime;
+    Scenarios = std::move(lists.Scenarios);
+
+    if (lists.InDemo.has_value())
+    {
+        InDemo = *lists.InDemo ? 1 : 0;
+    }
+
+    if (lists.LastScenario.has_value())
+    {
+        LastScenario = *lists.LastScenario;
+    }
 }
 
 auto StartMissionHold(const std::string& mission) -> void
@@ -574,9 +613,29 @@ auto MCMission::Load(std::string_view missionName) -> int32_t
 
 auto MCMission::ReloadCampaign(std::string_view missionName) -> int32_t
 {
+    std::expected<MCMissionLists, int32_t> lists = ReadCampaignLists(missionName);
+
+    if (!lists.has_value())
+    {
+        SDL_Log("MCMission: the campaign file %.*s doesn't read (%d); its lists aren't reloaded",
+                static_cast<int>(missionName.size()), missionName.data(), lists.error());
+        return lists.error();
+    }
+
+    KeepLists(std::move(*lists));
+    return 0;
+}
+
+auto MCMission::ReadCampaignLists(std::string_view missionName) -> std::expected<MCMissionLists, int32_t>
+{
     MCFitIniFile file;
-    const int32_t result = file.Open(GamePath(MissionPath, missionName, ".fit"));
-    return result != 0 ? result : ReadLists(file, true, false);
+
+    if (const int32_t result = file.Open(GamePath(MissionPath, missionName, ".fit")); result != 0)
+    {
+        return std::unexpected(result);
+    }
+
+    return ReadMissionLists(file, true, false);
 }
 
 auto MCMission::SetupNextSegment(int32_t segment) -> int32_t

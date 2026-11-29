@@ -296,10 +296,13 @@ namespace
     constexpr std::string_view SoloExtension = ".sol";
     constexpr std::array<std::string_view, 8> CopiedSolos = {"ASD",   "C1_01", "C1_02", "C1_03",
                                                              "C1_04", "C1_05", "C1_06", "C1_07"};
-    /// <summary>One more copy, whose campaign file (put in memory) names a mission the install doesn't have.</summary>
+    /// <summary>
+    /// One more copy, whose campaign file (put in memory, with the blocks the load reads) names a mission the install
+    /// doesn't have.
+    /// </summary>
     constexpr std::string_view LostSolo = "LOST";
-    constexpr std::string_view LostCampaign =
-        "FITini\n[Scenarios]\nul numScenarios = 1\nst Scenario0 = \"nomission\"\nFITend\n";
+    constexpr std::string_view LostCampaign = "FITini\n[Movies]\nul numMovies = 0\n[Scenarios]\nul numScenarios = 1\n"
+                                              "ul LastScenario = 0\nst Scenario0 = \"nomission\"\nFITend\n";
     /// <summary>The master file of a single mission (MCLogistics' MissionName for a .sol: "campaign" and its name).</summary>
     constexpr std::string_view SoloMasterPrefix = "campaign";
     /// <summary>How many SOLO MISSIONS lists then; the last, the shipped THEGUNS (Destroy Garrison).</summary>
@@ -399,12 +402,17 @@ namespace
                                              "%fc4The aces wait in the hills.%n%n\r\n"
                                              "%fc6<<<<END DISPATCH\r\n";
 
-    /// <summary>A campaign file of one scenario, <paramref name="scenario"/>, or of none.</summary>
+    /// <summary>
+    /// A campaign file of one scenario, <paramref name="scenario"/>, or of none, with the blocks the load reads (its
+    /// movies none: MCMission::ReadMissionLists).
+    /// </summary>
     std::string CampaignOf(std::optional<std::string_view> scenario)
     {
+        constexpr std::string_view Head = "FITini\n[Movies]\nul numMovies = 0\n[Scenarios]\n";
         return scenario.has_value()
-                   ? std::format("FITini\n[Scenarios]\nul numScenarios = 1\nst Scenario0 = \"{}\"\nFITend\n", *scenario)
-                   : std::string("FITini\n[Scenarios]\nul numScenarios = 0\nFITend\n");
+                   ? std::format("{}ul numScenarios = 1\nul LastScenario = 0\nst Scenario0 = \"{}\"\nFITend\n", Head,
+                                 *scenario)
+                   : std::format("{}ul numScenarios = 0\nul LastScenario = 0\nFITend\n", Head);
     }
 
     /// <summary>The game file <paramref name="gamePath"/>'s text as the game reads it (loose, or its FastFile's).</summary>

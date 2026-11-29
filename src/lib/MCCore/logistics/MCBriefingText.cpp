@@ -345,6 +345,9 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
     MCRead read;
     MCPart part = MCPart::Head;
     bool titled = false;
+    // The text outside the stock sections, by paragraph: a briefing without them (a fan campaign's or map's plain
+    // lines, no ***TITLE***) shows it as its orders.
+    std::vector<std::string> unsorted;
     // A paragraph or an item being read (a line carried on joins it).
     bool open = false;
 
@@ -437,7 +440,10 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
         switch (part)
         {
             case MCPart::Head:
+            {
+                add(unsorted, words);
                 break;
+            }
             case MCPart::Objectives:
             {
                 if (std::optional<std::string> objective = ObjectiveOf(words); objective.has_value())
@@ -493,6 +499,13 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
                 break;
             }
         }
+    }
+
+    // Port-only (Redux HD): a briefing without the stock sections, its text left out of every part, shows it as its
+    // orders, as 1998's pane drew the file whole (WIP 14 showed nothing).
+    if (!titled)
+    {
+        read.Orders = std::move(unsorted);
     }
 
     return read;

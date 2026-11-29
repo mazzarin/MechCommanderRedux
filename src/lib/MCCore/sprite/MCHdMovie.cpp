@@ -616,6 +616,13 @@ auto MCHdMovie::Next(std::span<const uint8_t> original, int32_t width, int32_t h
     return frame;
 }
 
+bool MCHdMovie::Ahead() const
+{
+    Impl& impl = *_Impl;
+    const std::scoped_lock lock(impl.Lock);
+    return !impl.Ready.empty() || impl.Ended;
+}
+
 auto MCHdMovie::Validate() -> std::expected<uint32_t, std::string>
 {
     uint32_t frames = 0;

@@ -14,6 +14,7 @@
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCGameContext.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogVehicle.h"
@@ -102,6 +103,10 @@ namespace
     constexpr float FillSeconds = 0.45f;
     /// <summary>A refused send's reason stays under its card this long.</summary>
     constexpr double WhySeconds = 2.0;
+    /// <summary>A FILETIME's 100 ns ticks a second: the bar's clock read to the second it shows.</summary>
+    constexpr uint64_t FileTimeTicksPerSecond = 10'000'000;
+    /// <summary>The bar's points when RP is hidden (ResourceDisplayState), unlike any shown value (never below 0).</summary>
+    constexpr int32_t HiddenPoints = -1;
     /// <summary>A card carried by the keys sits this far (units) over its slot's corner.</summary>
     constexpr float CarriedOffset = 6.0f;
     /// <summary>The pilot's health pips: six, as 1998's six points.</summary>
@@ -300,6 +305,16 @@ namespace
 
         return false;
     }
+
+    /// <summary>
+    /// Whether <paramref name="tab"/> is held: PURCHASING and the 'MECH BAY once a match's player is ready
+    /// (MCDeploy::Locked), as 1998's briefing held PURCHASE and REPAIR.
+    /// </summary>
+    bool Held(MCCampaignScreen::MCTab tab)
+    {
+        return MCDeploy::Locked() &&
+               (tab == MCCampaignScreen::MCTab::Purchasing || tab == MCCampaignScreen::MCTab::MechBay);
+    }
 }
 
 /// <summary>The document's mouse: presses, releases and moves over DEPLOY's cards.</summary>
@@ -375,6 +390,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("weightMore", _WeightMore);
     model.Value("weightOver", _WeightOver);
     model.Value("canBegin", _CanBegin);
+    model.Value("locked", _Locked);
     model.Value("keysCarry", _KeysCarry);
     model.Value("hasMap", _HasMap);
     model.Value("deployMap", _DeployMap);
@@ -508,8 +524,10 @@ void MCCampaignScreen::OnHide()
 {
     // However it hides (logistics' screen changing hides the remade ones), the way back comes to this tab.
     LeftOn = Tab();
-    // The operation's video goes with the briefing (a mission begun, the main menu); a deal or a drag with its tab.
+    // The operation's video goes with the briefing (a mission begun, the main menu), and the one opened ahead; a deal
+    // or a drag with its tab.
     MCVideoMenu::Close();
+    MCVideoMenu::Unprepare();
     _Logistics->Leave();
 
     // Nothing carried is kept past the screen (a mission's teardown takes the units).
@@ -543,6 +561,13 @@ void MCCampaignScreen::SetUp(MCTab tab)
     _Carry.reset();
     _WhyCard.reset();
     _WantedTab.reset();
+
+    // Back to a tab held since (a ready player's PURCHASING or 'MECH BAY): DEPLOY, where they pressed BEGIN MISSION.
+    if (Held(tab))
+    {
+        tab = MCTab::Deploy;
+    }
+
     _Tab = static_cast<int>(tab);
     _Multiplayer = MultiPlayer() != nullptr;
     _DeployMap = DeployMapShown;
@@ -620,6 +645,18 @@ void MCCampaignScreen::ReadBriefing()
     _MapSource = mission.MapSource;
     // The operation's video: a campaign mission's (a match has none: 1998's video tab was its chat).
     _Video = !_Multiplayer && GlobalLog() != nullptr && !GlobalLog()->OperationCinema.empty();
+
+    // Port-only (the WIP 14 review): its movie opened ahead while the briefing prepares (the change into it waits for
+    // it), so Space plays it at once.
+    if (_Video)
+    {
+        MCVideoMenu::Prepare(GlobalLog()->OperationCinema);
+    }
+    else
+    {
+        MCVideoMenu::Unprepare();
+    }
+
     _VideoEyebrow = mission.Mission > 0
                         ? std::format(MCCampaignMenu::VideoEyebrowFormat, mission.Operation, mission.OperationName)
                         : mission.OperationName;
@@ -773,9 +810,20 @@ void MCCampaignScreen::ToggleMap()
 
 bool MCCampaignScreen::FillBar()
 {
-    const std::string points = ResourceDisplayState == 0
-                                   ? MCSaves::PointsText(static_cast<uint32_t>(std::max(ResourcePoints, 0)))
-                                   : std::string();
+    // Port-only (the WIP 14 review): the RP and the clock formatted only when the points or the clock's second change,
+    // not every frame.
+    const uint64_t second = MCGameContext::Current().Clock().LocalFileTime() / FileTimeTicksPerSecond;
+    const int32_t shown = ResourceDisplayState == 0 ? std::max(ResourcePoints, 0) : HiddenPoints;
+
+    if (second == _BarSecond && shown == _BarPoints)
+    {
+        return false;
+    }
+
+    _BarSecond = second;
+    _BarPoints = shown;
+    const std::string points =
+        shown != HiddenPoints ? MCSaves::PointsText(static_cast<uint32_t>(shown)) : std::string();
     const std::string clock = MCPort::StrTime();
 
     if (points == _Points && clock == _Clock)
@@ -1058,6 +1106,7 @@ void MCCampaignScreen::FillWeight()
     _WeightMore = weight.Adds && weight.Total != weight.Base;
     _WeightOver = weight.Refused || over > 0;
     _CanBegin = MCDeploy::CanBegin() && !MCDeploy::Locked();
+    _Locked = MCDeploy::Locked();
 }
 
 bool MCCampaignScreen::StepRamp(double now)
@@ -1153,6 +1202,16 @@ void MCCampaignScreen::Sound(uint32_t sample)
 
 void MCCampaignScreen::ChooseTab(MCTab tab)
 {
+    // A match's player ready (BEGIN MISSION pressed): PURCHASING and the 'MECH BAY are held, as 1998's briefing held its
+    // PURCHASE and REPAIR (ButtonsLocked), so nothing there takes a unit out of the drop the others wait on. The
+    // refusal's sound, the tab row put back.
+    if (Held(tab))
+    {
+        Layer().Kit().Refuse();
+        MarkTab();
+        return;
+    }
+
     // Back to the tab shown while another waits: the wait called off, the tab as it is.
     if (_WantedTab.has_value() && tab == Tab())
     {
@@ -1217,6 +1276,15 @@ void MCCampaignScreen::ShowWantedTab()
     }
 
     const MCTab wanted = *_WantedTab;
+
+    // A match's player ready while the tab waited: a held tab is never shown (ChooseTab's refusal).
+    if (Held(wanted))
+    {
+        _WantedTab.reset();
+        MarkTab();
+        return;
+    }
+
     const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
 
     if (menus.has_value() && !MCRmlArt::Drawable(TabPictures(wanted), menus->get().Hd()))
@@ -1949,6 +2017,12 @@ void MCCampaignScreen::OnFrame()
         PlayVideo();
     }
 
+    // Port-only (the WIP 14 review): opened ahead again once its video has played, for the next Space.
+    if (_Video && !MCVideoMenu::Shown() && GlobalLog() != nullptr)
+    {
+        MCVideoMenu::Prepare(GlobalLog()->OperationCinema);
+    }
+
     bool changed = FillBar();
 
     // The operation's video docked at BRIEFING's orders' foot, the briefing around it as it was: it goes with BRIEFING
@@ -1992,7 +2066,7 @@ void MCCampaignScreen::OnFrame()
                    (MCDeploy::Open(slot) ? 1 : 0);
     }
 
-    revision = revision * 31 + MCDeploy::ReadyUnits().size();
+    revision = revision * 31 + MCDeploy::ReadyCount();
 
     if (revision != _Revision || (_WhyCard.has_value() && now >= _WhyUntil))
     {
@@ -2167,8 +2241,9 @@ std::vector<MCScreenChange::MCPiece> MCCampaignMenu::ShowPieces()
                       .Run = ifSetUp([](MCCampaignScreen& screen) { screen.ReadPictures(); }),
                       .Until = []
                       {
+                          // Port-only (the WIP 14 review): and the operation's video opened ahead (set-up's).
                           const MCOptionalRef<MCCampaignScreen> screen = Screen();
-                          return !screen.has_value() || screen->get().PicturesIn();
+                          return !screen.has_value() || (screen->get().PicturesIn() && MCVideoMenu::Prepared());
                       }});
     pieces.push_back(
         {.Part = "change.campaign shown", .Run = ifSetUp([](MCCampaignScreen& screen) { screen.Show(); })});

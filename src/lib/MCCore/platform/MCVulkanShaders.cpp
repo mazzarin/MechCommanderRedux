@@ -27,6 +27,7 @@
 #include "shaders/quad.msl.h"
 #include "shaders/terrain.msl.h"
 #include "shaders/ui.msl.h"
+#include "shaders/ui_movie.msl.h"
 #include "shaders/ui_picture.msl.h"
 // A built-in shader's code in Format: the Mac build's MSL.
 #define MC_BUILT_IN_SHADER(name) MC_##name##_msl
@@ -56,6 +57,7 @@
 #include "shaders/quad.spv.h"
 #include "shaders/terrain.spv.h"
 #include "shaders/ui.spv.h"
+#include "shaders/ui_movie.spv.h"
 #include "shaders/ui_picture.spv.h"
 // A built-in shader's code in Format: dxc's SPIR-V.
 #define MC_BUILT_IN_SHADER(name) MC_##name##_spirv
@@ -86,6 +88,7 @@ namespace MCVulkanShaders
     const MCShaderInfo DrawTreesStandsFragment{MCShader::DrawTreesStands, SDL_GPU_SHADERSTAGE_FRAGMENT, 9, 1};
     const MCShaderInfo GroundStandsFragment{MCShader::GroundStands, SDL_GPU_SHADERSTAGE_FRAGMENT, GroundSamplers, 1};
     const MCShaderInfo MovieFragment{MCShader::Movie, SDL_GPU_SHADERSTAGE_FRAGMENT, 3, 1};
+    const MCShaderInfo UiMovieFragment{MCShader::UiMovie, SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 1};
     const MCShaderInfo HdCoverageFragment{MCShader::HdCoverage, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1};
     const MCShaderInfo TerrainVertex{MCShader::Terrain, SDL_GPU_SHADERSTAGE_VERTEX, 1, 1, 2};
     const MCShaderInfo UiVertex{MCShader::Ui, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1, 1};
@@ -125,6 +128,8 @@ namespace MCVulkanShaders
                 return "composite_unspecked";
             case MCShader::Movie:
                 return "movie";
+            case MCShader::UiMovie:
+                return "ui_movie";
             case MCShader::HdCoverage:
                 return "hdcoverage";
             case MCShader::DrawStands:
@@ -186,6 +191,8 @@ namespace MCVulkanShaders
                 return MC_BUILT_IN_SHADER(composite_unspecked);
             case MCShader::Movie:
                 return MC_BUILT_IN_SHADER(movie);
+            case MCShader::UiMovie:
+                return MC_BUILT_IN_SHADER(ui_movie);
             case MCShader::HdCoverage:
                 return MC_BUILT_IN_SHADER(hdcoverage);
             case MCShader::DrawStands:

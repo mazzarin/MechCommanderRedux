@@ -1251,6 +1251,17 @@
       <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
       <BuildInParallel>true</BuildInParallel>
     </CustomBuild>
+    <!-- Port-only (the WIP 14 review): the menus' operation video's HD frame turned into colours, under its scan lines
+         (movie.pshader built with them, for platform\MCUiGpu). -->
+    <CustomBuild Include="shaders\ui_movie.pshader">
+      <FileType>Document</FileType>
+      <Command>if not exist "$(MCGeneratedDir)shaders\" mkdir "$(MCGeneratedDir)shaders\"
+"$(MCDxc)" -T ps_6_0 -E main -spirv $(MCDxcLanguage) "%(FullPath)" -Fh "$(MCGeneratedDir)shaders\%(Filename).spv.h" -Vn MC_%(Filename)_spirv</Command>
+      <Outputs>$(MCGeneratedDir)shaders\%(Filename).spv.h</Outputs>
+      <AdditionalInputs>%(FullPath);%(RootDir)%(Directory)movie.pshader;$(MCDxc)</AdditionalInputs>
+      <Message>Compiling HLSL fragment shader %(Filename).pshader</Message>
+      <BuildInParallel>true</BuildInParallel>
+    </CustomBuild>
     <!-- Port-only (KindHdSmooth): which original pixels a version 1 HD art frame covers, marked in its index picture. -->
     <CustomBuild Include="shaders\hdcoverage.pshader">
       <FileType>Document</FileType>

@@ -41,7 +41,7 @@ namespace MCBriefingText
         std::string TimeLimit;
         /// <summary>The fire support, when the briefing has its lines (a match's have none).</summary>
         std::optional<MCFireSupport> FireSupport;
-        /// <summary>The orders, a paragraph each.</summary>
+        /// <summary>The orders, a paragraph each (a briefing without a ***TITLE***: all its text).</summary>
         std::vector<std::string> Orders;
         /// <summary>The warnings' head as written ("TACTICAL WARNING", "TACTICAL NOTICE"); empty with none.</summary>
         std::string WarningsHead;

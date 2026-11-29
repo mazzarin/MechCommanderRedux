@@ -63,6 +63,10 @@ namespace
     constexpr float DragPixels = 4.0f;
     /// <summary>Where the lifted card sits from the pointer (pixels).</summary>
     constexpr float LiftedOffset = 6.0f;
+    /// <summary>The lifted card's bindings (a drag's move marks its place alone).</summary>
+    constexpr const char* LiftedName = "lifted";
+    constexpr const char* LiftedLeftName = "liftedLeft";
+    constexpr const char* LiftedTopName = "liftedTop";
     constexpr double WhySeconds = 2.0;
     constexpr int LeftButton = 0;
     constexpr int RightButton = 1;
@@ -596,10 +600,14 @@ namespace
         return std::format(PercentFormat, rating / FullRating * WholePercent);
     }
 
-    /// <summary>A unit's own list of the force or the INVENTORY's MECHS it is in.</summary>
-    template <typename Part> bool In(const std::vector<std::shared_ptr<Part>>& list, const MCLogPart& part)
+    /// <summary>
+    /// Whether <paramref name="thing"/> is in <paramref name="list"/>: a unit in the force's or the INVENTORY's list, a
+    /// MechWarrior among the spares, a part among the spare components.
+    /// </summary>
+    template <typename Listed, typename Thing>
+    bool In(const std::vector<std::shared_ptr<Listed>>& list, const Thing& thing)
     {
-        return std::ranges::any_of(list, [&part](const std::shared_ptr<Part>& in) { return in.get() == &part; });
+        return std::ranges::any_of(list, [&thing](const std::shared_ptr<Listed>& in) { return in.get() == &thing; });
     }
 
     /// <summary>
@@ -620,17 +628,6 @@ namespace
         }
 
         return true;
-    }
-
-    uint64_t Mixed(uint64_t hash, uint64_t value)
-    {
-        constexpr uint64_t Prime = 1099511628211ull;
-        return (hash ^ value) * Prime;
-    }
-
-    uint64_t Address(const void* thing)
-    {
-        return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(thing));
     }
 }
 
@@ -685,9 +682,9 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
                std::pair{"warrior", &MCGood::Warrior}, std::pair{"health", &MCGood::Health},
                std::pair{"skills", &MCGood::Skills});
     model.List("stock", _StockGoods, std::pair{"picture", &MCGood::Picture});
-    model.List("lifted", _Lifted, std::pair{"picture", &MCGood::Picture});
-    model.Value("liftedLeft", _LiftedLeft);
-    model.Value("liftedTop", _LiftedTop);
+    model.List(LiftedName, _Lifted, std::pair{"picture", &MCGood::Picture});
+    model.Value(LiftedLeftName, _LiftedLeft);
+    model.Value(LiftedTopName, _LiftedTop);
     model.Value("infoShown", _InfoShown);
     model.Value("infoName", _InfoName);
     model.Value("infoWhat", _InfoWhat);
@@ -777,8 +774,7 @@ void MCLogisticsTabs::Show(MCTab tab)
         }
     }
 
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 
     // Port-only (SPEC-menus.md: no late read): the store's other kinds' pictures as it stands now, read ahead.
     if (tab == MCTab::Purchasing)
@@ -871,101 +867,26 @@ void MCLogisticsTabs::Changed()
     }
 }
 
+void MCLogisticsTabs::Changed(const std::string& name)
+{
+    if (_Model.has_value())
+    {
+        _Model->get().Changed(name);
+    }
+}
+
 // Reading the data
 
-uint64_t MCLogisticsTabs::Fingerprint() const
+MCLogisticsTabs::MCSeen MCLogisticsTabs::Seen()
 {
-    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    return MCSeen{.Revision = MCDeploy::Revision(), .Points = ResourcePoints};
+}
 
-    if (logistics == nullptr)
-    {
-        return 0;
-    }
-
-    uint64_t hash = Mixed(static_cast<uint64_t>(ResourcePoints), static_cast<uint64_t>(_Kind));
-    const auto units = [&hash](const auto& list)
-    {
-        hash = Mixed(hash, list.size());
-
-        for (const auto& unit : list)
-        {
-            hash = Mixed(hash, Address(unit.get()));
-
-            if constexpr (requires { unit->CalcStatus(); })
-            {
-                hash = Mixed(hash, static_cast<uint64_t>(std::lround(unit->CalcStatus() * WholePercent)));
-            }
-        }
-    };
-
-    units(logistics->ForceMechList->Mechs);
-    units(logistics->MechList->Mechs);
-    units(logistics->ForceVehicleList->Vehicles);
-    units(logistics->VehicleList->Vehicles);
-
-    for (const std::shared_ptr<MCLogMech>& mech : logistics->ForceMechList->Mechs)
-    {
-        hash = Mixed(hash, static_cast<uint64_t>(mech->PilotIndex + 1));
-        // A refit window's answer (REFIT FORCE's reaches past the lab's 'Mech): its parts and the drop.
-        hash = Mixed(hash, static_cast<uint64_t>(MCMechBay::ItemsDamaged(*mech)) * 2 +
-                               static_cast<uint64_t>(mech->Deployed != 0));
-    }
-
-    for (const auto& list : {&logistics->WarriorList->Warriors, &logistics->AssignedWarriorList->Warriors})
-    {
-        for (const std::shared_ptr<MCLogWarrior>& warrior : *list)
-        {
-            hash = Mixed(hash, Address(warrior.get()));
-        }
-    }
-
-    for (const auto& list : {&logistics->ComponentInventory->Items, &logistics->PurchaseComponents->Items})
-    {
-        for (const std::shared_ptr<MCLogInventoryItem>& item : *list)
-        {
-            hash = Mixed(hash, static_cast<uint64_t>(item->Count) * 1024 + static_cast<uint64_t>(item->ListIndex + 1));
-        }
-    }
-
-    for (const std::shared_ptr<MCPurMech>& purMech : logistics->PurMechList->Mechs)
-    {
-        const MCOptionalRef<const MCPurMechData> data = ShownVariant(*purMech);
-        hash = Mixed(hash, static_cast<uint64_t>(purMech->CurVariant + 1) * 4096 +
-                               static_cast<uint64_t>(data.has_value() ? data->get().NumAvailable + 1 : 0));
-    }
-
-    for (const std::shared_ptr<MCPurPilotData>& pilot : logistics->PurPilotList->Pilots)
-    {
-        hash = Mixed(hash, static_cast<uint64_t>(pilot->Status));
-    }
-
-    for (const std::shared_ptr<MCPurVehicle>& purVehicle : logistics->PurVehicleList->Vehicles)
-    {
-        hash = Mixed(hash, static_cast<uint64_t>(purVehicle->Data->NumAvailable + 1));
-    }
-
-    // The lab's 'Mech: its repairs and its payload.
-    if (const std::shared_ptr<MCLogPart> lab = _LabPart.lock(); lab != nullptr && lab->PartType == 1)
-    {
-        const auto& mech = static_cast<const MCLogMech&>(*lab);
-        hash = Mixed(hash, static_cast<uint64_t>(MCMechBay::Points(mech.Armor, false)));
-        hash = Mixed(hash, static_cast<uint64_t>(MCMechBay::Points(mech.Internals, false)));
-        const std::shared_ptr<MCLogInventoryStat> engine = MCMechBay::EngineOf(mech);
-        hash = Mixed(hash, engine != nullptr ? engine->Hits : 0);
-        hash = Mixed(hash, static_cast<uint64_t>(std::lround(mech.UsedTonnage * 2)));
-
-        for (const std::shared_ptr<MCLogInventoryItem>& item : mech.Inventory->Items)
-        {
-            hash = Mixed(hash, static_cast<uint64_t>(item->MasterID) * 256 + item->Stats.size());
-
-            for (const std::shared_ptr<MCLogInventoryStat>& stat : item->Stats)
-            {
-                hash = Mixed(hash, stat->Hits);
-            }
-        }
-    }
-
-    return hash;
+void MCLogisticsTabs::Refill()
+{
+    Fill();
+    _Seen = Seen();
+    _Due = false;
 }
 
 bool MCLogisticsTabs::OnFrame()
@@ -976,14 +897,14 @@ bool MCLogisticsTabs::OnFrame()
     {
         _WhyUntil = 0;
         _WhyThing.reset();
-        _Fingerprint = 0;
+        _Due = true;
     }
 
     // A picked or shown thing gone (sold, a match's teammate took it): nothing picked.
     if (_Picked.has_value() && _Picked->Gone())
     {
         _Picked.reset();
-        _Fingerprint = 0;
+        _Due = true;
     }
 
     if (_Deal.has_value() && _Deal->Thing.Gone())
@@ -992,10 +913,12 @@ bool MCLogisticsTabs::OnFrame()
         changed = true;
     }
 
-    if (const uint64_t fingerprint = Fingerprint(); fingerprint != _Fingerprint)
+    // Port-only (the WIP 14 review): filled again once for a change marked elsewhere (a teammate's unit, a cheat, a
+    // refit window's answer: MCDeploy::Changed) or a change of the points; the tabs' own fill at once (Refill). Each
+    // frame walked every unit, MechWarrior and part to find out, and each click filled them twice.
+    if (_Due || Seen() != _Seen)
     {
-        _Fingerprint = fingerprint;
-        Fill();
+        Refill();
         changed = true;
     }
 
@@ -1008,6 +931,8 @@ void MCLogisticsTabs::Fill()
     {
         return;
     }
+
+    ++_Fills;
 
     // A 'Mech in the lab that left (sold): the lab empty.
     if (const std::shared_ptr<MCLogPart> lab = _LabPart.lock(); lab == nullptr)
@@ -1457,10 +1382,15 @@ void MCLogisticsTabs::FillDetails()
         }
         else
         {
-            _InfoCost = MCGroupedPoints(MCStore::SalePrice(*part));
-            _InfoNote = std::format("{} {}", part->Count, OwnedNote);
+            // A spare sells; a 'Mech's own (picked in its payload) doesn't.
             _DealWord = std::string(SellWord);
-            _CanDeal = part->Count > 0;
+            _CanDeal = Sells(thing);
+
+            if (thing.Place == MCPlace::Stock)
+            {
+                _InfoCost = MCGroupedPoints(MCStore::SalePrice(*part));
+                _InfoNote = std::format("{} {}", part->Count, OwnedNote);
+            }
         }
     }
     else if (const std::shared_ptr<MCLogWarrior> warrior = thing.Warrior.lock(); warrior != nullptr)
@@ -1472,9 +1402,14 @@ void MCLogisticsTabs::FillDetails()
         _Stats = SkillStats(warrior->Skills);
 
         _Description = MCBriefingText::Plain(warrior->Description);
-        _InfoCost = MCGroupedPoints(MCStore::SalePrice(*warrior));
         _DealWord = std::string(SellWord);
-        _CanDeal = true;
+        _CanDeal = Sells(thing);
+
+        // A spare sells; one aboard a 'Mech doesn't (1998 sold from the INVENTORY's rows alone).
+        if (_CanDeal)
+        {
+            _InfoCost = MCGroupedPoints(MCStore::SalePrice(*warrior));
+        }
     }
     else if (const std::shared_ptr<MCLogPart> unit = thing.Unit.lock(); unit != nullptr)
     {
@@ -1502,7 +1437,7 @@ void MCLogisticsTabs::FillDetails()
         {
             _InfoNote = std::string(RequiredWhy);
         }
-        else if (thing.Place == MCPlace::Stored)
+        else if (Sells(thing))
         {
             _InfoCost = MCGroupedPoints(unit->PartType == 1 ? MCStore::SalePrice(static_cast<MCLogMech&>(*unit))
                                                             : MCStore::SalePrice(static_cast<MCLogVehicle&>(*unit)));
@@ -1781,27 +1716,63 @@ std::optional<MCLogisticsTabs::MCSpot> MCLogisticsTabs::SpotAt(float x, float y)
 
 MCLogisticsTabs::MCThing MCLogisticsTabs::Now(const MCThing& thing)
 {
-    const std::shared_ptr<MCLogPart> unit = thing.Unit.lock();
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
-    if (unit == nullptr || logistics == nullptr || (thing.Place != MCPlace::Force && thing.Place != MCPlace::Stored))
+    if (logistics == nullptr || thing.Place == MCPlace::Store)
     {
         return thing;
     }
 
     MCThing now = thing;
-    const bool mech = unit->PartType == 1;
 
-    if (mech ? In(logistics->ForceMechList->Mechs, *unit) : In(logistics->ForceVehicleList->Vehicles, *unit))
+    if (const std::shared_ptr<MCLogPart> unit = thing.Unit.lock();
+        unit != nullptr && (thing.Place == MCPlace::Force || thing.Place == MCPlace::Stored))
     {
-        now.Place = MCPlace::Force;
+        const bool mech = unit->PartType == 1;
+
+        if (mech ? In(logistics->ForceMechList->Mechs, *unit) : In(logistics->ForceVehicleList->Vehicles, *unit))
+        {
+            now.Place = MCPlace::Force;
+        }
+        else if (mech ? In(logistics->MechList->Mechs, *unit) : In(logistics->VehicleList->Vehicles, *unit))
+        {
+            now.Place = MCPlace::Stored;
+        }
     }
-    else if (mech ? In(logistics->MechList->Mechs, *unit) : In(logistics->VehicleList->Vehicles, *unit))
+    else if (const std::shared_ptr<MCLogWarrior> warrior = thing.Warrior.lock(); warrior != nullptr)
     {
-        now.Place = MCPlace::Stored;
+        // A MechWarrior picked among the spares that the 'MECH BAY has since put aboard a 'Mech is its: aboard.
+        now.Place = In(logistics->WarriorList->Warriors, *warrior) ? MCPlace::Stock : MCPlace::Aboard;
+    }
+    else if (const std::shared_ptr<MCLogInventoryItem> part = thing.Part.lock(); part != nullptr)
+    {
+        // A spare part, or a 'Mech's own item (the 'MECH BAY's payload: picked there, it stays the 'Mech's).
+        now.Place = In(logistics->ComponentInventory->Items, *part) ? MCPlace::Stock : MCPlace::Fitted;
     }
 
     return now;
+}
+
+bool MCLogisticsTabs::Sells(const MCThing& now, int32_t count)
+{
+    // As 1998's INVENTORY rows alone sold: a stored unit the mission doesn't need, a MechWarrior no 'Mech carries, a
+    // spare part with the copies left.
+    if (const std::shared_ptr<MCLogPart> unit = now.Unit.lock(); unit != nullptr)
+    {
+        return now.Place == MCPlace::Stored && !unit->Required;
+    }
+
+    if (!now.Warrior.expired())
+    {
+        return now.Place == MCPlace::Stock;
+    }
+
+    if (const std::shared_ptr<MCLogInventoryItem> part = now.Part.lock(); part != nullptr)
+    {
+        return now.Place == MCPlace::Stock && part->Count >= count;
+    }
+
+    return false;
 }
 
 std::optional<MCLogisticsTabs::MCThing> MCLogisticsTabs::ThingAt(MCPlace place, size_t index) const
@@ -1905,6 +1876,7 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                     lifted.Off = false;
                     lifted.Long = LongName(lifted);
                     _Lifted = {lifted};
+                    Changed(LiftedName);
                 }
 
                 if (_Hold->Dragging)
@@ -1912,13 +1884,19 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                     _LiftedLeft = std::format("{:.0f}px", x + LiftedOffset);
                     _LiftedTop = std::format("{:.0f}px", y + LiftedOffset);
 
+                    // Port-only (the WIP 14 review): a move marks the lifted card's place alone, as DEPLOY's carry
+                    // does; the cards only as the one it would land on changes (each move marked every binding).
                     if (const std::optional<size_t> landing = LandingAt(x, y); landing != _Landing)
                     {
                         _Landing = landing;
                         FillUnits();
+                        Changed();
                     }
-
-                    Changed();
+                    else
+                    {
+                        Changed(LiftedLeftName);
+                        Changed(LiftedTopName);
+                    }
                 }
 
                 return;
@@ -2120,7 +2098,7 @@ void MCLogisticsTabs::StartAtMechs()
     _Kind = static_cast<int>(MCKind::Mechs);
     _Picked.reset();
     _Hovered.reset();
-    _Fingerprint = 0;
+    _Due = true;
 }
 
 void MCLogisticsTabs::ChooseKind(MCKind kind)
@@ -2128,8 +2106,7 @@ void MCLogisticsTabs::ChooseKind(MCKind kind)
     _Kind = static_cast<int>(kind);
     _Picked.reset();
     _Hovered.reset();
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 void MCLogisticsTabs::ChooseStock(MCStock stock)
@@ -2153,8 +2130,7 @@ void MCLogisticsTabs::ChooseStock(MCStock stock)
     }
 
     _Kind = static_cast<int>(kind);
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 void MCLogisticsTabs::ChooseVariant(int variant)
@@ -2176,8 +2152,7 @@ void MCLogisticsTabs::ChooseVariant(int variant)
     }
 
     purMech->CurVariant = variant;
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 void MCLogisticsTabs::Pick(MCPlace place, size_t index)
@@ -2211,8 +2186,7 @@ void MCLogisticsTabs::Pick(MCPlace place, size_t index)
         _Picked = thing;
     }
 
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 void MCLogisticsTabs::Send(MCPlace place, size_t index)
@@ -2285,8 +2259,7 @@ void MCLogisticsTabs::Send(MCPlace place, size_t index)
         }
     }
 
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 void MCLogisticsTabs::Drop(MCPlace from, size_t index, std::optional<MCPlace> onto, std::optional<size_t> card)
@@ -2321,13 +2294,12 @@ void MCLogisticsTabs::Drop(MCPlace from, size_t index, std::optional<MCPlace> on
     {
         OfferDeal(*thing);
     }
-    else if (from == MCPlace::Stock && !Purchasing() && onto == MCPlace::Fitted)
+    else if ((from == MCPlace::Stock && !Purchasing() && onto == MCPlace::Fitted) ||
+             ((from == MCPlace::Fitted || from == MCPlace::Pilot || from == MCPlace::Aboard) && inventory))
     {
+        // As Enter on it, which fills the lists (once: Port-only, the WIP 14 review).
         Send(from, index);
-    }
-    else if ((from == MCPlace::Fitted || from == MCPlace::Pilot || from == MCPlace::Aboard) && inventory)
-    {
-        Send(from, index);
+        return;
     }
     else if (spare != nullptr && !Purchasing() && onto == MCPlace::Force)
     {
@@ -2354,8 +2326,7 @@ void MCLogisticsTabs::Drop(MCPlace from, size_t index, std::optional<MCPlace> on
         PlayLogSound(back ? PlacedSound : RefusedSound);
     }
 
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 void MCLogisticsTabs::MoveUnit(const MCThing& thing)
@@ -2393,8 +2364,7 @@ void MCLogisticsTabs::IntoTheForce()
     }
 
     MoveUnit(MCThing{.Unit = lab, .Place = MCPlace::Stored});
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 bool MCLogisticsTabs::IntoForce(MCLogPart& unit)
@@ -2649,8 +2619,7 @@ void MCLogisticsTabs::MoveSlider(MCMechBay::MCKnob knob, int position)
         PlayLogSound(RefusedSound);
     }
 
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 void MCLogisticsTabs::RepairAll()
@@ -2671,8 +2640,7 @@ void MCLogisticsTabs::RepairAll()
         PlayLogSound(RefusedSound);
     }
 
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 void MCLogisticsTabs::FillForceRepair()
@@ -2736,8 +2704,7 @@ void MCLogisticsTabs::RepairForce()
         }
     }
 
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 }
 
 void MCLogisticsTabs::RefitAll()
@@ -2793,8 +2760,7 @@ void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs
     if (plan.Cost == 0 && plan.Drops.empty())
     {
         static_cast<void>(RefitEach(mechs, false));
-        _Fingerprint = 0;
-        Fill();
+        Refill();
         return;
     }
 
@@ -2846,6 +2812,8 @@ void MCLogisticsTabs::Refit(const std::vector<std::shared_ptr<MCLogMech>>& mechs
 
                                               MCMechBay::BuyForRefit(again);
                                               static_cast<void>(RefitEach(mechs, true));
+                                              // The lists filled again (Refill's mark: the window holds no tabs).
+                                              MCDeploy::Changed();
                                           }});
 }
 
@@ -2867,8 +2835,7 @@ void MCLogisticsTabs::RefitFromSpares(const std::vector<std::shared_ptr<MCLogMec
                               : Joined(missing[at], "\n"));
     }
 
-    _Fingerprint = 0;
-    Fill();
+    Refill();
 
     // A store's part costs only where there was no spare, so one is always missing; nothing asked otherwise.
     if (lines.empty())
@@ -2891,6 +2858,8 @@ void MCLogisticsTabs::RefitFromSpares(const std::vector<std::shared_ptr<MCLogMec
             }
 
             GlobalLog()->ReIndexInventory();
+            // The lists filled again (Refill's mark: the window holds no tabs).
+            MCDeploy::Changed();
         }});
     PlayLogSound(RefusedSound);
 }
@@ -2973,8 +2942,9 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
         }
         else
         {
-            // None left to sell (the last sold, the part still picked): no sale, as 1998's empty row offered none.
-            if (part->Count <= 0)
+            // None left to sell (the last sold, the part still picked), or a 'Mech's own (picked in its payload): no
+            // sale, as 1998's empty row offered none and its payload none at all.
+            if (!Sells(thing))
             {
                 PlayLogSound(RefusedSound);
                 return;
@@ -2989,6 +2959,13 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     }
     else if (const std::shared_ptr<MCLogWarrior> warrior = thing.Warrior.lock(); warrior != nullptr)
     {
+        // A spare picked that the 'MECH BAY has since put aboard: no sale (it fired them while still aboard).
+        if (!Sells(thing))
+        {
+            PlayLogSound(RefusedSound);
+            return;
+        }
+
         deal = {.Thing = thing, .Sale = true, .Each = MCStore::SalePrice(*warrior), .Most = 1, .Type = FireType};
         _DealName = warrior->Callsign;
         what = RankWord(warrior->Rank);
@@ -2998,7 +2975,7 @@ void MCLogisticsTabs::OfferDeal(const MCThing& offered)
     {
         // Only a stored unit sells (a force's isn't on PURCHASING), and none the mission needs: 1998 never offered
         // its sale, and its card says why.
-        if (thing.Place != MCPlace::Stored || unit->Required)
+        if (!Sells(thing))
         {
             PlayLogSound(RefusedSound);
 
@@ -3106,9 +3083,14 @@ void MCLogisticsTabs::DealConfirm()
 
     const MCDeal deal = *_Deal;
     _Deal.reset();
-    const MCThing& thing = deal.Thing;
+    // A sale where it is now, as its offer was: one moved meanwhile (a match's teammate, the tests) isn't sold.
+    const MCThing thing = Now(deal.Thing);
 
-    if (const std::shared_ptr<MCPurMech> purMech = thing.StoreMech.lock(); purMech != nullptr)
+    if (deal.Sale && !Sells(thing, deal.Count))
+    {
+        PlayLogSound(RefusedSound);
+    }
+    else if (const std::shared_ptr<MCPurMech> purMech = thing.StoreMech.lock(); purMech != nullptr)
     {
         MCStore::BuyMechs(*purMech, deal.Count, deal.Each);
         GlobalLog()->NumberMechs();
@@ -3171,8 +3153,7 @@ void MCLogisticsTabs::DealConfirm()
         }
     }
 
-    _Fingerprint = 0;
-    Fill();
+    Refill();
     _Screen.SetKeys();
 }
 

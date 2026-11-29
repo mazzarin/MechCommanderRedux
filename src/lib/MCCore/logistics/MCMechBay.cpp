@@ -449,6 +449,8 @@ bool MCMechBay::RepairAll(MCLogMech& mech)
     PlaceKnob(mech, MCKnob::Armor);
     PlaceKnob(mech, MCKnob::Internal);
     PlaceKnob(mech, MCKnob::Engine);
+    // Port-only (Redux HD): the rating counted again, as MoveKnob's: the engine mended is one of the payload's copies.
+    mech.CalcBR();
     return shortOfPoints;
 }
 
@@ -527,6 +529,9 @@ std::string MCMechBay::Refit(MCLogMech& mech, std::vector<std::shared_ptr<MCLogI
     }
 
     GlobalLog()->ReIndexInventory();
+    // Port-only (Redux HD): the rating counted again, as Fit's and TakeOut's (1998's repair screen counted it at each
+    // paint), so COMBAT EFFECTIVENESS shows the copies mended at once.
+    mech.CalcBR();
     return missing;
 }
 
@@ -612,6 +617,9 @@ void MCMechBay::StripUnrepaired(MCLogMech& mech)
             break;
         }
     }
+
+    // Port-only (Redux HD): the rating counted again, as Refit's (its ammunition went with each weapon).
+    mech.CalcBR();
 }
 
 MCMechBay::MCRefitPlan MCMechBay::PlanRefit(const std::vector<std::shared_ptr<MCLogMech>>& mechs)

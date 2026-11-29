@@ -3,7 +3,8 @@
 // out as SDL's own conversion makes it (SDL_ConvertPixelsAndColorspace from IYUV: src/video/yuv2rgb's
 // yuv_rgb_std_func.h), which the frames went through on the CPU before: the U and V of its 2x2 block, each channel
 // ((Y - yShift) * yFactor + (U - 128) * uFactor + (V - 128) * vFactor) >> 6 in whole numbers, made a byte by SDL's
-// clampU8, and opaque.
+// clampU8, and opaque. Built with MOVIE_SCAN_LINES (ui_movie.pshader, the menus' operation video: platform/MCUiGpu),
+// each byte then goes through its row's scan line table (MCVideoMenu::ScanTables), as the CPU's ScanLinesOver.
 //
 // Bindings (SDL GPU, SPIR-V): fragment samplers in space2, fragment uniforms in space3.
 
@@ -13,6 +14,11 @@ Texture2D<float> blueTex : register(t1, space2);
 SamplerState blueSampler : register(s1, space2);
 Texture2D<float> redTex : register(t2, space2);
 SamplerState redSampler : register(s2, space2);
+#ifdef MOVIE_SCAN_LINES
+// Each row's table: 256 bytes wide (what each byte becomes), a row a frame's row.
+Texture2D<float> scanTex : register(t3, space2);
+SamplerState scanSampler : register(s3, space2);
+#endif
 
 cbuffer Movie : register(b0, space3)
 {
@@ -22,6 +28,10 @@ cbuffer Movie : register(b0, space3)
     int4 blueFactors;
     // The Y plane's width and height (xy), and the U and V planes' (zw).
     int4 sizes;
+#ifdef MOVIE_SCAN_LINES
+    // The scan line tables' rows (x; 0: no scan lines); yzw unused.
+    int4 scan;
+#endif
 };
 
 // SDL's fixed point (yuv_rgb_internal.h's PRECISION), and the U and V of no colour.
@@ -45,12 +55,23 @@ float2 Middle(int2 texel, int2 size)
     return (float2(texel) + 0.5) / float2(size);
 }
 
-// A channel's sum made a byte as clampU8 makes it, and as the target takes it.
-float Channel(int sum)
+// A channel's sum made a byte as clampU8 makes it.
+int Channel(int sum)
 {
     const int entry = ((sum + (TableOffset << Precision)) >> Precision) & TableMask;
-    return float(clamp(entry - TableOffset, 0, 255)) / ByteMax;
+    return clamp(entry - TableOffset, 0, 255);
 }
+
+#ifdef MOVIE_SCAN_LINES
+// The bytes a scan line table holds a row, one for each a byte can be.
+static const int ScanValues = 256;
+
+// `value` under row `row`'s scan line.
+int Scanned(int value, int row)
+{
+    return ByteOf(scanTex.SampleLevel(scanSampler, Middle(int2(value, row), int2(ScanValues, scan.x)), 0));
+}
+#endif
 
 float4 main(float4 position : SV_Position) : SV_Target0
 {
@@ -59,6 +80,15 @@ float4 main(float4 position : SV_Position) : SV_Target0
     const int luma = (ByteOf(lumaTex.SampleLevel(lumaSampler, Middle(pixel, sizes.xy), 0)) - factors.x) * factors.y;
     const int u = ByteOf(blueTex.SampleLevel(blueSampler, Middle(chroma, sizes.zw), 0)) - UvOffset;
     const int v = ByteOf(redTex.SampleLevel(redSampler, Middle(chroma, sizes.zw), 0)) - UvOffset;
-    return float4(Channel(luma + v * factors.z), Channel(luma + u * factors.w + v * blueFactors.x),
-                  Channel(luma + u * blueFactors.y), 1.0);
+    int3 bytes = int3(Channel(luma + v * factors.z), Channel(luma + u * factors.w + v * blueFactors.x),
+                      Channel(luma + u * blueFactors.y));
+#ifdef MOVIE_SCAN_LINES
+    if (scan.x > 0)
+    {
+        const int row = min(pixel.y, scan.x - 1);
+        bytes = int3(Scanned(bytes.x, row), Scanned(bytes.y, row), Scanned(bytes.z, row));
+    }
+#endif
+    // As the target takes them.
+    return float4(float3(bytes) / ByteMax, 1.0);
 }

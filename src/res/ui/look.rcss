@@ -373,7 +373,8 @@ span, em, strong { display: inline; }
    <div class="fade"/></div>; longer than its room (the kit sets .long), the rail and the fade show and the keys reach
    it: Up and Down a line, Page Up and Page Down a page, an arrow at its end on to what lies that way; Left or Right
    between it and a list beside it (its picked row).
-   Tabs: <div class="tabs"><div class="tab now">A</div><div class="tab">B</div></div>; Q and E, or a click.
+   Tabs: <div class="tabs"><div class="tab now">A</div><div class="tab">B</div></div>; Q and E, or a click. One held
+   (.off on it) refuses its click with the refusal's sound, and Q and E pass over it.
    A switch: <div class="switch"><div class="on">ON</div><div>OFF</div></div>; Left and Right, or a click; one that
    is a screen's groups (LOAD GAME's campaigns) marked data-tabs, and Q and E step it as tabs.
    A stepper: <div class="stepper" data-choices="LOW|MEDIUM|HIGH" data-choice="1"><div class="arrow">&lt;</div>

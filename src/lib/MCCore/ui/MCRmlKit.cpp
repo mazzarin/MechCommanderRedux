@@ -542,8 +542,20 @@ bool MCRmlKit::StepTab(Rml::ElementDocument& document, int step)
             continue;
         }
 
+        // Past a tab held (.off), to the next one that isn't, round as ever.
         const int count = tabs->GetNumChildren();
-        const int next = (std::max(Choice(*tabs), 0) + step + count) % count;
+        int next = std::max(Choice(*tabs), 0);
+
+        for (int passed = 0; passed < count; ++passed)
+        {
+            next = (next + step + count) % count;
+
+            if (!tabs->GetChild(next)->IsClassSet(OffClass))
+            {
+                break;
+            }
+        }
+
         Play(TabSound);
         Choose(*tabs, next, true);
         return true;
@@ -612,6 +624,14 @@ void MCRmlKit::OnClick(Rml::Event& event)
         tab != nullptr && tab->GetParentNode() != nullptr && tab->GetParentNode()->IsClassSet(TabsClass))
     {
         Rml::Element& tabs = *tab->GetParentNode();
+
+        // A tab held (a match's ready player's PURCHASING): the refusal of something off, as a held switch's choice.
+        if (tab->IsClassSet(OffClass))
+        {
+            Play(OffClickSound);
+            event.StopPropagation();
+            return;
+        }
 
         if (IndexOf(*tab) != Choice(tabs))
         {

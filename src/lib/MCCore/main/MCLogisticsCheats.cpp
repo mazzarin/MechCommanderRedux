@@ -161,4 +161,7 @@ auto MCLogistics::ProcessCheatCode(int16_t key) -> void
             break;
         }
     }
+
+    // Port-only (the WIP 14 review): the screens told of the change (PURCHASING and the 'MECH BAY fill again).
+    MCDeploy::Changed();
 }

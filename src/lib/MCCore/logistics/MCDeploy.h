@@ -29,6 +29,11 @@ namespace MCDeploy
     /// vehicles not in it (MCBriefingScreen::SetUpDeploy's pane).
     /// </summary>
     std::vector<std::shared_ptr<MCLogPart>> ReadyUnits();
+    /// <summary>
+    /// Port-only (the WIP 14 review): how many units <see cref="ReadyUnits"/> lists, counted without building the list
+    /// (the campaign screen asks each frame).
+    /// </summary>
+    size_t ReadyCount();
 
     /// <summary>
     /// The unit in drop slot <paramref name="slot"/> (0 to 11, group by group): the player's from the deploy slots, else
@@ -162,7 +167,11 @@ namespace MCDeploy
     /// </summary>
     uint64_t Revision();
 
-    /// <summary>The count bumped (a change made elsewhere: a network's message, a cheat).</summary>
+    /// <summary>
+    /// The count bumped (a change made elsewhere: a network's message, a cheat, a refit window's answer). Port-only (the
+    /// WIP 14 review): PURCHASING and the 'MECH BAY fill again from it (and the points), never looking for a change
+    /// themselves: a change to the logistics they show made outside them marks it.
+    /// </summary>
     void Changed();
 
     /// <summary>

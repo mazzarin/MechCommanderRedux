@@ -508,6 +508,24 @@ TEST_CASE("logistics: a briefing's text is read into its objectives, fire suppor
 }
 
 /// <summary>
+/// A briefing without the stock sections (a fan campaign's or map's plain lines, no ***TITLE***) shows its text as its
+/// orders, a paragraph to each run of lines, as 1998's pane drew the file whole (WIP 14 showed nothing). A stock
+/// briefing's head stays out of its orders.
+/// </summary>
+TEST_CASE("logistics: a briefing without the stock sections shows its text as the orders")
+{
+    const MCBriefingText::MCRead plain =
+        MCBriefingText::Read("Hold the bridge.%nExtract when the convoy clears.%n%n%fc4Watch the river.%n");
+    CHECK(plain.Objectives.empty());
+    CHECK_EQ(plain.Orders,
+             (std::vector<std::string>{"Hold the bridge. Extract when the convoy clears.", "Watch the river."}));
+
+    const MCBriefingText::MCRead stock = MCBriefingText::Read(FirstBriefing);
+    CHECK(std::ranges::none_of(stock.Orders,
+                               [](const std::string& order) { return order.find("CLASSIFIED") != std::string::npos; }));
+}
+
+/// <summary>
 /// A centred line of briefing text too long for 1998's briefing pane reads whole, its last character once: the remade
 /// BRIEFING lays the words out itself, from MCBriefingText's parts. 1998's pane wrote such a line from its left edge and
 /// drew the character that overflowed twice (MCSmuti's OB-070, gone from the briefing with the 1998 screens).
@@ -1559,6 +1577,49 @@ TEST_CASE_ISOLATED("game: BRIEFING's Space opens the operation's video, Space ho
         MCTestGame::RunFrame(FlowFrame);
         CHECK(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
         CHECK(!MCVideoMenu::Shown());
+    }
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): BRIEFING's operation video is opened ahead on a menus' reader while the briefing
+/// prepares (the change into it waits for it), so Space plays it without opening its file in a frame of the game's;
+/// and again once it has played, for the next Space. WIP 14 opened it as Space played it (and with the HD art pack
+/// waited there for its first frame, however long).
+/// </summary>
+TEST_CASE_ISOLATED("game: BRIEFING's operation video is opened ahead, not as Space plays it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Plays = 2;
+    // Longer than a reader takes to open the movie however loaded the machine.
+    constexpr auto MostWait = std::chrono::seconds(10);
+    const uint64_t inPlace = MCVideoMenu::OpenedInPlace();
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    REQUIRE(screen.HasVideo());
+    CHECK(MCVideoMenu::Prepared());
+
+    for (int32_t play = 0; play < Plays; play++)
+    {
+        MCTest::Scope scope(std::format("play {}", play));
+        const auto until = std::chrono::steady_clock::now() + MostWait;
+
+        while (!MCVideoMenu::Prepared() && std::chrono::steady_clock::now() < until)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        REQUIRE(MCVideoMenu::Prepared());
+        MCScreenInput::RealKey(SDL_SCANCODE_SPACE);
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(MCVideoMenu::Shown());
+        CHECK_EQ(MCVideoMenu::OpenedInPlace(), inPlace);
+        ClickOn(ElementOf(MCVideoMenu::Window()->get(), "close"));
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(!MCVideoMenu::Shown());
     }
 }
 
@@ -3699,6 +3760,52 @@ TEST_CASE_ISOLATED("game: PURCHASING sells a part's last copy, then offers no mo
 }
 
 /// <summary>
+/// PURCHASING fills its lists once for a click, once for a change marked elsewhere (MCDeploy::Changed: a teammate's
+/// unit, a cheat, a refit window's answer) and not at all on a frame where nothing changed (WIP 14 filled them again the
+/// frame after each click, from a walk of every unit, MechWarrior and part each frame).
+/// </summary>
+TEST_CASE_ISOLATED("game: PURCHASING fills its lists once a change, not again the next frame")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int SettleFrames = 3;
+    const auto settle = []
+    {
+        for (int frame = 0; frame < SettleFrames; ++frame)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+    };
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
+    settle();
+    const size_t settled = tabs.Fills();
+    settle();
+    CHECK_EQ(tabs.Fills(), settled);
+
+    // A click: filled once.
+    REQUIRE(!StoreParts().empty());
+    tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
+    settle();
+    CHECK_EQ(tabs.Fills(), settled + 1);
+
+    // A change marked elsewhere, and the points changed: once each.
+    MCDeploy::Changed();
+    settle();
+    CHECK_EQ(tabs.Fills(), settled + 2);
+    ResourcePoints += 1;
+    settle();
+    CHECK_EQ(tabs.Fills(), settled + 3);
+}
+
+/// <summary>
 /// PURCHASING's right button on a unit the player owns opens its sale, as on a store card the purchase (1998's): a
 /// 'Mech bought into the INVENTORY's MECHS, its card's right button opens the sale window and it stays there; ENTER on
 /// the card does the same.
@@ -3887,6 +3994,60 @@ TEST_CASE_ISOLATED("game: the MECH BAY's REFIT ALL does nothing with nothing dam
     MCRmlDialogs::Dialog()->PressMain();
     MCTestGame::RunFrame(FlowFrame);
     CHECK(mech->Deployed == 0);
+}
+
+/// <summary>
+/// REFIT ALL's mended weapon counts on COMBAT EFFECTIVENESS at once, as a fit's does (1998's repair screen counted the
+/// rating at each paint): a damaged weapon with a spare to replace it, refitted, puts the bar back where it stood whole
+/// (WIP 14 left it at the damaged value until something else counted it).
+/// </summary>
+TEST_CASE_ISOLATED("game: the MECH BAY's REFIT ALL counts the mended weapon on COMBAT EFFECTIVENESS at once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogMech> mech = GlobalLog()->ForceMechList->Mechs.front();
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+    REQUIRE(!MCMechBay::ItemsDamaged(*mech));
+    const int32_t whole = mech->CalcBR();
+    MCTestGame::RunFrame(FlowFrame);
+    const std::string wholeBar = tabs.LabRating();
+
+    // A weapon damaged as a mission leaves it (its rating counted without it), a spare of it in the INVENTORY.
+    const std::shared_ptr<MCLogInventoryItem> weapon = WeaponOf(*mech, true);
+    REQUIRE(weapon != nullptr);
+    REQUIRE(MasterComponentList[weapon->MasterID].BattleRating > 0);
+    weapon->Stats.front()->Hits = 1;
+    REQUIRE(mech->CalcBR() < whole);
+    MCInventoryList& spares = *GlobalLog()->ComponentInventory;
+    std::shared_ptr<MCLogInventoryItem> spare = spares.GetItemInfo(spares.GetIndexFromMasterID(weapon->MasterID));
+
+    if (spare == nullptr)
+    {
+        spare = MCMechBay::AddSpare(weapon->MasterID);
+    }
+
+    spare->Count = 1;
+    GlobalLog()->ReIndexInventory();
+    // Changed here, as the mission's end does.
+    MCDeploy::Changed();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabRating() != wholeBar);
+
+    // REFIT ALL from the spare, at once (nothing to buy): the bar whole again.
+    tabs.RefitAll();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!MCMechBay::ItemsDamaged(*mech));
+    CHECK_EQ(mech->BattleRating, whole);
+    CHECK_EQ(tabs.LabRating(), wholeBar);
 }
 
 /// <summary>
@@ -4604,6 +4765,113 @@ TEST_CASE_ISOLATED("game: PURCHASING doesn't sell a picked 'Mech the MECH BAY ha
 }
 
 /// <summary>
+/// PURCHASING sells a MechWarrior or a part only from the INVENTORY's spares, as 1998's rows did. A spare MechWarrior
+/// picked there whom the 'MECH BAY has since put aboard, and a part picked in the 'MECH BAY's payload, open no sale, SELL
+/// dark (WIP 14 fired the MechWarrior while still aboard, their 'Mech left on an empty seat that crashed the game as it
+/// left the force; and it sold the fitted part for its RP while the 'Mech kept it). A MechWarrior's sale opened while a
+/// spare and confirmed once aboard isn't made either.
+/// </summary>
+TEST_CASE_ISOLATED("game: PURCHASING sells a MechWarrior or a part only from the INVENTORY's spares")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    REQUIRE(!logistics->ForceMechList->Mechs.empty());
+    const std::shared_ptr<MCLogMech> mech = logistics->ForceMechList->Mechs.front();
+    const std::shared_ptr<MCLogWarrior> own = PilotOf(*mech);
+    REQUIRE(own != nullptr);
+    const int32_t points = ResourcePoints;
+    const auto dealDark = [&screen]
+    {
+        MCTestGame::RunFrame(FlowFrame);
+        return ElementOf(screen, "deal").IsClassSet("dark");
+    };
+
+    // Its MechWarrior out to the INVENTORY by the lab's photo; picked among PURCHASING's MechWarriors, where they sell.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(PilotOf(*mech) == nullptr);
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::MechWarriors);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Stock, WarriorCard(own));
+    CHECK(!dealDark());
+
+    // The sale opened while a spare; aboard again before it's confirmed (as the 'MECH BAY boards them): not made.
+    tabs.PressDeal();
+    REQUIRE(tabs.DealOpen());
+    MCMechBay::Assign(*own);
+    MCMechBay::Board(*own, *mech, mech->SlotIndex);
+    logistics->NumberPilots();
+    REQUIRE(PilotOf(*mech) == own);
+    tabs.DealConfirm();
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(PilotOf(*mech) == own);
+    CHECK(!own->Sold);
+    CHECK_EQ(ResourcePoints, points);
+
+    // Picked still, aboard now: DEAL opens no sale, SELL dark.
+    CHECK(dealDark());
+    tabs.PressDeal();
+    CHECK(!tabs.DealOpen());
+
+    if (tabs.DealOpen())
+    {
+        tabs.DealConfirm();
+    }
+
+    // The 'Mech out of the force and back by the 'MECH BAY's right button, its MechWarrior with it.
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+    MCTestGame::RunFrame(FlowFrame);
+    tabs.Send(MCLogisticsTabs::MCPlace::Force, ForceCardOf(tabs, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::contains(logistics->MechList->Mechs, mech));
+    CHECK(std::ranges::contains(logistics->WarriorList->Warriors, own));
+    tabs.Send(MCLogisticsTabs::MCPlace::Stored, UnitCardOf(tabs, MCLogisticsTabs::MCPlace::Stored, mech));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(std::ranges::contains(logistics->ForceMechList->Mechs, mech));
+    REQUIRE(tabs.LabUnit() == mech);
+
+    // A part picked in the lab's payload: on PURCHASING, no sale, the 'Mech keeping it and the spares as they were.
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::Components);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!tabs.FittedRows().empty());
+    const std::string name = tabs.FittedRows()[0].Name;
+    const auto item = std::ranges::find(mech->Inventory->Items, name, &MCLogInventoryItem::Name);
+    REQUIRE(item != mech->Inventory->Items.end());
+    const int32_t fitted = (*item)->Count;
+    REQUIRE(fitted > 0);
+    const int32_t spares = SpareCount((*item)->MasterID);
+    const float used = mech->UsedTonnage;
+    tabs.Pick(MCLogisticsTabs::MCPlace::Fitted, 0);
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    CHECK(dealDark());
+    tabs.PressDeal();
+    CHECK(!tabs.DealOpen());
+
+    if (tabs.DealOpen())
+    {
+        tabs.DealConfirm();
+    }
+
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(ResourcePoints, points);
+    CHECK_EQ((*item)->Count, fitted);
+    CHECK_EQ(SpareCount((*item)->MasterID), spares);
+    CHECK_EQ(mech->UsedTonnage, used);
+}
+
+/// <summary>
 /// A 'Mech the 'MECH BAY takes out of the drop takes its tons with it: REPAIR ALL on the deployed 'Mech, then its
 /// MechWarrior out. DEPLOY weighs the drop without it: BEGIN MISSION dark with the drop empty, and the 'Mech fits again
 /// under a limit of its own tons (WIP 13 kept its tons: a full drop refused every unit as too heavy, the weight bar
@@ -4748,6 +5016,63 @@ TEST_CASE_ISOLATED("game: a match's other players hear of every unit that leaves
     MCTestGuest::Settle();
     const std::vector both = {static_cast<int32_t>(slot), static_cast<int32_t>(vehicleSlot)};
     CHECK(removed() == both);
+}
+
+namespace
+{
+    /// <summary>The ready lock's test's port of its own (ready_lock).</summary>
+    constexpr std::string_view ReadyLockPort = "28871";
+}
+
+/// <summary>
+/// A match's player who has pressed BEGIN MISSION is ready: PURCHASING and the 'MECH BAY are held, as 1998's briefing
+/// held PURCHASE and REPAIR, so nothing there takes a deployed 'Mech out of the drop the others wait on (WIP 14 opened
+/// both: a fit, a MechWarrior swapped or the 'Mech sent to the INVENTORY emptied its slot, and the lock kept it out). Their
+/// tabs dim, chosen or clicked they refuse, Q and E pass over them; BRIEFING still shows.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's ready player can't open PURCHASING or the MECH BAY")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, ReadyLockPort);
+    ResourcePoints = RepairPoints;
+    FieldMechs(screen, 1);
+    const std::shared_ptr<MCLogPart> mech = MCDeploy::ReadyUnits()[0];
+    const size_t slot = DeployByRightButton(screen, mech);
+    Rml::Element& tabRow = ElementOf(screen, "tabs");
+    REQUIRE_EQ(tabRow.GetNumChildren(), 4);
+    CHECK(!tabRow.GetChild(static_cast<int>(MCTab::MechBay))->IsClassSet("off"));
+    REQUIRE(MCDeploy::CanBegin());
+    screen.PressBegin();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(MCDeploy::Locked());
+
+    // Both held: chosen, clicked, dim; DEPLOY stays.
+    for (const MCTab tab : {MCTab::Purchasing, MCTab::MechBay})
+    {
+        screen.ChooseTab(tab);
+        MCTestGame::RunFrame(FlowFrame);
+        CHECK(screen.Tab() == MCTab::Deploy);
+        CHECK(tabRow.GetChild(static_cast<int>(tab))->IsClassSet("off"));
+        ClickOn(*tabRow.GetChild(static_cast<int>(tab)));
+        MCTestGame::RunFrame(FlowFrame);
+        CHECK(screen.Tab() == MCTab::Deploy);
+    }
+
+    // Q from DEPLOY past both to BRIEFING, E back past them to DEPLOY.
+    MCScreenInput::RealKey(SDL_SCANCODE_Q);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(screen.Tab() == MCTab::Briefing);
+    MCScreenInput::RealKey(SDL_SCANCODE_E);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(screen.Tab() == MCTab::Deploy);
+    CHECK(MCDeploy::SlotUnit(slot) == mech);
+    CHECK(mech->Deployed != 0);
 }
 
 /// <summary>
@@ -5144,9 +5469,11 @@ TEST_CASE_ISOLATED("game: REFIT FORCE buys the store's parts at the price it say
     CHECK_EQ(spare->Count, 0);
     CHECK_EQ(ResourcePoints, RepairPoints);
 
-    // The spare used: the store's part, at its price, and the second 'Mech's weapon off.
+    // The spare used: the store's part, at its price, and the second 'Mech's weapon off (changed here as the mission's
+    // end does).
     bought->Stats.front()->Hits = 1;
     dropped->Stats.front()->Hits = 1;
+    MCDeploy::Changed();
     MCTestGame::RunFrame(FlowFrame);
     const std::string priced = MCGroupedPoints(price);
     CHECK_EQ(tabs.RefitForcePrice(), std::format("{} RP", priced));

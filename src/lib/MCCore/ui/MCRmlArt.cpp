@@ -1567,6 +1567,16 @@ namespace MCRmlArt
         AheadState().Given.clear();
     }
 
+    void TextureReleased(std::string_view source)
+    {
+        MCAheadState& state = AheadState();
+
+        for (const bool hd : {false, true})
+        {
+            state.Given.erase(KeyOf(source, hd));
+        }
+    }
+
     void OnReader(std::function<void()> work)
     {
         Readers().Run(std::move(work));

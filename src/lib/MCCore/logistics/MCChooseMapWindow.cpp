@@ -3,6 +3,7 @@
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 #include "ui/MCRmlModel.h"
 #include "lib/MCFile.h"
 #include "main/MCGamePaths.h"
@@ -56,6 +57,16 @@ namespace
         return std::ranges::equal(
             map.File, file, [](char a, char b)
             { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+    }
+
+    /// <summary>
+    /// A map's picture RmlUi lets go of, read again at its next draw (and read ahead again, the WIP 14 review's: a
+    /// revisit read it on the game's thread).
+    /// </summary>
+    void ReleasePreview(const std::string& source)
+    {
+        Rml::ReleaseTexture(source);
+        MCRmlArt::TextureReleased(source);
     }
 
     /// <summary>A map's picture, its briefing picture's source (MCRmlArt::TerrainScheme).</summary>
@@ -237,7 +248,7 @@ void MCChooseMapWindow::OpenOver(std::string_view roomsMap)
     // before the last CHOOSE let go of once it shows another.
     if (!_RoomsPreviewBefore.empty() && _RoomsPreviewBefore != _RoomsPreview)
     {
-        Rml::ReleaseTexture(_RoomsPreviewBefore);
+        ReleasePreview(_RoomsPreviewBefore);
     }
 
     _RoomsPreviewBefore.clear();
@@ -324,6 +335,33 @@ void MCChooseMapWindow::ShowPick()
     }
 
     ShowPreview(any ? PreviewOf(_Maps[static_cast<size_t>(_Picked)]) : std::string());
+    ReadNeighbours();
+}
+
+bool MCChooseMapWindow::NeighboursIn()
+{
+    return _Neighbours == nullptr || _Neighbours->Advance();
+}
+
+void MCChooseMapWindow::ReadNeighbours()
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+    std::vector<std::string> sources;
+
+    for (const int at : {_Picked - 1, _Picked + 1})
+    {
+        if (_Picked >= 0 && at >= 0 && static_cast<size_t>(at) < _Maps.size())
+        {
+            sources.push_back(PreviewOf(_Maps[static_cast<size_t>(at)]));
+        }
+    }
+
+    // The pictures read ahead for the pick before kept until this pick's picture (one of them) is drawn, the frame
+    // after; those of the one before that let go of (what wasn't drawn is dropped).
+    _NeighboursBefore = std::move(_Neighbours);
+    _Neighbours = menus.has_value() && !sources.empty()
+                      ? MCRmlArt::ReadAhead(sources, menus->get().Hd(), menus->get().Files())
+                      : nullptr;
 }
 
 void MCChooseMapWindow::ShowPreview(std::string source)
@@ -342,7 +380,7 @@ void MCChooseMapWindow::LetPreviewGo()
     // Drawn again, it's read again; the frames drawing it keep theirs meanwhile (MCRmlRecorder).
     if (!_Preview.empty() && _Preview != _RoomsPreview)
     {
-        Rml::ReleaseTexture(_Preview);
+        ReleasePreview(_Preview);
     }
 
     _Preview.clear();
@@ -351,6 +389,8 @@ void MCChooseMapWindow::LetPreviewGo()
 void MCChooseMapWindow::OnHide()
 {
     LetPreviewGo();
+    _Neighbours.reset();
+    _NeighboursBefore.reset();
 }
 
 void MCChooseMapWindow::Pick(int at)

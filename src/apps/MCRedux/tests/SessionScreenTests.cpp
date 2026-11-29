@@ -16,6 +16,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "lib/MCFile.h"
+#include "lib/MCFirstUse.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
@@ -900,6 +901,65 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture alone, and r
     CHECK_EQ(catalogue.Revision(), 3u);
     CHECK_EQ(catalogue.PacketsRead(), packets + 1);
     CHECK(!HasMap(choose.Maps(), AddedMap));
+    choose.PressCancel();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The neighbours' pictures test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view NeighboursHostAddress = "127.0.0.1:29241";
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): CHOOSE MAP reads the pictures of the maps beside the one picked ahead, on the menus'
+/// readers, so the keys' next pick (Down, Up) draws its map's picture without reading or decoding it on the game's
+/// thread in that frame.
+/// </summary>
+TEST_CASE_ISOLATED("game: CHOOSE MAP reads the neighbouring maps' pictures ahead, so the keys' next pick reads none")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(NeighboursHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Neighbours", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    MCTestGuest::PressInRoom("choose-map");
+    REQUIRE(ChooseMapWindowShown());
+    MCChooseMapWindow& choose = *ChooseMapWindow();
+    REQUIRE(choose.Maps().size() > 2);
+    REQUIRE(SettleUntil([&] { return !MCScreenChange::Running() && choose.NeighboursIn(); }));
+
+    // Down, then Up past where it began: each map's picture made ahead before its pick.
+    for (const SDL_Scancode key : {SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_UP})
+    {
+        const int before = choose.Picked();
+        MCFirstUses::PlayStarted();
+        MCScreenInput::RealKey(key);
+        Settle();
+        std::vector<MCFirstUse> uses = MCFirstUses::Take();
+        MCFirstUses::PlayEnded();
+        REQUIRE(choose.Picked() != before);
+        const MCTest::Scope scope{choose.Maps()[static_cast<size_t>(choose.Picked())].File};
+        std::string pictures;
+
+        for (const MCFirstUse& use : uses)
+        {
+            if (use.What.find(MCRmlArt::TerrainScheme) != std::string::npos)
+            {
+                pictures += std::format("{} {}; ", MCFirstUses::KindName(use.Kind), use.What);
+            }
+        }
+
+        CHECK_EQ(pictures, std::string());
+        REQUIRE(SettleUntil([&] { return choose.NeighboursIn(); }));
+    }
+
     choose.PressCancel();
     Settle();
 }

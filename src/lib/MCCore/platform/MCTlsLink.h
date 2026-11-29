@@ -6,7 +6,9 @@
 #include <atomic>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,10 +52,13 @@ public:
         /// <summary>The computer's trust, when there's no <see cref="AnchorPem"/>.</summary>
         MCOptionalRef<const MCTrust> Trust = std::nullopt;
         /// <summary>
-        /// Port-only (Redux HD): once set, the connection and its handshake are given up within
-        /// <see cref="QuitLookMs"/> (the game's quit); none, they take up to <see cref="TimeoutMs"/>.
+        /// Port-only (Redux HD): once set, the server's name's lookup, the connection, its handshake and a write waiting
+        /// for room are given up within <see cref="QuitLookMs"/> (the game's quit; the lookup left to finish on its own
+        /// thread); none, they take up to their time limits.
         /// </summary>
         std::shared_ptr<const std::atomic<bool>> Quit;
+        /// <summary>The tests' stand-in for the name's lookup (none: the system's, MCSocketTransport::Resolve).</summary>
+        std::function<std::optional<uint32_t>(std::string_view host)> Resolve;
     };
 
     /// <summary>How often a connection under way looks at <see cref="MCSettings::Quit"/>.</summary>
@@ -79,7 +84,10 @@ public:
     /// <returns>The bytes read, 0 when nothing is waiting, -1 when the connection closed or failed.</returns>
     int Read(std::span<uint8_t> data);
 
-    /// <summary>Sends all of <paramref name="data"/>, waiting up to <paramref name="timeoutMs"/> for room.</summary>
+    /// <summary>
+    /// Sends all of <paramref name="data"/>, waiting up to <paramref name="timeoutMs"/> for room. Port-only (Redux HD):
+    /// once the link's quit is set (MCSettings::Quit), it fails with <see cref="QuitText"/> within QuitLookMs.
+    /// </summary>
     std::expected<void, std::string> Write(std::span<const uint8_t> data, int timeoutMs);
 
     /// <summary>Says goodbye to the server (TLS's close) and closes the connection; reads and writes then fail.</summary>

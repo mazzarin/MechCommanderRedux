@@ -497,7 +497,7 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
     /// <summary>
     /// A TLS server on 127.0.0.1 for one connection, with the test authority's certificate for localhost: it speaks
     /// <see cref="MCSetup::Alpn"/> (none: no protocol) and echoes what it's sent; or, not <see cref="MCSetup::Speaks"/>,
-    /// takes the connection and never answers.
+    /// takes the connection and never answers; or, not <see cref="MCSetup::Reads"/>, never reads past the handshake.
     /// </summary>
     class MCTlsServer
     {
@@ -506,6 +506,7 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
         {
             std::string Alpn{MCMcoRelay::Alpn};
             bool Speaks = true;
+            bool Reads = true;
         };
 
         explicit MCTlsServer(MCSetup setup) : _Setup(std::move(setup))
@@ -609,9 +610,15 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
                     }
                 }
 
-                if (code == 0)
+                if (code == 0 && _Setup.Reads)
                 {
                     Echo(ssl, socket);
+                }
+
+                // A relay that has stopped reading: what's sent waits in the sockets until they're full.
+                while (code == 0 && !_Setup.Reads && !_Stopping)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(ServerLoopMs));
                 }
             }
 
@@ -905,6 +912,88 @@ TEST_CASE("mco relay: the game's quit ends a TLS handshake and a wait for the re
     const auto epoch = MCMcoBridge::Probe(dial);
     REQUIRE(!epoch.has_value());
     CHECK_EQ(epoch.error(), std::string(MCTlsLink::QuitText));
+    CHECK(Clock::now() - start < QuitAfter + std::chrono::milliseconds(OverrunMs));
+}
+
+namespace
+{
+    /// <summary>A name server that takes this long to answer, and how often its stand-in looks to be let go early.</summary>
+    constexpr auto SlowLookup = std::chrono::milliseconds(4000);
+    constexpr auto LookupLook = std::chrono::milliseconds(5);
+    /// <summary>A stalled write's chunk, and the most written before the sockets surely fill.</summary>
+    constexpr size_t WriteChunk = 16384;
+    constexpr size_t WriteMost = size_t{64} << 20;
+}
+
+/// <summary>
+/// Port-only (Redux HD; review WIP 15, MCO 7): the game's quit ends a TLS link's lookup of the relay's name (left to
+/// finish on its own thread) and a write waiting on a relay that has stopped reading, at once rather than at their time
+/// limits.
+/// </summary>
+TEST_CASE("mco relay: the game's quit ends a TLS link's name lookup and a stalled write at once")
+{
+    {
+        const auto quit = std::make_shared<std::atomic<bool>>(false);
+        const auto answered = std::make_shared<std::atomic<bool>>(false);
+        MCTlsLink::MCSettings settings = TestSettings(1);
+        settings.Quit = quit;
+        settings.Resolve = [answered](std::string_view) -> std::optional<uint32_t>
+        {
+            const Clock::time_point until = Clock::now() + SlowLookup;
+
+            while (!*answered && Clock::now() < until)
+            {
+                std::this_thread::sleep_for(LookupLook);
+            }
+
+            return MCSocket::LoopbackIp;
+        };
+
+        const std::jthread quitter(
+            [quit]
+            {
+                std::this_thread::sleep_for(QuitAfter);
+                *quit = true;
+            });
+        const Clock::time_point start = Clock::now();
+        const auto link = MCTlsLink::Connect(settings);
+        const Clock::duration took = Clock::now() - start;
+        *answered = true;
+        REQUIRE(!link.has_value());
+        CHECK_EQ(link.error(), std::string(MCTlsLink::QuitText));
+        CHECK(took < QuitAfter + std::chrono::milliseconds(OverrunMs));
+    }
+
+    // A relay that takes the connection and stops reading: the write waiting for room ends with the quit.
+    MCTlsServer deaf({.Reads = false});
+    REQUIRE(deaf.Port() != 0);
+    const auto quit = std::make_shared<std::atomic<bool>>(false);
+    MCTlsLink::MCSettings settings = TestSettings(deaf.Port());
+    settings.Quit = quit;
+    auto link = MCTlsLink::Connect(settings);
+
+    if (!link.has_value())
+    {
+        FAIL(link.error());
+    }
+
+    const std::vector<uint8_t> chunk(WriteChunk, 'x');
+    std::expected<void, std::string> written;
+    const std::jthread quitter(
+        [quit]
+        {
+            std::this_thread::sleep_for(QuitAfter);
+            *quit = true;
+        });
+    const Clock::time_point start = Clock::now();
+
+    for (size_t sent = 0; sent < WriteMost && (written = (*link)->Write(chunk, TlsTimeoutMs)).has_value();
+         sent += chunk.size())
+    {
+    }
+
+    REQUIRE(!written.has_value());
+    CHECK_EQ(written.error(), std::string(MCTlsLink::QuitText));
     CHECK(Clock::now() - start < QuitAfter + std::chrono::milliseconds(OverrunMs));
 }
 

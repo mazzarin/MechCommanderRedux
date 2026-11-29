@@ -412,6 +412,10 @@ private:
     void ChooseWhoReads(bool toTeam);
     /// <summary>The line typed sent on Enter, as the room's chat sends it, the boxes emptied.</summary>
     void SayTyped(const std::string& typed);
+    /// <summary>The chat's boxes emptied (the line they share, <see cref="_Say"/>).</summary>
+    void EmptySay();
+    /// <summary>The chat's boxes emptied of a line not sent once the chat's room was left (MCChatView::NewRoom).</summary>
+    void EmptySayInNewRoom();
     /// <summary>A press, release or move of the mouse over the document.</summary>
     void OnMouse(Rml::Event& event);
 

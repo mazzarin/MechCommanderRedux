@@ -331,6 +331,8 @@ private:
     MCGuiHandle<MCPasswordWindow> _CodeWindow;
     /// <summary>The locked game picked for the password's or the code's window's JOIN GAME.</summary>
     std::optional<MCListedGame> _Locked;
+    /// <summary>MCO's room the room's chat box was last shown for (its RoomId; none: out of a room).</summary>
+    std::optional<std::string> _SayRoom;
 
     /// <summary>A room of the list in MCO's game.</summary>
     struct MCRoomRow

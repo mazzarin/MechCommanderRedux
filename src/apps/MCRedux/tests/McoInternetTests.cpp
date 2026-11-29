@@ -319,9 +319,14 @@ TEST_CASE_ISOLATED("game: INTERNET lists MechCommander Online's rooms with the s
     CHECK(say->GetContext()->GetFocusElement() == say);
     Shot("mco internet 3 room");
 
-    // LEAVE: the list again, out of MCO's room.
+    // LEAVE: the list again, out of MCO's room. Port-only (the WIP 15 review): a line typed and not sent stays in that
+    // room: its box (hidden out of a room) empty for the next.
+    MCTestGuest::RealType("Wait for me");
+    Settle();
+    REQUIRE_EQ(say->GetAttribute<Rml::String>("value", ""), std::string("Wait for me"));
     screen.PressLeave();
     REQUIRE(SettleUntil([&] { return !screen.Seen().InRoom; }));
+    CHECK_EQ(say->GetAttribute<Rml::String>("value", "unread"), std::string());
     CHECK(!MCMcoRooms::Now().Seen().Room.has_value());
     CHECK_EQ(screen.Seen().Rows.size(), size_t{4});
     CHECK(OnInternet());

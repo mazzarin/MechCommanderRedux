@@ -1783,6 +1783,20 @@ void MCGamesScreen::ShowMcoRoom(const MCMcoSeen& seen)
         }
     }
 
+    // Port-only (the WIP 15 review): a line typed in MCO's room and not sent stays in that room: its box (hidden while
+    // out of a room, not emptied) empties as the room changes, so the next room's starts empty.
+    if (std::optional<std::string> room = shown ? std::optional(seen.Room->RoomId) : std::nullopt; room != _SayRoom)
+    {
+        _SayRoom = std::move(room);
+        const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+        if (Rml::Element* say = document.has_value() ? document->get().GetElementById(RoomSayId) : nullptr;
+            say != nullptr)
+        {
+            EmptyChatBox(*say);
+        }
+    }
+
     const bool entered = Keep(_InRoom, shown);
     bool changed = entered;
     changed |= Keep(_RoomName, std::move(name));

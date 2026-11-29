@@ -462,17 +462,11 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     OnClick("refit-force", [this] { _Logistics->RefitForce(); });
     OnClick("into-force", [this] { _Logistics->IntoTheForce(); });
 
-    // A match's chat: each place's line sent on Enter, its switch followed by the others.
+    // A match's chat: each place's line sent on Enter, the box emptied, as the room's (OnChatLine); its switch followed
+    // by the others.
     for (const char* id : SayIds)
     {
-        OnText(id,
-               [this](const std::string& typed, bool enter)
-               {
-                   if (enter)
-                   {
-                       SayTyped(typed);
-                   }
-               });
+        OnChatLine(id, [this](const std::string& line) { SayTyped(line); });
     }
 
     for (const char* id : ToIds)
@@ -511,6 +505,7 @@ void MCCampaignScreen::OnShow()
     _LastFrame = RmlNow();
     // The chat read afresh: it may have lines from the room, or from while a 1998 screen showed.
     _Chat.Forget();
+    EmptySayInNewRoom();
 
     // A dialog over it belongs to the mission ("Beachhead · Mission 1", "Solo"), not the main menu it came from; a
     // match's to its room, which named them as it showed.
@@ -886,11 +881,26 @@ void MCCampaignScreen::SayTyped(const std::string& typed)
 {
     // As the room's chat says it: to the team or to all, sent to the room and put in the chat.
     MCChatView::Say(typed, _ToTeam);
+    EmptySay();
+}
+
+void MCCampaignScreen::EmptySay()
+{
     _Say.clear();
 
     if (_Model != nullptr)
     {
         _Model->Changed("say");
+    }
+}
+
+void MCCampaignScreen::EmptySayInNewRoom()
+{
+    // Port-only (the WIP 15 review): a line typed and not sent stays with its match while the screen shows again, and
+    // goes as the chat does (its room left: the next match's boxes start empty), as the room's own box does.
+    if (_Chat.NewRoom() && !_Say.empty())
+    {
+        EmptySay();
     }
 }
 
@@ -2051,6 +2061,7 @@ void MCCampaignScreen::OnFrame()
 
         if (_Model != nullptr)
         {
+            EmptySayInNewRoom();
             _Chat.Show(*_Model);
         }
     }

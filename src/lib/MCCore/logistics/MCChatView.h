@@ -6,6 +6,7 @@
 // sent as the 1998 chat box (MCLogChatInput) sent it; whether a line came that the player hasn't seen.
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,6 +41,13 @@ public:
 
     /// <summary>The lines read afresh at the next <see cref="Show"/> (the screen shown again).</summary>
     void Forget();
+
+    /// <summary>
+    /// Port-only (the WIP 15 review): whether the chat was cleared since this view last asked (its room left:
+    /// MCLogistics::ClearChat), or is another chat; true at the first ask. A screen's box for the chat's lines empties
+    /// then, not each time the screen shows, as the 1998 chat's typed line went with the chat (MCLogChat::Clear).
+    /// </summary>
+    bool NewRoom();
 
     const std::vector<MCLine>& Lines() const { return _Lines; }
 
@@ -84,4 +92,7 @@ private:
     std::vector<MCLine> _Lines;
     /// <summary>The chat's count of lines added when last read.</summary>
     size_t _Seen = 0;
+    /// <summary>The chat <see cref="NewRoom"/> last asked of (none before the first ask), and its clears then.</summary>
+    std::weak_ptr<const MCLogChat> _RoomOf;
+    size_t _RoomClears = 0;
 };

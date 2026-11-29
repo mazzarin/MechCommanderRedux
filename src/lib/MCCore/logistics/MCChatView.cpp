@@ -404,6 +404,22 @@ void MCChatView::Forget()
     _Seen = 0;
 }
 
+bool MCChatView::NewRoom()
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const std::shared_ptr<const MCLogChat> chat = logistics != nullptr ? logistics->Chat : nullptr;
+
+    if (chat == nullptr)
+    {
+        return false;
+    }
+
+    const bool same = _RoomOf.lock() == chat && _RoomClears == chat->Clears;
+    _RoomOf = chat;
+    _RoomClears = chat->Clears;
+    return !same;
+}
+
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
 {
     std::vector<MCLine> lines;

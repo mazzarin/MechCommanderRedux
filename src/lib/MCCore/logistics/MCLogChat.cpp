@@ -81,4 +81,5 @@ auto MCLogChat::Clear() -> void
 {
     Lines.clear();
     HideText();
+    Clears++;
 }

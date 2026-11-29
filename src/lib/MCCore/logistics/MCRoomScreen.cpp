@@ -330,15 +330,6 @@ void MCRoomScreen::OnShow()
         MCRmlKit::SetChoice(*to, AllChoice);
     }
 
-    // Port-only (the WIP 14 review): a line typed and not sent stays in the room it was typed in (this screen is kept
-    // for the whole run): the next room's box starts empty, as its chat does. An empty box is left as it is (a change
-    // of its value starts its caret's blink again).
-    if (Rml::Element* say = _SayBox.get();
-        say != nullptr && !say->GetAttribute<Rml::String>(ValueAttribute, "").empty())
-    {
-        say->SetAttribute(ValueAttribute, std::string());
-    }
-
     // Port-only (the WIP 14 review): CHOOSE MAP's maps looked at off the game's thread, ready as it opens.
     MCMatchMapCatalogue::Game().Look();
     ShowRoom();
@@ -765,6 +756,14 @@ void MCRoomScreen::ShowMatch()
 
 void MCRoomScreen::ShowChat()
 {
+    // Port-only (the WIP 14 and 15 reviews): a line typed and not sent stays in the room it was typed in (this screen is
+    // kept for the whole run), whatever shows over the room meanwhile (UPDATE): the box empties as the room's chat does
+    // (its room left), so the next room's starts empty and Enter there can't send it to other players.
+    if (Rml::Element* say = _SayBox.get(); _Chat.NewRoom() && say != nullptr)
+    {
+        EmptyChatBox(*say);
+    }
+
     if (_Model != nullptr)
     {
         _Chat.Show(*_Model);

@@ -89,6 +89,11 @@ public:
     /// <summary>Port: the lines added since the chat was made (the session screen's MATCH OPTIONS tab watches it).</summary>
     size_t LinesAdded = 0;
     /// <summary>
+    /// Port-only (the WIP 15 review): the times the chat was cleared (<see cref="Clear"/>: its room left), which the
+    /// remade screens' chat boxes empty with, as its input line does (MCChatView::NewRoom).
+    /// </summary>
+    size_t Clears = 0;
+    /// <summary>
     /// The characters typed (<see cref="TextLength"/> of them), NUL-filled to <see cref="MaxLength"/> + 1. What is
     /// shown and sent ends at the first NUL (see <see cref="HideText"/>).
     /// </summary>

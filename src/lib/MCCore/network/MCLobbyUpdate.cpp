@@ -10,6 +10,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCLogChat.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCMenuDialog.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
@@ -662,9 +663,10 @@ namespace
                 continue;
             }
 
+            // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
             if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
             {
-                chat->AddLine(std::format(NotBackFormat, Upper(gone.Name)));
+                chat->AddLine(std::format(NotBackFormat, Upper(MCChatView::AsChatBytes(gone.Name))));
             }
         }
     }
@@ -1061,9 +1063,10 @@ auto MCLobbyUpdate::Updating(uint32_t fromId) -> void
 
     PlacesChanged();
 
+    // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
     if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
     {
-        chat->AddLine(UpdatingText(player->Name));
+        chat->AddLine(UpdatingText(MCChatView::AsChatBytes(player->Name)));
     }
 }
 
@@ -1088,9 +1091,10 @@ auto MCLobbyUpdate::RestartOff(uint32_t fromId) -> void
 
     PlacesChanged();
 
+    // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
     if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
     {
-        chat->AddLine(std::format(UpdateOffFormat, Upper(name)));
+        chat->AddLine(std::format(UpdateOffFormat, Upper(MCChatView::AsChatBytes(name))));
     }
 }
 

@@ -222,6 +222,11 @@ protected:
     /// </summary>
     bool OnChatLine(const std::string& id, std::function<void(const std::string& line)> say);
     /// <summary>
+    /// Port-only (the WIP 15 review): a chat's box <paramref name="box"/> emptied of a line typed and not sent (its room
+    /// left); an empty one left as it is (a change of its value starts its caret's blink again).
+    /// </summary>
+    static void EmptyChatBox(Rml::Element& box);
+    /// <summary>
     /// Port-only (SPEC-menus.md's stage 4): a change of any control inside element <paramref name="id"/> (rows put in
     /// it again as the screen goes): <paramref name="act"/> with the control's id and its new choice.
     /// </summary>

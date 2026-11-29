@@ -3945,6 +3945,60 @@ TEST_CASE_ISOLATED("game: the MECH BAY's REFIT ALL does nothing with nothing dam
 }
 
 /// <summary>
+/// REFIT ALL's mended weapon counts on COMBAT EFFECTIVENESS at once, as a fit's does (1998's repair screen counted the
+/// rating at each paint): a damaged weapon with a spare to replace it, refitted, puts the bar back where it stood whole
+/// (WIP 14 left it at the damaged value until something else counted it).
+/// </summary>
+TEST_CASE_ISOLATED("game: the MECH BAY's REFIT ALL counts the mended weapon on COMBAT EFFECTIVENESS at once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogMech> mech = GlobalLog()->ForceMechList->Mechs.front();
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabUnit() == mech);
+    REQUIRE(!MCMechBay::ItemsDamaged(*mech));
+    const int32_t whole = mech->CalcBR();
+    MCTestGame::RunFrame(FlowFrame);
+    const std::string wholeBar = tabs.LabRating();
+
+    // A weapon damaged as a mission leaves it (its rating counted without it), a spare of it in the INVENTORY.
+    const std::shared_ptr<MCLogInventoryItem> weapon = WeaponOf(*mech, true);
+    REQUIRE(weapon != nullptr);
+    REQUIRE(MasterComponentList[weapon->MasterID].BattleRating > 0);
+    weapon->Stats.front()->Hits = 1;
+    REQUIRE(mech->CalcBR() < whole);
+    MCInventoryList& spares = *GlobalLog()->ComponentInventory;
+    std::shared_ptr<MCLogInventoryItem> spare = spares.GetItemInfo(spares.GetIndexFromMasterID(weapon->MasterID));
+
+    if (spare == nullptr)
+    {
+        spare = MCMechBay::AddSpare(weapon->MasterID);
+    }
+
+    spare->Count = 1;
+    GlobalLog()->ReIndexInventory();
+    // Changed here, as the mission's end does.
+    MCDeploy::Changed();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(tabs.LabRating() != wholeBar);
+
+    // REFIT ALL from the spare, at once (nothing to buy): the bar whole again.
+    tabs.RefitAll();
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(!MCMechBay::ItemsDamaged(*mech));
+    CHECK_EQ(mech->BattleRating, whole);
+    CHECK_EQ(tabs.LabRating(), wholeBar);
+}
+
+/// <summary>
 /// The 'MECH BAY's sliders repair and undo point by point as 1998's knobs (MCMechBay::MoveKnob, each move undone to where
 /// the 'Mech arrived and repaired again to the knob's place): armour ten steps right repairs what ten of 1998's pixels
 /// do, ten steps back refunds it all; short of points it stops where they run out; the engine a level a step; REPAIR ALL

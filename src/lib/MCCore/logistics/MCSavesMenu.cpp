@@ -633,13 +633,14 @@ void MCSavesScreen::PressMain()
         name = MCSaves::FreeName().value_or(std::string());
     }
 
-    if (MCSaves::Game().Find(name).has_value())
+    // Port-only (Redux HD): the disk asked at the press, not just the list: a save listed by a name differing past
+    // ASCII's case, or one another copy of the game saved since, is asked about too (it was written over unasked).
+    if (const MCSaves::MCWrittenOver over = MCSaves::Game().WrittenOver(name); over.Exists)
     {
-        const MCSaves::MCSave& save = MCSaves::Game().Find(name)->get();
         Say(MCSavesDialog::MCSay{
             .Question = std::string(MCSavesMenu::OverwriteQuestion),
-            .First = WhatText(save),
-            .Second = WhenSentence(save),
+            .First = over.Listed.has_value() ? WhatText(over.Listed->get()) : name + ".",
+            .Second = over.Listed.has_value() ? WhenSentence(over.Listed->get()) : std::string(),
             .Answer = "Overwrite",
             .Asks = true,
             .Answered = [this, name] { Save(name); },

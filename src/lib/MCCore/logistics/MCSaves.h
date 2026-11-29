@@ -188,6 +188,22 @@ public:
     /// <summary>The save named <paramref name="name"/> (case ignored, as the file systems do); none if there's none.</summary>
     MCOptionalRef<const MCSave> Find(std::string_view name) const;
 
+    /// <summary>What saving as a name would write over: whether a save's file is there, and which listed save it is.</summary>
+    struct MCWrittenOver
+    {
+        bool Exists = false;
+        /// <summary>The listed save the file is; none for one not listed (another copy of the game's, saved since).</summary>
+        MCOptionalRef<const MCSave> Listed;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): what saving as <paramref name="name"/> would write over, the disk asked now: the listed save
+    /// of that name, or the file the disk takes the name for (one listed by a name differing past ASCII's case, "Écho"
+    /// for "écho", as Windows' and the Mac's usual disks fold it; or one another copy of the game sharing the folder
+    /// saved since the list was read).
+    /// </summary>
+    MCWrittenOver WrittenOver(std::string_view name) const;
+
     /// <summary>
     /// The save named <paramref name="name"/> deleted (both folders' copies) and the list read again; a name with a
     /// folder's mark in it (\ or /) is refused, as it names another file.

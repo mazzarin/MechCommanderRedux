@@ -1642,3 +1642,111 @@ TEST_CASE_ISOLATED("game: Backspace in SAVE GAME's NAME takes the character off 
     CHECK_EQ(shown(), typed);
     CHECK(MenusDrawn() == drawn);
 }
+
+namespace
+{
+    /// <summary>Puts <paramref name="text"/> in SAVE GAME's NAME in place of what's there, typed as the keyboard does.</summary>
+    void TypeName(MCSavesScreen& screen, const char* text)
+    {
+        ClickOn(ElementOf(screen, "name"));
+        MCScreenInput::RealKey(SDL_SCANCODE_END);
+
+        while (!screen.Name().empty())
+        {
+            const size_t before = screen.Name().size();
+            MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+            REQUIRE(screen.Name().size() < before);
+        }
+
+        TypeText(text);
+        REQUIRE_EQ(screen.Name(), std::string(text));
+    }
+
+    /// <summary>The whole of the save file <paramref name="name"/>.</summary>
+    std::vector<uint8_t> SaveBytes(std::string_view name)
+    {
+        MCFile file;
+        REQUIRE_EQ(file.Open(GamePath(SavePath, name, ".sav")), 0);
+        std::vector<uint8_t> bytes(file.FileSize());
+        REQUIRE_EQ(file.Read(bytes), static_cast<int32_t>(bytes.size()));
+        return bytes;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): SAVE asks the disk at its press before writing over a save the list doesn't name as typed: one
+/// another copy of the game sharing the save folder saved since SAVE GAME opened (named by its name alone), and one
+/// listed by a name differing past ASCII's case, "Écho" for "écho" (named as its row is), which Windows' and the Mac's
+/// usual disks take for one file. Each is asked about, CANCEL keeping it; they were written over unasked.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: SAVE asks before writing over a save the disk has by the name, another copy's or another case's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr const char* Listed = "Écho";
+    constexpr const char* Typed = "écho";
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Listed), 0);
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
+    RunWhileChanging();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+    const size_t listed = screen.Saves().size();
+
+    // Another copy of the game saves under the free name in the box once SAVE GAME is open (bytes of its own).
+    const std::string free = screen.Name();
+    REQUIRE(!free.empty());
+    REQUIRE(!FileExists(GamePath(SavePath, free, ".sav")));
+    const std::vector<uint8_t> otherCopy = {'o', 't', 'h', 'e', 'r'};
+    {
+        MCFile file;
+        REQUIRE_EQ(file.Create(GamePath(SavePath, free, ".sav")), 0);
+        REQUIRE_EQ(file.Write(otherCopy), static_cast<int32_t>(otherCopy.size()));
+    }
+
+    screen.PressMain();
+    REQUIRE(screen.Dialog());
+    CHECK(screen.Dialog()->Shown());
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::OverwriteQuestion));
+    CHECK_EQ(screen.Dialog()->Saying().First, free + ".");
+    CHECK(screen.Dialog()->Saying().Second.empty());
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    CHECK(!screen.Dialog()->Shown());
+    CHECK(SaveBytes(free) == otherCopy);
+
+    // The accented save, typed in lower case: asked about as its row is, if the disk takes the two names for one file.
+    if (!FileExists(GamePath(SavePath, Typed, ".sav")))
+    {
+        SDL_Log("Tests: this disk tells %s from %s; nothing is written over", Listed, Typed);
+        return;
+    }
+
+    const auto row = std::ranges::find(screen.Saves(), std::string(Listed));
+    REQUIRE(row != screen.Saves().end());
+    screen.Pick(static_cast<int>(row - screen.Saves().begin()));
+    screen.PressMain();
+    REQUIRE(screen.Dialog()->Shown());
+    const MCSavesDialog::MCSay asked = screen.Dialog()->Saying();
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    TypeName(screen, Typed);
+    screen.PressMain();
+    REQUIRE(screen.Dialog()->Shown());
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::OverwriteQuestion));
+    CHECK_EQ(screen.Dialog()->Saying().First, asked.First);
+    CHECK_EQ(screen.Dialog()->Saying().Second, asked.Second);
+
+    // OVERWRITE writes over it: still one save of the name.
+    screen.Dialog()->Answer();
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SavedText));
+    CHECK_EQ(screen.Saves().size(), listed + 1);
+}

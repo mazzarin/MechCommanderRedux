@@ -734,6 +734,39 @@ MCOptionalRef<const MCSaves::MCSave> MCSaves::Find(std::string_view name) const
     return found != _Saves.end() ? MCOptionalRef<const MCSave>(*found) : std::nullopt;
 }
 
+auto MCSaves::WrittenOver(std::string_view name) const -> MCWrittenOver
+{
+    if (const MCOptionalRef<const MCSave> listed = Find(name); listed.has_value())
+    {
+        return {.Exists = true, .Listed = listed};
+    }
+
+    if (!CanName(name) || !FileExists(SaveFile(name)))
+    {
+        return {};
+    }
+
+    const std::filesystem::path file = MCFileSystem::Resolve(SaveFile(name));
+
+    for (const MCSeen& seen : _Seen)
+    {
+        std::error_code error;
+
+        if (std::filesystem::equivalent(seen.File, file, error))
+        {
+            return {.Exists = true, .Listed = Find(seen.Name)};
+        }
+
+        if (error)
+        {
+            SDL_Log("MCSaves: the save %s can't be told from %s (%s)", MCFileSystem::ToUtf8(seen.File).c_str(),
+                    MCFileSystem::ToUtf8(file).c_str(), error.message().c_str());
+        }
+    }
+
+    return {.Exists = true};
+}
+
 bool MCSaves::Delete(std::string_view name)
 {
     // Port-only (Redux HD): a name with a folder's mark in it names another save's file (the list leaves such files

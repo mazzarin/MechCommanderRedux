@@ -25,6 +25,7 @@
 #include "network/MCGameDataHash.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
 #include "ui/MCRmlDialog.h"
 
@@ -870,4 +871,35 @@ TEST_CASE_ISOLATED("game: a LAN guest whose host has a rematch joins its room ag
     // Its OK, which the waiting message had hidden, closes it with a click.
     PressDialogOk();
     CHECK(DialogText().empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a LAN guest whose host's room, hosted again, turns its computer away at the door (the host
+/// removed it) says how long it's kept out yet, as JOIN does; it said its game lacked the match's "removed 421".
+/// </summary>
+TEST_CASE_ISOLATED("game: a LAN guest rejoining a room whose host's door keeps it out says how long is left")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29281";
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    JoinFromLan(Port, "ANN");
+    bob->Lock();
+    bob->SendRoomEnds(MultiPlayer()->SessionManager->MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    bob->Close();
+    bob.reset();
+
+    Host again;
+    again.RefuseWith(MCRemove::DoorReason(std::chrono::seconds(421)));
+    REQUIRE(again.Open(Port, "BOB", "BOB'S GAME"));
+    REQUIRE(SettleUntil([] { return DialogText() == "You were removed from the room. Try again in 8 minutes."; }));
+    CHECK(OnLan());
+    CHECK(!InSession());
 }

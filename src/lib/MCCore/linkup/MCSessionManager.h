@@ -513,6 +513,11 @@ public:
     /// <summary>Port-only (the personal build): why the last lobby join that failed found no room (SetupLobbyConnection).</summary>
     MCRoomRefusal LastRoomRefusal = MCRoomRefusal::Gone;
     /// <summary>
+    /// Port-only (Redux HD): with <see cref="LastRoomRefusal"/> Removed, the seconds the games service said this game is
+    /// kept out yet (MCInternetGame::KeptOut), kept past the internet game's end for the rejoin's line.
+    /// </summary>
+    std::optional<std::chrono::seconds> LastKeptOut;
+    /// <summary>
     /// Port: what this machine's player carries as it is created (its data): the game's join card
     /// (MCMultiPlayer::Start), which a host checks at the door.
     /// </summary>

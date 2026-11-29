@@ -49,6 +49,13 @@ namespace MCLobbyUpdate
     inline constexpr std::chrono::milliseconds LeaveWait{5000};
     /// <summary>How often a guest waiting for its host tries to join again.</summary>
     inline constexpr std::chrono::milliseconds TryEvery{500};
+    /// <summary>
+    /// Port-only (Redux HD): how long a rematch's guest (<see cref="WaitForRoom"/>) takes the games service's "in
+    /// battle" for its host's handoff and tries again: the host waits for its guests to leave (MCRoomEnd::LeaveWait),
+    /// closes its results and comes back to its place on the service (MCInternetSetup::DefaultServiceWait at most), its
+    /// room then listed out of battle. Past it, the match has started without this guest.
+    /// </summary>
+    inline constexpr std::chrono::seconds RematchHandoff{22};
 
     /// <summary>A clock the room's waits go by.</summary>
     using MCClock = std::function<std::chrono::steady_clock::time_point()>;

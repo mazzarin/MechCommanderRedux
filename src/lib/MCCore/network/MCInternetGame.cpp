@@ -45,6 +45,13 @@ namespace
 
 void MCInternetGame::Setup(MCInternetSetup setup)
 {
+    // Port-only (the WIP 15 review): the copy's ID read as the games are set up (the game's start), not in the press of
+    // each JOIN GAME or HOST GAME, which opened internet.cfg in that frame.
+    if (setup.Open && setup.Copy.empty())
+    {
+        setup.Copy = MCInternetCopyId();
+    }
+
     const std::scoped_lock lock(SetupLock);
     TheSetup() = std::move(setup);
 }
@@ -120,9 +127,7 @@ MCInternetGame::MCInternetGame(Key, MCNetSwitch& net, const MCInternetSetup& set
                                std::string code)
     : _Net(net)
     , _Signaling(std::make_shared<MCServiceSignaling>(
-          setup.Service, setup.Open,
-          MCServiceIdentity{.Copy = setup.Copy.empty() ? MCInternetCopyId() : setup.Copy, .Version = setup.Version},
-          isPublic))
+          setup.Service, setup.Open, MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version}, isPublic))
     , _Hosting(hosting)
     , _Public(isPublic)
     , _Code(std::move(code))

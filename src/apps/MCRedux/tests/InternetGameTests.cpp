@@ -2,12 +2,15 @@
 #include "MCTest.h"
 #include "fakes/MCFakeGamesService.h"
 #include "fakes/MCLoopbackTransport.h"
+#include "lib/MCRandomId.h"
 #include "network/MCInternetGame.h"
+#include "platform/MCFileSystem.h"
 #include "platform/MCNetSwitch.h"
 
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <filesystem>
 #include <thread>
 
 // An internet game on this machine (network/MCInternetGame): its network switched in under the game's sockets
@@ -333,6 +336,38 @@ TEST_CASE("internet game: a join whose host goes away before its link opens fail
     REQUIRE(Until(*guest, *guest, [&] { return guest->Update() == MCInternetGame::Stage::Failed; }));
     CHECK(guest->Refusal() == std::optional(MCServiceRefusal::HostAway));
     CHECK(Clock::now() - away < OpenDeadline);
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): the copy's ID (internet.cfg's) is read as the internet games are set up, the game's
+/// start, not in the press of each JOIN GAME or HOST GAME: a game hosted after says the setup's, reading no file.
+/// </summary>
+TEST_CASE("internet game: the copy's ID is read as the games are set up, not at each host or join")
+{
+    const std::filesystem::path file = MCFileSystem::UserRoot() / "internet.cfg";
+    std::error_code error;
+    std::filesystem::remove(file, error);
+    MCFakeGamesService service;
+    MCInternetGame::Setup({.Open = service.Opener(),
+                           .Version = std::string(Version),
+                           .Service = std::string(Service),
+                           .Deadlines = {.Open = OpenDeadline, .Service = std::nullopt},
+                           .BindAddress = "127.0.0.1"});
+    const std::string id = MCInternetGame::SetupNow().Copy;
+    CHECK(MCIsRandomId(id));
+    CHECK(std::filesystem::is_regular_file(file));
+
+    // internet.cfg gone: a game hosted says the setup's ID, and makes no file again.
+    std::filesystem::remove(file, error);
+    MCNetSwitch net(std::make_unique<MCLoopbackTransport>());
+    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(net, false);
+    REQUIRE(host != nullptr);
+    CHECK(!std::filesystem::exists(file));
+    REQUIRE(!service.Paths.empty());
+    CHECK(service.Paths.back().contains(std::format("copy={}", id)));
+    host.reset();
+    MCInternetGame::Setup({});
+    std::filesystem::remove(file, error);
 }
 
 TEST_CASE("internet game: a code no game has is refused, and a service that never answers fails the join")

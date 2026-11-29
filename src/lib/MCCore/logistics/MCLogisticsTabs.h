@@ -421,7 +421,9 @@ private:
     /// The lab's mech when it is one the player can work on (a force mech, not one stored in the INVENTORY).
     /// </summary>
     std::shared_ptr<MCLogMech> WorkedMech() const;
+    /// <summary>Every binding marked changed; or the one bound as <paramref name="name"/>.</summary>
     void Changed();
+    void Changed(const std::string& name);
 
     MCCampaignScreen& _Screen;
     MCOptionalRef<MCRmlModel> _Model;

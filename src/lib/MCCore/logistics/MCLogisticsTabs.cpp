@@ -63,6 +63,10 @@ namespace
     constexpr float DragPixels = 4.0f;
     /// <summary>Where the lifted card sits from the pointer (pixels).</summary>
     constexpr float LiftedOffset = 6.0f;
+    /// <summary>The lifted card's bindings (a drag's move marks its place alone).</summary>
+    constexpr const char* LiftedName = "lifted";
+    constexpr const char* LiftedLeftName = "liftedLeft";
+    constexpr const char* LiftedTopName = "liftedTop";
     constexpr double WhySeconds = 2.0;
     constexpr int LeftButton = 0;
     constexpr int RightButton = 1;
@@ -678,9 +682,9 @@ void MCLogisticsTabs::Bind(MCRmlModel& model)
                std::pair{"warrior", &MCGood::Warrior}, std::pair{"health", &MCGood::Health},
                std::pair{"skills", &MCGood::Skills});
     model.List("stock", _StockGoods, std::pair{"picture", &MCGood::Picture});
-    model.List("lifted", _Lifted, std::pair{"picture", &MCGood::Picture});
-    model.Value("liftedLeft", _LiftedLeft);
-    model.Value("liftedTop", _LiftedTop);
+    model.List(LiftedName, _Lifted, std::pair{"picture", &MCGood::Picture});
+    model.Value(LiftedLeftName, _LiftedLeft);
+    model.Value(LiftedTopName, _LiftedTop);
     model.Value("infoShown", _InfoShown);
     model.Value("infoName", _InfoName);
     model.Value("infoWhat", _InfoWhat);
@@ -860,6 +864,14 @@ void MCLogisticsTabs::Changed()
     if (_Model.has_value())
     {
         _Model->get().Changed();
+    }
+}
+
+void MCLogisticsTabs::Changed(const std::string& name)
+{
+    if (_Model.has_value())
+    {
+        _Model->get().Changed(name);
     }
 }
 
@@ -1864,6 +1876,7 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                     lifted.Off = false;
                     lifted.Long = LongName(lifted);
                     _Lifted = {lifted};
+                    Changed(LiftedName);
                 }
 
                 if (_Hold->Dragging)
@@ -1871,13 +1884,19 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                     _LiftedLeft = std::format("{:.0f}px", x + LiftedOffset);
                     _LiftedTop = std::format("{:.0f}px", y + LiftedOffset);
 
+                    // Port-only (the WIP 14 review): a move marks the lifted card's place alone, as DEPLOY's carry
+                    // does; the cards only as the one it would land on changes (each move marked every binding).
                     if (const std::optional<size_t> landing = LandingAt(x, y); landing != _Landing)
                     {
                         _Landing = landing;
                         FillUnits();
+                        Changed();
                     }
-
-                    Changed();
+                    else
+                    {
+                        Changed(LiftedLeftName);
+                        Changed(LiftedTopName);
+                    }
                 }
 
                 return;

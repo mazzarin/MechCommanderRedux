@@ -223,6 +223,12 @@ void MCPacketFile::Close()
     MCFile::Close();
 }
 
+std::vector<uint8_t> MCPacketFile::CloseToImage()
+{
+    AtClose();
+    return MCFile::CloseToImage();
+}
+
 int32_t MCPacketFile::ReadPacketOffset(int32_t packet, MCPacketStorage& storage) const
 {
     uint32_t offset = 0xffffffff;

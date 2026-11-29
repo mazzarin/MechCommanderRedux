@@ -13,7 +13,7 @@
 
 namespace MCMissionLogisticsBridge
 {
-    struct MCPackedSave;
+    struct MCSaveParts;
 }
 #include "lib/MCOptionalRef.h"
 
@@ -271,8 +271,9 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): SAVE GAME's <see cref="Write"/>, its disk's work off the game's thread: refused at once as
-    /// Write refuses (or when a part doesn't pack); else the campaign packed beside the old save now, then put in its
-    /// place (flushed, renamed, its folder flushed) and the saves looked at again on a thread of its own. None then:
+    /// Write refuses (or when a part can't be made); else the campaign's parts made in memory now (the WIP 15 review's
+    /// Other 4: nothing packed or written in the press), then packed, written beside the old save, put in its place
+    /// (flushed, renamed, its folder flushed) and the saves looked at again on a thread of its own. None then:
     /// <see cref="WriteEnded"/> tells how it went.
     /// </summary>
     std::optional<MCWritten> BeginWrite(std::string_view name);
@@ -328,10 +329,10 @@ public:
     void SetRemove(std::function<bool(std::string_view gamePath)> remove) { _Remove = std::move(remove); }
 
     /// <summary>
-    /// For the tests: how a write begun (<see cref="BeginWrite"/>) commits its packed save, on the write's own thread
-    /// (MCMissionLogisticsBridge::CommitSave without one).
+    /// For the tests: how a write begun (<see cref="BeginWrite"/>) packs and commits its save's parts, on the write's own
+    /// thread (MCMissionLogisticsBridge::CommitSave without one).
     /// </summary>
-    void SetCommit(std::function<int32_t(const MCMissionLogisticsBridge::MCPackedSave&)> commit)
+    void SetCommit(std::function<int32_t(const MCMissionLogisticsBridge::MCSaveParts&)> commit)
     {
         _Commit = std::move(commit);
     }
@@ -462,5 +463,5 @@ private:
     std::function<SDL_Time()> _Clock;
     std::function<std::uintmax_t()> _Room;
     std::function<bool(std::string_view gamePath)> _Remove;
-    std::function<int32_t(const MCMissionLogisticsBridge::MCPackedSave&)> _Commit;
+    std::function<int32_t(const MCMissionLogisticsBridge::MCSaveParts&)> _Commit;
 };

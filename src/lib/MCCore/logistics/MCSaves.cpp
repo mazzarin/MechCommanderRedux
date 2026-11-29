@@ -920,24 +920,23 @@ std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
     // times are coarse may give the old one's).
     FinishLook();
     _Written.reset();
-    const std::expected<MCMissionLogisticsBridge::MCPackedSave, int32_t> packed =
-        MCMissionLogisticsBridge::PackSaveGame(name);
-    const std::string written = Lowered(name);
-    std::erase_if(_Seen, [&](const MCSeen& seen) { return Lowered(seen.Name) == written; });
+    std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts = MCMissionLogisticsBridge::PackSaveGame(name);
 
-    if (!packed.has_value())
+    if (!parts.has_value())
     {
-        Refresh();
-        return WrittenOf(name, packed.error());
+        // Only memory was touched: the saves on the disk, and the list, are as they were.
+        return WrittenOf(name, parts.error());
     }
 
+    const std::string written = Lowered(name);
+    std::erase_if(_Seen, [&](const MCSeen& seen) { return Lowered(seen.Name) == written; });
     _Look = std::make_unique<MCLookJob>();
     MCLookJob& look = *_Look;
     look.Writing = std::string(name);
     look.Thread = std::jthread(
-        [&look, packed = *packed, folder = SavePath, known = _Seen, commit = _Commit]
+        [&look, parts = std::move(*parts), folder = SavePath, known = _Seen, commit = _Commit]
         {
-            look.Committed = commit ? commit(packed) : MCMissionLogisticsBridge::CommitSave(packed);
+            look.Committed = commit ? commit(parts) : MCMissionLogisticsBridge::CommitSave(parts);
             look.Looked = LookIn(folder, known);
             look.Done.store(true, std::memory_order_release);
         });

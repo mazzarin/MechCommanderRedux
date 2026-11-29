@@ -38,8 +38,13 @@ namespace
     /// <summary>The block names of a vehicle's five locations.</summary>
     constexpr std::array<std::string_view, 5> VehicleLocationNames = {"Front", "Left", "Right", "Rear", "Turret"};
 
-    /// <summary>OB-200 (fixed): a save is written beside its file, its name with this after it, then renamed over it.</summary>
-    constexpr std::string_view WritingExtension = ".tmp";
+    /// <summary>
+    /// OB-270 (fixed): the names a save's campaign file and shop are made under as its parts (PackSaveGame), never the
+    /// player's name for the save. The original made the campaign file under the save's name beside the profiles
+    /// (tpak0, tpak1 ...), so a save named as one had its campaign file replaced by that profile, and didn't load.
+    /// </summary>
+    constexpr std::string_view SaveCampaignPart = "savecampaign";
+    constexpr std::string_view SaveShopPart = "saveshop";
 
     /// <summary>The names of a pilot's four skills, in skill order.</summary>
     constexpr std::array<std::string_view, 4> SkillNames = {"Piloting", "Jumping", "Sensors", "Gunnery"};
@@ -58,13 +63,65 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD, the WIP 15 review's Other 4): while a save's parts are made (PackSaveGame, on the game's
+    /// thread), its campaign file, its MechWarriors', 'Mechs' and vehicles' profiles and its shop are made in memory, by
+    /// their game paths, never on the disk: CommitSave packs them, off the game's thread for SAVE GAME. None: the parts
+    /// are files (a mission start's, packed from the temp folder).
+    /// </summary>
+    std::optional<std::unordered_map<std::string, std::vector<uint8_t>>> PartsInMemory;
+
+    /// <summary>A save's parts made in memory while it lives (<see cref="PartsInMemory"/>; the game's thread's).</summary>
+    class MCPartsInMemory
+    {
+    public:
+        MCPartsInMemory() { PartsInMemory.emplace(); }
+        ~MCPartsInMemory() { PartsInMemory.reset(); }
+        MCPartsInMemory(const MCPartsInMemory&) = delete;
+        MCPartsInMemory& operator=(const MCPartsInMemory&) = delete;
+
+        /// <summary>The part made as <paramref name="path"/>, taken; none when none was (the log says so).</summary>
+        static std::optional<std::vector<uint8_t>> Take(const std::string& path)
+        {
+            const auto found = PartsInMemory->find(path);
+
+            if (found == PartsInMemory->end())
+            {
+                SDL_Log("MissionLogisticsBridge: the save's part %s wasn't made", path.c_str());
+                return std::nullopt;
+            }
+
+            std::vector<uint8_t> bytes = std::move(found->second);
+            PartsInMemory->erase(found);
+            return bytes;
+        }
+    };
+
+    /// <summary>
+    /// Creates a save's or a mission start's part <paramref name="path"/> to write: in memory while a save's parts are
+    /// made (<see cref="PartsInMemory"/>), else on the disk.
+    /// </summary>
+    int32_t CreatePart(MCFitIniFile& file, const std::string& path)
+    {
+        return PartsInMemory.has_value() ? file.Open(path, MCFileMode::CreateInMemory) : file.Create(path);
+    }
+
+    /// <summary>
     /// OB-200 (fixed): closes a save's part, written: WRITE_ERR when a write to it came up short (MCFile::WriteFailed),
-    /// so the save isn't packed without it. The original checked none of its writes.
+    /// so the save isn't packed without it. The original checked none of its writes. Port-only (Redux HD): one made in
+    /// memory is kept there by its name (<see cref="PartsInMemory"/>).
     /// </summary>
     int32_t CloseWritten(MCFitIniFile& file)
     {
         const std::string name(file.GetFilename());
-        file.Close();
+
+        if (PartsInMemory.has_value())
+        {
+            (*PartsInMemory)[name] = file.CloseToImage();
+        }
+        else
+        {
+            file.Close();
+        }
 
         if (!file.WriteFailed())
         {
@@ -139,6 +196,29 @@ namespace
     std::function<bool(int32_t packet)> PacketCheck;
 
     /// <summary>
+    /// OB-200 (fixed): writes <paramref name="bytes"/> as packet <paramref name="packet"/> of <paramref name="packFile"/>
+    /// (LZ), checked (and the tests' <see cref="PacketCheck"/> first): WRITE_ERR when it came up short.
+    /// </summary>
+    int32_t WriteCheckedPacket(MCPacketFile& packFile, int32_t packet, std::span<const uint8_t> bytes)
+    {
+        const bool checked = !PacketCheck || PacketCheck(packet);
+
+        if (checked)
+        {
+            packFile.WritePacket(packet, bytes, MCPacketStorage::Lzd);
+        }
+
+        if (!checked || packFile.WriteFailed())
+        {
+            SDL_Log("MissionLogisticsBridge: packet %d of %s came up short", packet,
+                    std::string(packFile.GetFilename()).c_str());
+            return WRITE_ERR;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
     /// Copies file <paramref name="fileName"/> into packet <paramref name="packet"/> of <paramref name="packFile"/>.
     /// Returns the open error, if any; READ_ERR when the file reads short, WRITE_ERR when the packet's write does.
     /// </summary>
@@ -166,21 +246,7 @@ namespace
             return READ_ERR;
         }
 
-        const bool checked = !PacketCheck || PacketCheck(packet);
-
-        if (checked)
-        {
-            packFile.WritePacket(packet, buffer, MCPacketStorage::Lzd);
-        }
-
-        if (!checked || packFile.WriteFailed())
-        {
-            SDL_Log("MissionLogisticsBridge: packet %d of %s came up short", packet,
-                    std::string(packFile.GetFilename()).c_str());
-            return WRITE_ERR;
-        }
-
-        return 0;
+        return WriteCheckedPacket(packFile, packet, buffer);
     }
 
     /// <summary>Packs profile files tpak0 .. tpak<paramref name="count"/>-1 into packets 1 .. <paramref name="count"/>.</summary>
@@ -307,12 +373,12 @@ namespace
     }
 
     /// <summary>Writes the purchase file: what the shop has left of each mech, vehicle, component and pilot.</summary>
-    int32_t WritePurchaseFile(std::string_view fileName)
+    int32_t WritePurchaseFile(const std::string& fileName)
     {
         MCLogistics& logistics = *Mission()->Logistics;
         MCFitIniFile file;
 
-        if (const int32_t result = file.Create(fileName); result != 0)
+        if (const int32_t result = CreatePart(file, fileName); result != 0)
         {
             return result;
         }
@@ -447,47 +513,6 @@ namespace
     {
         SDL_Log("MissionLogisticsBridge: the save %.*s wasn't written (%d); the old one, if any, is kept",
                 static_cast<int>(saveName.size()), saveName.data(), result);
-    }
-
-    /// <summary>
-    /// OB-200 (fixed): packs the save <paramref name="saveName"/> (PackGame's parts) beside it, as
-    /// <paramref name="saveName"/>.tmp, every write checked, for CommitSave to flush to the disk and rename over it, so
-    /// a save that fails or is cut short (a crash, a power cut, a full disk) leaves the old one whole. The original
-    /// created the save afresh where it was, so the old one was gone once it began, and called a save cut short made.
-    /// </summary>
-    /// <returns>The save packed, or the first error (the temporary file deleted).</returns>
-    std::expected<MCMissionLogisticsBridge::MCPackedSave, int32_t> PackSave(const std::string& saveName,
-                                                                            std::string_view fitName,
-                                                                            int32_t numProfiles,
-                                                                            std::string_view purchaseName)
-    {
-        const std::string writing = saveName + std::string(WritingExtension);
-        int32_t result = 0;
-
-        {
-            MCPacketFile packFile;
-            result = packFile.Create(writing);
-
-            if (result == 0)
-            {
-                result = PackGame(packFile, fitName, numProfiles, purchaseName);
-            }
-
-            if (result == 0)
-            {
-                result = packFile.Finish();
-            }
-        }
-
-        if (result != 0)
-        {
-            LogNotWritten(saveName, result);
-            DeleteFile(writing);
-            return std::unexpected(result);
-        }
-
-        return MCMissionLogisticsBridge::MCPackedSave{.Written = MCFileSystem::ResolveWrite(writing),
-                                                      .Save = MCFileSystem::ResolveWrite(saveName)};
     }
 
     /// <summary>The scenario's warrior <paramref name="index"/> (1-based; null out of range).</summary>
@@ -1057,7 +1082,7 @@ namespace MCMissionLogisticsBridge
     {
         MCFitIniFile file;
 
-        if (const int32_t result = file.Create(TempFit(fileName)); result != 0)
+        if (const int32_t result = CreatePart(file, TempFit(fileName)); result != 0)
         {
             return result;
         }
@@ -1184,7 +1209,7 @@ namespace MCMissionLogisticsBridge
     {
         MCFitIniFile file;
 
-        if (const int32_t result = file.Create(TempFit(fileName)); result != 0)
+        if (const int32_t result = CreatePart(file, TempFit(fileName)); result != 0)
         {
             return result;
         }
@@ -1266,7 +1291,7 @@ namespace MCMissionLogisticsBridge
     {
         MCFitIniFile file;
 
-        if (const int32_t result = file.Create(TempFit(fileName)); result != 0)
+        if (const int32_t result = CreatePart(file, TempFit(fileName)); result != 0)
         {
             return result;
         }
@@ -1305,13 +1330,16 @@ namespace MCMissionLogisticsBridge
         return CloseWritten(file);
     }
 
-    std::expected<MCPackedSave, int32_t> PackSaveGame(std::string_view fileName)
+    std::expected<MCSaveParts, int32_t> PackSaveGame(std::string_view fileName)
     {
         MCLogistics& logistics = *Mission()->Logistics;
-        const std::string fitName = TempFit(fileName);
+        // OB-270 (fixed): the campaign file and the shop under names of their own, never the player's for the save.
+        // Port-only (Redux HD, the WIP 15 review's Other 4): every part made in memory.
+        const MCPartsInMemory inMemory;
+        const std::string fitName = TempFit(SaveCampaignPart);
         MCFitIniFile file;
 
-        if (const int32_t result = file.Create(fitName); result != 0)
+        if (const int32_t result = CreatePart(file, fitName); result != 0)
         {
             return std::unexpected(result);
         }
@@ -1412,7 +1440,7 @@ namespace MCMissionLogisticsBridge
             return std::unexpected(result);
         }
 
-        const std::string purchaseName = GamePath(SavePath, fileName, ".pur");
+        const std::string purchaseName = GamePath(SaveTempPath, SaveShopPart, ".pur");
 
         if (const int32_t result = WritePurchaseFile(purchaseName); result != 0)
         {
@@ -1422,44 +1450,82 @@ namespace MCMissionLogisticsBridge
         const auto numProfiles =
             static_cast<int32_t>(numVehicles + numWarriors + numAssWarriors + numMechs + numAssMechs + numAssVehicles);
 
-        std::expected<MCPackedSave, int32_t> packed =
-            PackSave(GamePath(SavePath, fileName, ".sav"), fitName, numProfiles, purchaseName);
+        // The packets in the order PackGame packs a mission start's: the campaign file, each profile, the shop.
+        std::vector<std::string> order{fitName};
 
-        if (packed.has_value())
+        for (int32_t i = 0; i < numProfiles; i++)
         {
-            DeleteFile(fitName);
-            DeleteFile(purchaseName);
-            DeleteProfiles(numProfiles);
+            order.push_back(TempFit(ProfileName(static_cast<uint32_t>(i))));
         }
 
-        return packed;
+        order.push_back(purchaseName);
+        MCSaveParts parts{.Save = MCFileSystem::ResolveWrite(GamePath(SavePath, fileName, ".sav"))};
+
+        for (const std::string& part : order)
+        {
+            std::optional<std::vector<uint8_t>> bytes = MCPartsInMemory::Take(part);
+
+            if (!bytes.has_value())
+            {
+                return std::unexpected(WRITE_ERR);
+            }
+
+            parts.Packets.push_back(std::move(*bytes));
+        }
+
+        return parts;
     }
 
-    int32_t CommitSave(const MCPackedSave& packed)
+    int32_t CommitSave(const MCSaveParts& parts)
     {
-        // Its bytes on the disk before its name is: whatever stops the machine, the save is the old one or the new.
+        // OB-200 (fixed): packed in memory, every packet checked, then written beside the save and renamed over it once
+        // its bytes are on the disk: whatever stops the machine (a crash, a power cut, a full disk), the save is the old
+        // one or the new. The original created the save afresh where it was, so the old one was gone once it began,
+        // and called a save cut short made. Port-only (Redux HD, the WIP 15 review's Other 3 and 4): packed here (its
+        // LZ and checksum), SAVE GAME's own thread, and beside it under a name of its own, so two copies of the game
+        // saving under one name never write into each other's.
+        const std::string saveName = MCFileSystem::ToUtf8(parts.Save);
+        std::vector<uint8_t> packed;
+
+        {
+            MCPacketFile packFile;
+            packFile.Open(saveName, MCFileMode::CreateInMemory);
+            packFile.Reserve(static_cast<int32_t>(parts.Packets.size()), true);
+
+            for (size_t packet = 0; packet < parts.Packets.size(); packet++)
+            {
+                if (WriteCheckedPacket(packFile, static_cast<int32_t>(packet), parts.Packets[packet]) != 0)
+                {
+                    LogNotWritten(saveName, WRITE_ERR);
+                    return WRITE_ERR;
+                }
+            }
+
+            packed = packFile.CloseToImage();
+
+            if (packFile.WriteFailed())
+            {
+                LogNotWritten(saveName, WRITE_ERR);
+                return WRITE_ERR;
+            }
+        }
+
         const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
 
-        if (PutDurably(*disk, packed.Written, packed.Save))
+        if (!PutBytesDurably(*disk, parts.Save,
+                             std::string_view(reinterpret_cast<const char*>(packed.data()), packed.size())))
         {
-            return 0;
+            LogNotWritten(saveName, WRITE_ERR);
+            return WRITE_ERR;
         }
 
-        LogNotWritten(MCFileSystem::ToUtf8(packed.Save), WRITE_ERR);
-
-        if (!disk->Remove(packed.Written))
-        {
-            SDL_Log("MissionLogisticsBridge: the packed save %s couldn't be deleted",
-                    MCFileSystem::ToUtf8(packed.Written).c_str());
-        }
-
-        return WRITE_ERR;
+        return 0;
     }
 
     int32_t LogisticsSaveGame(std::string_view fileName)
     {
-        const std::expected<MCPackedSave, int32_t> packed = PackSaveGame(fileName);
-        return packed.has_value() ? CommitSave(*packed) : packed.error();
+        const std::expected<MCSaveParts, int32_t> parts = PackSaveGame(fileName);
+        return parts.has_value() ? CommitSave(*parts) : parts.error();
     }
 
     void SetPacketCheck(std::function<bool(int32_t packet)> check)

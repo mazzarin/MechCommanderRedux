@@ -297,6 +297,7 @@ void MCMatchOptionsWindow::Build()
     }
 
     ReadMatchOptions();
+    _RefreshedFrom = MatchOptionsKey();
     const bool host = Hosting();
     std::vector<MCRowNow> built;
     std::string markup;
@@ -381,6 +382,15 @@ void MCMatchOptionsWindow::Build()
 
 void MCMatchOptionsWindow::Refresh()
 {
+    std::vector<uint32_t> key = MatchOptionsKey();
+
+    if (Hosting() == _BuiltHosting && _RefreshedFrom == key)
+    {
+        return;
+    }
+
+    _RefreshedFrom = std::move(key);
+    _Refreshes++;
     ReadMatchOptions();
     std::vector<MCRowNow> now;
 

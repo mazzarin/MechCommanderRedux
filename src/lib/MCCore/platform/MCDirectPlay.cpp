@@ -700,6 +700,12 @@ struct MCDirectPlay::Impl
         uint64_t Until = 0;
         /// <summary>When it next tries to connect.</summary>
         uint64_t NextTry = 0;
+        /// <summary>
+        /// A try's connection on its way (MCSocket::BeginConnectTcp), which mustn't hold the game's thread mid-battle, and
+        /// when it's given up on; the link's once made (<see cref="Server"/>'s, which keeps the game's frames meanwhile).
+        /// </summary>
+        MCSocket::Handle Connecting = MCSocket::InvalidHandle;
+        uint64_t ConnectUntil = 0;
         /// <summary>The key this machine comes back with next time, once this one is taken.</summary>
         MachineKey NextKey{};
     };
@@ -2053,7 +2059,7 @@ struct MCDirectPlay::Impl
     {
         SDL_Log("MCDirectPlay: lost \"%s\": %.*s", Session.Name.c_str(), static_cast<int>(why.size()), why.data());
         Lost = true;
-        Roll.reset();
+        EndRollover();
         Incoming message;
         message.SystemType = DPSYS_SESSIONLOST;
         QueueSystem(std::move(message));
@@ -2098,6 +2104,64 @@ struct MCDirectPlay::Impl
     }
 
     /// <summary>
+    /// Port-only (Redux HD), a joiner coming back to the machine taking over: its try at a connection, begun and looked at
+    /// over the calls, never waited for (a battle's frames go on): the connection once made; none while it's on its way,
+    /// nor once it failed or wasn't made within its time, the next try at its time (an internet game's once its link is
+    /// open; a LAN game's every LanRolloverTryEveryMs).
+    /// </summary>
+    MCSocket::Handle ConnectRollover(Rolling& roll)
+    {
+        const bool lan = !RolloverReady;
+
+        if (roll.Connecting == MCSocket::InvalidHandle)
+        {
+            if (NowMs() < roll.NextTry)
+            {
+                return MCSocket::InvalidHandle;
+            }
+
+            roll.NextTry = NowMs() + (lan ? LanRolloverTryEveryMs : 0);
+            roll.Connecting = MCSocket::BeginConnectTcp(roll.Address);
+            roll.ConnectUntil = NowMs() + static_cast<uint64_t>(lan ? LanRolloverConnectMs : RolloverConnectMs);
+
+            if (roll.Connecting == MCSocket::InvalidHandle)
+            {
+                return MCSocket::InvalidHandle;
+            }
+        }
+
+        const MCSocket::Connection state = MCSocket::ConnectedTcp(roll.Connecting);
+
+        if (state == MCSocket::Connection::Pending && NowMs() <= roll.ConnectUntil)
+        {
+            return MCSocket::InvalidHandle;
+        }
+
+        if (state != MCSocket::Connection::Made)
+        {
+            SDL_Log("MCDirectPlay: the machine taking over \"%s\" isn't reached at %s yet (%s)", Session.Name.c_str(),
+                    MCSocket::ToString(roll.Address).c_str(),
+                    state == MCSocket::Connection::Pending ? "no answer in time" : "refused");
+            MCSocket::Close(roll.Connecting);
+            roll.Connecting = MCSocket::InvalidHandle;
+            return MCSocket::InvalidHandle;
+        }
+
+        return std::exchange(roll.Connecting, MCSocket::InvalidHandle);
+    }
+
+    /// <summary>Port-only (Redux HD): the rollover over, a try's connection still on its way closed with it.</summary>
+    void EndRollover()
+    {
+        if (Roll.has_value())
+        {
+            MCSocket::Close(Roll->Connecting);
+        }
+
+        Roll.reset();
+    }
+
+    /// <summary>
     /// Port-only (Redux HD), a joiner coming back to the machine taking over: connects, says who it is, and takes the
     /// session as the new hub has it (<see cref="Resumed"/>); what the game sends meanwhile follows. It fails to
     /// DPSYS_SESSIONLOST when the new hub can't be reached in time or turns it away.
@@ -2120,16 +2184,7 @@ struct MCDirectPlay::Impl
                 return;
             }
 
-            // An internet game's try comes once its link is open; a LAN game's, every LanRolloverTryEveryMs.
-            if (NowMs() < roll.NextTry)
-            {
-                return;
-            }
-
-            const bool lan = !RolloverReady;
-            roll.NextTry = NowMs() + (lan ? LanRolloverTryEveryMs : 0);
-            const MCSocket::Handle socket =
-                MCSocket::ConnectTcp(roll.Address, lan ? LanRolloverConnectMs : RolloverConnectMs);
+            const MCSocket::Handle socket = ConnectRollover(roll);
 
             if (socket == MCSocket::InvalidHandle)
             {
@@ -2199,7 +2254,7 @@ struct MCDirectPlay::Impl
 
         HubMachine = Roll->Successor;
         Key = Roll->NextKey;
-        Roll.reset();
+        EndRollover();
         SDL_Log("MCDirectPlay: came back to \"%s\" under machine %u", Session.Name.c_str(), HubMachine);
         Reconcile(std::move(state->Session), std::move(state->Entities));
     }
@@ -2781,7 +2836,7 @@ struct MCDirectPlay::Impl
         RollsOver = false;
         Ending = false;
         ListenPort = 0;
-        Roll.reset();
+        EndRollover();
     }
 };
 

@@ -16,6 +16,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "lib/MCFile.h"
+#include "lib/MCFirstUse.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
@@ -91,6 +92,8 @@ namespace
 
     /// <summary>The loopback address the game hosts on (not the default port, so a running game is left alone).</summary>
     constexpr std::string_view HostAddress = "127.0.0.1:28877";
+    /// <summary>SDL's ticks in a second, as the menus' clock reads them (MCRmlSystem::GetElapsedTime).</summary>
+    constexpr double NanosecondsPerSecond = 1e9;
     /// <summary>The MATCH OPTIONS test's, so it can run beside the frames test (--jobs).</summary>
     constexpr std::string_view OptionsHostAddress = "127.0.0.1:28879";
     /// <summary>The game data check's test's, so it can run beside the others (--jobs).</summary>
@@ -135,6 +138,13 @@ TEST_CASE_ISOLATED(
     REQUIRE(MultiPlayer() != nullptr);
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
     manager.ConnectTcp(HostAddress);
+    // The chat box has the keys' focus from the room's first frame, its caret blinking by the menus' clock: held still
+    // until the room's frames with it are checked, so they're the same however long the checks before them take (its
+    // blink put "room teams" either side of a change at a second and a half).
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    const double stillAt = static_cast<double>(SDL_GetTicksNS()) / NanosecondsPerSecond;
+    menus.SetClock([stillAt] { return stillAt; });
     MCTestGuest::HostOnLan("Bob", "Steel Rain", 6);
     Settle();
     REQUIRE(manager.CurrentSession() != nullptr);
@@ -149,7 +159,7 @@ TEST_CASE_ISOLATED(
     Settle();
     REQUIRE(RoomScreenShown());
     MCRoomScreen& room = *RoomScreen();
-    CheckMenusFrames("room host", {0x7750c44d, 0x72d01dac, 0x76fb0409});
+    CheckMenusFrames("room host", {0x11bccefd, 0x98e194ec, 0x8fefae69});
 
     // The teams picked, points and tech bases set, a line each way in the chat.
     room.PressJoin(hostId, MCRoomModel::Team1);
@@ -167,7 +177,8 @@ TEST_CASE_ISOLATED(
     CHECK(teams.Team2.front() == "Ann");
     CHECK_EQ(teams.Points1, std::string("300,000"));
     CHECK_EQ(teams.Tech2, std::string("Clan"));
-    CheckMenusFrames("room teams", {0x35271144, 0x79fdecce, 0x92749424});
+    CheckMenusFrames("room teams", {0x5605d624, 0x32abbf2e, 0x2725b384});
+    menus.SetClock({});
 
     // CHOOSE MAP: the room packets by name, the first picked; from the keys, the next.
     MCTestGuest::PressInRoom("choose-map");
@@ -873,25 +884,92 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture alone, and r
     Settle();
     CHECK_EQ(menus.TexturesKept(), chosen);
 
-    // The maps read once in all those openings; a map added, then taken away: read again each time.
-    CHECK_EQ(choose.MapsRead(), 1u);
+    // The maps read once in all those openings (each opening looks at their files again off the game's thread, the
+    // shared catalogue's); a map added, then taken away: listed again each time as the window shows, the new packet
+    // alone read.
+    const MCMatchMapCatalogue& catalogue = MCMatchMapCatalogue::Game();
+    CHECK_EQ(catalogue.Revision(), 1u);
+    const uint64_t packets = catalogue.PacketsRead();
     const size_t listed = choose.Maps().size();
+    CHECK_EQ(packets, catalogue.Maps().size());
     choose.PressCancel();
     Settle();
     const std::string added = GamePath(SavePath, AddedMap, MCMatchMapExtension);
     REQUIRE(MCFileSystem::CopyFile(GamePath(SavePath, "CPTRBASE", MCMatchMapExtension), added));
     MCTestGuest::PressInRoom("change-map");
     REQUIRE(ChooseMapWindowShown());
-    CHECK_EQ(choose.MapsRead(), 2u);
+    REQUIRE(SettleUntil([&] { return HasMap(choose.Maps(), AddedMap); }));
+    CHECK_EQ(catalogue.Revision(), 2u);
+    CHECK_EQ(catalogue.PacketsRead(), packets + 1);
     CHECK_EQ(choose.Maps().size(), listed + 1);
-    CHECK(HasMap(choose.Maps(), AddedMap));
     choose.PressCancel();
     Settle();
     REQUIRE(MCFileSystem::RemoveFile(added));
     MCTestGuest::PressInRoom("change-map");
     REQUIRE(ChooseMapWindowShown());
-    CHECK_EQ(choose.MapsRead(), 3u);
-    CHECK_EQ(choose.Maps().size(), listed);
+    REQUIRE(SettleUntil([&] { return choose.Maps().size() == listed; }));
+    CHECK_EQ(catalogue.Revision(), 3u);
+    CHECK_EQ(catalogue.PacketsRead(), packets + 1);
+    CHECK(!HasMap(choose.Maps(), AddedMap));
+    choose.PressCancel();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The neighbours' pictures test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view NeighboursHostAddress = "127.0.0.1:29241";
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): CHOOSE MAP reads the pictures of the maps beside the one picked ahead, on the menus'
+/// readers, so the keys' next pick (Down, Up) draws its map's picture without reading or decoding it on the game's
+/// thread in that frame.
+/// </summary>
+TEST_CASE_ISOLATED("game: CHOOSE MAP reads the neighbouring maps' pictures ahead, so the keys' next pick reads none")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(NeighboursHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Neighbours", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    MCTestGuest::PressInRoom("choose-map");
+    REQUIRE(ChooseMapWindowShown());
+    MCChooseMapWindow& choose = *ChooseMapWindow();
+    REQUIRE(choose.Maps().size() > 2);
+    REQUIRE(SettleUntil([&] { return !MCScreenChange::Running() && choose.NeighboursIn(); }));
+
+    // Down, then Up past where it began: each map's picture made ahead before its pick.
+    for (const SDL_Scancode key : {SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_UP})
+    {
+        const int before = choose.Picked();
+        MCFirstUses::PlayStarted();
+        MCScreenInput::RealKey(key);
+        Settle();
+        std::vector<MCFirstUse> uses = MCFirstUses::Take();
+        MCFirstUses::PlayEnded();
+        REQUIRE(choose.Picked() != before);
+        const MCTest::Scope scope{choose.Maps()[static_cast<size_t>(choose.Picked())].File};
+        std::string pictures;
+
+        for (const MCFirstUse& use : uses)
+        {
+            if (use.What.find(MCRmlArt::TerrainScheme) != std::string::npos)
+            {
+                pictures += std::format("{} {}; ", MCFirstUses::KindName(use.Kind), use.What);
+            }
+        }
+
+        CHECK_EQ(pictures, std::string());
+        REQUIRE(SettleUntil([&] { return choose.NeighboursIn(); }));
+    }
+
     choose.PressCancel();
     Settle();
 }
@@ -1338,6 +1416,42 @@ TEST_CASE_ISOLATED("game: the room's chat and points take what the 1998 room's b
 
 namespace
 {
+    /// <summary>The accented name's test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view NamedHostAddress = "127.0.0.1:29236";
+    /// <summary>"José Ł" in UTF-8: an accent the 1998 chat's bytes have, and a letter they haven't.</summary>
+    constexpr std::string_view AccentedName = "Jos\xc3\xa9 \xc5\x81";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the name boxes take any letter, so the chat shows its sayer's name as the team cards do,
+/// whatever its letters, never its UTF-8 read as the 1998 chat's bytes ("JosÃ©"); the line's text still the chat's.
+/// </summary>
+TEST_CASE_ISOLATED("game: the room's chat shows an accented name as the team cards do")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(NamedHostAddress);
+    MCTestGuest::HostOnLan(AccentedName, "Chat game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    MCRoomScreen& room = *RoomScreen();
+
+    room.Say("Ol\xc3\xa9", false);
+    Settle();
+    const std::vector<std::string> chat = room.Seen().Chat;
+    CHECK(std::ranges::find(chat, std::format("{}: Ol\xc3\xa9", AccentedName)) != chat.end());
+    // The line's bytes are the 1998 chat's: the name in them as those bytes hold it (the Ł they haven't left out).
+    REQUIRE(!GlobalLog()->Chat->Lines.empty());
+    CHECK(GlobalLog()->Chat->Lines.back().Text.contains("Jos\xe9 : "));
+}
+
+namespace
+{
     /// <summary>The room's builds test's host's address, so it can run beside the others (--jobs).</summary>
     constexpr std::string_view BuiltHostAddress = "127.0.0.1:29157";
     /// <summary>The map the room's builds test loads.</summary>
@@ -1347,7 +1461,7 @@ namespace
 /// <summary>
 /// Port-only (Redux HD): the room builds its teams' places, its map's description and its match options again only
 /// when what each shows changes (a player joins, a map is loaded, the match's options change), not every frame (each
-/// frame they cost 10-30 us); what shows is unchanged.
+/// frame they cost 10-30 us); what shows is unchanged. MATCH OPTIONS' window reads its rows again on the same key.
 /// </summary>
 TEST_CASE_ISOLATED("game: the room builds its teams, map description and options again only when they change")
 {
@@ -1405,6 +1519,23 @@ TEST_CASE_ISOLATED("game: the room builds its teams, map description and options
     REQUIRE(SettleUntil([&] { return std::ranges::contains(room.Seen().Options, std::string("Weather | Rain")); }));
     CHECK(room.Built().Options > built.Options);
     CHECK(quiet());
+
+    // MATCH OPTIONS reads its rows again only when what they're read from changes, as the room does.
+    MCTestGuest::PressInRoom("view-options");
+    REQUIRE(MatchOptionsWindowShown());
+    MCMatchOptionsWindow& options = *MatchOptionsWindow();
+    Settle();
+    const uint64_t refreshes = options.Refreshes();
+    Settle();
+    CHECK_EQ(options.Refreshes(), refreshes);
+    MultiPlayer()->MatchOptions.Weather = MCWeatherKind::Snow;
+    REQUIRE(SettleUntil([&] { return options.Refreshes() > refreshes; }));
+    CHECK_EQ(options.Seen(WeatherRow).Value, std::string("Snow"));
+    const uint64_t snowed = options.Refreshes();
+    Settle();
+    CHECK_EQ(options.Refreshes(), snowed);
+    options.PressDone();
+    Settle();
     ann.Leave();
     Settle();
 }
@@ -2906,6 +3037,80 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
 
+namespace
+{
+    /// <summary>The points-before-START test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view PointsHostAddress = "127.0.0.1:29238";
+}
+
+/// <summary>
+/// Port-only (Redux HD): the room starts from where its points are typed: the host's last change, made within the
+/// room's tick (half a second) of BEGIN PLANNING, reaches its guests before START, so every game starts with it (the
+/// tick stops at START, and the change never went).
+/// </summary>
+TEST_CASE_ISOLATED("game: START sends the host's last points change first, though the room's tick hasn't")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    manager.ConnectTcp(PointsHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Points game", 6);
+    Settle();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
+    const MCMenuDialog& dialog = *GlobalLog()->Message;
+    constexpr std::string_view Mission = "ARENA";
+    const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, Mission, ".mpk"));
+    REQUIRE(sameData != 0);
+
+    // ANN on team 2, the host on team 1, the mission loaded on both.
+    Guest ann("ANN", MCMatchRule::Supported);
+    REQUIRE(ann.Join(*manager.DirectPlay, PointsHostAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()) && ann.SessionScreens() == 1; }));
+    REQUIRE(manager.AddPlayerToGroup(game.AllPlayerGroupID, ann.Id()));
+    ann.AnswerFiles(sameData);
+    GlobalLog()->Room.AssignPlayer(manager.MyPlayer()->Id, 1, 0, false);
+    GlobalLog()->Room.AssignPlayer(ann.Id(), 2, 0, false);
+    GlobalLog()->Room.LoadMission(Mission);
+    REQUIRE(SettleUntil([&] { return ann.MissionsLoaded() == 1 && !dialog.IsShowing(); }));
+    Settle();
+
+    // Team 1's points changed, and BEGIN PLANNING at once, before the room's next tick.
+    constexpr int32_t LastPoints = 123'000;
+    constexpr int32_t TeamOne = 1;
+    const auto start = static_cast<uint16_t>(MCMPMessageType::Start);
+    ann.RecordAll();
+    GlobalLog()->Room.SetTeam1RP(LastPoints);
+    MCTestGuest::PressInRoom("begin");
+    REQUIRE(SettleUntil([&] { return std::ranges::contains(MCTestGuest::RecordedTypes(ann.Recorded()), start); }));
+
+    const std::vector<std::vector<uint8_t>> recorded = ann.Recorded();
+    const auto started =
+        std::ranges::find_if(recorded, [&](const std::vector<uint8_t>& message)
+                             { return ReadLinkupMessage<MCFIMessageHeader>(message).Type() == start; });
+    const bool pointsFirst = std::any_of(recorded.begin(), started,
+                                         [](const std::vector<uint8_t>& message)
+                                         {
+                                             if (ReadLinkupMessage<MCFIMessageHeader>(message).Type() !=
+                                                     static_cast<uint16_t>(MCMPMessageType::RPUpdate) ||
+                                                 message.size() < sizeof(MCMPTwoLongMessage))
+                                             {
+                                                 return false;
+                                             }
+
+                                             const MCMPTwoLongMessage points =
+                                                 ReadLinkupMessage<MCMPTwoLongMessage>(message);
+                                             return points.Value1 == LastPoints && points.Value2 == TeamOne;
+                                         });
+    CHECK(pointsFirst);
+}
+
 /// <summary>
 /// The room's joiners (the personal build), checked at the door: this build's join says its rules, so the host knows
 /// them before the player is made. Before the host chooses anything a game joins whatever it lacks, the option it lacks
@@ -3883,4 +4088,97 @@ TEST_CASE_ISOLATED("game: the room's chat refuses TEAM to a player on no team, w
     CHECK_EQ(MCRmlKit::Choice(*to), AllChoice);
     sayLine("Regroup.");
     CHECK(!lastToTeam("Regroup."));
+}
+
+namespace
+{
+    /// <summary>The unsent line test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view UnsentHostAddress = "127.0.0.1:29239";
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): a line typed in the room's chat and not sent stays in that room: left, the next
+/// room's box is empty (as its chat is, its switch on ALL), so Enter there can't send it to other players.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays behind in that room")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(UnsentHostAddress);
+    MCTestGuest::HostOnLan("Bob", "First game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    const auto typed = []
+    {
+        Rml::Element* say = MCTestGuest::ElementOf(*RoomScreen(), "say");
+        REQUIRE(say != nullptr);
+        return say->GetAttribute<Rml::String>("value", "");
+    };
+
+    Rml::Element* say = MCTestGuest::ElementOf(*RoomScreen(), "say");
+    REQUIRE(say != nullptr);
+    MCTestGuest::RealClickOn(*say);
+    MCTestGuest::RealType("Flank left.");
+    Settle();
+    REQUIRE_EQ(typed(), std::string("Flank left."));
+
+    // Left unsent, and another room hosted: its box empty.
+    MCTestGuest::PressInRoom("leave");
+    REQUIRE(SettleUntil(MCTestGuest::OnLan));
+    MCTestGuest::HostFromLan(UnsentHostAddress, "Bob", "Second game", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    CHECK(typed().empty());
+}
+
+namespace
+{
+    /// <summary>The long word test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view LongWordHostAddress = "127.0.0.1:29240";
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): a word longer than the room's chat column (a pasted link) breaks onto the next line,
+/// as the map descriptions' do, rather than running off the column, cut.
+/// </summary>
+TEST_CASE_ISOLATED("game: a word longer than the room's chat column breaks onto the next line")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(LongWordHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Long words", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    MCRoomScreen& room = *RoomScreen();
+    Rml::Element* say = MCTestGuest::ElementOf(room, "say");
+    REQUIRE(say != nullptr);
+    const auto sent = [&room, say](std::string_view line)
+    {
+        MCTestGuest::RealClickOn(*say);
+        MCTestGuest::RealType(line);
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        Settle();
+        Rml::Element* last = LastChatLine(room);
+        REQUIRE(last != nullptr);
+        REQUIRE(last->GetInnerRML().find(line) != std::string::npos);
+        return last;
+    };
+
+    Rml::Element* shortLine = sent("Hi");
+    const float oneLine = shortLine->GetBox().GetSize().y;
+    const float column = shortLine->GetParentNode()->GetBox().GetSize().x;
+    // A pasted link longer than any window's column (within the line's 255 characters).
+    constexpr size_t LinkTail = 120;
+    Rml::Element* longLine = sent(std::format("https://example.com/maps/{}", std::string(LinkTail, 'x')));
+    CHECK(longLine->GetBox().GetSize().y > oneLine);
+    CHECK(longLine->GetScrollWidth() <= column + 1.0f);
 }

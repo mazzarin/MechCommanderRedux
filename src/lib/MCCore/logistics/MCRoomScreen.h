@@ -16,6 +16,11 @@
 #include "logistics/MCRoomModel.h"
 #include "ui/MCRmlScreen.h"
 
+#include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/ObserverPtr.h>
+
+#include <array>
+
 class MCRmlModel;
 
 /// <summary>The remade room (<c>ui/room.rml</c>).</summary>
@@ -226,8 +231,7 @@ private:
     std::vector<MCWaitingCard> _Waiting;
     bool _HasMap = false;
     std::string _MapTitle;
-    /// <summary>The map's picture's source (<c>terrain:</c>'s, for Seen), and the decorator that draws it.</summary>
-    std::string _MapPic;
+    /// <summary>The decorator that draws the map's picture.</summary>
     std::string _MapPicture;
     std::string _MapTime;
     std::vector<MCDescriptionLine> _MapLines;
@@ -236,7 +240,6 @@ private:
     /// <summary>The chat's lines as the document binds them (logistics/MCChatView, stage 8's too).</summary>
     MCChatView _Chat;
     bool _CanTeamChat = false;
-    std::string _Say;
     std::string _UpdateLine;
     std::string _Waits;
     std::string _WaitName;
@@ -261,6 +264,15 @@ private:
     std::optional<std::vector<std::string>> _MapTextFrom;
     std::optional<std::vector<uint32_t>> _OptionsFrom;
     MCBuilt _Built;
+    /// <summary>
+    /// Port-only (the WIP 14 review): the controls each frame sets, kept as the document loads (each frame looked them
+    /// up by id, a walk of the whole document each): the teams' tech bases and points, the chat's switch and box.
+    /// </summary>
+    static constexpr size_t TeamBoxes = MCRoomModel::Team2;
+    std::array<Rml::ObserverPtr<Rml::Element>, TeamBoxes> _TechBoxes;
+    std::array<Rml::ObserverPtr<Rml::Element>, TeamBoxes> _PointsBoxes;
+    Rml::ObserverPtr<Rml::Element> _ToSwitch;
+    Rml::ObserverPtr<Rml::Element> _SayBox;
 };
 
 /// <summary>

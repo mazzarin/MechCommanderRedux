@@ -26,6 +26,13 @@ public:
         _Ports.insert(port);
     }
 
+    /// <summary>Connections to every port begun from now on wait unanswered (a rollover's to a machine's own port).</summary>
+    void UnanswerAll()
+    {
+        const std::scoped_lock lock(_Lock);
+        _All = true;
+    }
+
     /// <summary>The connections waiting unanswered now (begun, not yet closed).</summary>
     size_t Waiting() const
     {
@@ -128,7 +135,7 @@ private:
     bool Unanswered(const MCSocket::Address& to) const
     {
         const std::scoped_lock lock(_Lock);
-        return _Ports.contains(to.Port);
+        return _All || _Ports.contains(to.Port);
     }
 
     bool IsWaiting(MCSocket::Handle socket) const
@@ -140,5 +147,6 @@ private:
     MCNetTransport& _Over;
     mutable std::mutex _Lock;
     std::set<uint16_t> _Ports;
+    bool _All = false;
     std::set<MCSocket::Handle> _Waiting;
 };

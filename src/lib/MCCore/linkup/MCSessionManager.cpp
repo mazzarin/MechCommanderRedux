@@ -985,7 +985,9 @@ MCLobbyJoin MCSessionManager::TryLobbyJoin(std::string_view playerName, bool wai
     }
     else
     {
-        const auto sessions = GetSessions();
+        // Port-only (Redux HD): a try over the menus searches without waiting for answers too (60 ms of the game's
+        // thread a try): what answered the last try's search is listed by this one.
+        const auto sessions = GetSessions(waitForHost);
 
         if (!sessions.has_value() || sessions->empty())
         {
@@ -1022,7 +1024,7 @@ MCLobbyJoin MCSessionManager::TryLobbyJoin(std::string_view playerName, bool wai
     if (joinResult != 0)
     {
         SDL_Log("SetupLobbyConnection: could not join the room (result %d)", joinResult);
-        LastRoomRefusal = !RefusalReason().empty() ? MCRoomRefusal::Lacks : LobbyRoomRefusal();
+        LastRoomRefusal = !RefusalReason().empty() ? MCRoomRefusal::Lacks : LobbyRoomRefusal(waitForHost);
         return MCLobbyJoin::Refused;
     }
 
@@ -1036,7 +1038,7 @@ std::string MCSessionManager::RefusalReason() const
     return _Refusal;
 }
 
-MCRoomRefusal MCSessionManager::LobbyRoomRefusal()
+MCRoomRefusal MCSessionManager::LobbyRoomRefusal(bool waitForAnswers)
 {
     if (DirectPlay == nullptr)
     {
@@ -1048,6 +1050,7 @@ MCRoomRefusal MCSessionManager::LobbyRoomRefusal()
     DPSESSIONDESC2 desc{};
     desc.dwSize = sizeof(DPSESSIONDESC2);
     desc.guidApplication = _AppGuid;
+    const uint32_t every = EnumSessionFlags & ~DPENUMSESSIONS_AVAILABLE;
     DirectPlay->EnumSessions(
         desc, 0,
         [&](const DPSESSIONDESC2& session, uint32_t flags)
@@ -1065,7 +1068,7 @@ MCRoomRefusal MCSessionManager::LobbyRoomRefusal()
 
             return true;
         },
-        EnumSessionFlags & ~DPENUMSESSIONS_AVAILABLE);
+        waitForAnswers ? every : every | MCENUMSESSIONS_NOWAIT);
 
     if (!room.has_value())
     {

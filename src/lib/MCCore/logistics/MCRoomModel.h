@@ -372,6 +372,11 @@ public:
     /// watch on its room.
     /// </summary>
     void Tick();
+    /// <summary>
+    /// The points as the host's boxes hold them taken, and the others told of a team's that changed (the tick's, and
+    /// the match's start's: one typed since the last tick goes before START).
+    /// </summary>
+    void SendChangedPoints();
     /// <summary>The room's tick stops (the match starts, the room is left).</summary>
     void StopTick() const;
     /// <summary>The room left: the 1998 room's points' boxes' timers removed, as the original did (OB-167).</summary>

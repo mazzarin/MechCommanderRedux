@@ -335,9 +335,10 @@ public:
     MCLobbyJoin TryLobbyJoin(std::string_view playerName, bool waitForHost = true);
     /// <summary>
     /// Port-only (the personal build): why the lobby's room can't be joined now: it isn't at the address, or it is,
-    /// full or started (listed whatever its state, the session's name as <see cref="TryLobbyJoin"/> picks it).
+    /// full or started (listed whatever its state, the session's name as <see cref="TryLobbyJoin"/> picks it). Port-only
+    /// (Redux HD): asked over the menus (not <paramref name="waitForAnswers"/>), by what answered the searches so far.
     /// </summary>
-    MCRoomRefusal LobbyRoomRefusal();
+    MCRoomRefusal LobbyRoomRefusal(bool waitForAnswers = true);
 
     /// <summary>
     /// Port: why the host refused this machine's last join at the door (the options its game lacks, as the host names

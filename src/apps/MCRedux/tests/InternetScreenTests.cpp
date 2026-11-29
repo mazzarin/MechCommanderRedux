@@ -21,6 +21,7 @@
 #include "logistics/MCIdleCheck.h"
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCLogChat.h"
+#include "logistics/MCMatchMaps.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCUpdateModel.h"
@@ -344,6 +345,11 @@ TEST_CASE_ISOLATED("game: MULTIPLAYER offers INTERNET, with how many are online,
 
     // A game in battle on a 1998 map its packet names by its file's abbreviation, as its host sends it ("CaptIsld"):
     // the menus' name for it (Lost Outpost, which this game hasn't, as sent).
+    // Port-only (the WIP 14 review): named from the maps' shared catalogue, looked at off the game's thread as INTERNET
+    // showed, the pick reading no map's packet.
+    const MCMatchMapCatalogue& catalogue = MCMatchMapCatalogue::Game();
+    REQUIRE(SettleUntil([&catalogue] { return catalogue.Current(); }));
+    const uint64_t packets = catalogue.PacketsRead();
     nlohmann::json onIsland = EveryKindOfGame(37, 12);
     onIsland["games"][2]["mission"] = "CaptIsld";
     list.Send(onIsland);
@@ -353,6 +359,7 @@ TEST_CASE_ISOLATED("game: MULTIPLAYER offers INTERNET, with how many are online,
         {
             return screen.Seen().PickLines == Rows{"Public, hosted in Asia", "In battle for 12 min, on Capture Island"};
         }));
+    CHECK_EQ(catalogue.PacketsRead(), packets);
 
     // A code typed (either case): JOIN GAME takes it, whatever is picked; JOIN GAME off without it.
     screen.PickKey("PXYL");
@@ -790,6 +797,69 @@ TEST_CASE_ISOLATED("game: INTERNET's list stays where it's scrolled through a pi
 }
 
 /// <summary>
+/// A game picked from the keys moves up the list as a game above it closes: the focus goes with it (RmlUi keeps the
+/// rows by position), so Enter joins the game the details show, not the one that came to its row.
+/// </summary>
+TEST_CASE_ISOLATED("game: INTERNET's focus follows the picked game as the list moves it, and Enter joins that game")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    REQUIRE(MCTestGame::StartLogistics());
+    // A player who entered a name before, so the focus doesn't open in its box.
+    SaveUserName("Commander");
+    MCGamesScreen& screen = OpenInternetScreen(list);
+    const auto listing = [](const std::vector<std::string_view>& codes)
+    {
+        Json listed = Json::array();
+
+        for (const std::string_view code : codes)
+        {
+            listed.push_back(
+                MCServiceScript::ListedGame(code, std::format("Game {}", code), {"Bob"}, 6, nullptr, Version));
+        }
+
+        return Listing(std::move(listed), static_cast<int>(codes.size()), 0);
+    };
+
+    list.Send(listing({"GAMA", "GAMB", "GAMC", "GAMD"}));
+    REQUIRE(SettleUntil(CountsAre("4 online, 0 in games")));
+    Rml::Context& context = screen.Layer().Context();
+
+    // Down to the second game.
+    constexpr int32_t MostKeys = 4;
+
+    for (int32_t keys = 0; keys < MostKeys && screen.Seen().PickName != "Game GAMB"; ++keys)
+    {
+        RealKey(SDL_SCANCODE_DOWN);
+        Settle();
+    }
+
+    REQUIRE_EQ(screen.Seen().PickName, "Game GAMB");
+    REQUIRE(context.GetFocusElement() == RowsOf(screen).at(1));
+
+    // The first game closes: the pick and its focus move up a row together.
+    list.Send(listing({"GAMB", "GAMC", "GAMD"}));
+    REQUIRE(SettleUntil(CountsAre("3 online, 0 in games")));
+    Settle();
+    CHECK_EQ(screen.Seen().Picked, 0);
+    CHECK_EQ(screen.Seen().PickName, "Game GAMB");
+    CHECK(context.GetFocusElement() == RowsOf(screen).at(0));
+
+    // Enter joins it (the stand-in service has no such game, and says it closed).
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([] { return DialogText() == "Game GAMB has closed."; }));
+    CHECK(service.Paths.back().starts_with("/join/GAMB"));
+    PressDialogOk();
+    CHECK(OnInternet());
+}
+
+/// <summary>
 /// Hosting and joining from INTERNET, through a stand-in for the games service: a game hosted goes into its room (the
 /// session screen), the service told the room and the players its code; the room's EXIT comes back to the games; a code
 /// no game has is refused over the list, and nothing is left open.
@@ -883,6 +953,22 @@ TEST_CASE_ISOLATED("game: INTERNET hosts a game into its room, its EXIT comes ba
     PressDialogOk();
     CHECK(DialogText().empty());
     CHECK(OnInternet());
+
+    // Enter in the CODE box tries it as JOIN GAME does (SPEC-menus.md), not on to HOST GAME.
+    const std::string codeJoin = std::format("/join/{}", NoSuchCode);
+    const auto codeJoins = [&service, &codeJoin]
+    {
+        return std::ranges::count_if(service.Paths,
+                                     [&codeJoin](const std::string& path) { return path.starts_with(codeJoin); });
+    };
+
+    const auto joinsBefore = codeJoins();
+    RealClickOn(*ElementOf(screen, "code"));
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([] { return DialogText() == "No game has the code M3VD."; }));
+    CHECK(codeJoins() > joinsBefore);
+    PressDialogOk();
+    CHECK(DialogText().empty());
 
     // The player's network holds too many relays in live games: the join is refused, and the list says why.
     service.RefuseJoinsWith = "crowded";
@@ -1437,6 +1523,20 @@ TEST_CASE_ISOLATED(
     screen.PressJoin();
     Settle();
     CHECK(!window.Shown());
+
+    // Full on a newer version: JOIN GAME off as well, as its press asks nothing (no code, no update).
+    list.Send(Listing(Json::array({MCServiceScript::PrivateGame(Key, "Friends only", {"Bob", "Cat", "Dan", "Eve"}, 4,
+                                                                nullptr, NewerVersion)}),
+                      5, 4));
+    REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 1 && screen.Seen().Rows[0].contains("| 4/4 |"); }));
+    screen.PickKey(picked);
+    Settle();
+    REQUIRE_EQ(screen.Seen().PickName, "Friends only");
+    CHECK(!screen.Seen().CanJoin);
+    screen.PressJoin();
+    Settle();
+    CHECK(!window.Shown());
+    CHECK(DialogText().empty());
 }
 
 /// <summary>

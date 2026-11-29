@@ -10,6 +10,7 @@
 #include "ui/MCRmlScreen.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -66,6 +67,9 @@ public:
     /// <summary>DONE or CLOSE.</summary>
     void PressDone();
 
+    /// <summary>For the tests: the times the rows were read again (what they're read from changed, MatchOptionsKey).</summary>
+    uint64_t Refreshes() const { return _Refreshes; }
+
     void OnFrame() override;
 
 protected:
@@ -105,6 +109,12 @@ private:
     /// <summary>What the document shows: whether as the host's, and each row of the tab.</summary>
     bool _BuiltHosting = false;
     std::vector<MCRowNow> _Built;
+    /// <summary>
+    /// Port-only (the WIP 14 review): what the rows were last read from (MatchOptionsKey, the room's own gate): each
+    /// frame read all eleven rows, the roster for each.
+    /// </summary>
+    std::optional<std::vector<uint32_t>> _RefreshedFrom;
+    uint64_t _Refreshes = 0;
 };
 
 /// <summary>

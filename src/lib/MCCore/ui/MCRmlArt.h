@@ -148,6 +148,11 @@ namespace MCRmlArt
 
     /// <summary>RmlUi let go of every picture (MCRmlMenus::SetHd): each is read again at its next draw.</summary>
     void TexturesReleased();
+    /// <summary>
+    /// Port-only (the WIP 14 review): RmlUi let go of the picture <paramref name="source"/> alone (Rml::ReleaseTexture:
+    /// CHOOSE MAP's previews): read again at its next draw, so read ahead again when asked (<see cref="ReadAhead"/>).
+    /// </summary>
+    void TextureReleased(std::string_view source);
 
     /// <summary>The menus' readers: how many threads read and decode the pictures read ahead.</summary>
     constexpr size_t MenusReaders = 3;

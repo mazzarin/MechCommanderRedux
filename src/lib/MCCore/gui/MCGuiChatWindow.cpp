@@ -9,6 +9,7 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCChatView.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -313,15 +314,16 @@ auto MCGuiChatWindow::HandleNetworkMessage(uint32_t fromID, std::span<const uint
 
 auto MCGuiChatWindow::ProcessChatString(uint32_t playerId, std::string_view text, int32_t color) -> void
 {
-    std::string_view name = "?";
+    std::string name = "?";
     int32_t playerNumber = 0;
 
     // Port fix: a sender no longer in the session shows as "?" in player 0's colour, as OB-162 has it in the lobby's
-    // chat (the original read its name and number through null).
+    // chat (the original read its name and number through null). Port-only (Redux HD): the name boxes take any letter
+    // (UTF-8); the name drawn in the 1998 font's bytes, as the lobby's chat holds it (MCChatView::AsChatBytes).
     if (const auto player = playerId != 0 ? MultiPlayer()->SessionManager->GetPlayer(playerId) : nullptr;
         player != nullptr)
     {
-        name = player->Name;
+        name = MCChatView::AsChatBytes(player->Name);
         playerNumber = player->PlayerNumber;
     }
 

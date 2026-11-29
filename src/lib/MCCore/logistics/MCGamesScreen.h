@@ -211,6 +211,28 @@ private:
         bool operator==(const MCPlayer&) const = default;
     };
 
+    /// <summary>
+    /// What JOIN GAME does with a picked game (<see cref="ActionOf"/>). Port-only (the WIP 14 review): the button and
+    /// the press each decided it, and disagreed (a full private game a newer version plays lit JOIN, which did nothing).
+    /// </summary>
+    enum class MCPickAction : uint8_t
+    {
+        /// <summary>Nothing: JOIN is off (in battle, full, a private game that is).</summary>
+        None,
+        /// <summary>A private game's code asked (its window), a newer one's update after.</summary>
+        AskCode,
+        /// <summary>A newer game's dialog, its UPDATE.</summary>
+        SayNeedsNewer,
+        /// <summary>MCO's locked room's password asked.</summary>
+        AskPassword,
+        /// <summary>MCO's room joined through MCO.</summary>
+        JoinMco,
+        /// <summary>The game joined.</summary>
+        Join,
+    };
+
+    /// <summary>What JOIN GAME does with the picked game <paramref name="game"/>.</summary>
+    static MCPickAction ActionOf(const MCListedGame& game);
     /// <summary>The list as the model last heard it, copied into what the document binds.</summary>
     void ShowList();
     /// <summary>The picked game's players and lines.</summary>
@@ -225,7 +247,7 @@ private:
     std::string Place() const;
     /// <summary>
     /// A listed game's map, sent as its own name (<paramref name="written"/>, its LongMissionName), by the name this
-    /// game's menus show it by (MCShownMapName); this game's maps read the first time.
+    /// game's menus show it by (MCShownMapName), as the shared catalogue of this game's maps knows them.
     /// </summary>
     std::string ShownMap(std::string_view written);
 
@@ -239,6 +261,10 @@ private:
     void SayRefusal();
     /// <summary>The focus to the first game, once the first rows have come and are laid out.</summary>
     void FocusFirstRow();
+    /// <summary>
+    /// The focus from the row the picked game left (<see cref="_FocusFrom"/>) to the one it's on now, once laid out.
+    /// </summary>
+    void FollowPick();
     /// <summary>A newer game's dialog: "Needs version 0.7.2" over "You have 0.7.0.", CANCEL and UPDATE.</summary>
     void SayNeedsNewer(const MCListedGame& game);
     /// <summary>The UPDATE page (the 1998 one until stage 6), a newer game joined after the restart if one is given.</summary>
@@ -290,9 +316,13 @@ private:
     bool _Away = false;
     /// <summary>The first rows have come: the focus moves to the first game once they're laid out.</summary>
     bool _FocusFirstRow = false;
+    /// <summary>The row the picked game was on as the list moved it, while the focus is still to follow it.</summary>
+    std::optional<int> _FocusFrom;
+    /// <summary>The picked game on the list as last shown (its row <see cref="_PickedRow"/>).</summary>
+    std::optional<std::string> _ShownPick;
     std::optional<std::string> _PickedKey;
-    /// <summary>This game's room packets, read once a listed game names its map (<see cref="ShownMap"/>).</summary>
-    std::optional<std::vector<MCMatchMap>> _Maps;
+    /// <summary>The revision of the maps (MCMatchMapCatalogue) the picked game's lines were named by.</summary>
+    uint64_t _MapsRevision = 0;
     MCGuiHandle<MCHostWindow> _HostWindow;
     MCHostWindow::MCHost _LastHost;
     MCGuiHandle<MCPasswordWindow> _PasswordWindow;

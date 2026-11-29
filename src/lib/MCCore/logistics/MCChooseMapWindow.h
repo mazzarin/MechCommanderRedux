@@ -9,13 +9,17 @@
 #include "logistics/MCMatchMaps.h"
 #include "ui/MCRmlScreen.h"
 
-#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 class MCRmlModel;
+
+namespace MCRmlArt
+{
+    class MCPicturesAhead;
+}
 
 /// <summary>
 /// A map's description as CHOOSE MAP and the room bind it (<c>ui/choose_map.rml</c>, <c>ui/room.rml</c>): a row's words
@@ -45,7 +49,10 @@ public:
     MCChooseMapWindow();
     ~MCChooseMapWindow() override;
 
-    /// <summary>Opens over the room, the maps read afresh, the room's map picked (none: the first).</summary>
+    /// <summary>
+    /// Opens over the room, the maps as last looked at (MCMatchMapCatalogue, a look for changes started), the room's map
+    /// picked (none: the first).
+    /// </summary>
     void OpenOver(std::string_view roomsMap);
 
     /// <summary>What CHOOSE does with the map picked (its file, as the room loads it).</summary>
@@ -56,8 +63,8 @@ public:
     int Picked() const { return _Picked; }
     /// <summary>The picked map's description as it shows (its paragraphs and banners).</summary>
     const std::vector<MCDescriptionLine>& PickLines() const { return _PickLines; }
-    /// <summary>For the tests: the times the maps' files were read (<see cref="ReadMaps"/>).</summary>
-    uint64_t MapsRead() const { return _MapsRead; }
+    /// <summary>For the tests: whether the pictures of the maps beside the picked one are read and made (none: true).</summary>
+    bool NeighboursIn();
 
     /// <summary>What a player's presses do (and the tests'): a map picked, CHOOSE, CANCEL.</summary>
     void Pick(int at);
@@ -98,24 +105,17 @@ private:
     /// </summary>
     void FocusPicked();
 
-    /// <summary>A map's file as the window lists it: its name, where it is, its size and when it was written.</summary>
-    struct MCMapFile
-    {
-        std::string Name;
-        bool InUserFolder = false;
-        bool InLauncherFolder = false;
-        bool InGameFolder = false;
-        uintmax_t Bytes = 0;
-        std::filesystem::file_time_type Written{};
-
-        bool operator==(const MCMapFile&) const = default;
-    };
-
     /// <summary>
-    /// Port-only (the WIP 13 review): every room packet the game finds (MCMatchMaps), read once and again only when
-    /// their files change (a map added, taken away or written again): CHOOSE MAP's opening read all 37 every time.
+    /// The catalogue's maps listed (MCMatchMapCatalogue: not the NA maps), the map picked kept (the room's as the window
+    /// opens), the first when it's gone.
     /// </summary>
-    const std::vector<MCMatchMap>& ReadMaps();
+    void TakeMaps();
+    /// <summary>
+    /// Port-only (the WIP 14 review): the pictures of the maps beside the picked one read ahead on the menus' readers
+    /// (MCRmlArt::ReadAhead), the ones before let go of: the next pick from the keys draws its picture without reading
+    /// it in that frame.
+    /// </summary>
+    void ReadNeighbours();
 
     /// <summary>
     /// Port-only (the WIP 13 review): the picture <paramref name="source"/> shows as the picked map's from now on
@@ -139,10 +139,15 @@ private:
     std::string _PickPicture;
     std::string _PickFacts;
     std::vector<MCDescriptionLine> _PickLines;
-    /// <summary>The maps read, and the files they were read from (<see cref="ReadMaps"/>).</summary>
-    std::vector<MCMatchMap> _Read;
-    std::optional<std::vector<MCMapFile>> _ReadFrom;
-    uint64_t _MapsRead = 0;
+    /// <summary>The catalogue's revision the list was made from, and the room's map as the window opened (its file).</summary>
+    uint64_t _MapsRevision = 0;
+    std::string _RoomsMap;
+    /// <summary>
+    /// The pictures of the maps beside the picked one, read ahead (<see cref="ReadNeighbours"/>), and those read for the
+    /// pick before, kept until the picture they made ready for this pick is drawn.
+    /// </summary>
+    std::shared_ptr<MCRmlArt::MCPicturesAhead> _Neighbours;
+    std::shared_ptr<MCRmlArt::MCPicturesAhead> _NeighboursBefore;
     /// <summary>
     /// The picked map's picture (its source), the room's map's (the room shows it), and the room's map's before its
     /// last CHOOSE, which the room stops showing once it shows the one chosen.

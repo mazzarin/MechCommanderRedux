@@ -29,8 +29,6 @@
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 
-#include <limits>
-
 namespace
 {
     constexpr const char* RoomDocument = "room.rml";
@@ -150,54 +148,6 @@ namespace
         return any ? std::optional(static_cast<int32_t>(points)) : std::nullopt;
     }
 
-    /// <summary>
-    /// Port-only (Redux HD): what the room's match options are read from, as numbers (MCRoomScreen::ShowMatch): what the
-    /// match plays, the rules each player's game said, and the session's numbered players and this game's own (an
-    /// option is held while another's game lacks it, MatchOptionHeld). Empty out of a game.
-    /// </summary>
-    std::vector<uint32_t> OptionsInputs()
-    {
-        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-        std::vector<uint32_t> inputs;
-
-        if (game == nullptr)
-        {
-            return inputs;
-        }
-
-        constexpr uint32_t Unset = std::numeric_limits<uint32_t>::max();
-        const MCMatchOptions& played = game->Played;
-        inputs.push_back(played.Weather.has_value() ? static_cast<uint32_t>(*played.Weather) : Unset);
-        inputs.push_back(played.TimeOfDay.has_value() ? static_cast<uint32_t>(*played.TimeOfDay) : Unset);
-        inputs.push_back(played.Rules.has_value() ? 1 : 0);
-        inputs.push_back(played.Rules.value_or(0));
-        inputs.push_back(static_cast<uint32_t>(game->PlayerRules.size()));
-
-        for (const auto& [id, rules] : game->PlayerRules)
-        {
-            inputs.push_back(id);
-            inputs.push_back(rules);
-        }
-
-        // Out of a session no player is asked (MatchOptionHeld): its list would be made again.
-        if (game->SessionManager == nullptr || game->SessionManager->MyPlayerID == 0)
-        {
-            return inputs;
-        }
-
-        inputs.push_back(game->SessionManager->MyPlayerID);
-
-        for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
-        {
-            if (player != nullptr && player->HasPlayerNumber)
-            {
-                inputs.push_back(player->Id);
-            }
-        }
-
-        return inputs;
-    }
-
     /// <summary>The option row's value's name, as it shows ("Mission's", "On").</summary>
     std::string ValueName(const MCOptionRow& row)
     {
@@ -291,8 +241,23 @@ void MCRoomScreen::MakeModels(Rml::Context& context)
                 });
 }
 
-void MCRoomScreen::OnLoaded(Rml::ElementDocument& /*document*/)
+void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
 {
+    const auto kept = [&document](const char* id)
+    {
+        Rml::Element* element = document.GetElementById(id);
+        return element != nullptr ? element->GetObserverPtr() : Rml::ObserverPtr<Rml::Element>();
+    };
+
+    for (size_t at = 0; at < _TechBoxes.size(); at++)
+    {
+        _TechBoxes[at] = kept(TechIds[at]);
+        _PointsBoxes[at] = kept(PointsIds[at]);
+    }
+
+    _ToSwitch = kept(ToId);
+    _SayBox = kept(SayId);
+
     OnClick("leave", [this] { PressLeave(); });
     // BEGIN PLANNING's button is LET IN while anyone waits on MCO: the same button, so the keys reach it the same way.
     OnClick("begin",
@@ -338,27 +303,12 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& /*document*/)
         OnText(PointsIds[at], [this, team](const std::string& typed, bool /*enter*/) { TypePoints(team, typed); });
     }
 
-    OnText(SayId,
-           [this](const std::string& typed, bool enter)
-           {
-               _Say = typed;
-
-               if (!enter)
+    OnChatLine(SayId,
+               [this](const std::string& line)
                {
-                   return;
-               }
-
-               const MCOptionalRef<Rml::ElementDocument> document = Document();
-               Rml::Element* to = document.has_value() ? document->get().GetElementById(ToId) : nullptr;
-               Say(typed, to != nullptr && MCRmlKit::Choice(*to) == TeamChoice && _CanTeamChat);
-
-               if (Rml::Element* box = document.has_value() ? document->get().GetElementById(SayId) : nullptr)
-               {
-                   box->SetAttribute(ValueAttribute, std::string());
-               }
-
-               _Say.clear();
-           });
+                   Rml::Element* to = _ToSwitch.get();
+                   Say(line, to != nullptr && MCRmlKit::Choice(*to) == TeamChoice && _CanTeamChat);
+               });
 }
 
 MCOptionalRef<Rml::Element> MCRoomScreen::FirstFocus(Rml::ElementDocument& document)
@@ -375,14 +325,22 @@ void MCRoomScreen::OnShow()
     _Dragged.reset();
     _Chat.Forget();
 
-    if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
+    if (Rml::Element* to = _ToSwitch.get(); to != nullptr)
     {
-        if (Rml::Element* to = document->get().GetElementById(ToId); to != nullptr)
-        {
-            MCRmlKit::SetChoice(*to, AllChoice);
-        }
+        MCRmlKit::SetChoice(*to, AllChoice);
     }
 
+    // Port-only (the WIP 14 review): a line typed and not sent stays in the room it was typed in (this screen is kept
+    // for the whole run): the next room's box starts empty, as its chat does. An empty box is left as it is (a change
+    // of its value starts its caret's blink again).
+    if (Rml::Element* say = _SayBox.get();
+        say != nullptr && !say->GetAttribute<Rml::String>(ValueAttribute, "").empty())
+    {
+        say->SetAttribute(ValueAttribute, std::string());
+    }
+
+    // Port-only (the WIP 14 review): CHOOSE MAP's maps looked at off the game's thread, ready as it opens.
+    MCMatchMapCatalogue::Game().Look();
     ShowRoom();
     ShowControls();
 
@@ -628,8 +586,8 @@ void MCRoomScreen::ShowTeams(const std::vector<MCRoomModel::MCPlayer>& players,
     {
         Rml::Element* focused =
             document->get().GetContext() != nullptr ? document->get().GetContext()->GetFocusElement() : nullptr;
-        const auto typing = [&document, focused](size_t at)
-        { return focused != nullptr && focused == document->get().GetElementById(PointsIds[at]); };
+        const auto typing = [this, focused](size_t at)
+        { return focused != nullptr && focused == _PointsBoxes[at].get(); };
 
         if (!typing(0) || !_Hosting)
         {
@@ -715,7 +673,6 @@ void MCRoomScreen::ShowMatch()
     // Its name as the menus show it (the packet's own, which the room sends, for a map not in the app's names).
     Keep("map_title", _MapTitle, hasMap ? MCMissionNames::Map(room.LoadedMission, room.MissionName) : std::string());
     const std::string_view mapFile = hasMap ? std::string_view(room.MapFile) : std::string_view();
-    _MapPic = mapFile.empty() ? std::string() : std::format("{}{}", MCRmlArt::TerrainScheme, mapFile);
     Keep("map_picture", _MapPicture, MCRmlArt::TerrainPicture(mapFile));
     Keep("map_time", _MapTime,
          hasMap && !room.MissionTime.empty() && room.MissionTime != NoTimeLimit
@@ -745,7 +702,7 @@ void MCRoomScreen::ShowMatch()
     Keep("options_word", _OptionsWord, std::string(room.CanChangeTeams() ? ChangeWord : ViewWord));
 
     // Port-only (Redux HD): the options read again only when what they're read from changes.
-    std::vector<uint32_t> inputs = OptionsInputs();
+    std::vector<uint32_t> inputs = MatchOptionsKey();
 
     if (_OptionsFrom == inputs)
     {
@@ -902,7 +859,7 @@ void MCRoomScreen::ShowControls()
     {
         const size_t at = static_cast<size_t>(team - MCRoomModel::Team1);
 
-        if (Rml::Element* tech = document->get().GetElementById(TechIds[at]); tech != nullptr)
+        if (Rml::Element* tech = _TechBoxes[at].get(); tech != nullptr)
         {
             const int choice = room.TechBase(team) == MCRoomModel::Clan ? ClanChoice : InnerSphereChoice;
 
@@ -912,7 +869,7 @@ void MCRoomScreen::ShowControls()
             }
         }
 
-        Rml::Element* points = document->get().GetElementById(PointsIds[at]);
+        Rml::Element* points = _PointsBoxes[at].get();
         const std::string& shown = at == 0 ? _Points1 : _Points2;
         Rml::Context* context = document->get().GetContext();
 
@@ -924,8 +881,7 @@ void MCRoomScreen::ShowControls()
     }
 
     // Off a team the chat goes to all (its TEAM held): the switch says so, though it was on TEAM before.
-    if (Rml::Element* to = document->get().GetElementById(ToId);
-        to != nullptr && !_CanTeamChat && MCRmlKit::Choice(*to) == TeamChoice)
+    if (Rml::Element* to = _ToSwitch.get(); to != nullptr && !_CanTeamChat && MCRmlKit::Choice(*to) == TeamChoice)
     {
         MCRmlKit::SetChoice(*to, AllChoice);
     }
@@ -940,7 +896,9 @@ MCRoomScreen::MCSeen MCRoomScreen::Seen() const
                 .Points1 = _Points1,
                 .Points2 = _Points2,
                 .Map = _HasMap ? _MapTitle : std::string(),
-                .MapPicture = _HasMap ? _MapPic : std::string(),
+                .MapPicture = _HasMap && GlobalLog() != nullptr && !Room().MapFile.empty()
+                                  ? std::format("{}{}", MCRmlArt::TerrainScheme, Room().MapFile)
+                                  : std::string(),
                 .MapTime = _HasMap ? _MapTime : std::string(),
                 .UpdateLine = _UpdateLine,
                 .Hosting = _Hosting,

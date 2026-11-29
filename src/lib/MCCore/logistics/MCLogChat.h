@@ -25,6 +25,12 @@ public:
         std::string Text;
         int32_t Used = 0;
         std::optional<MCChatKind> Kind;
+        /// <summary>
+        /// Port-only (Redux HD): a player's line's sayer as the session names them (UTF-8: any letter the name boxes
+        /// take), kept apart from <see cref="Text"/>'s 1998 bytes, where the name is only as the chat's bytes can hold
+        /// it; none for a line added whole (<see cref="AddLine"/>), whose name is in its bytes.
+        /// </summary>
+        std::optional<std::string> Sender;
     };
 
     /// <summary>The most characters a chat line takes (a game rule: the chat message's size).</summary>
@@ -97,4 +103,8 @@ public:
     bool CursorOn = false;
     /// <summary>The team button is down: a line goes to the team only.</summary>
     bool TeamOnly = false;
+
+private:
+    /// <summary><paramref name="line"/> at the bottom of the history, its height measured, the lines off the top dropped.</summary>
+    void Append(HistoryLine line);
 };

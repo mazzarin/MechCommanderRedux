@@ -37,6 +37,92 @@ namespace
         const std::string_view words = line.substr(first, line.find_last_not_of(Blanks) - first + 1);
         return MCPort::StrICmp(words, NoArtilleryLine) == 0;
     }
+
+    /// <summary>
+    /// Room packet <paramref name="file"/> (its name without the extension) in folder <paramref name="folder"/> read,
+    /// its name as the menus show it (MCMatchMap::Name) left to the game's thread (MCMissionNames is its own); none when
+    /// it can't be. Any thread.
+    /// </summary>
+    std::optional<MCMatchMap> ReadPacket(std::string_view folder, std::string_view file)
+    {
+        const std::string path = GamePath(folder, file, MCMatchMapExtension);
+        MCPacketFile packets;
+        MCFitIniFile facts;
+        MCMatchMap map{.File = std::string(file)};
+
+        if (packets.Open(path) != 0 || packets.SeekPacket(FactsPacket) != 0 ||
+            facts.Open(packets, packets.GetPacketSize()) != 0 || facts.SeekBlock("Multiplayer") != 0)
+        {
+            SDL_Log("CHOOSE MAP: %s can't be read", path.c_str());
+            return std::nullopt;
+        }
+
+        const MCFitResult<std::string> name = facts.Read<std::string>("LongMissionName");
+        const MCFitResult<std::string> mapFile = facts.Read<std::string>("MapFileName");
+
+        if (!name.has_value() || !mapFile.has_value())
+        {
+            SDL_Log("CHOOSE MAP: %s has no name or map", path.c_str());
+            return std::nullopt;
+        }
+
+        map.Written = *name;
+        map.MapFile = *mapFile;
+
+        if (uint32_t seconds = 0; facts.ReadIdULong("MissionTime", seconds) == 0)
+        {
+            map.Seconds = seconds;
+        }
+
+        // Each team's points; an older file has one figure for both (as the room reads it).
+        if (facts.SeekBlock("ResourcePoints") == 0)
+        {
+            uint32_t points = 0;
+            uint32_t both = 0;
+            const bool hasBoth = facts.ReadIdULong("numPoints", both) == 0;
+            map.Team1Points = static_cast<int32_t>(facts.ReadIdULong("Team1Points", points) == 0 ? points
+                                                   : hasBoth                                     ? both
+                                                                                                 : 0);
+            map.Team2Points = static_cast<int32_t>(facts.ReadIdULong("Team2Points", points) == 0 ? points
+                                                   : hasBoth                                     ? both
+                                                                                                 : 0);
+        }
+
+        facts.Close();
+        MCFile description;
+
+        if (packets.SeekPacket(DescriptionPacket) == 0 && description.Open(packets, packets.GetPacketSize()) == 0)
+        {
+            while (!description.Eof())
+            {
+                map.Description.push_back(description.ReadLine(LongestLine));
+            }
+        }
+
+        map.NoArtillery = std::ranges::any_of(map.Description, SaysNoArtillery);
+        return map;
+    }
+
+    /// <summary>
+    /// <paramref name="maps"/> named as the menus show them (MCMissionNames::Map: the game's thread's) and put in order:
+    /// by that name, whatever its capitals ("Cache & Kill", "Capture Island", a mod's "deathmatch"), then file.
+    /// </summary>
+    void NameAndSort(std::vector<MCMatchMap>& maps)
+    {
+        for (MCMatchMap& map : maps)
+        {
+            map.Name = MCMissionNames::Map(map.File, map.Written);
+        }
+
+        const auto folded = [](std::string text)
+        {
+            std::ranges::transform(text, text.begin(),
+                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return text;
+        };
+
+        std::ranges::sort(maps, {}, [&folded](const MCMatchMap& map) { return std::pair(folded(map.Name), map.File); });
+    }
 }
 
 std::string MCGroupedPoints(int32_t points)
@@ -53,88 +139,172 @@ std::string MCGroupedPoints(int32_t points)
 
 std::optional<MCMatchMap> MCReadMatchMap(std::string_view file)
 {
-    const std::string path = GamePath(SavePath, file, MCMatchMapExtension);
-    MCPacketFile packets;
-    MCFitIniFile facts;
-    MCMatchMap map{.File = std::string(file)};
+    std::optional<MCMatchMap> map = ReadPacket(SavePath, file);
 
-    if (packets.Open(path) != 0 || packets.SeekPacket(FactsPacket) != 0 ||
-        facts.Open(packets, packets.GetPacketSize()) != 0 || facts.SeekBlock("Multiplayer") != 0)
+    if (map.has_value())
     {
-        SDL_Log("CHOOSE MAP: %s can't be read", path.c_str());
-        return std::nullopt;
+        map->Name = MCMissionNames::Map(file, map->Written);
     }
 
-    const MCFitResult<std::string> name = facts.Read<std::string>("LongMissionName");
-    const MCFitResult<std::string> mapFile = facts.Read<std::string>("MapFileName");
-
-    if (!name.has_value() || !mapFile.has_value())
-    {
-        SDL_Log("CHOOSE MAP: %s has no name or map", path.c_str());
-        return std::nullopt;
-    }
-
-    map.Written = *name;
-    map.Name = MCMissionNames::Map(file, map.Written);
-    map.MapFile = *mapFile;
-
-    if (uint32_t seconds = 0; facts.ReadIdULong("MissionTime", seconds) == 0)
-    {
-        map.Seconds = seconds;
-    }
-
-    // Each team's points; an older file has one figure for both (as the room reads it).
-    if (facts.SeekBlock("ResourcePoints") == 0)
-    {
-        uint32_t points = 0;
-        uint32_t both = 0;
-        const bool hasBoth = facts.ReadIdULong("numPoints", both) == 0;
-        map.Team1Points = static_cast<int32_t>(facts.ReadIdULong("Team1Points", points) == 0 ? points
-                                               : hasBoth                                     ? both
-                                                                                             : 0);
-        map.Team2Points = static_cast<int32_t>(facts.ReadIdULong("Team2Points", points) == 0 ? points
-                                               : hasBoth                                     ? both
-                                                                                             : 0);
-    }
-
-    facts.Close();
-    MCFile description;
-
-    if (packets.SeekPacket(DescriptionPacket) == 0 && description.Open(packets, packets.GetPacketSize()) == 0)
-    {
-        while (!description.Eof())
-        {
-            map.Description.push_back(description.ReadLine(LongestLine));
-        }
-    }
-
-    map.NoArtillery = std::ranges::any_of(map.Description, SaysNoArtillery);
     return map;
 }
 
 std::vector<MCMatchMap> MCMatchMaps()
 {
-    std::vector<MCMatchMap> maps;
+    MCMatchMapCatalogue catalogue;
+    catalogue.Wait();
+    return catalogue.Maps();
+}
 
-    for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(SavePath, "*", MCMatchMapExtension)))
+MCMatchMapCatalogue& MCMatchMapCatalogue::Game()
+{
+    static MCMatchMapCatalogue catalogue;
+    return catalogue;
+}
+
+bool MCMatchMapCatalogue::MCMapFile::Same(const MCMapFile& other) const
+{
+    return Name == other.Name && InUserFolder == other.InUserFolder && InLauncherFolder == other.InLauncherFolder &&
+           InGameFolder == other.InGameFolder && Bytes == other.Bytes && Written == other.Written;
+}
+
+auto MCMatchMapCatalogue::PlaceNow() -> MCPlace
+{
+    return MCPlace{.Folder = SavePath, .Roots = {MCFileSystem::GameRoot(), MCFileSystem::LauncherRoot()}};
+}
+
+auto MCMatchMapCatalogue::LookIn(const MCPlace& place, const std::vector<MCMapFile>& known) -> MCLooked
+{
+    MCLooked looked{.Place = place};
+
+    for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(place.Folder, "*", MCMatchMapExtension)))
     {
-        const std::string file = MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem());
+        MCMapFile file{.Name = found.Name,
+                       .InUserFolder = found.InUserFolder,
+                       .InLauncherFolder = found.InLauncherFolder,
+                       .InGameFolder = found.InGameFolder};
+        const std::filesystem::path path = MCFileSystem::Resolve(GamePath(place.Folder, found.Name));
+        std::error_code error;
+        file.Bytes = std::filesystem::file_size(path, error);
 
-        if (std::optional<MCMatchMap> map = MCReadMatchMap(file); map.has_value())
+        if (!error)
         {
-            maps.push_back(std::move(*map));
+            file.Written = std::filesystem::last_write_time(path, error);
+        }
+
+        // A file whose size and time can't be told is read each look (its read says why it can't be, if it can't).
+        if (error)
+        {
+            SDL_Log("CHOOSE MAP: the map %s's size and time can't be told (%s)", found.Name.c_str(),
+                    error.message().c_str());
+            file.Bytes = 0;
+            file.Written = {};
+        }
+
+        if (const auto was = std::ranges::find_if(known, [&file](const MCMapFile& entry) { return entry.Same(file); });
+            !error && was != known.end())
+        {
+            file.Read = was->Read;
+        }
+        else
+        {
+            file.Read = ReadPacket(place.Folder, MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem()));
+            looked.Reads++;
+        }
+
+        looked.Files.push_back(std::move(file));
+    }
+
+    return looked;
+}
+
+void MCMatchMapCatalogue::TakeIn(MCLooked looked)
+{
+    _PacketsRead += looked.Reads;
+    const bool same = _Place == looked.Place &&
+                      std::ranges::equal(looked.Files, _Files,
+                                         [](const MCMapFile& found, const MCMapFile& had) { return found.Same(had); });
+    _Place = std::move(looked.Place);
+    _Files = std::move(looked.Files);
+
+    if (same)
+    {
+        return;
+    }
+
+    _Maps.clear();
+
+    for (const MCMapFile& file : _Files)
+    {
+        if (file.Read.has_value())
+        {
+            _Maps.push_back(*file.Read);
         }
     }
 
-    // By the name they show by, whatever its capitals ("Cache & Kill", "Capture Island", a mod's "deathmatch").
-    const auto folded = [](std::string text)
-    {
-        std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return text;
-    };
+    NameAndSort(_Maps);
+    _Revision++;
+}
 
-    std::ranges::sort(maps, {}, [&folded](const MCMatchMap& map) { return std::pair(folded(map.Name), map.File); });
-    return maps;
+void MCMatchMapCatalogue::Look()
+{
+    if (_Look != nullptr)
+    {
+        return;
+    }
+
+    _Look = std::make_unique<MCLookJob>();
+    MCLookJob& look = *_Look;
+    MCPlace place = PlaceNow();
+    std::vector<MCMapFile> known = KnownIn(place);
+    look.Thread = std::jthread(
+        [&look, place = std::move(place), known = std::move(known)]
+        {
+            look.Looked = LookIn(place, known);
+            look.Done.store(true, std::memory_order_release);
+        });
+}
+
+void MCMatchMapCatalogue::Update()
+{
+    if (_Look != nullptr && _Look->Done.load(std::memory_order_acquire))
+    {
+        FinishLook();
+    }
+}
+
+void MCMatchMapCatalogue::FinishLook()
+{
+    if (_Look == nullptr)
+    {
+        return;
+    }
+
+    const std::unique_ptr<MCLookJob> look = std::move(_Look);
+    look->Thread.join();
+    TakeIn(std::move(look->Looked));
+}
+
+void MCMatchMapCatalogue::Wait()
+{
+    FinishLook();
+
+    if (!Current())
+    {
+        const MCPlace place = PlaceNow();
+        TakeIn(LookIn(place, KnownIn(place)));
+    }
+}
+
+auto MCMatchMapCatalogue::KnownIn(const MCPlace& place) const -> std::vector<MCMapFile>
+{
+    // Another folder's files are its own, however alike their names, sizes and times.
+    return _Place == place ? _Files : std::vector<MCMapFile>();
+}
+
+bool MCMatchMapCatalogue::Current() const
+{
+    return _Place.has_value() && *_Place == PlaceNow();
 }
 
 std::string MCShownMapName(std::string_view written, std::span<const MCMatchMap> maps)

@@ -28,6 +28,8 @@ namespace
     /// <summary>The arrow keys, which the hint line boxes one by one, narrower (the look's <c>.key.updown</c>).</summary>
     constexpr std::array<std::string_view, 4> ArrowKeys = {"↑", "↓", "←", "→"};
     constexpr char KeySeparator = ' ';
+    /// <summary>A text box's text, as its attribute and its change event's parameter.</summary>
+    constexpr const char* ValueAttribute = "value";
 
     /// <summary>
     /// The parameters RmlUi gives a key event for the modifiers held (Context::GenerateKeyModifierEventParameters'),
@@ -494,12 +496,39 @@ bool MCRmlScreen::OnText(const std::string& id, std::function<void(const std::st
     // RmlUi's text boxes say ENTER as a change with its "linebreak".
     auto action = std::make_shared<MCAction>(
         weak_from_this(), [act = std::move(act)](Rml::Event& event)
-        { act(event.GetParameter<Rml::String>("value", ""), event.GetParameter<bool>("linebreak", false)); });
+        { act(event.GetParameter<Rml::String>(ValueAttribute, ""), event.GetParameter<bool>("linebreak", false)); });
     element->get().AddEventListener(Rml::EventId::Change, action.get());
     _Listening.push_back(MCListening{.Element = element->get().GetObserverPtr(),
                                      .Event = static_cast<int>(Rml::EventId::Change),
                                      .Action = std::move(action)});
     return true;
+}
+
+bool MCRmlScreen::OnChatLine(const std::string& id, std::function<void(const std::string& line)> say)
+{
+    const MCOptionalRef<Rml::Element> element = ElementById(id);
+
+    if (!element.has_value())
+    {
+        SDL_Log("Menus: %s has no chat box '%s'", _Path.c_str(), id.c_str());
+        return false;
+    }
+
+    return OnText(id,
+                  [box = element->get().GetObserverPtr(), say = std::move(say)](const std::string& typed, bool enter)
+                  {
+                      if (!enter)
+                      {
+                          return;
+                      }
+
+                      say(typed);
+
+                      if (Rml::Element* shown = box.get(); shown != nullptr)
+                      {
+                          shown->SetAttribute(ValueAttribute, std::string());
+                      }
+                  });
 }
 
 bool MCRmlScreen::OnChangeIn(const std::string& id, std::function<void(const std::string& control, int value)> act)

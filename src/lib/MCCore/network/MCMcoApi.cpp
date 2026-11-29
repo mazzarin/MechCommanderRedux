@@ -273,10 +273,12 @@ namespace
     }
 
     /// <summary>
-    /// The rooms an answer lists, or none when it has no "rooms" array. Port-only (Redux HD): its first
-    /// MCMcoApi::RoomsKept alone, as the chat keeps its lines.
+    /// The rooms an answer lists that <paramref name="keep"/> takes (none given: every one), or none when it has no
+    /// "rooms" array. Port-only (Redux HD): its first MCMcoApi::RoomsKept alone, as the chat keeps its lines, counted
+    /// among those kept (review WIP 15, MCO 6: a room the game shows past others' 500 is still listed).
     /// </summary>
-    std::optional<std::vector<MCMcoApi::MCRoom>> RoomsFrom(const Json& answer)
+    std::optional<std::vector<MCMcoApi::MCRoom>> RoomsFrom(const Json& answer,
+                                                           const std::function<bool(const MCMcoApi::MCRoom&)>& keep)
     {
         const auto rooms = answer.find("rooms");
 
@@ -294,9 +296,14 @@ namespace
                 break;
             }
 
-            if (room.is_object())
+            if (!room.is_object())
             {
-                found.push_back(RoomFrom(room));
+                continue;
+            }
+
+            if (MCMcoApi::MCRoom read = RoomFrom(room); !keep || keep(read))
+            {
+                found.push_back(std::move(read));
             }
         }
 
@@ -1248,7 +1255,7 @@ namespace MCMcoApi
         return answer ? MCResult<void>() : std::unexpected(answer.error());
     }
 
-    MCResult<MCLobby> MCService::Lobby(MCPeer& peer)
+    MCResult<MCLobby> MCService::Lobby(MCPeer& peer, const std::function<bool(const MCRoom&)>& keep)
     {
         const MCFields extra = {{"last_id", std::to_string(peer.LastMessageId)},
                                 {"message_revision", std::to_string(peer.MessageRevision)},
@@ -1270,7 +1277,7 @@ namespace MCMcoApi
             lobby.Players = peers->size();
         }
 
-        if (auto rooms = RoomsFrom(answer->Object))
+        if (auto rooms = RoomsFrom(answer->Object, keep))
         {
             lobby.Rooms = std::move(*rooms);
             return lobby;
@@ -1283,7 +1290,7 @@ namespace MCMcoApi
             return std::unexpected(listed.error());
         }
 
-        lobby.Rooms = RoomsFrom(listed->Object).value_or(std::vector<MCRoom>());
+        lobby.Rooms = RoomsFrom(listed->Object, keep).value_or(std::vector<MCRoom>());
         return lobby;
     }
 

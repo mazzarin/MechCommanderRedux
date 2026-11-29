@@ -9,6 +9,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -231,6 +232,64 @@ TEST_CASE("mco rooms: a later start resumes the kept sign-in, an account's throu
     named.PlayAsGuest(std::string(MCMcoApi::NameMost + 1, 'X'));
     REQUIRE(Within(HeardMs, [&] { return !named.Seen().Refusal.empty(); }));
     CHECK_EQ(named.Seen().Account, MCMcoAccount::SignedOut);
+}
+
+/// <summary>
+/// Port-only (Redux HD; review WIP 15, MCO 4): a kept sign-in MCO can't take for a moment (unreachable, too busy) is
+/// kept and tried again once its wait has passed, so the run's MCO isn't lost to one failed resume; one MCO says has
+/// ended is forgotten.
+/// </summary>
+TEST_CASE("mco rooms: a kept sign-in MCO doesn't take for a moment is kept and resumed later; one it says has ended is "
+          "forgotten")
+{
+    MCService mco;
+    const auto keys = std::make_shared<MCMemoryKeys>();
+
+    {
+        MCMcoRooms first(TestSetup(mco, keys));
+        REQUIRE(SignedInWithLobby(first));
+    }
+
+    // MCO unreachable at the start, then too busy: the sign-in kept through both.
+    mco.Unreachable = true;
+    MCMcoRooms later(TestSetup(mco, keys));
+    later.Resume();
+    REQUIRE(Within(HeardMs, [&] { return later.Seen().Refusal == MCMcoRooms::UnreachableText; }));
+    CHECK(keys->Now().has_value());
+    mco.Unreachable = false;
+    mco.SessionBusy = true;
+    const size_t busy = mco.Asked("session");
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       later.OpenLobby("HAWKEYE");
+                       std::this_thread::sleep_for(PollMost);
+                       return mco.Asked("session") > busy;
+                   }));
+    REQUIRE(keys->Now().has_value());
+    CHECK(!keys->Now()->AccountToken.empty());
+
+    // MCO answering again: the next ask once due resumes the account, never a guest in its place.
+    mco.SessionBusy = false;
+    REQUIRE(Within(HeardMs,
+                   [&]
+                   {
+                       later.OpenLobby("HAWKEYE");
+                       std::this_thread::sleep_for(PollMost);
+                       return later.Seen().Account == MCMcoAccount::SignedIn;
+                   }));
+    CHECK_EQ(later.Seen().Username, std::string(MCFakeMcoService::AccountName));
+    REQUIRE(Within(HeardMs, [&] { return later.Seen().Listed; }));
+
+    // A sign-in MCO says has ended (its token no longer good): forgotten.
+    const auto ended = std::make_shared<MCMemoryKeys>();
+    REQUIRE(ended->Save({.ClientId = std::string(MCMcoApi::ClientIdDigits, 'c'),
+                         .AccountToken = std::string(MCMcoApi::TokenDigits, 'd'),
+                         .Username = std::string(MCFakeMcoService::AccountName)}));
+    MCMcoRooms stale(TestSetup(mco, ended));
+    stale.Resume();
+    REQUIRE(Within(HeardMs, [&] { return !ended->Now().has_value(); }));
+    CHECK_EQ(stale.Seen().Account, MCMcoAccount::SignedOut);
 }
 
 TEST_CASE("mco rooms: a room on other game data is refused; a joined room's players are polled, and its host leaving "
@@ -684,6 +743,62 @@ TEST_CASE("mco rooms: an unchanged lobby leaves its revision as it was; a room m
 }
 
 /// <summary>
+/// Port-only (Redux HD; review WIP 15, MCO 6): the lobby's rooms are capped (MCMcoApi::RoomsKept) among MCO's Redux rooms
+/// on its stock build, so one listed past as many rooms of other builds still shows.
+/// </summary>
+TEST_CASE("mco rooms: a Redux room MCO lists past the cap's worth of rooms on other builds still shows")
+{
+    constexpr std::string_view OtherBuild = "official-0.2.1.50";
+    MCService mco;
+
+    // The stand-in lists its rooms by id: the others' first, Solaris Night last.
+    for (size_t room = 1; room <= MCMcoApi::RoomsKept; room++)
+    {
+        mco.AddRoom({.RoomId = std::format("{:032x}", room),
+                     .Name = std::format("Old build {}", room),
+                     .Build = std::string(OtherBuild),
+                     .Content = Content});
+    }
+
+    const std::string solaris(MCMcoApi::ClientIdDigits, 'f');
+    mco.AddRoom(OthersRoom(solaris, "Solaris Night"));
+    mco.AddPlayer(solaris, "BOB", true, true);
+    MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    rooms.OpenLobby("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Listed; }));
+    const std::vector<MCMcoApi::MCRoom> listed = rooms.ListedRooms();
+    REQUIRE_EQ(listed.size(), size_t{1});
+    CHECK_EQ(listed[0].RoomId, solaris);
+}
+
+/// <summary>
+/// Port-only (Redux HD; review WIP 15, MCO 5): a stock build MCO fails to say is asked again at its own retry times,
+/// further apart each time, not at each lobby poll; once said, it's kept.
+/// </summary>
+TEST_CASE("mco rooms: the stock build MCO fails to say is asked again further apart, not at each lobby poll")
+{
+    constexpr size_t Polls = 20;
+    // At each poll the build would be asked twenty times; doubling from the polls' cadence, about five.
+    constexpr size_t BackedOffMost = 8;
+    MCService mco;
+    mco.StockFailing = true;
+    MCMcoRooms rooms(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    rooms.OpenLobby("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return rooms.Seen().Listed; }));
+    const size_t polls = mco.Asked("lobby_poll");
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("lobby_poll") >= polls + Polls; }));
+    CHECK(mco.Asked("redux_stock_status") >= 2);
+    CHECK(mco.Asked("redux_stock_status") <= BackedOffMost);
+
+    mco.StockFailing = false;
+    const size_t asked = mco.Asked("redux_stock_status");
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("redux_stock_status") == asked + 1; }));
+    const size_t answered = mco.Asked("lobby_poll");
+    REQUIRE(Within(HeardMs, [&] { return mco.Asked("lobby_poll") >= answered + Polls; }));
+    CHECK_EQ(mco.Asked("redux_stock_status"), asked + 1);
+}
+
+/// <summary>
 /// Review #17: a guest whose every try at its host's match fails (the relay unreachable) is told it couldn't connect,
 /// never left reading that it waits for the host to start; the host's next START is tried afresh.
 /// </summary>
@@ -726,6 +841,49 @@ TEST_CASE("mco rooms: a guest whose every try at its host's match fails is told 
     REQUIRE(Within(HeardMs, [&] { return dials->load() > Tries; }));
     REQUIRE(Within(HeardMs, [&] { return dials->load() == 2 * Tries; }));
     REQUIRE(Within(HeardMs, [&] { return guest.Seen().Refusal == MCMcoRooms::NoMatchText; }));
+}
+
+/// <summary>
+/// Port-only (Redux HD; review WIP 15, MCO 3): a guest's failed tries at one of its host's matches are that match's: the
+/// host STARTing again mid-way, the new match has all its own tries before it's said the guest couldn't connect.
+/// </summary>
+TEST_CASE("mco rooms: a guest's failed tries at its host's match don't carry over into the host's next START")
+{
+    constexpr int Tries = 5;
+    constexpr int FailedFirst = 2;
+    constexpr auto RetryEvery = std::chrono::milliseconds(20);
+    MCService mco;
+    const std::string roomId(32, '1');
+    mco.AddRoom(OthersRoom(roomId, "Solaris Night"));
+    mco.AddPlayer(roomId, "BOB", true, true);
+    const auto dials = std::make_shared<std::atomic<int>>(0);
+    MCMcoSetup setup = TestSetup(mco, std::make_shared<MCMemoryKeys>());
+    setup.MatchRetryEvery = RetryEvery;
+    // The relay unreachable throughout; the host STARTs again as the guest's second try fails.
+    setup.Dial = [dials, &mco, roomId](const MCMcoApi::MCMatch&) -> MCMcoBridge::MCDial
+    {
+        return [dials, &mco, roomId]() -> std::expected<std::unique_ptr<MCMcoBridge::MCStream>, std::string>
+        {
+            if (++(*dials) == FailedFirst)
+            {
+                mco.StartMatch(roomId);
+            }
+
+            return std::unexpected(std::string("the stand-in relay can't be reached"));
+        };
+    };
+
+    MCMcoRooms guest(std::move(setup));
+    guest.OpenLobby("HAWKEYE");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Rooms.size() == 1; }));
+    guest.Join(roomId, "");
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Room.has_value(); }));
+
+    mco.StartMatch(roomId);
+    REQUIRE(Within(HeardMs, [&] { return guest.Seen().Refusal == MCMcoRooms::NoMatchText; }));
+    CHECK_EQ(dials->load(), FailedFirst + Tries);
+    std::this_thread::sleep_for(RetryEvery * 4);
+    CHECK_EQ(dials->load(), FailedFirst + Tries);
 }
 
 TEST_CASE("mco rooms: an internet game's guest sits quietly in its host's room, READY, plays none of its matches, and "
@@ -1412,6 +1570,30 @@ TEST_CASE("mco rooms: a room whose polls MCO keeps turning away is given up afte
     mco.BusyForSeconds = BusySeconds;
     CHECK(Within(GivenUpWithinMs, [&] { return !host.Seen().Room.has_value(); }));
     CHECK(host.Seen().BothUnreachable);
+    mco.BusyForSeconds = 0;
+}
+
+/// <summary>
+/// Port-only (Redux HD; review WIP 15, MCO 5): a room whose poll MCO turns away asking to wait long (its two minutes) is
+/// given up once its polls have failed for MCMcoSetup::RoomLostAfter, not at the next poll, so the internet game's
+/// waiting cards go in time.
+/// </summary>
+TEST_CASE("mco rooms: a room MCO asks to wait long for is given up after the room's time, not at its next poll")
+{
+    constexpr int BusySeconds = 120;
+    constexpr int GivenUpWithinMs = 3000;
+    MCService mco;
+    MCMcoRooms host(TestSetup(mco, std::make_shared<MCMemoryKeys>()));
+    host.OpenLobby("ANN");
+    REQUIRE(Within(HeardMs, [&] { return host.Seen().Listed; }));
+    host.HostBoth(SteelRain());
+    REQUIRE(Within(HeardMs, [&] { return HostsBoth(host); }));
+
+    mco.BusyForSeconds = BusySeconds;
+    const size_t polls = mco.Asked("room_poll");
+    CHECK(Within(GivenUpWithinMs, [&] { return !host.Seen().Room.has_value(); }));
+    CHECK(host.Seen().BothUnreachable);
+    CHECK(mco.Asked("room_poll") <= polls + 1);
     mco.BusyForSeconds = 0;
 }
 

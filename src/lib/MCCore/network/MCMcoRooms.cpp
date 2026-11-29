@@ -24,6 +24,8 @@ namespace
     /// <summary>HTTP's "too many requests", and the first of its server errors.</summary>
     constexpr int TooManyStatus = 429;
     constexpr int ServerErrorStatus = 500;
+    /// <summary>HTTP's "unauthorized": MCO's word that a sign-in is no longer good.</summary>
+    constexpr int UnauthorizedStatus = 401;
     /// <summary>How often a guest tries a match the relay or its host wasn't ready for (MCMcoSetup::MatchRetryEvery apart).</summary>
     constexpr int MatchTries = 5;
     /// <summary>What a relay or MCO says of a match whose session has gone (the launcher reports it).</summary>
@@ -115,6 +117,21 @@ namespace
     {
         std::ranges::fill(text, '\0');
         text.clear();
+    }
+
+    /// <summary>
+    /// Whether <paramref name="error"/> is MCO saying the sign-in itself is no longer good (one of its sign-out codes, or
+    /// HTTP 401), not a moment's trouble (unreachable, busy, its server's error).
+    /// </summary>
+    bool SaysSignInEnded(const MCMcoApi::MCError& error)
+    {
+        return std::ranges::find(SignOutCodes, error.Code) != SignOutCodes.end() || error.Status == UnauthorizedStatus;
+    }
+
+    /// <summary>A wait as whole milliseconds, for the log.</summary>
+    long long MsOf(std::chrono::milliseconds wait)
+    {
+        return static_cast<long long>(wait.count());
     }
 
     /// <summary>The host among <paramref name="players"/>, else none.</summary>
@@ -293,11 +310,35 @@ std::chrono::milliseconds MCMcoRooms::PollGap()
         std::uniform_int_distribution<std::chrono::milliseconds::rep>(least, most)(random));
 }
 
+void MCMcoRooms::GiveUpLostRoom()
+{
+    if (!_Seat || !_RoomFailingSince || Clock::now() < *_RoomFailingSince + _Setup.RoomLostAfter)
+    {
+        return;
+    }
+
+    // The next ask still waits as MCO asked (its retry_after); the room goes now (LetSeatGo would ask at once).
+    const Clock::time_point next = _NextPoll;
+    SDL_Log("MechCommander Online: the room's polls have failed for %lld ms; it's given up before MCO's next one",
+            MsOf(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - *_RoomFailingSince)));
+    LeftRoom(std::string(UnreachableText));
+    _NextPoll = next;
+}
+
 Clock::time_point MCMcoRooms::Tend()
 {
     const bool signedIn = !_Peer.PeerToken.empty();
 
     if (!signedIn || (!_Seat && !_LobbyWanted))
+    {
+        return Clock::now() + IdleWait;
+    }
+
+    // Port-only (Redux HD; review WIP 15, MCO 5): a lost room's waiting cards and held places go once its polls have
+    // failed for MCMcoSetup::RoomLostAfter, apart from the polls, which may wait MCO's retry_after (up to 120 s).
+    GiveUpLostRoom();
+
+    if (!_Seat && !_LobbyWanted)
     {
         return Clock::now() + IdleWait;
     }
@@ -322,7 +363,7 @@ Clock::time_point MCMcoRooms::Tend()
         _NextPoll = Clock::now() + RetryGap(_PollsFailed, _PollHeld);
     }
 
-    return _NextPoll;
+    return _Seat && _RoomFailingSince ? std::min(_NextPoll, *_RoomFailingSince + _Setup.RoomLostAfter) : _NextPoll;
 }
 
 std::chrono::milliseconds MCMcoRooms::RetryGap(int failed, std::chrono::seconds asked)
@@ -344,7 +385,8 @@ void MCMcoRooms::Resume()
 
 void MCMcoRooms::DoResume(bool quiet)
 {
-    if (std::exchange(_Resumed, true) || !_Setup.Keys || !_Peer.PeerToken.empty())
+    // Port-only (Redux HD; review WIP 15, MCO 4): a resume MCO didn't take for a while is tried again once it's due.
+    if (_Resumed || !_Setup.Keys || !_Peer.PeerToken.empty() || Clock::now() < _ResumeAt)
     {
         return;
     }
@@ -353,6 +395,7 @@ void MCMcoRooms::DoResume(bool quiet)
 
     if (!kept)
     {
+        _Resumed = true;
         return;
     }
 
@@ -360,6 +403,7 @@ void MCMcoRooms::DoResume(bool quiet)
 
     if (kept->AccountToken.empty())
     {
+        _Resumed = true;
         // A guest's profile goes on as it was (a lapsed peer token is renewed at its next request).
         _Peer = {.ClientId = kept->ClientId, .PeerToken = kept->PeerToken, .Username = kept->Username};
         Show(
@@ -386,10 +430,21 @@ void MCMcoRooms::DoResume(bool quiet)
 
     if (!signIn)
     {
-        // A sign-in MCO no longer takes is forgotten; MCO not answering keeps it for the next start.
-        if (!signIn.error().Unreachable && signIn.error().Status < ServerErrorStatus)
+        // A sign-in MCO says is no longer good is forgotten. Port-only (Redux HD; review WIP 15, MCO 4): any other
+        // failure (unreachable, busy, its server's error, an answer it can't have) keeps it, asked again once due.
+        if (SaysSignInEnded(signIn.error()))
         {
+            _Resumed = true;
             _Setup.Keys->Erase();
+        }
+        else
+        {
+            _ResumeFailed++;
+            const std::chrono::milliseconds wait =
+                RetryGap(_ResumeFailed, std::chrono::seconds(signIn.error().RetryAfter));
+            _ResumeAt = Clock::now() + wait;
+            SDL_Log("MechCommander Online: the kept sign-in wasn't resumed (%d in a row); asked again in %lld ms",
+                    _ResumeFailed, MsOf(wait));
         }
 
         if (quiet)
@@ -404,6 +459,8 @@ void MCMcoRooms::DoResume(bool quiet)
         return;
     }
 
+    _Resumed = true;
+    _ResumeFailed = 0;
     Activated(*signIn, false);
 }
 
@@ -735,6 +792,8 @@ void MCMcoRooms::Forget()
     _Peer = {};
     _InLobby = false;
     _Stock.clear();
+    _StockAt = {};
+    _StockFailed = 0;
     Show(
         [](MCMcoSeen& seen)
         {
@@ -880,18 +939,25 @@ bool MCMcoRooms::Registered()
         _InLobby = true;
     }
 
-    if (_Stock.empty())
+    // Port-only (Redux HD; review WIP 15, MCO 5): an answer that failed or named no build is asked again at its own
+    // retry time, never at each lobby poll (about 3,600 more an hour while INTERNET is open).
+    if (_Stock.empty() && Clock::now() >= _StockAt)
     {
         const auto stock = _Service->StockBuild(_Peer);
 
         if (stock && *stock)
         {
             _Stock = **stock;
+            _StockFailed = 0;
         }
-        else if (!stock)
+        else
         {
-            SDL_Log("MechCommander Online: the build its Redux rooms play: %s",
-                    MCMcoApi::Describe(stock.error()).c_str());
+            _StockFailed++;
+            const std::chrono::milliseconds wait =
+                RetryGap(_StockFailed, std::chrono::seconds(stock ? 0 : stock.error().RetryAfter));
+            _StockAt = Clock::now() + wait;
+            SDL_Log("MechCommander Online: the build its Redux rooms play: %s; asked again in %lld ms",
+                    stock ? "it names none" : MCMcoApi::Describe(stock.error()).c_str(), MsOf(wait));
         }
     }
 
@@ -905,7 +971,11 @@ void MCMcoRooms::PollLobby()
         return;
     }
 
-    const auto lobby = _Service->Lobby(_Peer);
+    // MCO's Redux rooms on its stock build. Port-only (Redux HD; review WIP 15, MCO 6): kept as the answer is read, so
+    // the cap on its rooms (MCMcoApi::RoomsKept) counts only these.
+    auto lobby = _Service->Lobby(
+        _Peer, [this](const MCMcoApi::MCRoom& room)
+        { return room.Engine == MCMcoApi::ReduxEngine && (_Stock.empty() || room.EngineBuild == _Stock); });
 
     if (!lobby)
     {
@@ -920,15 +990,7 @@ void MCMcoRooms::PollLobby()
         return;
     }
 
-    std::vector<MCMcoApi::MCRoom> rooms;
-
-    for (const MCMcoApi::MCRoom& room : lobby->Rooms)
-    {
-        if (room.Engine == MCMcoApi::ReduxEngine && (_Stock.empty() || room.EngineBuild == _Stock))
-        {
-            rooms.push_back(room);
-        }
-    }
+    std::vector<MCMcoApi::MCRoom> rooms = std::move(lobby->Rooms);
 
     // Port-only (Redux HD): the lobby as it was is nothing new for the screens (INTERNET's list isn't made again).
     {
@@ -1533,6 +1595,7 @@ void MCMcoRooms::LetSeatGo(std::string left)
     _SilentMatch.clear();
     _RoomFailingSince.reset();
     _MatchTries = 0;
+    _MatchTriesFor.clear();
     _NextPoll = Clock::now();
     Show(
         [&](MCMcoSeen& seen)
@@ -1952,7 +2015,14 @@ void MCMcoRooms::PollRoom()
 
     // A guest plays the host's match once (its start signal stays while the match runs), trying again a few times
     // when the relay or the host wasn't ready for it; its last try failed, that's said (the host's next START is tried
-    // afresh).
+    // afresh). Port-only (Redux HD; review WIP 15, MCO 3): the tries are that match's, so a new START (another session)
+    // starts its own, at once.
+    if (!_Seat->Host && state->Start && !_Match && state->Start->SessionHex != _MatchTriesFor)
+    {
+        _MatchTriesFor = state->Start->SessionHex;
+        _MatchTries = 0;
+    }
+
     if (!_Seat->Host && state->Start && !_Match && state->Start->SessionHex != _Played &&
         (_MatchTries == 0 || Clock::now() - _MatchTried >= _Setup.MatchRetryEvery))
     {

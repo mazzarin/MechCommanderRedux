@@ -173,6 +173,10 @@ namespace MCFakeMcoService
         std::atomic<int> BusyForSeconds = 0;
         /// <summary>The lobby's and the rooms' polls answered at once with a server error, no retry_after (HTTP 503).</summary>
         std::atomic<bool> PollsFailing = false;
+        /// <summary>The stock build's ask (redux_stock_status) answered with a server error (HTTP 503).</summary>
+        std::atomic<bool> StockFailing = false;
+        /// <summary>A kept sign-in's resume (the account service's session) answered as too busy (HTTP 429).</summary>
+        std::atomic<bool> SessionBusy = false;
         /// <summary>A room another launcher hosts, in the lobby beside ours (its build and content as given).</summary>
         void AddRoom(MCRoom room)
         {
@@ -502,6 +506,11 @@ namespace MCFakeMcoService
                 return {HttpOk, SignInJson()};
             }
 
+            if (action == "session" && SessionBusy)
+            {
+                return TooMany(0);
+            }
+
             if (action == "session")
             {
                 if (fields["account_token"] != _AccountToken || _AccountToken.empty())
@@ -780,6 +789,11 @@ namespace MCFakeMcoService
             {
                 _Peers.erase(known);
                 return {HttpOk, Success()};
+            }
+
+            if (action == "redux_stock_status" && StockFailing)
+            {
+                return Error(HttpUnavailable, "server_busy", "The server is busy. Try again.");
             }
 
             if (action == "redux_stock_status")

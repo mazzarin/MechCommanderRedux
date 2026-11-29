@@ -112,6 +112,13 @@ namespace MCRmlArt
     std::shared_ptr<MCPicturesAhead> ReadAhead(std::span<const std::string> sources, bool hd, const MCRmlFiles& files);
 
     /// <summary>
+    /// Port-only (the WIP 14 review): whether <paramref name="sources"/> draw without a read on the game's thread: each
+    /// drawn already (RmlUi has it), or read ahead and made (its read moved on a step first); an outline once its
+    /// colours are in. One neither drawn nor being read isn't (<see cref="ReadAhead"/> starts it). The game's thread's.
+    /// </summary>
+    bool Drawable(std::span<const std::string> sources, bool hd);
+
+    /// <summary>
     /// The pictures <paramref name="root"/> and the elements in it draw, as RmlUi names them to <see cref="Load"/>: an
     /// <c>img</c>'s and each decorator's image, joined to the path of the document or style sheet naming them; none of
     /// an element not displayed, nor of what's in it.
@@ -141,6 +148,9 @@ namespace MCRmlArt
 
     /// <summary>RmlUi let go of every picture (MCRmlMenus::SetHd): each is read again at its next draw.</summary>
     void TexturesReleased();
+
+    /// <summary>The menus' readers: how many threads read and decode the pictures read ahead.</summary>
+    constexpr size_t MenusReaders = 3;
 
     /// <summary>
     /// Port-only (SPEC-menus.md: no stutter): <paramref name="work"/> run on one of the menus' readers, in turn with

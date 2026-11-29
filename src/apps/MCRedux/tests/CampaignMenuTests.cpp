@@ -1220,6 +1220,12 @@ TEST_CASE_ISOLATED("game: DEPLOY's briefing map shows at READY AREA's foot and h
     CHECK(screen.MapShown());
     CHECK(ElementOf(screen, "mini").IsVisible(true));
 
+    // Ctrl-M is a shortcut, not M, on a card too (the screen takes the document's keys first, with what's held).
+    ElementOf(screen, "slot0").Focus();
+    MCScreenInput::RealKey(SDL_SCANCODE_M, SDL_KMOD_CTRL);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(screen.MapShown());
+
     // Kept between launches: hidden, PREFS says so; shown again, the key is gone (the default).
     const auto savedMap = []
     {

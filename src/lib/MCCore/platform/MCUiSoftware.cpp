@@ -941,20 +941,27 @@ std::expected<void, std::string> MCUiSoftware::DrawBox(const MCUiDraws& draws, c
 std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, const SDL_Rect& clip)
 {
     SDL_Renderer* renderer = _Renderer.get();
-    SDL_Texture* texture = _White.get();
-
-    if (draw.Texture != nullptr)
+    // The picture's texture at its own size, made only once a piece draws from it. Port-only (the WIP 14 review): a
+    // picture drawn only at another size never is (the HD main menu's 4608x1920 painting was copied whole, 33.75 MiB, for
+    // its scaled copy alone).
+    SDL_Texture* texture = draw.Texture == nullptr ? _White.get() : nullptr;
+    const auto ownSize = [&]() -> std::expected<SDL_Texture*, std::string>
     {
-        auto copy = TextureOf(*draw.Texture);
-
-        if (!copy)
+        if (texture == nullptr)
         {
-            return std::unexpected(copy.error());
+            auto copy = TextureOf(*draw.Texture);
+
+            if (!copy)
+            {
+                return std::unexpected(copy.error());
+            }
+
+            texture = &copy->get();
+            _Textures[draw.Texture->Id].Picture = draw.Texture;
         }
 
-        texture = &copy->get();
-        _Textures[draw.Texture->Id].Picture = draw.Texture;
-    }
+        return texture;
+    };
 
     if (!SDL_SetRenderClipRect(renderer, &clip))
     {
@@ -991,7 +998,7 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
             // A picture: its texels copied as they are, or at another size (or cut between texels) from their scaled
             // copy, texel for texel.
             const MCUiCopy placed = MCUiCopyOf(*quad.Texels, quad.Target);
-            SDL_Texture* copied = texture;
+            SDL_Texture* copied = nullptr;
             SDL_Rect from{placed.Part.x + placed.From.x, placed.Part.y + placed.From.y, placed.From.w, placed.From.h};
 
             if (placed.Width != placed.Part.w || placed.Height != placed.Part.h)
@@ -1005,6 +1012,14 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
 
                 copied = &copy->get();
                 from = placed.From;
+            }
+            else if (auto own = ownSize(); own)
+            {
+                copied = *own;
+            }
+            else
+            {
+                return std::unexpected(own.error());
             }
 
             SDL_SetTextureColorMod(copied, quad.Color[0], quad.Color[1], quad.Color[2]);
@@ -1047,6 +1062,11 @@ std::expected<void, std::string> MCUiSoftware::DrawOne(const MCUiDraw& draw, con
             }
 
             continue;
+        }
+
+        if (auto own = ownSize(); !own)
+        {
+            return std::unexpected(own.error());
         }
 
         SDL_SetTextureColorMod(texture, Full, Full, Full);

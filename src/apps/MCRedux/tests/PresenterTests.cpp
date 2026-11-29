@@ -19,6 +19,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "platform/MCVulkanPresenter.h"
 #include "platform/MCWin32Defs.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -1015,6 +1016,11 @@ TEST_CASE_ISOLATED("game: the Vulkan renderer presents and maps the mouse")
     }
 
     CHECK(display->CompositesOnGpu());
+    // Port-only (the WIP 14 review): the menus' pipeline and the device's largest texture made as it started, not in
+    // the first menu's frame.
+    const auto* const vulkan = dynamic_cast<const MCVulkanPresenter*>(&display->Presenter());
+    REQUIRE(vulkan != nullptr);
+    CHECK(vulkan->MenusPrepared());
 
     for (int32_t frame = 0; frame < 3; frame++)
     {
@@ -1025,6 +1031,125 @@ TEST_CASE_ISOLATED("game: the Vulkan renderer presents and maps the mouse")
     // The GPU's surfaces hold colours already resolved through the palette, so this is the fade the palette can't do.
     CheckFade(*display);
     CheckMouseRoundTrip(*display);
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): a menus' draw failure is said once while it lasts, again when it changes, and a frame
+/// whose menus are drawn ends it.
+/// </summary>
+TEST_CASE("presenter: menus that can't be drawn are said once while it lasts")
+{
+    const std::expected<void, std::string> drawn;
+    const std::expected<void, std::string> noTexture = std::unexpected(std::string("no texture"));
+    const std::expected<void, std::string> noPipeline = std::unexpected(std::string("no pipeline"));
+    MCMenusFailure failure;
+    CHECK(!failure.Noted("test", drawn).has_value());
+    const std::optional<std::string> said = failure.Noted("test", noTexture);
+    REQUIRE(said.has_value());
+    CHECK(said->find("no texture") != std::string::npos);
+    CHECK(!failure.Noted("test", noTexture).has_value());
+    CHECK(failure.Noted("test", noPipeline).has_value());
+    CHECK(!failure.Noted("test", drawn).has_value());
+    CHECK(failure.Noted("test", noPipeline).has_value());
+}
+
+namespace
+{
+    /// <summary>A side of the menus' picture that can't be drawn.</summary>
+    constexpr int32_t UndrawableSide = 4;
+    /// <summary>The presents made with menus that can't be drawn.</summary>
+    constexpr int32_t UndrawableFrames = 6;
+    /// <summary>What the presenter's failure says of them (MCMenusFailure).</summary>
+    constexpr std::string_view MenusNotDrawn = "the menus aren't drawn";
+
+    /// <summary>
+    /// The menus' draws no presenter can draw, as a texture or pipeline the GPU can't make leaves them: each frame's the
+    /// same picture with no pixels.
+    /// </summary>
+    MCDisplay::MCOverlaySource UndrawableMenus()
+    {
+        return [picture = MCUiMakeTexture(UndrawableSide, UndrawableSide, {}, false)](int width, int height)
+        {
+            auto draws = std::make_shared<MCUiDraws>(MCUiDraws{.Width = width, .Height = height});
+            draws->Draws.push_back(
+                MCUiDraw{.Geometry = MCUiPictureRectangle(UndrawableSide, UndrawableSide), .Texture = picture});
+            return std::shared_ptr<const MCUiDraws>(std::move(draws));
+        };
+    }
+
+    /// <summary>
+    /// <paramref name="frames"/> presents of <paramref name="display"/> (and one more for a failure said late, as the
+    /// GPU's are): those that said the menus aren't drawn.
+    /// </summary>
+    int32_t MenusFailuresSaid(MCDisplay& display, int32_t frames)
+    {
+        int32_t said = 0;
+
+        for (int32_t frame = 0; frame <= frames; frame++)
+        {
+            if (const auto presented = display.Present();
+                !presented && presented.error().find(MenusNotDrawn) != std::string::npos)
+            {
+                said++;
+            }
+        }
+
+        return said;
+    }
+
+    /// <summary>
+    /// Menus the presenter can't draw over a mission on <paramref name="kind"/>'s renderer: its failure once, however
+    /// many frames it lasts; drawn again (no menus), then failing again, once more.
+    /// </summary>
+    void CheckUndrawableMenus(MCRendererKind kind)
+    {
+        GRenderer = static_cast<int>(kind);
+        REQUIRE(MCTestGame::StartMission(1));
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        REQUIRE(display != nullptr);
+
+        if (display->RendererKind() != kind)
+        {
+            std::cout << "  (skipped: the renderer can't start on this machine)\n";
+            return;
+        }
+
+        // The window recorded too: a test's hidden window has no image of the GPU's to draw the menus on.
+        const bool recording = display->RecordWindow([](MCWindowFrame&&) {});
+        CHECK_EQ(recording, kind == MCRendererKind::Vulkan);
+        display->SetOverlaySource(UndrawableMenus());
+        CHECK_EQ(MenusFailuresSaid(*display, UndrawableFrames), 1);
+        display->SetOverlaySource(nullptr);
+        CHECK_EQ(MenusFailuresSaid(*display, 1), 0);
+        display->SetOverlaySource(UndrawableMenus());
+        CHECK_EQ(MenusFailuresSaid(*display, UndrawableFrames), 1);
+        display->SetOverlaySource(nullptr);
+        display->RecordWindow({});
+    }
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): menus the software renderer can't draw are its failure, said once, and the frame is
+/// still shown (it stopped at them before, the window frozen with nothing said).
+/// </summary>
+TEST_CASE_ISOLATED("game: menus the software renderer can't draw are its failure, said once")
+{
+    if (MCTestGame::Available())
+    {
+        CheckUndrawableMenus(MCRendererKind::Software);
+    }
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): menus the GPU can't draw are the Vulkan renderer's failure, said once at the next
+/// present (logged each frame before, and never its failure).
+/// </summary>
+TEST_CASE_ISOLATED("game: menus the GPU can't draw are the Vulkan renderer's failure, said once")
+{
+    if (MCTestGame::Available())
+    {
+        CheckUndrawableMenus(MCRendererKind::Vulkan);
+    }
 }
 
 namespace

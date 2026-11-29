@@ -239,17 +239,20 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     }
 
     RunQueueForLog();
+    // Port-only (the WIP 14 review): menus that can't be drawn are the presenter's failure, said once while it lasts;
+    // the frame is still shown (it stopped at them before: the window froze). A frame without them ends it, as the
+    // Vulkan presenter's does.
+    std::optional<std::string> menusFailed;
 
     if (frame.Overlay != nullptr && !frame.Overlay->Draws.empty())
     {
         part.emplace("present.menus");
-
-        if (auto drawn = DrawOverlay(frame.Overlay, MCUiShown(frame.Fade)); !drawn)
-        {
-            return drawn;
-        }
-
+        menusFailed = _MenusFailure.Noted("MCSdlPresenter", DrawOverlay(frame.Overlay, MCUiShown(frame.Fade)));
         RunQueueForLog();
+    }
+    else
+    {
+        menusFailed = _MenusFailure.Noted("MCSdlPresenter", {});
     }
 
     part.emplace("present.show");
@@ -267,6 +270,12 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
 
     // The frame handed to the screen: the frame log's time between these is the screen's (a benchmark's hitches).
     MCFrameLog::Presented();
+
+    if (menusFailed.has_value())
+    {
+        return std::unexpected(std::move(*menusFailed));
+    }
+
     return {};
 }
 

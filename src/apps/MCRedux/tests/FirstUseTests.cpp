@@ -30,7 +30,10 @@
 #include "sound/MCHdAudio.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCOpeningLists.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
+
+#include <condition_variable>
 
 // Port-only (the workspace's SPEC-first-use.md, its guard: lib/MCFirstUse.h): once a mission's load is over, the
 // game's thread reads, unpacks and waits on nothing for the first time. The guard's tests play a mission's battle as a
@@ -765,7 +768,10 @@ TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no pictu
     MCCampaignScreen& screen = campaign->get();
     WaitForHiddenPictures(screen);
     PressReadsNoPicture("DEPLOY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Deploy); });
+    // Shown at the press, its pictures in (a tab waits only for those not in yet).
+    CHECK(screen.Tab() == MCCampaignScreen::MCTab::Deploy);
     PressReadsNoPicture("PURCHASING", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing); });
+    CHECK(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
 
     // PURCHASING's other kinds, whose rows are made as each is chosen: their pictures read ahead with the screen's
     // hidden ones (MCCampaignScreen::LaterPictures), COMPONENTS' 21 icons among them.
@@ -780,6 +786,145 @@ TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no pictu
     }
 
     PressReadsNoPicture("MECH BAY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::MechBay); });
+    CHECK(screen.Tab() == MCCampaignScreen::MCTab::MechBay);
+}
+
+namespace
+{
+    /// <summary>The longest the menus' readers are held (a test's REQUIRE failing before it lets them go).</summary>
+    constexpr std::chrono::seconds MostHold{10};
+    /// <summary>The frames a tab pressed is watched for with the readers held: well under its longest wait.</summary>
+    constexpr int32_t HeldFrames = 5;
+
+    /// <summary>
+    /// The menus' readers held, as a slow disk holds them: each runs a wait until <see cref="Open"/> (or MostHold),
+    /// so the pictures asked of them after wait their turn.
+    /// </summary>
+    class MCHeldReaders
+    {
+    public:
+        MCHeldReaders()
+        {
+            for (size_t reader = 0; reader < MCRmlArt::MenusReaders; ++reader)
+            {
+                MCRmlArt::OnReader(
+                    [gate = _Gate]
+                    {
+                        std::unique_lock lock(gate->Lock);
+                        ++gate->Holding;
+                        gate->Changed.notify_all();
+                        gate->Changed.wait_for(lock, MostHold, [&gate] { return gate->Open; });
+                    });
+            }
+        }
+
+        ~MCHeldReaders() { Open(); }
+
+        MCHeldReaders(const MCHeldReaders&) = delete;
+        MCHeldReaders& operator=(const MCHeldReaders&) = delete;
+
+        /// <summary>Whether every reader is held (waited for, at most MostHold).</summary>
+        bool Holding()
+        {
+            std::unique_lock lock(_Gate->Lock);
+            return _Gate->Changed.wait_for(lock, MostHold, [this] { return _Gate->Holding == MCRmlArt::MenusReaders; });
+        }
+
+        /// <summary>The readers let go.</summary>
+        void Open()
+        {
+            {
+                const std::scoped_lock lock(_Gate->Lock);
+                _Gate->Open = true;
+            }
+
+            _Gate->Changed.notify_all();
+        }
+
+    private:
+        struct MCGate
+        {
+            std::mutex Lock;
+            std::condition_variable Changed;
+            size_t Holding = 0;
+            bool Open = false;
+        };
+
+        // Shared with the readers' waits, which may outlive the test's frame.
+        std::shared_ptr<MCGate> _Gate = std::make_shared<MCGate>();
+    };
+
+    /// <summary>
+    /// The work given the menus' readers done (each then runs a wait of the test's, let go at once): no read runs on as
+    /// the test's process ends.
+    /// </summary>
+    void WaitForReaders()
+    {
+        MCHeldReaders idle;
+        REQUIRE(idle.Holding());
+    }
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): a campaign tab pressed before its pictures are in (a disk slower than the click:
+/// the menus' readers held, what was read ahead forgotten) keeps the tab shown until they are, then shows, its first
+/// frames reading and decoding no picture on the game's thread. Before, it showed at once and its first frame finished
+/// the reads there.
+/// </summary>
+TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in keeps the tab shown until they are")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCTab = MCCampaignScreen::MCTab;
+    const std::filesystem::path pack = GuardPack();
+    MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+    MCTestGame::BootOptions.PicturesAtOnce = false;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+    REQUIRE(MCTestGame::FinishChanges());
+    const MCOptionalRef<MCCampaignScreen> campaign = MCCampaignMenu::Screen();
+    REQUIRE(campaign.has_value());
+    MCCampaignScreen& screen = campaign->get();
+    WaitForHiddenPictures(screen);
+    REQUIRE(screen.Tab() == MCTab::Briefing);
+
+    MCHeldReaders held;
+    REQUIRE(held.Holding());
+    MCRmlArt::Forget();
+    MCFirstUses::PlayStarted();
+    screen.ChooseTab(MCTab::Deploy);
+
+    for (int32_t frame = 0; frame < HeldFrames; ++frame)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    CHECK(screen.Tab() == MCTab::Briefing);
+    CHECK(screen.WantedTab() == MCTab::Deploy);
+    held.Open();
+    const auto start = std::chrono::steady_clock::now();
+
+    while (screen.Tab() != MCTab::Deploy && std::chrono::steady_clock::now() - start < MostHiddenWait)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    REQUIRE(screen.Tab() == MCTab::Deploy);
+    CHECK(!screen.WantedTab().has_value());
+
+    for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    std::vector<MCFirstUse> uses = MCFirstUses::Take();
+    MCFirstUses::PlayEnded();
+    RequireNoPictureUses(uses, "after DEPLOY's early press");
+    WaitForReaders();
 }
 
 namespace

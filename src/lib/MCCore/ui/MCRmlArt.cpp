@@ -716,8 +716,6 @@ namespace
 {
     using MCPart = MCRmlArt::MCPicturesAhead::MCPart;
 
-    /// <summary>The menus' readers: how many threads read and decode the pictures read ahead.</summary>
-    constexpr size_t MenusReaders = 3;
     /// <summary>
     /// The longest a picture waits on HD art's readers for its HD copy before its read is left to FindPicture (readers
     /// held, or busy with a large read): its screen shows then.
@@ -763,7 +761,7 @@ namespace
             {
                 const std::scoped_lock lock(_Lock);
 
-                while (_Threads.size() < MenusReaders)
+                while (_Threads.size() < MCRmlArt::MenusReaders)
                 {
                     _Threads.emplace_back([this] { Serve(); });
                 }
@@ -1424,6 +1422,37 @@ namespace MCRmlArt
         }
 
         return ahead;
+    }
+
+    bool Drawable(std::span<const std::string> sources, bool hd)
+    {
+        MCAheadState& state = AheadState();
+
+        return std::ranges::all_of(sources,
+                                   [&state, hd](const std::string& source)
+                                   {
+                                       if (source.starts_with(UnitScheme))
+                                       {
+                                           return HasOutlineColors();
+                                       }
+
+                                       if (source.empty() || source.starts_with(MCRmlRecorder::LiveScheme))
+                                       {
+                                           return true;
+                                       }
+
+                                       const std::string key = KeyOf(source, hd);
+
+                                       if (state.Given.contains(key))
+                                       {
+                                           return true;
+                                       }
+
+                                       const auto found = state.Reading.find(key);
+                                       const std::shared_ptr<MCPart> part =
+                                           found != state.Reading.end() ? found->second.lock() : nullptr;
+                                       return part != nullptr && ::Advance(part, false);
+                                   });
     }
 
     std::vector<std::string> SourcesOf(Rml::Element& root)

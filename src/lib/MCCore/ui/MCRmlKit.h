@@ -109,8 +109,23 @@ private:
     std::vector<uint32_t> _Played;
     std::unique_ptr<MCListener> _Listener;
     /// <summary>
-    /// The documents attached (RmlUi's, each detached before it closes), watched: one RmlUi frees without a detach is
-    /// passed over and dropped.
+    /// A document attached, and the elements of it the frame keeps up, found once when it's attached (they're its own
+    /// markup's: none is a list's row nor made by a screen's code), all watched: one RmlUi frees is passed over.
     /// </summary>
-    std::vector<Rml::ObserverPtr<Rml::Element>> _Documents;
+    struct MCAttached
+    {
+        Rml::ObserverPtr<Rml::Element> Document;
+        /// <summary>The ring over what has the keys' focus (the kit's own last child of it).</summary>
+        Rml::ObserverPtr<Rml::Element> Ring;
+        /// <summary>Its scrolled lists' fades, its lists' boxes (their heads and texts to read) and its hint lines.</summary>
+        std::vector<Rml::ObserverPtr<Rml::Element>> Fades;
+        std::vector<Rml::ObserverPtr<Rml::Element>> Boxes;
+        std::vector<Rml::ObserverPtr<Rml::Element>> Hints;
+    };
+
+    /// <summary>
+    /// The documents attached (RmlUi's, each detached before it closes): one RmlUi frees without a detach is passed over
+    /// and dropped.
+    /// </summary>
+    std::vector<MCAttached> _Documents;
 };

@@ -1023,6 +1023,23 @@ std::expected<std::unique_ptr<MCVulkanPresenter>, std::string> MCVulkanPresenter
         return std::unexpected(SdlError("SDL_CreateGPUSampler(linear)"));
     }
 
+    // Port-only (the WIP 14 review): the menus' renderer, its pipeline for the window's images a job with the rest and
+    // the largest texture the device holds asked, now: the first menu's frame made them before (on Windows with HD
+    // art, a Vulkan instance of the game's own too).
+    auto ui = MCUiGpu::Create(presenter->_Device);
+
+    if (!ui)
+    {
+        return std::unexpected(ui.error());
+    }
+
+    presenter->_Ui = std::move(*ui);
+    presenter->_Ui->AskLargestSide();
+    jobs.push_back(MCVulkanRenderer::PipelineJob{
+        "menus", !Slow,
+        [&menus = *presenter->_Ui, format = SDL_GetGPUSwapchainTextureFormat(device, presenter->_Window.get())]
+        { return menus.PipelineFor(format).has_value(); }});
+
     // The renderer of the frame surfaces, drawing when asked to.
     const MCGpuDrawing drawing = MCRenderer::RequestedGpuDrawing();
     std::optional<std::expected<std::unique_ptr<MCVulkanRenderer>, std::string>> made;
@@ -2352,12 +2369,16 @@ std::expected<void, std::string> MCVulkanPresenter::ShowFrame(SDL_GPUCommandBuff
     {
         BlitShown(commands, layout, *swapchain, swapchainWidth, swapchainHeight);
 
-        // Port-only (SPEC-menus.md): the menus' draws over the whole window, last.
-        if (auto drawn = DrawMenus(commands, *swapchain, SDL_GetGPUSwapchainTextureFormat(_Device.get(), _Window.get()),
-                                   swapchainWidth, swapchainHeight, layout);
-            !drawn)
+        // Port-only (SPEC-menus.md): the menus' draws over the whole window, last. One that fails is the presenter's
+        // failure, said once while it lasts (the WIP 14 review: logged each frame before), at the next present as the
+        // frames' other late errors are; the frame is shown without them.
+        const auto drawn =
+            DrawMenus(commands, *swapchain, SDL_GetGPUSwapchainTextureFormat(_Device.get(), _Window.get()),
+                      swapchainWidth, swapchainHeight, layout);
+
+        if (std::optional<std::string> failed = _MenusFailure.Noted("MCVulkanPresenter", drawn); failed.has_value())
         {
-            SDL_Log("MCVulkanPresenter: the menus aren't drawn: %s", drawn.error().c_str());
+            _LateError = Joined(std::move(_LateError), *failed);
         }
     }
 
@@ -2514,10 +2535,14 @@ auto MCVulkanPresenter::RecordShown(SDL_GPUCommandBuffer& commands, const ShownL
 
     BlitShown(commands, layout, *_Recorded.Handle.get(), width, height);
 
-    // The menus over it, as the window shows them.
-    if (auto drawn = DrawMenus(commands, *_Recorded.Handle.get(), Rgba, width, height, layout); !drawn)
+    // The menus over it, as the window shows them: when they can't be drawn, the frame without them, said once while
+    // it lasts (ShowFrame's).
+    if (std::optional<std::string> failed =
+            _RecordedMenusFailure.Noted("MCVulkanPresenter (the window recorded)",
+                                        DrawMenus(commands, *_Recorded.Handle.get(), Rgba, width, height, layout));
+        failed.has_value())
     {
-        return std::unexpected(std::format("the window recorded: {}", drawn.error()));
+        _LateError = Joined(std::move(_LateError), *failed);
     }
 
     SDL_GPUTransferBufferCreateInfo info{};
@@ -2831,6 +2856,11 @@ std::expected<std::vector<SDL_Color>, std::string> MCVulkanPresenter::ReadFrame(
     SDL_UnmapGPUTransferBuffer(_Device.get(), download);
     SDL_ReleaseGPUTransferBuffer(_Device.get(), download);
     return pixels;
+}
+
+bool MCVulkanPresenter::MenusPrepared() const
+{
+    return _Ui != nullptr && _Ui->Prepared(SDL_GetGPUSwapchainTextureFormat(_Device.get(), _Window.get()));
 }
 
 auto MCVulkanPresenter::Ui() -> std::expected<std::reference_wrapper<MCUiGpu>, std::string>

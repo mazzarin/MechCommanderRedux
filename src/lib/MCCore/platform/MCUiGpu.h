@@ -41,10 +41,10 @@ public:
 
     /// <summary>
     /// Port-only (the WIP 13 review): <paramref name="draws"/> drawn as <see cref="Draw"/> draws them, their vertices
-    /// kept on the GPU for the next: the same draws again (a frame whose menus didn't change), on a target of the same
-    /// size with the same <paramref name="shown"/>, are drawn from them, nothing packed or uploaded; other draws are
-    /// packed from the first that differs from the last ones' (MCUiSameDraw: a frame whose cursor or a row under the
-    /// mouse changed packs only from there), then uploaded.
+    /// kept on the GPU for the next: the same draws again (a frame whose menus didn't change, or only their fade), on a
+    /// target of the same size, are drawn from them, nothing packed or uploaded; other draws are packed from the first
+    /// that differs from the last ones' (MCUiSameDraw: a frame whose cursor or a row under the mouse changed packs only
+    /// from there), then uploaded.
     /// </summary>
     std::expected<void, std::string> DrawKept(SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target,
                                               SDL_GPUTextureFormat format, uint32_t width, uint32_t height,
@@ -55,6 +55,25 @@ public:
     size_t TexturesKept() const { return _Textures.size(); }
 
     /// <summary>
+    /// The pipeline drawing on a target of <paramref name="format"/>, made the first time (Port-only, the WIP 14
+    /// review: the presenter has the window's made as it starts, a job with its own, not in the first menu's frame).
+    /// </summary>
+    std::expected<std::reference_wrapper<SDL_GPUGraphicsPipeline>, std::string> PipelineFor(
+        SDL_GPUTextureFormat format);
+
+    /// <summary>
+    /// Port-only (the WIP 14 review): the longest side of a texture the device holds asked now (MCGpuLimits: on
+    /// Vulkan, an instance of the game's own), as the presenter starts, not at the first picture over Vulkan's least.
+    /// </summary>
+    void AskLargestSide();
+
+    /// <summary>
+    /// Port-only, for the tests: whether <see cref="PipelineFor"/> has made <paramref name="format"/>'s and the largest
+    /// side is known.
+    /// </summary>
+    bool Prepared(SDL_GPUTextureFormat format) const { return _Pipelines.contains(format) && _LargestSide.has_value(); }
+
+    /// <summary>
     /// For the tests: the times the vertices were uploaded, the draws packed into them, and the pictures' textures made,
     /// in all.
     /// </summary>
@@ -63,7 +82,10 @@ public:
     uint64_t TexturesMade() const { return _TexturesMade; }
 
 private:
-    /// <summary>A vertex as ui.vshader reads it: its place and texture place, then its premultiplied colour.</summary>
+    /// <summary>
+    /// A vertex as ui.vshader reads it: its place and texture place, then its premultiplied colour (unfaded: the shader
+    /// scales it by the frame's fade).
+    /// </summary>
     struct MCGpuVertex
     {
         std::array<float, 4> Place;
@@ -82,8 +104,8 @@ private:
 
     /// <summary>
     /// What the vertices' buffer holds: the draws packed into it, for a target of <see cref="Width"/> x
-    /// <see cref="Height"/> with the colours scaled by <see cref="Shown"/>, as the vertices (a copy of the buffer's) and
-    /// the runs drawn from them, and where each draw's start in each.
+    /// <see cref="Height"/>, as the vertices (a copy of the buffer's) and the runs drawn from them, and where each draw's
+    /// start in each.
     /// </summary>
     struct MCPacked
     {
@@ -91,7 +113,6 @@ private:
         std::shared_ptr<const MCUiDraws> Draws;
         uint32_t Width = 0;
         uint32_t Height = 0;
-        float Shown = 1.0f;
         std::vector<MCGpuVertex> Vertices;
         std::vector<MCRun> Runs;
         std::vector<size_t> DrawVertices;
@@ -104,15 +125,15 @@ private:
     /// pictures uploaded first, then the vertices uploaded, on one copy pass.
     /// </summary>
     std::expected<void, std::string> Pack(SDL_GPUCommandBuffer& commands, uint32_t width, uint32_t height,
-                                          const MCUiDraws& draws, size_t from, float shown);
-    /// <summary>The runs <see cref="_Packed"/> holds drawn over <paramref name="target"/>.</summary>
+                                          const MCUiDraws& draws, size_t from);
+    /// <summary>
+    /// The runs <see cref="_Packed"/> holds drawn over <paramref name="target"/>, their colours scaled by
+    /// <paramref name="shown"/>.
+    /// </summary>
     std::expected<void, std::string> DrawRuns(SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target,
                                               SDL_GPUGraphicsPipeline& pipeline, uint32_t width, uint32_t height,
-                                              bool clear);
+                                              bool clear, float shown);
 
-    /// <summary>The pipeline drawing on a target of <paramref name="format"/>, made the first time.</summary>
-    std::expected<std::reference_wrapper<SDL_GPUGraphicsPipeline>, std::string> PipelineFor(
-        SDL_GPUTextureFormat format);
     /// <summary>
     /// A texture of the <paramref name="width"/> x <paramref name="height"/> RGBA8 <paramref name="pixels"/>, uploaded on
     /// <paramref name="pass"/>; why not when it can't be made.

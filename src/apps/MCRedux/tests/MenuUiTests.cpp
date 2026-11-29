@@ -930,6 +930,48 @@ TEST_CASE_ISOLATED("menus: the probe screen plays from the keys with the 1998 so
 }
 
 /// <summary>
+/// A text box's select all takes the platform's editing key, Command on the Mac (and Control too), Control elsewhere:
+/// what it selects, a letter typed replaces. Copy, cut and paste go the same way (the system's clipboard is left alone
+/// here). Command with any other key is still Command.
+/// </summary>
+TEST_CASE_ISOLATED("menus: a text box selects all with Command on the Mac, Control elsewhere")
+{
+    constexpr SDL_Keymod EditingKey =
+#if defined(__APPLE__)
+        SDL_KMOD_GUI;
+#else
+        SDL_KMOD_CTRL;
+#endif
+
+    MCHeadlessProbe probe(1280, 720);
+    REQUIRE_EQ(probe.Error, "");
+    probe.Frames();
+    Rml::Element& name = *probe.Document().GetElementById("name");
+    const auto value = [&name] { return name.GetAttribute<Rml::String>("value", ""); };
+
+    for (const SDL_Keymod held : std::array<SDL_Keymod, 2>{EditingKey, SDL_KMOD_CTRL})
+    {
+        name.Focus(true);
+        probe.Frames(1);
+        REQUIRE_EQ(probe.Focused(), "name");
+        name.SetAttribute("value", "Wolf");
+        probe.Frames(1);
+        probe.Key(SDLK_END);
+        probe.Key(SDLK_A, held);
+        probe.Type("z");
+        CHECK_EQ(value(), "z");
+    }
+
+    // Command with Left is the box's own Left still: the cursor one back, not a word's or the line's start.
+    name.SetAttribute("value", "ab");
+    probe.Frames(1);
+    probe.Key(SDLK_END);
+    probe.Key(SDLK_LEFT, SDL_KMOD_GUI);
+    probe.Type("z");
+    CHECK_EQ(value(), "azb");
+}
+
+/// <summary>
 /// Every remade switch and stepper plays 1998's button press (0x0f, as its toggles, spinners and option lists did) on
 /// a change, on or back, once, whether clicked or stepped by Left and Right; a click on the choice already picked
 /// plays nothing; a step past the end (a stepper's dim arrow, Left or Right at the end) plays the refusal of something
@@ -1611,6 +1653,14 @@ TEST_CASE_ISOLATED("menus: the main menu's painting covers the window on the sof
             REQUIRE_EQ(drawn.has_value() ? std::string() : drawn.error(), "");
             const SDL_Surface& picture = *software.Picture();
 
+            // The HD painting, larger than any of these windows, is drawn from its scaled copy alone: no texture of it
+            // at its own size (33.75 MiB) is made.
+            if (hd)
+            {
+                CHECK_EQ(std::format("{}: textures at their own size {}", name, software.TexturesKept()),
+                         std::format("{}: textures at their own size 0", name));
+            }
+
             // SDL's save takes the surface as changeable; it only reads it.
             if (const std::optional<std::filesystem::path> path =
                     ShotPath(std::format("menus_painting_{}x{}{}", window.Width, window.Height, hd ? "_hd" : ""));
@@ -1918,10 +1968,18 @@ TEST_CASE_ISOLATED("menus: the GPU draws the same menus again from the vertices 
         CHECK_EQ(ui.VertexUploads(), 2u);
         CHECK_EQ(ui.DrawsPacked(), 4u);
 
-        // Faded by half: all packed again.
-        CHECK(kept(moved, Half) == whole(*moved, Half));
-        CHECK_EQ(ui.VertexUploads(), 3u);
-        CHECK_EQ(ui.DrawsPacked(), 7u);
+        // Faded by half: drawn from the same vertices (the shader scales the colours), the red box's red halved, its
+        // coverage kept.
+        const std::vector<uint8_t> faded = kept(moved, Half);
+        CHECK(faded == whole(*moved, Half));
+        CHECK_EQ(ui.VertexUploads(), 2u);
+        CHECK_EQ(ui.DrawsPacked(), 4u);
+        constexpr int HalfRed = Opaque / 2;
+        constexpr int Rounding = 1;
+        const size_t red = (static_cast<size_t>(Side / 2) * Target + static_cast<size_t>(Side / 2)) * PixelBytes;
+        REQUIRE(faded.size() > red + 3);
+        CHECK(std::abs(static_cast<int>(faded[red]) - HalfRed) <= Rounding);
+        CHECK_EQ(static_cast<int>(faded[red + 3]), static_cast<int>(Opaque));
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);

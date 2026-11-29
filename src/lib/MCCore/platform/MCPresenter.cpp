@@ -334,3 +334,28 @@ MCViewport MCPresentViewport(int outputWidth, int outputHeight, int viewWidth, i
 
     return view;
 }
+
+std::optional<std::string> MCMenusFailure::Noted(std::string_view presenter,
+                                                 const std::expected<void, std::string>& drawn)
+{
+    if (drawn)
+    {
+        if (!_Lasting.empty())
+        {
+            SDL_Log("%.*s: the menus are drawn again", static_cast<int>(presenter.size()), presenter.data());
+            _Lasting.clear();
+        }
+
+        return std::nullopt;
+    }
+
+    if (drawn.error() == _Lasting)
+    {
+        return std::nullopt;
+    }
+
+    _Lasting = drawn.error();
+    std::string error = std::format("the menus aren't drawn: {}", _Lasting);
+    SDL_Log("%.*s: %s", static_cast<int>(presenter.size()), presenter.data(), error.c_str());
+    return error;
+}

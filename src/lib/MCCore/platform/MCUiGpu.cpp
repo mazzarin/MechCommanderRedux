@@ -9,7 +9,10 @@ namespace
     constexpr uint32_t PixelBytes = 4;
     constexpr float ByteMax = 255.0f;
 
-    /// <summary>ui.vshader's uniforms.</summary>
+    /// <summary>
+    /// ui.vshader's uniforms: the target's size in pixels and how much of the colours shows (the frame's fade: 1 none, 0
+    /// black), then the run's first vertex.
+    /// </summary>
     struct MCUiUniforms
     {
         std::array<float, 4> TargetSize;
@@ -74,6 +77,14 @@ std::expected<std::unique_ptr<MCUiGpu>, std::string> MCUiGpu::Create(std::shared
     }
 
     return ui;
+}
+
+void MCUiGpu::AskLargestSide()
+{
+    if (!_LargestSide.has_value())
+    {
+        _LargestSide = MCGpuLimits::LargestTextureSide(*_Device);
+    }
 }
 
 auto MCUiGpu::PipelineFor(SDL_GPUTextureFormat format)
@@ -230,11 +241,7 @@ auto MCUiGpu::UploadPicture(SDL_GPUCopyPass& pass, const MCUiTexture& picture)
         return Upload(pass, picture.Pixels, width, height);
     }
 
-    if (!_LargestSide.has_value())
-    {
-        _LargestSide = MCGpuLimits::LargestTextureSide(*_Device);
-    }
-
+    AskLargestSide();
     const SDL_Point fitted = MCUiFittedSize(picture.Width, picture.Height, *_LargestSide);
 
     if (fitted.x == picture.Width && fitted.y == picture.Height)
@@ -330,12 +337,12 @@ std::expected<void, std::string> MCUiGpu::Draw(SDL_GPUCommandBuffer& commands, S
     // Packed whole: the buffer then holds no draws kept.
     _Packed.Draws.reset();
 
-    if (auto packed = Pack(commands, width, height, draws, 0, shown); !packed)
+    if (auto packed = Pack(commands, width, height, draws, 0); !packed)
     {
         return packed;
     }
 
-    return DrawRuns(commands, target, *pipeline, width, height, clear);
+    return DrawRuns(commands, target, *pipeline, width, height, clear, shown);
 }
 
 std::expected<void, std::string> MCUiGpu::DrawKept(SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target,
@@ -350,10 +357,10 @@ std::expected<void, std::string> MCUiGpu::DrawKept(SDL_GPUCommandBuffer& command
         return std::unexpected(pipeline.error());
     }
 
-    // The draws the buffer holds that these begin with: all of them when they're the same ones.
+    // The draws the buffer holds that these begin with: all of them when they're the same ones. Port-only (the WIP 14
+    // review): a fade's level is the shader's, so a fade draws from them too.
     const std::shared_ptr<const MCUiDraws>& before = _Packed.Draws;
-    const bool comparable =
-        before != nullptr && _Packed.Width == width && _Packed.Height == height && _Packed.Shown == shown;
+    const bool comparable = before != nullptr && _Packed.Width == width && _Packed.Height == height;
     size_t same = 0;
 
     if (comparable)
@@ -370,18 +377,18 @@ std::expected<void, std::string> MCUiGpu::DrawKept(SDL_GPUCommandBuffer& command
 
     if (!comparable || same != draws->Draws.size() || same != before->Draws.size())
     {
-        if (auto packed = Pack(commands, width, height, *draws, same, shown); !packed)
+        if (auto packed = Pack(commands, width, height, *draws, same); !packed)
         {
             return packed;
         }
     }
 
     _Packed.Draws = draws;
-    return DrawRuns(commands, target, *pipeline, width, height, clear);
+    return DrawRuns(commands, target, *pipeline, width, height, clear, shown);
 }
 
 std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, uint32_t width, uint32_t height,
-                                               const MCUiDraws& draws, size_t from, float shown)
+                                               const MCUiDraws& draws, size_t from)
 {
     MCPacked& packed = _Packed;
 
@@ -396,7 +403,6 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
 
     packed.Width = width;
     packed.Height = height;
-    packed.Shown = shown;
     SDL_GPUCopyPass* const pass = SDL_BeginGPUCopyPass(&commands);
 
     if (pass == nullptr)
@@ -499,8 +505,8 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
                 packed.Vertices.push_back(MCGpuVertex{
                     .Place = {static_cast<float>(MCUiPlace(vertex.X, draw.X)),
                               static_cast<float>(MCUiPlace(vertex.Y, draw.Y)), vertex.U, vertex.V},
-                    .Color = {vertex.Color[0] * shown / ByteMax, vertex.Color[1] * shown / ByteMax,
-                              vertex.Color[2] * shown / ByteMax, vertex.Color[3] / ByteMax},
+                    .Color = {vertex.Color[0] / ByteMax, vertex.Color[1] / ByteMax, vertex.Color[2] / ByteMax,
+                              vertex.Color[3] / ByteMax},
                 });
             }
 
@@ -530,7 +536,7 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
 
 std::expected<void, std::string> MCUiGpu::DrawRuns(SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target,
                                                    SDL_GPUGraphicsPipeline& pipeline, uint32_t width, uint32_t height,
-                                                   bool clear)
+                                                   bool clear, float shown)
 {
     SDL_GPUColorTargetInfo color{};
     color.texture = &target;
@@ -561,7 +567,7 @@ std::expected<void, std::string> MCUiGpu::DrawRuns(SDL_GPUCommandBuffer& command
         const SDL_GPUTextureSamplerBinding binding{.texture = run.Texture, .sampler = run.Sampler};
         SDL_BindGPUFragmentSamplers(render, 0, &binding, 1);
         const MCUiUniforms uniforms{
-            .TargetSize = {static_cast<float>(width), static_cast<float>(height), 0.0f, 0.0f},
+            .TargetSize = {static_cast<float>(width), static_cast<float>(height), shown, 0.0f},
             .Batch = {run.First, 0, 0, 0},
         };
 

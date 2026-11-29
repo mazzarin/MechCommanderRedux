@@ -92,6 +92,35 @@ namespace
         return state;
     }
 
+    /// <summary>Whether the build is the Mac's, whose text boxes edit with Command.</summary>
+    constexpr bool CommandEdits =
+#if defined(__APPLE__)
+        true;
+#else
+        false;
+#endif
+
+    /// <summary>A text box's editing keys, RmlUi's with Control: select all, copy, cut and paste.</summary>
+    constexpr std::array<Rml::Input::KeyIdentifier, 4> EditingKeys = {Rml::Input::KI_A, Rml::Input::KI_C,
+                                                                      Rml::Input::KI_X, Rml::Input::KI_V};
+
+    /// <summary>
+    /// Port-only (Redux HD): the modifiers RmlUi gets for <paramref name="key"/> pressed in a text box with
+    /// <paramref name="modifiers"/> held. On the Mac, Command with an editing key is sent as Control, which RmlUi's
+    /// text box edits with (SDL's Mac menus have no Edit menu to take Command-V); Command stays itself with every
+    /// other key, and out of a text box (the game's bindings).
+    /// </summary>
+    int TextBoxModifiers(Rml::Input::KeyIdentifier key, int modifiers)
+    {
+        if (!CommandEdits || (modifiers & Rml::Input::KM_META) == 0 ||
+            std::ranges::find(EditingKeys, key) == EditingKeys.end())
+        {
+            return modifiers;
+        }
+
+        return (modifiers & ~Rml::Input::KM_META) | Rml::Input::KM_CTRL;
+    }
+
     /// <summary>RmlUi's number for SDL's mouse button <paramref name="button"/> (left, right, middle); -1 for another.</summary>
     int ButtonOf(uint8_t button)
     {
@@ -378,12 +407,15 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             }
 
             const Rml::Input::KeyIdentifier key = KeyOf(event.key.key);
-            const int held = ModifiersOf(event.key.mod);
 
             if (key == Rml::Input::KI_UNKNOWN)
             {
                 return true;
             }
+
+            const bool typing = Typing();
+            const int pressed = ModifiersOf(event.key.mod);
+            const int held = typing ? TextBoxModifiers(key, pressed) : pressed;
 
             // A held Escape, Enter or Space goes back or presses once, not once a repeat (a held arrow keeps moving):
             // Space still held from Space + click never presses the OK of the notice it brought up. A group key too.
@@ -400,8 +432,6 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             {
                 focus->SetPseudoClass(FocusVisible, true);
             }
-
-            const bool typing = Typing();
 
             // Enter in a text box: done, on to the next control as Tab goes (what was typed is its value already); in
             // one whose data-enter names a button (SAVE GAME's NAME), that button pressed (port-only, stage 5); in one

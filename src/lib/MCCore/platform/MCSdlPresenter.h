@@ -97,4 +97,6 @@ private:
     bool _OverlayWhole = true;
     /// <summary>Port-only, for the tests: how many times the menus' picture was drawn and uploaded.</summary>
     uint64_t _OverlayUploads = 0;
+    /// <summary>Port-only (the WIP 14 review): the menus' draw failing over the frames shown, said once.</summary>
+    MCMenusFailure _MenusFailure;
 };

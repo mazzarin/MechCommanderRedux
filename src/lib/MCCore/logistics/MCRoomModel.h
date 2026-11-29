@@ -230,6 +230,11 @@ public:
     /// each made as the guest seats its player (at most one a player, and as many players as a room holds).
     /// </summary>
     std::map<uint32_t, std::pair<int8_t, int8_t>> HeldMoves;
+    /// <summary>
+    /// Port-only (Redux HD): the team slots kept for guests back from an update (<see cref="PlayerBack"/>), by name: team
+    /// 1's, then team 2's; each until its slot is filled, or the room opens afresh.
+    /// </summary>
+    std::array<std::array<std::string, TeamSlots>, 2> BackInSlots;
 
     /// <summary>
     /// Player <paramref name="playerId"/> put in seat <paramref name="seat"/> (<see cref="NoPlayer"/> empties it), with
@@ -449,6 +454,14 @@ public:
     void RemovePlayer(uint32_t playerId);
 
     /// <summary>
+    /// Port-only (Redux HD): guest <paramref name="keptId"/>, whose place the room kept while it updated
+    /// (network/MCLobbyUpdate.h), is back under a new id: its seat under the old id goes, here only, as a leaver's does,
+    /// and its team slot is kept by its name (<see cref="BackInSlots"/>). The room seats it as any player who joins, and
+    /// the host puts it back in that slot, told to everyone. Kept, the old id's seat had every file check wait for it.
+    /// </summary>
+    void PlayerBack(uint32_t keptId);
+
+    /// <summary>
     /// Port-only (Redux HD): the room's host has gone and its session rolled over to this game, which hosts the room
     /// now: the host's controls come to this room, the match options are what the room played, and the room as it
     /// stands (every player's picks, the mission) is shown to everyone again from here.
@@ -564,6 +577,12 @@ private:
 
     /// <summary>Port-only (Redux HD): each team's points as the host has them, to player <paramref name="playerId"/> alone.</summary>
     void SendPointsTo(uint32_t playerId) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): each guest back from an update in the slot it kept (<see cref="BackInSlots"/>), told to
+    /// everyone (<see cref="PlaceByName"/>); a slot filled is kept no more.
+    /// </summary>
+    void PlaceBackInSlots();
 
     /// <summary>
     /// The answers to the mission file's inquiry so far: when every player has the file, the load goes on (port: once

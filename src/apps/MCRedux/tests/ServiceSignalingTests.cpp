@@ -796,6 +796,42 @@ TEST_CASE("service signaling: a room hosted on MCO too names its MCO room's id")
 }
 
 /// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): a host removing a guest while its socket to the service is away
+/// says it once the socket is back in its place, after its room, so the guest's time kept out starts; it was lost.
+/// </summary>
+TEST_CASE("service signaling: a host's removal while its socket is away is said once it's back in its place")
+{
+    MCScriptedService service;
+    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+    signaling.Host();
+    MCScriptedEnd& host = service.At(HostUrl);
+    host.Arrived.push_back(Text(HostedMessage));
+    CHECK(signaling.Take().empty());
+    signaling.SetRoom({.Name = "BOB'S GAME", .Public = false, .Max = 2, .Players = {"BOB", "ANN"}});
+    REQUIRE_EQ(host.Sent.size(), size_t{1});
+
+    // Away, the socket closed and then coming back: REMOVE waits for it to be back.
+    host.Now = MCWebSocket::State::Closed;
+    signaling.Take();
+    signaling.Remove("g1");
+    CHECK_EQ(host.Sent.size(), size_t{1});
+    signaling.Take();
+    MCScriptedEnd& back = service.At(BackUrl);
+    CHECK(back.Sent.empty());
+
+    back.Arrived.push_back(Text(R"({"t":"back"})"));
+    CHECK(signaling.Take().empty());
+    REQUIRE_EQ(back.Sent.size(), size_t{2});
+    CHECK(back.Sent[0].Data.contains(R"("t":"room")"));
+    CHECK_EQ(back.Sent[1].Data, std::string(R"({"guest":"g1","t":"remove"})"));
+
+    // Said once: back in, the next removal goes at once.
+    signaling.Remove("g2");
+    REQUIRE_EQ(back.Sent.size(), size_t{3});
+    CHECK_EQ(back.Sent[2].Data, std::string(R"({"guest":"g2","t":"remove"})"));
+}
+
+/// <summary>
 /// Port-only (SPEC-mco-hosting.md's "REMOVE"): the host removes its guest as the service names it, and a removed copy's
 /// socket is refused with the time it's still kept out (none for any other refusal).
 /// </summary>
@@ -849,5 +885,30 @@ TEST_CASE("internet copy: an ID made once and kept in internet.cfg, and one that
     CHECK(MCIsRandomId(again));
     CHECK(again != id);
     CHECK_EQ(MCInternetCopyId(), again);
+    std::filesystem::remove(file, error);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a run that can't write internet.cfg (a folder in its place here) has one ID for every game it
+/// joins, not a new one at each (a removed player's cooldown went by it), and keeps it there once it can.
+/// </summary>
+TEST_CASE(
+    "internet copy: a run that can't keep its ID has the same one at every ask, kept once the file can be written")
+{
+    const std::filesystem::path file = MCFileSystem::UserRoot() / "internet.cfg";
+    std::error_code error;
+    std::filesystem::remove(file, error);
+    REQUIRE(std::filesystem::create_directory(file));
+
+    const std::string id = MCInternetCopyId();
+    CHECK(MCIsRandomId(id));
+    CHECK_EQ(MCInternetCopyId(), id);
+    CHECK_EQ(MCInternetCopyId(), id);
+
+    // The folder gone, the file can be written: the run's ID is kept in it.
+    std::filesystem::remove(file, error);
+    CHECK_EQ(MCInternetCopyId(), id);
+    CHECK(std::filesystem::is_regular_file(file));
+    CHECK_EQ(MCInternetCopyId(), id);
     std::filesystem::remove(file, error);
 }

@@ -11,6 +11,7 @@
 // WeaponHitChunk (object/MCWeaponFireChunk.h, object/MCWeaponHitChunk.h), ArtilleryChunk (object/MCArtilleryChunk.h).
 
 #include "linkup/MCSessionManager.h"
+#include "network/MCGameDataHash.h"
 #include "network/MCMPGameConfiguration.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "network/MCWorldStateChunk.h"
@@ -574,8 +575,11 @@ public:
     /// <summary>Joins the scripted game's session under its player name.</summary>
     int32_t JoinSession();
 
-    /// <summary>Runs the SessionManager's message pump.</summary>
-    int32_t ProcessReceiveList() const;
+    /// <summary>
+    /// Runs the SessionManager's message pump. Port-only (Redux HD): then works on the file report owed the host
+    /// (<see cref="OweFileReport"/>).
+    /// </summary>
+    int32_t ProcessReceiveList();
 
     /// <summary>
     /// Sends chat <paramref name="text"/> to <paramref name="toID"/> (0 = everyone). Port-only (Redux HD): marked as
@@ -723,6 +727,17 @@ public:
     int32_t SendFileInquiry(std::string_view fileName, std::optional<uint32_t> to = std::nullopt);
 
     /// <summary>
+    /// Port-only (Redux HD): owes player <paramref name="to"/> (the host that asked) a report on mission file
+    /// <paramref name="fileName"/>, its data's hash worked out a slice of each frame (<see cref="ProcessReceiveList"/>),
+    /// where the inquiry's handler hashed it whole in its frame. It takes the place of a report still owed: only the
+    /// latest check is answered.
+    /// </summary>
+    void OweFileReport(uint32_t to, std::string_view fileName);
+
+    /// <summary>Sends player <paramref name="to"/> the report <paramref name="value"/> on mission file <paramref name="fileName"/>.</summary>
+    void SendFileReport(uint32_t to, std::string_view fileName, uint32_t value);
+
+    /// <summary>
     /// Port, the host: what player <paramref name="playerId"/>'s file report (<paramref name="value"/>) says of the file
     /// last asked about: 0 none; from a build that hashes its data (its rules message has MCMatchRule::DataHashV2) the
     /// same data only as <see cref="AskedFileHash"/>; from any other, the file is there, unchecked.
@@ -859,6 +874,16 @@ public:
     uint32_t AskedFileHash = 0;
     /// <summary>Port-only (Redux HD): the mission file <see cref="AskedFileHash"/> is of (kept while it's asked about).</summary>
     std::string AskedFile;
+
+    /// <summary>Port-only (Redux HD): a file report owed (<see cref="OweFileReport"/>): to whom, and its work.</summary>
+    struct MCOwedReport
+    {
+        uint32_t To = 0;
+        MCDataHashJob Job;
+    };
+
+    /// <summary>Port-only (Redux HD): the file report owed the host, if one is.</summary>
+    std::optional<MCOwedReport> OwedReport;
     /// <summary>
     /// Port: the rules the match plays by (MCMatchRule bits; the server's rules message): none, the original's game,
     /// until the server sends them.

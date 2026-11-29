@@ -70,8 +70,21 @@ namespace MCMcoSeats
     /// <summary>The host: guest <paramref name="fromId"/>'s seat in the MCO room, as MCO answered it.</summary>
     void GuestSaidSeat(uint32_t fromId, std::span<const uint8_t> bytes);
 
-    /// <summary>The game's internet game ends: a host's MCO room left, a guest's seat let go.</summary>
+    /// <summary>
+    /// The game's internet game ends: a host's MCO room left, a guest's seat let go. Port-only (Redux HD): after
+    /// <see cref="KeepForRematch"/>, the host's room is kept instead, MCO's match ended.
+    /// </summary>
     void Ended();
+
+    /// <summary>
+    /// Port-only (Redux HD): the host's REMATCH (network/MCRoomEnd.h): the internet game's next end keeps its MCO room,
+    /// MCO's players waiting on in it, for the room hosted again in its place on the service (the same code), which takes
+    /// it over. Not taken in <see cref="RematchKeep"/>, it's left.
+    /// </summary>
+    void KeepForRematch();
+
+    /// <summary>How long a room kept for a rematch waits for the room hosted again: as long as a guest's rejoin.</summary>
+    inline constexpr std::chrono::seconds RematchKeep{30};
 
     /// <summary>
     /// SPEC-mco-hosting.md's "When the host leaves": the host's LEAVE hands its session on to the machine of player

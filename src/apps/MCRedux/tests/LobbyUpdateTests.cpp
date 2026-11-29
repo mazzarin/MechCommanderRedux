@@ -9,6 +9,7 @@
 #include "gui/MCGuiCallback.h"
 #include "gui/MCGuiStartup.h"
 #include "gui/MCScreenChange.h"
+#include "lib/MCFile.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
@@ -16,14 +17,17 @@
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
+#include "main/MCGamePaths.h"
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCUpdater.h"
+#include "network/MCGameDataHash.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCRoomEnd.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRejoinNote.h"
 #include "platform/MCDirectPlay.h"
+#include "platform/MCServiceSignaling.h"
 #include "platform/MCSocket.h"
 
 // Port-only (the personal build): updates for players a multiplayer lobby starts (SPEC-install-and-updates.md's
@@ -97,6 +101,38 @@ TEST_CASE("lobby updates: an internet room the menus opened comes back by a host
         MCRejoinNote::InternetRoomCommandLine({.Code = "K7QF", .Public = true, .PlayerName = "Ann"});
     CHECK_EQ(relayed, std::string("-join K7QF -internet -public -player Ann -menus -rejoin"));
     CHECK_EQ(LobbyWords(relayed), relayed);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the games service's refusals read one way on every path (MCRoomRefusalOf): the automatic rejoin
+/// stops at those waiting doesn't clear, and says them as JOIN does; a room gone, full or not reached is tried again.
+/// </summary>
+TEST_CASE("lobby updates: a rejoin reads the games service's refusals as JOIN does, waiting only on what can clear")
+{
+    CHECK(MCRoomRefusalOf(MCServiceRefusal::InBattle) == MCRoomRefusal::Started);
+    CHECK(MCRoomRefusalOf(MCServiceRefusal::Removed) == MCRoomRefusal::Removed);
+    CHECK(MCRoomRefusalOf(MCServiceRefusal::GameOver) == MCRoomRefusal::Gone);
+    CHECK(MCRoomRefusalOf(MCServiceRefusal::HostAway) == MCRoomRefusal::Unreached);
+    CHECK(MCRoomRefusalOf(std::nullopt) == MCRoomRefusal::Unreached);
+
+    for (const MCRoomRefusal lasting : {MCRoomRefusal::Started, MCRoomRefusal::Removed, MCRoomRefusal::Update,
+                                        MCRoomRefusal::Banned, MCRoomRefusal::TooManyTries, MCRoomRefusal::Crowded})
+    {
+        CHECK(MCRefusalLasts(lasting));
+    }
+
+    for (const MCRoomRefusal clearing : {MCRoomRefusal::Gone, MCRoomRefusal::Full, MCRoomRefusal::Unreached})
+    {
+        CHECK(!MCRefusalLasts(clearing));
+    }
+
+    CHECK_EQ(MCLobbyUpdate::RejoinFailedText(MCRoomRefusal::Started),
+             std::string("Couldn't join the room again: its match has started."));
+    CHECK_EQ(MCLobbyUpdate::RejoinFailedText(MCRoomRefusal::Removed, std::chrono::seconds(421)),
+             std::string("You were removed from the room. Try again in 8 minutes."));
+    CHECK_EQ(MCLobbyUpdate::RejoinFailedText(MCRoomRefusal::Update), std::string("Update to play online."));
+    CHECK_EQ(MCLobbyUpdate::RejoinFailedText(MCRoomRefusal::Unreached),
+             std::string("Couldn't join the room again: it has closed."));
 }
 
 /// <summary>
@@ -588,6 +624,71 @@ TEST_CASE_ISOLATED("game: a lobby's START asks while a guest is away updating, a
     CHECK(!MCLobbyUpdate::LeftToUpdate(cal.Id()));
     CHECK(MCLobbyUpdate::StartWaitsText().empty());
     MultiPlayer()->InLogistics = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest back from its update joins under a new id. In a room whose every guest seats in place,
+/// it is seated in place and put back in the slot its place kept, and its seat under the old id goes: the next map's
+/// check waits only for the players there, and START lights. Kept, the old id's seat had every check wait ("Checking
+/// for game file") on a game that can't answer.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lobby's guest back from its update takes its slot back, and the next map's check waits for "
+                   "no one gone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view BackPort = "29271";
+    const std::string address = std::format("127.0.0.1:{}", BackPort);
+    REQUIRE(HostLobbyRoom(BackPort, {}));
+    MCRoomModel& room = GlobalLog()->Room;
+    const uint32_t hostId = MultiPlayer()->SessionManager->MyPlayer()->Id;
+    const uint32_t mapHash = MCMissionDataHash(GamePath(SavePath, StartMission, ".mpk"));
+
+    Guest ann("ANN");
+    Guest cal("CAL");
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(ann, address));
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(cal, address));
+    // In the group the room's file inquiries go to, as each game's own group message puts it.
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, cal.Id()));
+    ann.AnswerFiles(mapHash);
+    cal.AnswerFiles(mapHash);
+    room.AssignPlayer(hostId, MCRoomModel::Team1, 0, false);
+    room.AssignPlayer(cal.Id(), MCRoomModel::Team2, 0, false);
+    room.AssignPlayer(ann.Id(), MCRoomModel::Team2, 1, false);
+
+    // Ann restarts into an update: her name stays in her slot while she's away.
+    ann.SendUpdating(hostId);
+    REQUIRE(SettleUntil([&] { return MCLobbyUpdate::LeftToUpdate(ann.Id()); }));
+    ann.Leave();
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(ann.Id()) == nullptr; }));
+    CHECK(MCTestGuest::RoomShows(ann.Id()));
+    CHECK_EQ(room.Team2Players[1], ann.Id());
+
+    // Back under a new id: seated in place, in her slot, the old id's seat gone.
+    Guest back("ANN");
+    back.AnswerFiles(mapHash);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(back, address));
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, back.Id()));
+    CHECK(SettleUntil([&] { return room.Team2Players[1] == back.Id(); }));
+    CHECK(!MCTestGuest::RoomShows(ann.Id()));
+    CHECK(!room.SeatIndexOf(ann.Id()).has_value());
+    CHECK_EQ(std::ranges::count_if(room.Seats,
+                                   [](const MCRoomModel::MCSeat& seat) { return seat.Id != MCRoomModel::NoPlayer; }),
+             3);
+
+    // The next map's check asks the players there, and is done once they answer: START lights.
+    room.LoadMission(StartMission);
+    CHECK(SettleUntil([&] { return !room.AskingFiles() && back.MissionsLoaded() > 0; }));
+    CHECK(SettleUntil([&] { return room.CanStart; }));
+    CHECK(!GlobalLog()->Message->IsShowing());
+
+    back.Leave();
+    cal.Leave();
+    Settle();
 }
 
 /// <summary>
@@ -1192,6 +1293,44 @@ TEST_CASE_ISOLATED("game: a lobby's guest restarting into an update tells the ro
         MCRejoinNote::TakeAtStart(MCTestGame::UserFolder(), NewBuild, MCRejoinNote::Now());
     REQUIRE(note.has_value());
     CHECK_EQ(*note, std::format("-join 127.0.0.1:28897 -player ANN -session \"{}\" -rejoin", RoomName));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest's file report is worked out over the frames after the host's map check, not in the
+/// check's frame, and only the latest check is answered: a host that picked one map, then another, hears of the second
+/// alone, with the same report the whole hash gives.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lobby's guest answers only the host's latest map check, as the whole hash would")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29275";
+    Host bob;
+    REQUIRE(bob.Open(Port, std::string(HostName), std::string(RoomName)));
+    REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1:{} -player ANN -session \"{}\"", Port, RoomName)));
+    REQUIRE(SettleUntil([&] { return !bob.Joined().empty(); }));
+
+    // The game's folders are its own once it has started.
+    const std::string first = GamePath(SavePath, "CPTRBASE", ".mpk");
+    const std::string second = GamePath(SavePath, StartMission, ".mpk");
+
+    // Numbered, so its game sends its reports (one without a number holds them).
+    const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
+    bob.SendNumbers(ann, {bob.Id(), ann});
+    REQUIRE(SettleUntil([&bob] { return MultiPlayer()->SessionManager->ServerID == bob.Id(); }));
+    bob.SendFileInquiry(ann, first);
+    bob.SendFileInquiry(ann, second);
+    REQUIRE(SettleUntil([&] { return !bob.FileReports().empty(); }));
+    Settle();
+
+    const std::set<std::pair<std::string, uint32_t>> reports = bob.FileReports();
+    const uint32_t whole = MCMissionDataHash(second);
+    CHECK(whole != 0u);
+    CHECK_EQ(reports.size(), 1u);
+    CHECK(reports.contains({second, whole}));
 }
 
 /// <summary>

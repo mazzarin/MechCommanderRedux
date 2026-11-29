@@ -17,7 +17,6 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "logistics/MCMenuDialog.h"
-#include "network/MCGameDataHash.h"
 #include "network/MCMPGameConfiguration.h"
 #include "network/MCMechHandover.h"
 #include "main/MCGameSession.h"
@@ -1249,27 +1248,20 @@ void HandleAppFileInquiry(uint32_t fromID, std::span<const uint8_t> msg)
     MCMultiPlayer& game = Game();
     // Port: this build's rules first, so that a configured match's host has them when every report is in.
     game.SendPlayerRules();
-    constexpr size_t nameOffset = sizeof(MCMPFileNameMessage);
-    auto report = game.StartGuaranteedMessage<MCMPFileNameMessage>(MCMPMessageType::FileReport);
 
     // Issue #25: only a mission file in the game's folders is looked at; anything else is reported missing (the
     // original opened any path and sent back its first four bytes).
-    const bool missionFile = IsGameFileName(fileName, false, ".mpk");
-
-    if (!missionFile)
+    if (!IsGameFileName(fileName, false, ".mpk"))
     {
         Dropped("an inquiry about a file outside the game", fromID);
+        game.SendFileReport(fromID, fileName, 0);
+        return;
     }
 
     // Port: the hash of the mission's and the shared gameplay data (MCMatchRule::DataHashV2; 0 still none), where the
-    // original sent the file's first four bytes, which told little more than that it was there.
-    report.Value = missionFile ? static_cast<int32_t>(MCMissionDataHash(fileName)) : 0;
-    game.PutMessage(report);
-    const size_t length = std::min(fileName.size(), MCMultiPlayer::MsgBufferSize - nameOffset - 1);
-    std::memcpy(game.MsgBuffer.data() + nameOffset, fileName.data(), length);
-    game.MsgBuffer[nameOffset + length] = 0;
-    game.SessionManager->SendMessageToPlayerGuaranteed(
-        fromID, game.Outgoing(static_cast<uint32_t>(length + nameOffset + 1)), true);
+    // original sent the file's first four bytes, which told little more than that it was there. Port-only (Redux HD):
+    // worked out over the frames that follow, the latest inquiry's alone (MCMultiPlayer::OweFileReport).
+    game.OweFileReport(fromID, fileName);
 }
 
 void HandleAppFileReport(uint32_t fromID, std::span<const uint8_t> msg)

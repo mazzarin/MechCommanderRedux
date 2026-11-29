@@ -1365,6 +1365,23 @@ void MCMcoRooms::DoTakeBoth(MCMcoBoth both)
     _NextPoll = Clock::now();
 }
 
+void MCMcoRooms::RetieBoth(uint16_t gamePort, MCMcoBridge::MCCarry carry)
+{
+    Post(
+        [this, gamePort, carry = std::move(carry)]() mutable
+        {
+            if (!_Both.has_value() || !_Seat)
+            {
+                SDL_Log("MechCommander Online: no internet game's room to tie to the room hosted again");
+                return;
+            }
+
+            SDL_Log("MechCommander Online: the internet game's room is the rematch's, on port %u", gamePort);
+            _Both->GamePort = gamePort;
+            _Both->Carry = std::move(carry);
+        });
+}
+
 void MCMcoRooms::TakeOverRoom(const MCMcoApi::MCRoomState& state)
 {
     const bool hosting = std::ranges::any_of(state.Players, [&](const MCMcoApi::MCRoomPlayer& player)

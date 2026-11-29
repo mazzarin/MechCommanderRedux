@@ -278,6 +278,12 @@ public:
     /// go and <paramref name="both"/> hosted as a new room. With no quiet seat, a new room at once.
     /// </summary>
     void TakeBoth(MCMcoBoth both);
+    /// <summary>
+    /// Port-only (Redux HD): the internet game's MCO room, kept through its host's REMATCH (network/MCMcoSeats.h), is the
+    /// room hosted again's: MCO's guests come in on its session's <paramref name="gamePort"/> and its links
+    /// (<paramref name="carry"/>), the match's game gone with its own. Nothing without such a room.
+    /// </summary>
+    void RetieBoth(uint16_t gamePort, MCMcoBridge::MCCarry carry);
     /// <summary>The internet game's room describes <paramref name="description"/> (its mission) for <paramref name="maxPlayers"/>.</summary>
     void Describe(std::string description, int32_t maxPlayers);
     /// <summary>

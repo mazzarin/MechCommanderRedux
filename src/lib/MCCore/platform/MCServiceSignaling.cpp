@@ -477,16 +477,33 @@ void MCServiceSignaling::Remove(std::string_view guest)
 {
     const std::scoped_lock lock(_Lock);
 
-    if (!_Host.has_value() || !_Host->In)
+    if (!_Host.has_value() || (!_Host->In && _Host->Token.empty()))
     {
-        SDL_Log("MCServiceSignaling: the host's removal of %.*s not sent: its socket isn't in",
+        SDL_Log("MCServiceSignaling: the host's removal of %.*s not sent: it hosts no game",
                 static_cast<int>(guest.size()), guest.data());
         return;
     }
 
-    SDL_Log("MCServiceSignaling: game \"%s\" removes its guest %.*s", _Host->Code.c_str(),
-            static_cast<int>(guest.size()), guest.data());
-    _Host->Ws->SendText(Dumped(Json{{"t", "remove"}, {"guest", guest}}));
+    // Port-only (Redux HD): a socket away (closed, or coming back to its place) says it once back (SendRemovals).
+    _Host->Removals.emplace_back(guest);
+
+    if (!_Host->In || _Host->Ws->GetState() == MCWebSocket::State::Closed)
+    {
+        SDL_Log("MCServiceSignaling: the host's removal of %.*s kept until its socket is back",
+                static_cast<int>(guest.size()), guest.data());
+        return;
+    }
+
+    SendRemovals();
+}
+
+void MCServiceSignaling::SendRemovals()
+{
+    for (const std::string& guest : std::exchange(_Host->Removals, {}))
+    {
+        SDL_Log("MCServiceSignaling: game \"%s\" removes its guest %s", _Host->Code.c_str(), guest.c_str());
+        _Host->Ws->SendText(Dumped(Json{{"t", "remove"}, {"guest", guest}}));
+    }
 }
 
 bool MCServiceSignaling::NameRefused()
@@ -1037,6 +1054,7 @@ void MCServiceSignaling::HearHost(const MCWebSocket::Message& message, std::vect
         SDL_Log("MCServiceSignaling: the hosted game's socket is back in its place");
         _RoomDue = true;
         SendRoom();
+        SendRemovals();
         return;
     }
     else if (type == "guest")

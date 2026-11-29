@@ -971,6 +971,36 @@ TEST_CASE_ISOLATED("game: a player away from an internet game is asked STILL THE
     MCIdleCheck::SetClock({});
 }
 
+/// <summary>
+/// Port-only (Redux HD): a guest joining its host's internet room again (a REMATCH's) reads the service's refusal as JOIN
+/// does (MCRoomRefusalOf): a match started there ends the wait at once and says so, where it waited out its half minute
+/// and said the room had closed.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet guest joining its host's room again stops at once when its match has started")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    REQUIRE(MCTestGame::StartLogistics());
+    OpenInternetScreen(list);
+    REQUIRE(MultiPlayer() != nullptr);
+
+    service.RefuseJoinsWith = "battle";
+    MCLobbyUpdate::WaitForRoom({.Address = std::string(MCFakeGames::GameCode),
+                                .Internet = true,
+                                .PlayerName = "Commander",
+                                .Text = "Rejoining BOB's game for a rematch..."});
+    REQUIRE(SettleUntil([] { return DialogText() == "Couldn't join the room again: its match has started."; }));
+    CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
+    CHECK_EQ(service.OpenLines(), 0u);
+    CHECK(OnInternet());
+}
+
 TEST_CASE_ISOLATED("game: an internet room's host restarts into an update, keeping its game's place on the service")
 {
     if (!MCTestGame::Available())

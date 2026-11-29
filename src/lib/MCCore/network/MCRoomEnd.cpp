@@ -19,6 +19,7 @@
 #include "network/MCInternetGame.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMcoRooms.h"
+#include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "network/MCRemove.h"
@@ -334,6 +335,8 @@ namespace
             game->SessionManager->EndInternet();
         }
 
+        // Port-only (Redux HD): the MCO room kept for the rematch goes too, with or without an internet game ended.
+        MCMcoSeats::Ended();
         MCRoomEnd::ShowGames(from, NotReopenedText);
     }
 
@@ -835,6 +838,8 @@ auto MCRoomEnd::Rematch() -> void
         }
 
         internet->KeepPlace(true);
+        // Port-only (Redux HD): its MCO room too, MCO's players waiting in it let into the rematch as into the match.
+        MCMcoSeats::KeepForRematch();
     }
 
     std::vector<uint32_t> told;

@@ -11,6 +11,7 @@ class MCCollisionSystem;
 class MCContactSystem;
 class MCCraterManager;
 struct MCDescriptionTexts;
+struct MCKeptDataHashes;
 class MCEffectSystem;
 class MCElementBuffer;
 class MCFastFileSet;
@@ -81,15 +82,15 @@ public:
     MCFastFileSet& FastFiles() const;
 
     /// <summary>
-    /// Port: the hash of every match's gameplay data (network/MCGameDataHash.h), kept once worked out: the files don't
-    /// change while the game runs. This context's own, never the one it was installed over's, so a test's files are
-    /// hashed afresh.
+    /// Port: the gameplay data's hashes (network/MCGameDataHash.h), each part's kept while its files are the same. This
+    /// context's own, never the one it was installed over's, so a test's files are hashed afresh; the game's session
+    /// drops them with its FastFiles, which they were read from.
     /// </summary>
-    std::optional<uint64_t>& SharedDataHash() { return _SharedDataHash; }
+    std::shared_ptr<MCKeptDataHashes>& KeptDataHashes() { return _KeptDataHashes; }
 
     /// <summary>
     /// Port: the object description file's texts (logistics/MCPurProfile.h), kept once read, as
-    /// <see cref="SharedDataHash"/> is: every item a logistics start makes asks for one. This context's own; the
+    /// <see cref="KeptDataHashes"/> are: every item a logistics start makes asks for one. This context's own; the
     /// game's session drops them with its FastFiles.
     /// </summary>
     std::shared_ptr<const MCDescriptionTexts>& DescriptionTexts() { return _DescriptionTexts; }
@@ -369,7 +370,7 @@ private:
     std::shared_ptr<MCAudioDevice> _Audio;
     std::unique_ptr<MCNetTransport> _Net;
     std::unique_ptr<MCFastFileSet> _FastFiles;
-    std::optional<uint64_t> _SharedDataHash;
+    std::shared_ptr<MCKeptDataHashes> _KeptDataHashes;
     std::shared_ptr<const MCDescriptionTexts> _DescriptionTexts;
     std::unique_ptr<MCPalette> _Palette;
     std::unique_ptr<MCElementBuffer> _ElementList;

@@ -282,8 +282,10 @@ void OpenGameFastFiles()
         }
     }
 
-    // Port-only (Redux HD): the release's own copy of a match's data, when the game folder has one.
+    // Port-only (Redux HD): the release's own copy of a match's data, when the game folder has one. The data's hashes
+    // kept were of the archives open before (network/MCGameDataHash.h).
     MCReleaseData::Open(MCFileSystem::GameRoot());
+    MCGameContext::Current().KeptDataHashes().reset();
 }
 
 bool EnsurePrefs()

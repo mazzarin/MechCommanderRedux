@@ -88,18 +88,63 @@ namespace
         return open && (MCInput::GetAsyncKeyState(VK_ESCAPE) & 0x8001) == 0;
     }
 
-    /// <summary>Why a lobby's room can't be joined, for an internet game the service refused or couldn't reach.</summary>
-    MCRoomRefusal RoomRefusalOf(std::optional<MCServiceRefusal> refusal)
+    /// <summary>What the games service's own refusals say (MCServiceOwnText).</summary>
+    constexpr std::string_view UpdateText = "Update to play online.";
+    constexpr std::string_view TooManyText = "Too many tries. Wait a minute.";
+    constexpr std::string_view CrowdedText = "Too many players on your network are in games.";
+    constexpr std::string_view BannedText = "This copy is blocked from online games.";
+}
+
+MCRoomRefusal MCRoomRefusalOf(std::optional<MCServiceRefusal> refusal)
+{
+    switch (refusal.value_or(MCServiceRefusal::Unreachable))
     {
-        switch (refusal.value_or(MCServiceRefusal::Unreachable))
-        {
-            case MCServiceRefusal::Full:
-                return MCRoomRefusal::Full;
-            case MCServiceRefusal::InBattle:
-                return MCRoomRefusal::Started;
-            default:
-                return MCRoomRefusal::Gone;
-        }
+        case MCServiceRefusal::NoGame:
+        case MCServiceRefusal::GameOver:
+            return MCRoomRefusal::Gone;
+        case MCServiceRefusal::Full:
+            return MCRoomRefusal::Full;
+        case MCServiceRefusal::InBattle:
+            return MCRoomRefusal::Started;
+        case MCServiceRefusal::Removed:
+            return MCRoomRefusal::Removed;
+        case MCServiceRefusal::Update:
+            return MCRoomRefusal::Update;
+        case MCServiceRefusal::Banned:
+            return MCRoomRefusal::Banned;
+        case MCServiceRefusal::TooManyTries:
+            return MCRoomRefusal::TooManyTries;
+        case MCServiceRefusal::Crowded:
+            return MCRoomRefusal::Crowded;
+        case MCServiceRefusal::HostAway:
+        case MCServiceRefusal::PlaceGone:
+        case MCServiceRefusal::Refused:
+        case MCServiceRefusal::Unreachable:
+            break;
+    }
+
+    return MCRoomRefusal::Unreached;
+}
+
+bool MCRefusalLasts(MCRoomRefusal refusal)
+{
+    return refusal != MCRoomRefusal::Gone && refusal != MCRoomRefusal::Full && refusal != MCRoomRefusal::Unreached;
+}
+
+std::optional<std::string_view> MCServiceOwnText(MCRoomRefusal refusal)
+{
+    switch (refusal)
+    {
+        case MCRoomRefusal::Update:
+            return UpdateText;
+        case MCRoomRefusal::Banned:
+            return BannedText;
+        case MCRoomRefusal::TooManyTries:
+            return TooManyText;
+        case MCRoomRefusal::Crowded:
+            return CrowdedText;
+        default:
+            return std::nullopt;
     }
 }
 
@@ -838,7 +883,7 @@ uint32_t MCSessionManager::StartLobbyInternetGame()
 
         if (stage == MCInternetGame::Stage::Failed)
         {
-            LastRoomRefusal = RoomRefusalOf(Internet->Refusal());
+            LastRoomRefusal = MCRoomRefusalOf(Internet->Refusal());
             EndInternet();
             return LobbyLaunchArgs.IsHost ? DPERR_CANTCREATESESSION : DPERR_NOSESSIONS;
         }

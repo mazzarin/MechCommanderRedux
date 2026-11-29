@@ -975,6 +975,58 @@ TEST_CASE_ISOLATED("menus: a text box selects all with Command on the Mac, Contr
 }
 
 /// <summary>
+/// Port-only (the WIP 15 review): a password's box (MCO's locked room's) copies and cuts nothing, with Command on the
+/// Mac or Control, as the system's own password fields: RmlUi's text box put its value on the clipboard. A text box
+/// still copies (onto the clipboard the test keeps, never the system's).
+/// </summary>
+TEST_CASE_ISOLATED("menus: a password's box copies and cuts nothing, with Command on the Mac or Control")
+{
+    constexpr SDL_Keymod EditingKey =
+#if defined(__APPLE__)
+        SDL_KMOD_GUI;
+#else
+        SDL_KMOD_CTRL;
+#endif
+    constexpr std::string_view Password = "hunter2";
+
+    MCHeadlessProbe probe(1280, 720);
+    REQUIRE_EQ(probe.Error, "");
+    MCRmlSystem::KeepClipboardHere(true);
+    probe.Frames();
+    Rml::Element& box = *probe.Document().GetElementById("name");
+    const auto value = [&box] { return box.GetAttribute<Rml::String>("value", ""); };
+    const auto selectAll = [&](SDL_Keymod held)
+    {
+        box.Focus(true);
+        probe.Frames(1);
+        box.SetAttribute("value", std::string(Password));
+        probe.Frames(1);
+        probe.Key(SDLK_END);
+        probe.Key(SDLK_A, held);
+    };
+
+    box.SetAttribute("type", "password");
+    probe.Frames(1);
+
+    for (const SDL_Keymod held : std::array<SDL_Keymod, 2>{EditingKey, SDL_KMOD_CTRL})
+    {
+        selectAll(held);
+        probe.Key(SDLK_C, held);
+        probe.Key(SDLK_X, held);
+        CHECK_EQ(value(), std::string(Password));
+        CHECK_EQ(MCRmlSystem::ClipboardKeptHere(), std::string());
+    }
+
+    // A text box's copy goes on the clipboard.
+    box.SetAttribute("type", "text");
+    probe.Frames(1);
+    selectAll(EditingKey);
+    probe.Key(SDLK_C, EditingKey);
+    CHECK_EQ(MCRmlSystem::ClipboardKeptHere(), std::string(Password));
+    MCRmlSystem::KeepClipboardHere(false);
+}
+
+/// <summary>
 /// Every remade switch and stepper plays 1998's button press (0x0f, as its toggles, spinners and option lists did) on
 /// a change, on or back, once, whether clicked or stepped by Left and Right; a click on the choice already picked
 /// plays nothing; a step past the end (a stepper's dim arrow, Left or Right at the end) plays the refusal of something

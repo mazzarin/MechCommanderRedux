@@ -39,6 +39,13 @@ public:
     bool Typing() const { return _Typing; }
     /// <summary>RmlUi's warnings and errors logged so far, every window's (tests).</summary>
     static size_t Warnings();
+    /// <summary>
+    /// For the tests: the menus' clipboard kept here while <paramref name="here"/>, empty at first, so a test's copy
+    /// never reaches the system's; the system's again once off.
+    /// </summary>
+    static void KeepClipboardHere(bool here);
+    /// <summary>For the tests: what the menus put on the clipboard kept here (<see cref="KeepClipboardHere"/>).</summary>
+    static std::string ClipboardKeptHere();
 
 private:
     /// <summary>The window text is typed into, when there is one.</summary>

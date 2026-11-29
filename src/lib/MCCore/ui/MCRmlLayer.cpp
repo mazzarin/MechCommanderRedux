@@ -103,6 +103,16 @@ namespace
     /// <summary>A text box's editing keys, RmlUi's with Control: select all, copy, cut and paste.</summary>
     constexpr std::array<Rml::Input::KeyIdentifier, 4> EditingKeys = {Rml::Input::KI_A, Rml::Input::KI_C,
                                                                       Rml::Input::KI_X, Rml::Input::KI_V};
+    /// <summary>The editing keys that put a text box's selection on the clipboard: copy and cut.</summary>
+    constexpr std::array<Rml::Input::KeyIdentifier, 2> CopyingKeys = {Rml::Input::KI_C, Rml::Input::KI_X};
+    /// <summary>A text box's type (its input's type attribute) whose letters are a password's.</summary>
+    constexpr std::string_view PasswordType = "password";
+
+    /// <summary>Whether <paramref name="element"/> is a password's box (MCO's locked room's).</summary>
+    bool IsPasswordBox(const Rml::Element& element)
+    {
+        return element.GetTagName() == "input" && element.GetAttribute<Rml::String>("type", "text") == PasswordType;
+    }
 
     /// <summary>
     /// Port-only (Redux HD): the modifiers RmlUi gets for <paramref name="key"/> pressed in a text box with
@@ -417,6 +427,16 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             const int pressed = ModifiersOf(event.key.mod);
             const int held = typing ? TextBoxModifiers(key, pressed) : pressed;
 
+            // Port-only (the WIP 15 review): nothing copied or cut from a password's box, as the system's own password
+            // fields refuse it: RmlUi's text box puts its value itself on the clipboard (WidgetTextInput's
+            // CopySelection), with Control and with the Mac's Command (sent as Control, TextBoxModifiers).
+            if (const Rml::Element* focus = _Context.GetFocusElement();
+                typing && focus != nullptr && IsPasswordBox(*focus) && (held & Rml::Input::KM_CTRL) != 0 &&
+                std::ranges::contains(CopyingKeys, key))
+            {
+                return true;
+            }
+
             // A held Escape, Enter or Space goes back or presses once, not once a repeat (a held arrow keeps moving):
             // Space still held from Space + click never presses the OK of the notice it brought up. A group key too.
             if (event.key.repeat && (key == Rml::Input::KI_ESCAPE || key == Rml::Input::KI_RETURN ||
@@ -517,8 +537,7 @@ bool MCRmlLayer::Typing() const
     }
 
     // A password's box is a text box too (MCO's locked room's): its Enter presses its data-enter, its letters typed.
-    const Rml::String type = focus->GetAttribute<Rml::String>("type", "text");
-    return type == "text" || type == "password";
+    return IsPasswordBox(*focus) || focus->GetAttribute<Rml::String>("type", "text") == "text";
 }
 
 void MCRmlLayer::Update()

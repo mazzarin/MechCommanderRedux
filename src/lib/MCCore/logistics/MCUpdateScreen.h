@@ -63,8 +63,9 @@ private:
     void Press(MCAct act);
 
     /// <summary>
-    /// What the page last showed was made from: the updater's changes (MCUpdater::Revision) and what its buttons offer,
-    /// which move with the game's state too (a lobby's room, the download's own stop).
+    /// What the page last showed was made from: the updater's changes (MCUpdater::Revision), what its buttons offer,
+    /// which move with the game's state too (a lobby's room, the download's own stop), and the room's line on it
+    /// (MCLobbyUpdate::ReadyText, JoinAfterLine), which moves with the room's players.
     /// </summary>
     struct MCSeen
     {
@@ -72,6 +73,8 @@ private:
         bool Stopped = false;
         bool CanStop = false;
         bool Restart = false;
+        std::string Room;
+        std::string JoinAfter;
 
         bool operator==(const MCSeen&) const = default;
     };

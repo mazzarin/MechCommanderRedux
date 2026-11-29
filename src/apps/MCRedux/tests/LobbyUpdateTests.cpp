@@ -497,6 +497,33 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// The host's UPDATE page follows the room's players, not only the update: once the last guest leaves, it says the room
+/// will reopen, no longer that everyone will rejoin, though nothing about the download changed.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lobby's host's UPDATE page says the room reopens once its last guest has left")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCFakeUpdater updater;
+    Guest ann("ANN");
+    REQUIRE(HostLobbyRoom("29143", {ann}));
+    ann.SendRules(MultiPlayer()->SessionManager->MyPlayer()->Id, MCMatchRule::Supported);
+    UpdateReady();
+    const std::shared_ptr<MCUpdateScreen> update = RestartOnPage();
+    REQUIRE(SettleUntil([&] { return RestartShown(*update); }));
+    CHECK_EQ(PageStatus(*update), MCRmlDialogs::AsSentence("DOWNLOADED. RESTART TO INSTALL IT; EVERYONE WILL REJOIN."));
+
+    ann.Leave();
+    const std::string alone = MCRmlDialogs::AsSentence("DOWNLOADED. RESTART TO INSTALL IT; YOUR ROOM WILL REOPEN.");
+    CHECK(SettleUntil([&] { return PageStatus(*update) == alone; }));
+    CHECK_EQ(PageStatus(*update), alone);
+    CHECK(RestartShown(*update));
+}
+
+/// <summary>
 /// A lobby's guest restarting into an update: its Updating message has the host keep its place (its name in its slot),
 /// the room taking players until START; once it has joined again the host shows everyone the room again, the guest in
 /// it. The room keeps its place once: back, its next Updating is ignored.

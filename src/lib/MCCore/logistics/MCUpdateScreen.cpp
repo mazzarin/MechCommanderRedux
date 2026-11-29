@@ -342,7 +342,9 @@ auto MCUpdateScreen::SeenNow() -> MCSeen
     return MCSeen{.Revision = MCUpdater::Revision(),
                   .Stopped = MCUpdater::DownloadStopped(),
                   .CanStop = MCUpdater::CanStopDownload(),
-                  .Restart = UpdateRestartOffered()};
+                  .Restart = UpdateRestartOffered(),
+                  .Room = MCLobbyUpdate::ReadyText(),
+                  .JoinAfter = MCLobbyUpdate::JoinAfterLine()};
 }
 
 void MCUpdateScreen::Refresh()

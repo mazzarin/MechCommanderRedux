@@ -336,6 +336,12 @@ namespace MCTestGuest
         Guest& operator=(const Guest&) = delete;
 
         /// <summary>
+        /// Port-only (Redux HD): the guest's join card (one with rules) says it was player <paramref name="id"/> in the
+        /// room, as a guest's new version back from its update does (MCJoinCard).
+        /// </summary>
+        void SayItWas(uint32_t id) { _Was = id; }
+
+        /// <summary>
         /// Joins the session at <paramref name="address"/> (the game's <paramref name="host"/> pumped meanwhile), and
         /// pings as a game's guest does once its room's screen is up (<see cref="Ping"/>), unless
         /// <paramref name="pings"/> is false: a game still on its way to the room. A host that refuses it at the door
@@ -388,7 +394,7 @@ namespace MCTestGuest
             }
 
             const DPNAME name{_Name, std::nullopt};
-            const std::vector<uint8_t> card = _Card.has_value() ? MCJoinCard(*_Card) : std::vector<uint8_t>();
+            const std::vector<uint8_t> card = _Card.has_value() ? MCJoinCard(*_Card, _Was) : std::vector<uint8_t>();
             uint32_t id = 0;
             _Refusal.clear();
 
@@ -747,8 +753,9 @@ namespace MCTestGuest
         }
 
         std::string _Name;
-        /// <summary>The rules the guest's join card says, if it sends one.</summary>
+        /// <summary>The rules the guest's join card says, if it sends one, and the player it says it was (0 none).</summary>
         std::optional<uint32_t> _Card;
+        uint32_t _Was = 0;
         /// <summary>The host's refusal at the door (the test's thread's own, as is the join), and the session joined.</summary>
         std::string _Refusal;
         _GUID _Instance{};
@@ -824,6 +831,7 @@ namespace MCTestGuest
                 {
                     const std::lock_guard lock(_Mutex);
                     _Cards.push_back(MCJoinCardRules(data));
+                    _CardsWas.push_back(MCJoinCardWas(data));
                     return _RefuseWith;
                 });
             DPSESSIONDESC2& desc = _Desc;
@@ -867,6 +875,13 @@ namespace MCTestGuest
         {
             const std::lock_guard lock(_Mutex);
             return _Cards;
+        }
+
+        /// <summary>Port-only (Redux HD): the player each joiner's card said it was (MCJoinCardWas), by its join.</summary>
+        std::vector<std::optional<uint32_t>> CardsWas()
+        {
+            const std::lock_guard lock(_Mutex);
+            return _CardsWas;
         }
 
         /// <summary>The players who joined, by id, as DirectPlay announced them.</summary>
@@ -1094,6 +1109,7 @@ namespace MCTestGuest
         std::set<std::pair<std::string, uint32_t>> _FileReports;
         /// <summary>The joiners' cards' rules, and the refusal every joiner gets (none: each is let in).</summary>
         std::vector<std::optional<uint32_t>> _Cards;
+        std::vector<std::optional<uint32_t>> _CardsWas;
         std::optional<std::string> _RefuseWith;
         /// <summary>The session as hosted, and what the test wants of its new players.</summary>
         DPSESSIONDESC2 _Desc{};

@@ -46,6 +46,11 @@ struct MCLobbyLaunchArgs
     /// </summary>
     bool Rejoin = false;
     /// <summary>
+    /// Port-only (Redux HD): a guest's start again into its room: the player it was there (-was, its id), for its join
+    /// card (MCJoinCard), so the room takes it back as itself; 0 none.
+    /// </summary>
+    uint32_t WasPlayer = 0;
+    /// <summary>
     /// Port-only (the personal build): the command line the lobby started the game with, whole (a restart into an
     /// update starts again with it: network/MCRejoinNote.h).
     /// </summary>

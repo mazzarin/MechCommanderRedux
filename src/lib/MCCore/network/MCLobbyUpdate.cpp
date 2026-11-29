@@ -144,6 +144,11 @@ namespace
     /// <summary>RESTART was taken: when the update installs; this game then quits.</summary>
     std::optional<Clock::time_point> RestartAt;
     bool Restarting = false;
+    /// <summary>
+    /// Port-only (Redux HD): the player a guest restarting into its room is there, which its new version says again
+    /// (MCRejoinNote::WasSwitch) so the room takes it back as itself; none for a host's restart, or none under way.
+    /// </summary>
+    std::optional<uint32_t> RestartsAs;
     /// <summary>The players in the room at RESTART, the host's guests: their places are kept if the restart is called off.</summary>
     std::vector<MCComing> RoomAtRestart;
     /// <summary>The rejoin note couldn't be written: RESTART waits for the match's end from then on.</summary>
@@ -725,6 +730,7 @@ namespace
         SDL_Log("Lobby updates: the restart is off: %.*s", static_cast<int>(why.size()), why.data());
         RestartAt.reset();
         Restarting = false;
+        RestartsAs.reset();
         MCRejoinNote::Withdraw(MCFileSystem::UserRoot());
         KeepInternetPlace(false);
 
@@ -946,7 +952,13 @@ auto MCLobbyUpdate::Restart() -> bool
 
     // Known: CanRestart.
     const uint64_t build = *MCUpdater::ExpectedBuild();
-    const std::optional<std::string> roomWords = RoomCommandLine();
+    // Port-only (Redux HD): a guest's new version says the player it was in the room, so the room takes it back as
+    // itself, not by its name.
+    const std::optional<uint32_t> was =
+        MultiPlayer()->IsHost ? std::nullopt : std::optional(MultiPlayer()->SessionManager->MyPlayerID);
+    const std::optional<std::string> roomWords = RoomCommandLine().transform(
+        [was](std::string words)
+        { return was.has_value() ? std::format("{} {} {}", words, MCRejoinNote::WasSwitch, *was) : words; });
     const std::string commandLine = roomWords.value_or(std::string());
 
     if (const auto written =
@@ -965,6 +977,7 @@ auto MCLobbyUpdate::Restart() -> bool
 
     // Port (Redux HD): a host's internet game keeps its place on the service, for the new version to come back to.
     KeepInternetPlace(true);
+    RestartsAs = was;
 
     // Every game in the room: the host's guests wait for it, a guest's place is kept.
     SendToRoom(MCMPMessageType::Updating);
@@ -1163,7 +1176,7 @@ auto MCLobbyUpdate::PlayerLeft(uint32_t playerId) -> void
     AwayLeft = AwayLeft || std::ranges::contains(Coming, playerId, &MCComing::Id);
 }
 
-auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
+auto MCLobbyUpdate::PlayerJoined(uint32_t playerId, std::optional<uint32_t> was) -> void
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     const std::shared_ptr<MCFidpPlayer> player = game != nullptr ? game->SessionManager->GetPlayer(playerId) : nullptr;
@@ -1173,7 +1186,19 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
         return;
     }
 
-    const auto coming = std::ranges::find(Coming, player->Name, &MCComing::Name);
+    // Port-only (Redux HD): the guest back by the player its card says it was, where a newcomer of its name was taken
+    // for it; one whose card says it was no one here is a newcomer; a card that doesn't say (an older build's), and a
+    // rematch's guest (numbered afresh in the room hosted again), by its name.
+    const auto coming = std::ranges::find_if(Coming,
+                                             [&](const MCComing& kept)
+                                             {
+                                                 if (was.has_value() && *was != 0)
+                                                 {
+                                                     return !kept.Rematch && kept.Id == *was;
+                                                 }
+
+                                                 return kept.Name == player->Name && (kept.Rematch || !was.has_value());
+                                             });
 
     if (coming == Coming.end())
     {
@@ -1189,7 +1214,7 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
     // rematch's guest had no seat in the room hosted again, whose session numbers its players afresh.
     if (!back.Rematch && back.Id != playerId && GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
-        GlobalLog()->Room.PlayerBack(back.Id);
+        GlobalLog()->Room.PlayerBack(back.Id, playerId);
     }
 
     // The session screen shows it the room as it shows any player who joins (MCRoomModel::WatchRoom).
@@ -1199,6 +1224,20 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
     }
 
     PlacesChanged();
+}
+
+auto MCLobbyUpdate::RestartArguments(std::span<const std::string> arguments) -> std::vector<std::string>
+{
+    std::vector<std::string> words(arguments.begin(), arguments.end());
+
+    // A start with the lobby's words alone takes no note: they say it (one the menus opened takes the note's).
+    if (RestartsAs.has_value() && LobbyLaunchArgs.Active)
+    {
+        words.emplace_back(MCRejoinNote::WasSwitch);
+        words.emplace_back(std::to_string(*RestartsAs));
+    }
+
+    return words;
 }
 
 auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal, std::optional<std::chrono::seconds> keptOut) -> std::string

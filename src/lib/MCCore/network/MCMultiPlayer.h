@@ -332,9 +332,17 @@ std::string MCUpperText(std::string_view text);
 
 /// <summary>
 /// Port: what a joining game puts in its player's data for the host's check at the door (MCSessionManager::PlayerData):
-/// a tag, then <paramref name="rules"/>, the rules it plays by. An older build's player has no data.
+/// a tag, then <paramref name="rules"/>, the rules it plays by; port-only (Redux HD): then the player it was in the room
+/// it joins again (<paramref name="was"/>, its id; 0 none), every game's room taking it back as itself
+/// (network/MCLobbyUpdate.h). An older build's player has no data, or the tag and rules alone.
 /// </summary>
-std::vector<uint8_t> MCJoinCard(uint32_t rules);
+std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0);
+
+/// <summary>
+/// Port-only (Redux HD): the player a joining player's data says it was in the room (<see cref="MCJoinCard"/>): 0 none;
+/// nothing, if its card doesn't say (an older build's, or none).
+/// </summary>
+std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data);
 
 /// <summary>Port: the rules a joining player's data holds (<see cref="MCJoinCard"/>); none, if it holds no card.</summary>
 std::optional<uint32_t> MCJoinCardRules(std::span<const uint8_t> data);

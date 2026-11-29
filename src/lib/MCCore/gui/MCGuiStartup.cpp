@@ -252,9 +252,9 @@ namespace
     }
 
     /// <summary>The lobby's switches that take the word after them, as ParseCommandLine reads them.</summary>
-    constexpr std::array<std::string_view, 13> LobbyValueSwitches{
+    constexpr std::array<std::string_view, 14> LobbyValueSwitches{
         "-player", "--player",  "-session", "--session", "-maxplayers", "--maxplayers", "-port",
-        "--port",  "-matchmap", "-team1rp", "-team2rp",  "-team1tech",  "-team2tech"};
+        "--port",  "-matchmap", "-team1rp", "-team2rp",  "-team1tech",  "-team2tech",   MCRejoinNote::WasSwitch};
     /// <summary>Port (Redux HD): an internet game's switches: hosted on the service or joined by its code, and listed.</summary>
     constexpr std::string_view InternetSwitch = "-internet";
     constexpr std::string_view PublicSwitch = MCRejoinNote::PublicSwitch;
@@ -623,6 +623,26 @@ auto ParseCommandLine(std::string_view commandLine) -> void
         {
             // Port-only (the personal build): a lobby's start again from the rejoin note (network/MCRejoinNote.h).
             LobbyLaunchArgs.Rejoin = true;
+        }
+        else if (MCIEquals(word, MCRejoinNote::WasSwitch))
+        {
+            // Port-only (Redux HD): the player this guest was in its room (network/MCRejoinNote.h); the last one said.
+            if (hasArgument)
+            {
+                const std::string& id = words[++i];
+                uint32_t was = 0;
+
+                if (const auto [end, error] = std::from_chars(id.data(), id.data() + id.size(), was);
+                    error != std::errc() || end != id.data() + id.size() || was == 0)
+                {
+                    SDL_Log("Lobby: %s %s isn't a player's id: the room takes this game for a newcomer",
+                            MCRejoinNote::WasSwitch.data(), id.c_str());
+                }
+                else
+                {
+                    LobbyLaunchArgs.WasPlayer = was;
+                }
+            }
         }
         else if (MCIEquals(word, InternetSwitch))
         {

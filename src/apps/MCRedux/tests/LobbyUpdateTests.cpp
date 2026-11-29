@@ -692,6 +692,63 @@ TEST_CASE_ISOLATED("game: a lobby's guest back from its update takes its slot ba
 }
 
 /// <summary>
+/// Port-only (Redux HD): a guest back from its update is known by the player its join card says it was, not its name: a
+/// newcomer of its name joining while it's away is a newcomer (its place still kept, its slot its own), and the guest
+/// back takes its slot with that namesake on no team. By name, the newcomer was taken for it, and given its slot.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lobby's guest back from its update is known by the player it was, not a newcomer of its "
+                   "name")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view BackPort = "29289";
+    const std::string address = std::format("127.0.0.1:{}", BackPort);
+    REQUIRE(HostLobbyRoom(BackPort, {}));
+    MCRoomModel& room = GlobalLog()->Room;
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t hostId = manager.MyPlayer()->Id;
+
+    Guest ann("ANN", MCMatchRule::Supported);
+    Guest cal("CAL", MCMatchRule::Supported);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(ann, address));
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(cal, address));
+    room.AssignPlayer(hostId, MCRoomModel::Team1, 0, false);
+    room.AssignPlayer(cal.Id(), MCRoomModel::Team2, 0, false);
+    room.AssignPlayer(ann.Id(), MCRoomModel::Team2, 1, false);
+
+    ann.SendUpdating(hostId);
+    REQUIRE(SettleUntil([&] { return MCLobbyUpdate::LeftToUpdate(ann.Id()); }));
+    ann.Leave();
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(ann.Id()) == nullptr; }));
+
+    // Another ANN joins meanwhile: a newcomer, the place still kept for the one away, her slot hers.
+    Guest namesake("ANN", MCMatchRule::Supported);
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(namesake, address));
+    Settle();
+    CHECK(MCLobbyUpdate::LeftToUpdate(ann.Id()));
+    CHECK(MCTestGuest::RoomShows(ann.Id()));
+    CHECK_EQ(room.Team2Players[1], ann.Id());
+
+    // Ann back, her card saying who she was: in her slot, the namesake on no team.
+    Guest back("ANN", MCMatchRule::Supported);
+    back.SayItWas(ann.Id());
+    REQUIRE(MCTestGuest::JoinSeatingInPlace(back, address));
+    CHECK(SettleUntil([&] { return room.Team2Players[1] == back.Id(); }));
+    CHECK(!MCLobbyUpdate::LeftToUpdate(ann.Id()));
+    CHECK(!MCTestGuest::RoomShows(ann.Id()));
+    CHECK(!std::ranges::contains(room.Team1Players, namesake.Id()));
+    CHECK(!std::ranges::contains(room.Team2Players, namesake.Id()));
+
+    back.Leave();
+    namesake.Leave();
+    cal.Leave();
+    Settle();
+}
+
+/// <summary>
 /// A guest away updating has half a minute to rejoin: then its place goes, its name and its place on a team with it, and
 /// START lights with the picks left; the room still takes players. A guest whose restart is off (its update failed)
 /// says so, and the room lets its place go at once.
@@ -1298,6 +1355,8 @@ TEST_CASE_ISOLATED("game: a lobby's guest of a host typed by name waits for its 
 /// <summary>
 /// A lobby's guest restarting into an update from the session screen: its page says it joins the room again; RESTART
 /// tells every player, writes the rejoin note with the lobby's words for the update's build, then the update installs.
+/// Port-only (Redux HD): the note says the player the guest is in the room, and so do the words an update with no
+/// program starts the game again with, so the room takes it back as itself.
 /// </summary>
 TEST_CASE_ISOLATED("game: a lobby's guest restarting into an update tells the room, and leaves the rejoin note")
 {
@@ -1324,15 +1383,45 @@ TEST_CASE_ISOLATED("game: a lobby's guest restarting into an update tells the ro
     Settle();
     CHECK_EQ(PageStatus(*update), MCRmlDialogs::AsSentence("DOWNLOADED. RESTART TO INSTALL IT AND REJOIN THIS ROOM."));
     REQUIRE(RestartShown(*update));
+    const uint32_t ownId = MultiPlayer()->SessionManager->MyPlayerID;
     PressRestart(*update);
     CHECK(SettleUntil([&] { return bob.Updatings() == 1; }));
     REQUIRE(SettleUntil([&] { return updater.Log->Answers.size() == 2; }));
     CHECK(updater.Log->Answers.back() == MCAnswer::Install);
 
+    const std::vector<std::string> started{"MechCommander", "-join", "127.0.0.1:28897"};
+    const std::vector<std::string> again{"MechCommander", "-join", "127.0.0.1:28897",
+                                         std::string(MCRejoinNote::WasSwitch), std::to_string(ownId)};
+    CHECK(MCLobbyUpdate::RestartArguments(started) == again);
+
     const std::optional<std::string> note =
         MCRejoinNote::TakeAtStart(MCTestGame::UserFolder(), NewBuild, MCRejoinNote::Now());
     REQUIRE(note.has_value());
-    CHECK_EQ(*note, std::format("-join 127.0.0.1:28897 -player ANN -session \"{}\" -rejoin", RoomName));
+    CHECK_EQ(*note, std::format("-join 127.0.0.1:28897 -player ANN -session \"{}\" -rejoin {} {}", RoomName,
+                                MCRejoinNote::WasSwitch, ownId));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a lobby's guest started again into its room (-was, from the rejoin note) says in its join card
+/// the player it was there, for that join alone.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lobby's guest started again into its room says in its join card the player it was there")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29291";
+    constexpr uint32_t Was = 77;
+    Host bob;
+    REQUIRE(bob.Open(Port, std::string(HostName), std::string(RoomName)));
+    REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1:{} -player ANN -session \"{}\" -rejoin {} {}", Port,
+                                               RoomName, MCRejoinNote::WasSwitch, Was)));
+    REQUIRE(SettleUntil([&] { return !bob.Joined().empty(); }));
+    const std::vector<std::optional<uint32_t>> said{Was};
+    CHECK(bob.CardsWas() == said);
+    CHECK_EQ(MCJoinCardWas(MultiPlayer()->SessionManager->PlayerData), std::optional<uint32_t>(0));
 }
 
 /// <summary>

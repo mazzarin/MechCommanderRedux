@@ -13,6 +13,8 @@
 #include <charconv>
 #include <format>
 #include <map>
+#include <set>
+#include <vector>
 
 namespace
 {
@@ -30,6 +32,12 @@ namespace
 
     /// <summary>The host's door: each removed player's computer's address, and when it was removed.</summary>
     std::map<uint32_t, Clock::time_point> Door;
+    /// <summary>
+    /// Port-only (Redux HD): the players removed while their machine was yet to come back to this host after it took
+    /// the session over (no address here yet, so no time kept out could start, nor their game be told): each is removed
+    /// once it's back (MCRemove::Frame), or forgotten as it leaves.
+    /// </summary>
+    std::set<uint32_t> Pending;
     std::function<Clock::time_point()> TestClock;
 
     Clock::time_point Now()
@@ -78,6 +86,16 @@ bool MCRemove::Player(uint32_t playerId)
         return false;
     }
 
+    // Port-only (Redux HD): its machine not back yet from this host's takeover: removed once it is (Frame).
+    if (manager.DirectPlay->ComingBack(playerId))
+    {
+        SDL_Log("Remove: %s is removed once its game is back after the takeover", player->Name.c_str());
+        Pending.insert(playerId);
+        return true;
+    }
+
+    Pending.erase(playerId);
+
     // Its game hears it first, ahead of the service's farewell (which may close the links it would come over).
     MCRoomEnd::TellRemoved(playerId);
 
@@ -98,6 +116,39 @@ bool MCRemove::Player(uint32_t playerId)
     manager.DirectPlay->RemovePlayer(playerId, MCRoomEnd::LeaveWait);
     SDL_Log("Remove: %s removed from the game", player->Name.c_str());
     return true;
+}
+
+void MCRemove::Frame()
+{
+    if (Pending.empty())
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCMultiPlayer> game = HostInRoom();
+
+    if (game == nullptr)
+    {
+        SDL_Log("Remove: %zu removals waiting for their games to come back dropped: this game hosts no room now",
+                Pending.size());
+        Pending.clear();
+        return;
+    }
+
+    MCSessionManager& manager = *game->SessionManager;
+
+    for (const uint32_t playerId : std::vector(Pending.begin(), Pending.end()))
+    {
+        if (manager.GetPlayer(playerId) == nullptr)
+        {
+            SDL_Log("Remove: player %u left before its game came back", playerId);
+            Pending.erase(playerId);
+        }
+        else if (!manager.DirectPlay->ComingBack(playerId) && !Player(playerId))
+        {
+            Pending.erase(playerId);
+        }
+    }
 }
 
 bool MCRemove::Waiting(std::string_view name, std::string_view seat)
@@ -161,4 +212,5 @@ void MCRemove::SetClockForTests(std::function<Clock::time_point()> clock)
 {
     TestClock = std::move(clock);
     Door.clear();
+    Pending.clear();
 }

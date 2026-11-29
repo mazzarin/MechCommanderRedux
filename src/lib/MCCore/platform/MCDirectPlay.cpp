@@ -3256,6 +3256,21 @@ std::optional<uint32_t> MCDirectPlay::PlayerIp(uint32_t playerID) const
     return impl.Joiners[found->second.Owner].From.Ip;
 }
 
+bool MCDirectPlay::ComingBack(uint32_t playerID) const
+{
+    const Impl& impl = *_Impl;
+    const auto found = impl.Entities.find(playerID);
+
+    if (impl.State != Impl::Mode::Host || found == impl.Entities.end() || found->second.Owner < 0 ||
+        std::cmp_greater_equal(found->second.Owner, impl.Joiners.size()))
+    {
+        return false;
+    }
+
+    const Link& slot = impl.Joiners[found->second.Owner];
+    return slot.ResumeBy.has_value() && slot.Socket == MCSocket::InvalidHandle;
+}
+
 std::optional<uint32_t> MCDirectPlay::SuccessorPlayer() const
 {
     const Impl& impl = *_Impl;

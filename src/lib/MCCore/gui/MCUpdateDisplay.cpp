@@ -9,6 +9,7 @@
 #include "gui/MCHardwareCursor.h"
 #include "gui/MCScreenChange.h"
 #include "lib/MCDice.h"
+#include "lib/MCFatal.h"
 #include "lib/MCFirstUse.h"
 #include "main/MCLogistics.h"
 #include "mission/MCMission.h"
@@ -131,6 +132,15 @@ namespace
             MCFrameLog::Scope present("present");
             UpdateDisplayView(*display);
             static_cast<void>(display->Present(ahead));
+
+            // Port-only (the WIP 15 review): menus that no frame has drawn for seconds (each frame's draw of them
+            // failing: a GPU that can't make what they need) end the game, saying why, rather than leave it taking
+            // clicks and keys on menus no one sees.
+            if (const std::optional<std::string> undrawn = display->Presenter().MenusFailure().Lasted();
+                undrawn.has_value())
+            {
+                Fatal(0, "The menus can't be drawn: ", *undrawn);
+            }
         }
     }
 

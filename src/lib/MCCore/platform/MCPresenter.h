@@ -258,20 +258,41 @@ private:
 /// <summary>
 /// Port-only (the WIP 14 review): a presenter's failure to draw the menus over a frame, said once while it lasts: the
 /// frame is shown without them, the failure logged and given as the presenter's error the first time (or when it
-/// changes), not again each frame (240 lines a second); a frame whose menus are drawn ends it.
+/// changes), not again each frame (240 lines a second); a frame whose menus are drawn ends it. Port-only (the WIP 15
+/// review): and how long it has lasted, for the game to act on (<see cref="Lasted"/>).
 /// </summary>
 class MCMenusFailure
 {
 public:
+    using MCClock = std::chrono::steady_clock;
+
     /// <summary>
-    /// The menus' draw over a frame of presenter <paramref name="presenter"/> was <paramref name="drawn"/>: the error the
-    /// presenter gives for it (logged), when it's a new one; none while the same one lasts, or when they were drawn.
+    /// How long the menus' draws fail, frame after frame, before the failure has lasted: this many frames, over at
+    /// least this time (a frame shown seldom, or a window minimised between, still asks for the frames).
     /// </summary>
-    std::optional<std::string> Noted(std::string_view presenter, const std::expected<void, std::string>& drawn);
+    static constexpr uint32_t LastingFrames = 30;
+    static constexpr std::chrono::seconds LastingTime{3};
+
+    /// <summary>
+    /// The menus' draw over a frame of presenter <paramref name="presenter"/> was <paramref name="drawn"/> at
+    /// <paramref name="now"/>: the error the presenter gives for it (logged), when it's a new one; none while the same
+    /// one lasts, or when they were drawn.
+    /// </summary>
+    std::optional<std::string> Noted(std::string_view presenter, const std::expected<void, std::string>& drawn,
+                                     MCClock::time_point now = MCClock::now());
+
+    /// <summary>
+    /// The failure (its error) when every menus' draw has failed for <see cref="LastingFrames"/> frames and
+    /// <see cref="LastingTime"/> by <paramref name="now"/>; none before, or once a frame's are drawn.
+    /// </summary>
+    std::optional<std::string> Lasted(MCClock::time_point now = MCClock::now()) const;
 
 private:
     /// <summary>The failure lasting (empty: the menus were drawn last).</summary>
     std::string _Lasting;
+    /// <summary>The frames whose menus' draw failed since the last drawn, and when the first of them was.</summary>
+    uint32_t _FailedFrames = 0;
+    MCClock::time_point _FailingSince;
 };
 
 /// <summary>
@@ -399,9 +420,17 @@ public:
     /// </summary>
     virtual bool RecordWindow(std::function<void(MCWindowFrame&&)> /*taken*/) { return false; }
 
+    /// <summary>Port-only (the WIP 15 review): the menus' draw failing over the frames shown, and for how long.</summary>
+    const MCMenusFailure& MenusFailure() const { return _MenusFailure; }
+
 protected:
     /// <summary>Port-only: whether the frames shown reach the screen, kept by each show (MCScreenPacing).</summary>
     MCScreenPacing _Pacing;
+    /// <summary>
+    /// Port-only (the WIP 14 review): the menus' draw failing over the frames shown, said once; noted by each present
+    /// that draws them.
+    /// </summary>
+    MCMenusFailure _MenusFailure;
 };
 
 /// <summary>

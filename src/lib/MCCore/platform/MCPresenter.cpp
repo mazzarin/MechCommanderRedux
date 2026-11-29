@@ -336,7 +336,7 @@ MCViewport MCPresentViewport(int outputWidth, int outputHeight, int viewWidth, i
 }
 
 std::optional<std::string> MCMenusFailure::Noted(std::string_view presenter,
-                                                 const std::expected<void, std::string>& drawn)
+                                                 const std::expected<void, std::string>& drawn, MCClock::time_point now)
 {
     if (drawn)
     {
@@ -346,8 +346,17 @@ std::optional<std::string> MCMenusFailure::Noted(std::string_view presenter,
             _Lasting.clear();
         }
 
+        _FailedFrames = 0;
         return std::nullopt;
     }
+
+    if (_FailedFrames == 0)
+    {
+        _FailingSince = now;
+    }
+
+    // Counted no further than lasting asks.
+    _FailedFrames = std::min(_FailedFrames + 1, LastingFrames);
 
     if (drawn.error() == _Lasting)
     {
@@ -358,4 +367,14 @@ std::optional<std::string> MCMenusFailure::Noted(std::string_view presenter,
     std::string error = std::format("the menus aren't drawn: {}", _Lasting);
     SDL_Log("%.*s: %s", static_cast<int>(presenter.size()), presenter.data(), error.c_str());
     return error;
+}
+
+std::optional<std::string> MCMenusFailure::Lasted(MCClock::time_point now) const
+{
+    if (_FailedFrames < LastingFrames || now - _FailingSince < LastingTime)
+    {
+        return std::nullopt;
+    }
+
+    return _Lasting;
 }

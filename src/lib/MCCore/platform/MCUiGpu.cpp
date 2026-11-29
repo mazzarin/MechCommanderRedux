@@ -3,11 +3,24 @@
 #include "platform/MCFrameLog.h"
 #include "platform/MCGpuLimits.h"
 #include "platform/MCVulkanShaders.h"
+#include "sprite/MCHdMovie.h"
 
 namespace
 {
     constexpr uint32_t PixelBytes = 4;
     constexpr float ByteMax = 255.0f;
+    /// <summary>quad.vshader's rectangle: two triangles, six vertices.</summary>
+    constexpr uint32_t QuadVertices = 6;
+    /// <summary>A scan line table's bytes a row: one for each a colour's byte can be.</summary>
+    constexpr uint32_t ScanValues = std::tuple_size_v<MCUiScanTable>;
+    static_assert(sizeof(MCUiScanTable) == ScanValues, "a scan line table's rows lie end to end");
+
+    /// <summary>quad.vshader's uniforms: the rectangle (left, top, width, height) and the target's size.</summary>
+    struct MCQuadUniforms
+    {
+        std::array<float, 4> Rect;
+        std::array<float, 4> TargetSize;
+    };
 
     /// <summary>ui.vshader's uniforms.</summary>
     struct MCUiUniforms
@@ -126,49 +139,77 @@ auto MCUiGpu::Upload(SDL_GPUCopyPass& pass, std::span<const uint8_t> pixels, uin
         return std::unexpected(std::format("the menus' {}x{} picture has {} bytes", width, height, pixels.size()));
     }
 
-    SDL_GPUTextureCreateInfo info{};
-    info.type = SDL_GPU_TEXTURETYPE_2D;
-    info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-    info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-    info.width = width;
-    info.height = height;
-    info.layer_count_or_depth = 1;
-    info.num_levels = 1;
-    MCGpuHandle<SDL_GPUTexture> texture(SDL_CreateGPUTexture(_Device.get(), &info), MCGpuRelease{_Device});
+    std::expected<MCGpuHandle<SDL_GPUTexture>, std::string> texture =
+        MakeTexture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, width, height);
     SDL_GPUTransferBufferCreateInfo transfer{};
     transfer.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
     transfer.size = static_cast<uint32_t>(bytes);
     MCGpuHandle<SDL_GPUTransferBuffer> buffer(SDL_CreateGPUTransferBuffer(_Device.get(), &transfer),
                                               MCGpuRelease{_Device});
 
-    if (texture == nullptr || buffer == nullptr)
+    if (!texture || buffer == nullptr)
     {
         return std::unexpected(SdlError(std::format("a {}x{} picture's texture", width, height)));
     }
 
     // The transfer buffer is let go of on return; SDL keeps it until the upload has run.
-    if (auto copied = CopyInto(pass, *buffer, *texture, pixels, width, height, false); !copied)
+    if (auto copied = CopyInto(pass, *buffer, **texture, pixels, width, height, false); !copied)
     {
         return std::unexpected(copied.error());
     }
 
     _TexturesMade++;
+    return std::move(*texture);
+}
+
+auto MCUiGpu::MakeTexture(SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, uint32_t width, uint32_t height)
+    -> std::expected<MCGpuHandle<SDL_GPUTexture>, std::string>
+{
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = format;
+    info.usage = usage;
+    info.width = width;
+    info.height = height;
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    MCGpuHandle<SDL_GPUTexture> texture(SDL_CreateGPUTexture(_Device.get(), &info), MCGpuRelease{_Device});
+
+    if (texture == nullptr)
+    {
+        return std::unexpected(
+            SdlError(std::format("a {}x{} texture (format {})", width, height, static_cast<int>(format))));
+    }
+
     return texture;
+}
+
+std::expected<void, std::string> MCUiGpu::Fill(SDL_GPUTransferBuffer& transfer, std::span<const std::byte> bytes,
+                                               bool cycle)
+{
+    void* mapped = SDL_MapGPUTransferBuffer(_Device.get(), &transfer, cycle);
+
+    if (mapped == nullptr)
+    {
+        return std::unexpected(SdlError(std::format("SDL_MapGPUTransferBuffer({} bytes)", bytes.size())));
+    }
+
+    std::memcpy(mapped, bytes.data(), bytes.size());
+    SDL_UnmapGPUTransferBuffer(_Device.get(), &transfer);
+    return {};
 }
 
 std::expected<void, std::string> MCUiGpu::CopyInto(SDL_GPUCopyPass& pass, SDL_GPUTransferBuffer& transfer,
                                                    SDL_GPUTexture& texture, std::span<const uint8_t> pixels,
                                                    uint32_t width, uint32_t height, bool cycle)
 {
-    void* mapped = SDL_MapGPUTransferBuffer(_Device.get(), &transfer, cycle);
-
-    if (mapped == nullptr)
+    if (auto filled =
+            Fill(transfer, std::as_bytes(pixels.first(static_cast<size_t>(width) * height * PixelBytes)), cycle);
+        !filled)
     {
-        return std::unexpected(SdlError(std::format("SDL_MapGPUTransferBuffer(a {}x{} picture)", width, height)));
+        return std::unexpected(std::format("a {}x{} picture: {}", width, height, filled.error()));
     }
 
-    std::memcpy(mapped, pixels.data(), static_cast<size_t>(width) * height * PixelBytes);
-    SDL_UnmapGPUTransferBuffer(_Device.get(), &transfer);
     SDL_GPUTextureTransferInfo source{};
     source.transfer_buffer = &transfer;
     source.pixels_per_row = width;
@@ -434,6 +475,19 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
                 const uint64_t key = picture.Live != 0 ? picture.Live : picture.Id;
                 auto found = _Textures.find(key);
 
+                // Port-only (the WIP 14 review): a movie's frame, its planes uploaded and its colours made here.
+                if (picture.Movie != nullptr && (found == _Textures.end() || found->second.Shows != picture.Id))
+                {
+                    MCFrameLog::Scope part("present.menus.upload");
+                    found = _Textures.try_emplace(key).first;
+
+                    if (auto movie = UploadMovie(*pass, found->second, picture); !movie)
+                    {
+                        _Textures.erase(found);
+                        return std::unexpected(movie.error());
+                    }
+                }
+
                 if (found != _Textures.end() && found->second.Shows != picture.Id)
                 {
                     MCFrameLog::Scope part("present.menus.upload");
@@ -519,6 +573,14 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
     auto uploaded = upload();
     SDL_EndGPUCopyPass(pass);
 
+    // Port-only (the WIP 14 review): the movie frames just uploaded made colours, before the draws sample them.
+    if (uploaded)
+    {
+        uploaded = MakeMovies(commands);
+    }
+
+    _MoviesDue.clear();
+
     // Half packed, or not uploaded: nothing kept.
     if (!uploaded)
     {
@@ -573,6 +635,234 @@ std::expected<void, std::string> MCUiGpu::DrawRuns(SDL_GPUCommandBuffer& command
     // The textures of pictures nothing holds any more are let go of (SDL keeps them until the GPU is done with them);
     // the draws kept hold theirs.
     std::erase_if(_Textures, [](const auto& entry) { return entry.second.Picture.expired(); });
+    return {};
+}
+
+std::expected<void, std::string> MCUiGpu::UploadMovie(SDL_GPUCopyPass& pass, MCKept& kept, const MCUiTexture& picture)
+{
+    const MCHdArt::Frame& frame = *picture.Movie;
+    const auto width = static_cast<uint32_t>(std::max(frame.Width, 0));
+    const auto height = static_cast<uint32_t>(std::max(frame.Height, 0));
+    const uint32_t chromaWidth = (width + 1) / 2;
+    const uint32_t chromaHeight = (height + 1) / 2;
+    const size_t lumaBytes = static_cast<size_t>(width) * height;
+    const size_t chromaBytes = static_cast<size_t>(chromaWidth) * chromaHeight;
+    const std::optional<MCYuvFactors> factors = MCHdMovie::Factors(frame.Colorspace);
+    const std::vector<MCUiScanTable>* const tables = picture.ScanTables.get();
+    const bool scanned = tables != nullptr && !tables->empty();
+
+    if (frame.Format != MCHdArt::ColorFormat::Yuv420 || width == 0 || height == 0 || !factors.has_value() ||
+        frame.Colors.size() != lumaBytes + 2 * chromaBytes || (scanned && tables->size() != height))
+    {
+        return std::unexpected(std::format(
+            "the menus' movie picture {} ({}x{}, colour space {:#x}) has {} bytes of planes and {} scan line rows",
+            picture.Id, frame.Width, frame.Height, static_cast<uint32_t>(frame.Colorspace), frame.Colors.size(),
+            tables != nullptr ? tables->size() : 0));
+    }
+
+    // Its textures made for its size (its first frame, or one of another size), its planes' transfer buffer with them.
+    if (kept.Planes[0] == nullptr || kept.Width != frame.Width || kept.Height != frame.Height)
+    {
+        constexpr SDL_GPUTextureUsageFlags DrawnInto = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        auto colors = MakeTexture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, DrawnInto, width, height);
+        auto luma = MakeTexture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, width, height);
+        auto blue =
+            MakeTexture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, chromaWidth, chromaHeight);
+        auto red = MakeTexture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, chromaWidth, chromaHeight);
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        info.size = static_cast<uint32_t>(frame.Colors.size());
+        MCGpuHandle<SDL_GPUTransferBuffer> transfer(SDL_CreateGPUTransferBuffer(_Device.get(), &info),
+                                                    MCGpuRelease{_Device});
+
+        for (const auto* made : {&colors, &luma, &blue, &red})
+        {
+            if (!*made)
+            {
+                return std::unexpected(std::format("the menus' movie picture {}: {}", picture.Id, made->error()));
+            }
+        }
+
+        if (transfer == nullptr)
+        {
+            return std::unexpected(SdlError(std::format("movie picture {}'s transfer buffer", picture.Id)));
+        }
+
+        kept.Texture = std::move(*colors);
+        kept.Planes = {std::move(*luma), std::move(*blue), std::move(*red)};
+        kept.PlaneTransfer = std::move(transfer);
+        kept.Transfer.reset();
+        kept.Scan.reset();
+        kept.ScanTables.reset();
+        kept.Width = frame.Width;
+        kept.Height = frame.Height;
+        _TexturesMade++;
+    }
+
+    // Its scan lines' tables, uploaded when they change (a video's are its own, made at its first HD frame).
+    if (scanned && kept.ScanTables != picture.ScanTables)
+    {
+        auto scan = MakeTexture(SDL_GPU_TEXTUREFORMAT_R8_UNORM, SDL_GPU_TEXTUREUSAGE_SAMPLER, ScanValues, height);
+        SDL_GPUTransferBufferCreateInfo info{};
+        info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+        info.size = ScanValues * height;
+        // Let go of on return; SDL keeps it until the upload has run.
+        const MCGpuHandle<SDL_GPUTransferBuffer> transfer(SDL_CreateGPUTransferBuffer(_Device.get(), &info),
+                                                          MCGpuRelease{_Device});
+
+        if (!scan || transfer == nullptr)
+        {
+            return std::unexpected(std::format("the menus' movie picture {}'s scan lines: {}", picture.Id,
+                                               !scan ? scan.error() : SdlError("its transfer buffer")));
+        }
+
+        if (auto filled = Fill(*transfer, std::as_bytes(std::span(*tables)), false); !filled)
+        {
+            return std::unexpected(
+                std::format("the menus' movie picture {}'s scan lines: {}", picture.Id, filled.error()));
+        }
+
+        const SDL_GPUTextureTransferInfo source{
+            .transfer_buffer = transfer.get(), .offset = 0, .pixels_per_row = ScanValues, .rows_per_layer = height};
+        const SDL_GPUTextureRegion region{.texture = scan->get(), .w = ScanValues, .h = height, .d = 1};
+        SDL_UploadToGPUTexture(&pass, &source, &region, false);
+        kept.Scan = std::move(*scan);
+        kept.ScanTables = picture.ScanTables;
+    }
+
+    // Its planes, the transfer buffer and the textures cycled: a frame still drawing the last keeps them.
+    if (auto filled = Fill(*kept.PlaneTransfer, std::as_bytes(std::span(frame.Colors)), true); !filled)
+    {
+        return std::unexpected(std::format("the menus' movie picture {}: {}", picture.Id, filled.error()));
+    }
+
+    const std::array<SDL_Point, MoviePlanes> sizes = {
+        SDL_Point{static_cast<int>(width), static_cast<int>(height)},
+        SDL_Point{static_cast<int>(chromaWidth), static_cast<int>(chromaHeight)},
+        SDL_Point{static_cast<int>(chromaWidth), static_cast<int>(chromaHeight)}};
+    uint32_t offset = 0;
+
+    for (size_t plane = 0; plane < MoviePlanes; ++plane)
+    {
+        const auto planeWidth = static_cast<uint32_t>(sizes[plane].x);
+        const auto planeHeight = static_cast<uint32_t>(sizes[plane].y);
+        const SDL_GPUTextureTransferInfo source{.transfer_buffer = kept.PlaneTransfer.get(),
+                                                .offset = offset,
+                                                .pixels_per_row = planeWidth,
+                                                .rows_per_layer = planeHeight};
+        const SDL_GPUTextureRegion region{
+            .texture = kept.Planes[plane].get(), .w = planeWidth, .h = planeHeight, .d = 1};
+        SDL_UploadToGPUTexture(&pass, &source, &region, true);
+        offset += planeWidth * planeHeight;
+    }
+
+    _MoviesDue.push_back(
+        MCMovieMaking{.Colors = kept.Texture.get(),
+                      .Sampled = {kept.Planes[0].get(), kept.Planes[1].get(), kept.Planes[2].get(),
+                                  scanned ? kept.Scan.get() : _White.get()},
+                      .Width = width,
+                      .Height = height,
+                      .Uniforms = {.Factors = {factors->YShift, factors->YFactor, factors->VRed, factors->UGreen},
+                                   .BlueFactors = {factors->VGreen, factors->UBlue, 0, 0},
+                                   .Sizes = {static_cast<int32_t>(width), static_cast<int32_t>(height),
+                                             static_cast<int32_t>(chromaWidth), static_cast<int32_t>(chromaHeight)},
+                                   .Scan = {scanned ? static_cast<int32_t>(height) : 0, 0, 0, 0}}});
+    kept.Shows = picture.Id;
+    return {};
+}
+
+auto MCUiGpu::MoviePipeline() -> std::expected<std::reference_wrapper<SDL_GPUGraphicsPipeline>, std::string>
+{
+    if (_MoviePipeline != nullptr)
+    {
+        return std::ref(*_MoviePipeline);
+    }
+
+    auto vertex = MCVulkanShaders::Load(_Device, MCVulkanShaders::Quad);
+
+    if (!vertex)
+    {
+        return std::unexpected(vertex.error());
+    }
+
+    auto fragment = MCVulkanShaders::Load(_Device, MCVulkanShaders::UiMovieFragment);
+
+    if (!fragment)
+    {
+        return std::unexpected(fragment.error());
+    }
+
+    // Every pixel drawn whole: no blend.
+    SDL_GPUColorTargetDescription target{};
+    target.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    SDL_GPUGraphicsPipelineCreateInfo pipeline{};
+    pipeline.vertex_shader = vertex->get();
+    pipeline.fragment_shader = fragment->get();
+    pipeline.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pipeline.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pipeline.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pipeline.target_info.num_color_targets = 1;
+    pipeline.target_info.color_target_descriptions = &target;
+    _MoviePipeline = MCGpuHandle<SDL_GPUGraphicsPipeline>(SDL_CreateGPUGraphicsPipeline(_Device.get(), &pipeline),
+                                                          MCGpuRelease{_Device});
+
+    if (_MoviePipeline == nullptr)
+    {
+        return std::unexpected(SdlError("SDL_CreateGPUGraphicsPipeline(the movies' colours)"));
+    }
+
+    return std::ref(*_MoviePipeline);
+}
+
+std::expected<void, std::string> MCUiGpu::MakeMovies(SDL_GPUCommandBuffer& commands)
+{
+    if (_MoviesDue.empty())
+    {
+        return {};
+    }
+
+    auto pipeline = MoviePipeline();
+
+    if (!pipeline)
+    {
+        return std::unexpected(pipeline.error());
+    }
+
+    for (const MCMovieMaking& movie : _MoviesDue)
+    {
+        const auto width = static_cast<float>(movie.Width);
+        const auto height = static_cast<float>(movie.Height);
+        const MCQuadUniforms quad{.Rect = {0.0f, 0.0f, width, height}, .TargetSize = {width, height, 0.0f, 0.0f}};
+        // Every pixel is drawn: what the colours held needn't be kept.
+        SDL_GPUColorTargetInfo target{};
+        target.texture = movie.Colors;
+        target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+        target.store_op = SDL_GPU_STOREOP_STORE;
+        target.cycle = true;
+        SDL_GPURenderPass* const render = SDL_BeginGPURenderPass(&commands, &target, 1, nullptr);
+
+        if (render == nullptr)
+        {
+            return std::unexpected(SdlError(
+                std::format("SDL_BeginGPURenderPass(a {}x{} movie frame's colours)", movie.Width, movie.Height)));
+        }
+
+        std::array<SDL_GPUTextureSamplerBinding, MovieSampled> bindings{};
+
+        for (size_t at = 0; at < MovieSampled; ++at)
+        {
+            bindings[at] = SDL_GPUTextureSamplerBinding{.texture = movie.Sampled[at], .sampler = _Nearest.get()};
+        }
+
+        SDL_BindGPUGraphicsPipeline(render, &pipeline->get());
+        SDL_BindGPUFragmentSamplers(render, 0, bindings.data(), static_cast<uint32_t>(bindings.size()));
+        SDL_PushGPUVertexUniformData(&commands, 0, &quad, sizeof(quad));
+        SDL_PushGPUFragmentUniformData(&commands, 0, &movie.Uniforms, sizeof(movie.Uniforms));
+        SDL_DrawGPUPrimitives(render, QuadVertices, 1, 0, 0);
+        SDL_EndGPURenderPass(render);
+        _MoviesMade++;
+    }
+
     return {};
 }
 

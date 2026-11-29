@@ -88,6 +88,13 @@ public:
                                                                            int32_t width, int32_t height, int32_t pitch,
                                                                            std::chrono::milliseconds wait = MaxWait);
 
+    /// <summary>
+    /// Port-only (the WIP 14 review): whether <see cref="Next"/> would take a frame without waiting: one decoded, or the
+    /// decoding over (its end or its error). The operation's video holds its first frame until it is (never a wait in
+    /// a frame of the game's), as it was primed while the briefing prepared.
+    /// </summary>
+    bool Ahead() const;
+
     /// <summary>Decodes every frame left (the pack check's).</summary>
     /// <returns>How many there were.</returns>
     std::expected<uint32_t, std::string> Validate();

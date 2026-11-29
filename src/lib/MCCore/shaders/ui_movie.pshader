@@ -1,0 +1,6 @@
+// Port-only (the WIP 14 review): the menus' operation video's HD frame turned into colours on the GPU (platform/
+// MCUiGpu), as release 9's movie window had the game's renderer make them: movie.pshader's conversion, each byte then
+// under its row's scan line (1998's, over the HD frames), so the colours are the bytes the CPU made.
+
+#define MOVIE_SCAN_LINES
+#include "movie.pshader"

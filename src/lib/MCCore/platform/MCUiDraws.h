@@ -2,6 +2,17 @@
 
 #include "platform/MCSdlHandle.h"
 
+namespace MCHdArt
+{
+    struct Frame;
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): a row's scan line as a table: what each byte a colour's red, green or blue can be
+/// becomes under it (MCVideoMenu::ScanTables).
+/// </summary>
+using MCUiScanTable = std::array<uint8_t, 256>;
+
 /// <summary>
 /// Port-only (SPEC-menus.md, "How it's built"): the remade menus' draws for one frame, as RmlUi made them (indexed,
 /// coloured, textured triangles with premultiplied alpha and a scissor; ui/MCRmlRecorder records them), drawn over the
@@ -46,6 +57,15 @@ struct MCUiTexture
     std::vector<uint8_t> Pixels;
     /// <summary>Filtered smoothly when drawn at another size (an HD picture); else its nearest pixel is taken.</summary>
     bool Smooth = false;
+    /// <summary>
+    /// Port-only (the WIP 14 review): a movie's HD frame (its Y, U and V planes, MCHdArt::ColorFormat::Yuv420), whose
+    /// colours the GPU's menus make (platform/MCUiGpu, shaders/ui_movie.pshader) as SDL makes them on the CPU
+    /// (MCHdMovie::Rgba), then each row's red, green and blue through its table in <see cref="ScanTables"/> (none: as
+    /// they are), as release 9's movie window had the game's renderer make them; <see cref="Pixels"/> then holds none.
+    /// The software renderer's menus draw no such picture: the operation's video makes one only for the GPU's.
+    /// </summary>
+    std::shared_ptr<const MCHdArt::Frame> Movie;
+    std::shared_ptr<const std::vector<MCUiScanTable>> ScanTables;
 };
 
 /// <summary>
@@ -55,6 +75,15 @@ struct MCUiTexture
 /// </summary>
 std::shared_ptr<const MCUiTexture> MCUiMakeTexture(int32_t width, int32_t height, std::vector<uint8_t> pixels,
                                                    bool smooth, uint64_t live = 0);
+
+/// <summary>
+/// Port-only (the WIP 14 review): a picture of the movie frame <paramref name="movie"/>, under the rows' tables
+/// <paramref name="scanTables"/> (none: none), numbered anew: a frame of live picture <paramref name="live"/>; drawn
+/// smoothly, its size the frame's (<see cref="MCUiTexture::Movie"/>).
+/// </summary>
+std::shared_ptr<const MCUiTexture> MCUiMakeMovieTexture(std::shared_ptr<const MCHdArt::Frame> movie,
+                                                        std::shared_ptr<const std::vector<MCUiScanTable>> scanTables,
+                                                        uint64_t live);
 
 /// <summary>A live picture's number (<see cref="MCUiTexture::Live"/>), one no other picture or live picture has.</summary>
 uint64_t MCUiNewLive();

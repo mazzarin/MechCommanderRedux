@@ -7,6 +7,7 @@
 // tab played it, each frame shown from the HD art pack's when the 1998 window would show it, under 1998's scan lines;
 // PAUSE (Space) holds it, how far along beside it, CLOSE (Escape), its end or another tab closes it.
 
+#include "platform/MCUiDraws.h"
 #include "ui/MCRmlScreen.h"
 
 #include <span>
@@ -14,7 +15,6 @@
 class MCHdMovie;
 class MCRmlModel;
 struct MCSmackTag;
-struct MCUiTexture;
 
 /// <summary>The operation's video played: its frames as the menus draw them (a live picture), held or going.</summary>
 class MCOperationVideo
@@ -29,7 +29,8 @@ public:
     /// <summary>
     /// The movie <paramref name="cinema"/> (the mission's OperationCinema) opened, from its first frame; with
     /// <paramref name="incoming"/>, after Betty's "incoming transmission" (1998's, with the operation's picture); why
-    /// not, when it can't be read.
+    /// not, when it can't be read. Port-only (the WIP 14 review): the one opened ahead (MCVideoMenu::Prepare) when it
+    /// is this movie, waited for if it is still opening; else opened here.
     /// </summary>
     static std::expected<std::unique_ptr<MCOperationVideo>, std::string> Open(std::string_view cinema, bool incoming);
 
@@ -65,8 +66,14 @@ public:
     const std::shared_ptr<const MCUiTexture>& Picture() const { return _Picture; }
 
 private:
-    /// <summary>The frame just decoded (<paramref name="frame"/>, in <see cref="_Indices"/>) as a picture.</summary>
+    /// <summary>
+    /// The frame just decoded (<paramref name="frame"/>, in <see cref="_Indices"/>) as a picture: an HD frame's planes
+    /// for the GPU's menus to make its colours (MCUiTexture::Movie), as release 9 had the game's renderer make them;
+    /// its colours made here for the software renderer's.
+    /// </summary>
     std::shared_ptr<const MCUiTexture> Pictured(uint32_t frame);
+    /// <summary>The scan lines' tables for HD frames <paramref name="height"/> rows high (none without scan lines).</summary>
+    const std::shared_ptr<const std::vector<MCUiScanTable>>& ScanTablesFor(int32_t height);
     /// <summary>The HD frames dropped, saying why (the 1998 frames show on).</summary>
     void DropHd(std::string_view why);
 
@@ -78,9 +85,9 @@ private:
     std::vector<uint8_t> _Indices;
     /// <summary>The scan lines over the HD frames: how many (the 1998 movie's lit rows; none if it has no gaps), and
     /// each of the HD frame's rows' brightness as a table (MCVideoMenu::ScanLines and ScanTables, made at the first HD
-    /// frame).</summary>
+    /// frame, and handed to the GPU's menus with each).</summary>
     int32_t _ScanLines = 0;
-    std::vector<std::array<uint8_t, 256>> _ScanTables;
+    std::shared_ptr<const std::vector<MCUiScanTable>> _ScanTables;
     /// <summary>The live picture its frames are (MCUiTexture::Live): the GPU writes each over the last.</summary>
     uint64_t _Live = 0;
     std::shared_ptr<const MCUiTexture> _Picture;
@@ -166,9 +173,9 @@ namespace MCVideoMenu
 
     /// <summary>
     /// A row's brightness as a table: each value a colour's red, green or blue can have, times it, as
-    /// <see cref="ScanLinesOver"/> rounds it.
+    /// <see cref="ScanLinesOver"/> rounds it (the GPU's menus take it as MCUiTexture::ScanTables).
     /// </summary>
-    using MCScanTable = std::array<uint8_t, 256>;
+    using MCScanTable = MCUiScanTable;
 
     /// <summary>Port-only (the WIP 13 review): each of <paramref name="rows"/>' brightness as a table.</summary>
     std::vector<MCScanTable> ScanTables(std::span<const float> rows);
@@ -189,6 +196,20 @@ namespace MCVideoMenu
     /// window can't be read, the game stops (MCRmlFlow::Broken).
     /// </summary>
     bool Open(std::string_view cinema, std::string eyebrow);
+
+    /// <summary>
+    /// Port-only (the WIP 14 review): the operation's video <paramref name="cinema"/> opened ahead on a menus' reader,
+    /// for <see cref="Open"/> to take: its file read and the HD art pack's frames decoding from the first, while
+    /// BRIEFING prepares (the change into it waits for <see cref="Prepared"/>), and again while it shows without one
+    /// (its video played). One opened for another movie is let go; one for this one kept.
+    /// </summary>
+    void Prepare(std::string_view cinema);
+    /// <summary>Whether the video opened ahead plays at once: opened, its first HD frame decoded (so with none).</summary>
+    bool Prepared();
+    /// <summary>The video opened ahead let go (the briefing gone).</summary>
+    void Unprepare();
+    /// <summary>For the tests: the videos <see cref="Open"/> opened itself, none having been opened ahead.</summary>
+    uint64_t OpenedInPlace();
 
     /// <summary>The window closed, the video with it (the briefing hidden, a mission begun).</summary>
     void Close();

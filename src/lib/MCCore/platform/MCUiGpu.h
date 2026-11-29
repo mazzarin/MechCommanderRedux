@@ -61,8 +61,14 @@ public:
     uint64_t VertexUploads() const { return _VertexUploads; }
     uint64_t DrawsPacked() const { return _DrawsPacked; }
     uint64_t TexturesMade() const { return _TexturesMade; }
+    /// <summary>For the tests: the movie frames whose colours it made (MCUiTexture::Movie), in all.</summary>
+    uint64_t MoviesMade() const { return _MoviesMade; }
 
 private:
+    /// <summary>A movie frame's planes (Y, U, V), and the textures ui_movie.pshader samples (the planes, the scan lines).</summary>
+    static constexpr size_t MoviePlanes = 3;
+    static constexpr size_t MovieSampled = MoviePlanes + 1;
+
     /// <summary>A vertex as ui.vshader reads it: its place and texture place, then its premultiplied colour.</summary>
     struct MCGpuVertex
     {
@@ -151,7 +157,61 @@ private:
         int32_t Height = 0;
         /// <summary>A live picture's frames' transfer buffer (cycled), made at its second frame.</summary>
         MCGpuHandle<SDL_GPUTransferBuffer> Transfer;
+        /// <summary>
+        /// Port-only (the WIP 14 review): a movie's frames' Y, U and V planes (R8), their transfer buffer (cycled), and
+        /// the scan line tables they were drawn under last (R8, a row a frame row, a byte each a byte can be) and which;
+        /// their colours are <see cref="Texture"/>'s, drawn into (<see cref="MakeMovies"/>).
+        /// </summary>
+        std::array<MCGpuHandle<SDL_GPUTexture>, MoviePlanes> Planes;
+        MCGpuHandle<SDL_GPUTransferBuffer> PlaneTransfer;
+        MCGpuHandle<SDL_GPUTexture> Scan;
+        std::shared_ptr<const std::vector<MCUiScanTable>> ScanTables;
     };
+
+    /// <summary>shaders/ui_movie.pshader's uniforms (as movie.pshader's, then the scan lines' rows).</summary>
+    struct MCMovieUniforms
+    {
+        std::array<int32_t, 4> Factors{};
+        std::array<int32_t, 4> BlueFactors{};
+        std::array<int32_t, 4> Sizes{};
+        std::array<int32_t, 4> Scan{};
+    };
+
+    /// <summary>
+    /// A movie frame uploaded, its colours to make before the draws sample them: the texture they go in, and what the
+    /// shader samples (its planes, then the scan line tables: a white texel without).
+    /// </summary>
+    struct MCMovieMaking
+    {
+        SDL_GPUTexture* Colors = nullptr;
+        std::array<SDL_GPUTexture*, MovieSampled> Sampled{};
+        uint32_t Width = 0;
+        uint32_t Height = 0;
+        MCMovieUniforms Uniforms;
+    };
+
+    /// <summary>
+    /// Port-only (the WIP 14 review): the movie frame <paramref name="picture"/> (MCUiTexture::Movie) put in
+    /// <paramref name="kept"/> on <paramref name="pass"/>: its textures made for its size, its planes uploaded, and its
+    /// scan line tables when they changed; its colours made after the pass (<see cref="MakeMovies"/>).
+    /// </summary>
+    std::expected<void, std::string> UploadMovie(SDL_GPUCopyPass& pass, MCKept& kept, const MCUiTexture& picture);
+    /// <summary>
+    /// The movie frames uploaded on the copy pass just ended made colours on <paramref name="commands"/>, each drawn
+    /// whole into its texture (cycled: a frame still drawing the last keeps it), before the draws sample them.
+    /// </summary>
+    std::expected<void, std::string> MakeMovies(SDL_GPUCommandBuffer& commands);
+    /// <summary>The movies' pipeline (quad.vshader and ui_movie.pshader, into RGBA8), made the first time.</summary>
+    std::expected<std::reference_wrapper<SDL_GPUGraphicsPipeline>, std::string> MoviePipeline();
+    /// <summary>A 2D texture of <paramref name="format"/> for <paramref name="usage"/>; why not.</summary>
+    std::expected<MCGpuHandle<SDL_GPUTexture>, std::string> MakeTexture(SDL_GPUTextureFormat format,
+                                                                        SDL_GPUTextureUsageFlags usage, uint32_t width,
+                                                                        uint32_t height);
+    /// <summary>
+    /// <paramref name="bytes"/> copied into <paramref name="transfer"/> (cycled when <paramref name="cycle"/>); why not.
+    /// </summary>
+    std::expected<void, std::string> Fill(SDL_GPUTransferBuffer& transfer, std::span<const std::byte> bytes,
+                                          bool cycle);
 
     /// <summary>
     /// <paramref name="picture"/>, the next frame of the live picture <paramref name="kept"/> holds, written over it on
@@ -177,6 +237,10 @@ private:
     uint64_t _VertexUploads = 0;
     uint64_t _DrawsPacked = 0;
     uint64_t _TexturesMade = 0;
+    /// <summary>Port-only (the WIP 14 review): the movies' pipeline, and the frames uploaded whose colours are due.</summary>
+    MCGpuHandle<SDL_GPUGraphicsPipeline> _MoviePipeline;
+    std::vector<MCMovieMaking> _MoviesDue;
+    uint64_t _MoviesMade = 0;
 };
 
 /// <summary>

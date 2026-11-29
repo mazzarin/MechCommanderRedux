@@ -5,10 +5,14 @@
 #include "logistics/MCCampaignMenu.h"
 #include "main/MCLogistics.h"
 #include "main/MCGamePaths.h"
+#include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCInput.h"
+#include "platform/MCNeverDestroyed.h"
 #include "platform/MCSmacker.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdMovie.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlModel.h"
@@ -39,6 +43,7 @@ namespace
     constexpr double MicrosecondsPerSecond = 1000000.0;
     constexpr int SecondsPerMinute = 60;
     constexpr int WholePercent = 100;
+    constexpr double NanosecondsPerMillisecond = 1000000.0;
 
     MCGuiHandle<MCOperationVideoWindow>& TheWindow()
     {
@@ -54,6 +59,89 @@ namespace
             menus->get().ShowLive(std::string(MCVideoMenu::LiveSource), std::move(picture));
         }
     }
+
+    /// <summary>
+    /// Port-only (the WIP 14 review): whether the GPU draws the menus (MCVulkanPresenter's MCUiGpu), making an HD
+    /// frame's colours from its planes; the software renderer's are made on the CPU.
+    /// </summary>
+    bool MenusOnGpu()
+    {
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        return display != nullptr && display->RendererKind() == MCRendererKind::Vulkan;
+    }
+
+    /// <summary>A movie opened: the Smacker file, and the HD art pack's frames over it (none: the 1998 frames show).</summary>
+    struct MCOpened
+    {
+        std::unique_ptr<MCSmackTag> Movie;
+        std::unique_ptr<MCHdMovie> Hd;
+    };
+
+    /// <summary>The movie at <paramref name="path"/> opened, its HD frames decoding from the first.</summary>
+    MCOpened OpenMovie(const std::string& path)
+    {
+        MCOpened opened{.Movie = SmackOpen(path, NoFlags, NoExtraBuffers), .Hd = nullptr};
+
+        // The pack's frames whatever the game's screen (the remade briefing's is never a sharp 640x480 one: before 26
+        // Nov its video never showed them).
+        if (opened.Movie != nullptr && opened.Movie->Player != nullptr)
+        {
+            opened.Hd = MCHdMovie::ForPicture(*opened.Movie);
+        }
+
+        return opened;
+    }
+
+    /// <summary>The operation's video being opened ahead on a menus' reader (MCVideoMenu::Prepare), until taken.</summary>
+    struct MCOpening
+    {
+        std::string Cinema;
+        std::mutex Lock;
+        std::condition_variable Done;
+        /// <summary>Set by the reader once opened.</summary>
+        std::optional<MCOpened> Opened;
+    };
+
+    /// <summary>The video opened ahead, if any (never destroyed: its movie's threads and sound outlive no exit).</summary>
+    std::shared_ptr<MCOpening>& Ahead()
+    {
+        static MCNeverDestroyed<std::shared_ptr<MCOpening>> ahead;
+        return *ahead;
+    }
+
+    uint64_t& InPlace()
+    {
+        static uint64_t opened = 0;
+        return opened;
+    }
+
+    /// <summary>
+    /// The movie opened ahead for <paramref name="cinema"/>, waited for while it opens (asked for as BRIEFING showed,
+    /// before the reader was done: the wait logged); none when none was (the one for another movie let go).
+    /// </summary>
+    std::optional<MCOpened> TakeOpened(std::string_view cinema)
+    {
+        const std::shared_ptr<MCOpening> opening = std::exchange(Ahead(), nullptr);
+
+        if (opening == nullptr || opening->Cinema != cinema)
+        {
+            return std::nullopt;
+        }
+
+        std::unique_lock lock(opening->Lock);
+
+        if (!opening->Opened.has_value())
+        {
+            const uint64_t from = SDL_GetTicksNS();
+            opening->Done.wait(lock, [&opening] { return opening->Opened.has_value(); });
+            SDL_Log("Menus: the operation's video %s waited %.1f ms for its opening ahead", opening->Cinema.c_str(),
+                    static_cast<double>(SDL_GetTicksNS() - from) / NanosecondsPerMillisecond);
+        }
+
+        std::optional<MCOpened> opened = std::move(opening->Opened);
+        opening->Opened.reset();
+        return opened;
+    }
 }
 
 // MCOperationVideo
@@ -68,7 +156,15 @@ std::expected<std::unique_ptr<MCOperationVideo>, std::string> MCOperationVideo::
                                                                                      bool incoming)
 {
     const std::string path = GamePath(MoviePath, cinema, ".smk");
-    std::unique_ptr<MCSmackTag> movie = SmackOpen(path, NoFlags, NoExtraBuffers);
+    std::optional<MCOpened> opened = TakeOpened(cinema);
+
+    if (!opened.has_value())
+    {
+        ++InPlace();
+        opened = OpenMovie(path);
+    }
+
+    std::unique_ptr<MCSmackTag>& movie = opened->Movie;
 
     if (movie == nullptr || movie->Player == nullptr)
     {
@@ -88,9 +184,7 @@ std::expected<std::unique_ptr<MCOperationVideo>, std::string> MCOperationVideo::
 
     video->_Movie = std::move(movie);
     video->_Live = MCUiNewLive();
-    // The pack's frames whatever the game's screen (the remade briefing's is never a sharp 640x480 one: before 26 Nov
-    // its video never showed them).
-    video->_Hd = MCHdMovie::ForPicture(*video->_Movie);
+    video->_Hd = std::move(opened->Hd);
 
     if (incoming && SoundSystem() != nullptr)
     {
@@ -117,6 +211,13 @@ bool MCOperationVideo::Step()
         }
 
         _Incoming = false;
+    }
+
+    // Port-only (the WIP 14 review): the first HD frame waited for over the game's frames, never in one (it was
+    // primed while the briefing prepared): the 1998 movie's clock starts with it.
+    if (_Shown == 0 && _Hd != nullptr && !_Hd->Ahead())
+    {
+        return false;
     }
 
     MCSmackerPlayer& player = *_Movie->Player;
@@ -172,16 +273,18 @@ std::shared_ptr<const MCUiTexture> MCOperationVideo::Pictured(uint32_t frame)
         {
             DropHd(std::format("frame {}: {}", frame, hd.error()));
         }
+        else if (MenusOnGpu())
+        {
+            // Port-only (the WIP 14 review): its planes for the GPU, which makes its colours (the CPU's conversion took
+            // 1-4 ms of the game's thread a frame).
+            return MCUiMakeMovieTexture(*hd, ScanTablesFor((*hd)->Height), _Live);
+        }
         else if (std::expected<std::vector<uint8_t>, std::string> colors = MCHdMovie::Rgba(**hd); colors)
         {
-            if (_ScanLines > 0)
+            if (const std::shared_ptr<const std::vector<MCUiScanTable>>& tables = ScanTablesFor((*hd)->Height);
+                tables != nullptr)
             {
-                if (_ScanTables.size() != static_cast<size_t>((*hd)->Height))
-                {
-                    _ScanTables = MCVideoMenu::ScanTables(MCVideoMenu::ScanLines((*hd)->Height, _ScanLines));
-                }
-
-                MCVideoMenu::ScanLinesOver(*colors, (*hd)->Width, _ScanTables);
+                MCVideoMenu::ScanLinesOver(*colors, (*hd)->Width, *tables);
             }
 
             return MCRmlRecorder::MakeTexture((*hd)->Width, (*hd)->Height, std::move(*colors), true, _Live);
@@ -216,6 +319,17 @@ std::shared_ptr<const MCUiTexture> MCOperationVideo::Pictured(uint32_t frame)
     }
 
     return MCRmlRecorder::MakeTexture(width, height, std::move(pixels), false, _Live);
+}
+
+const std::shared_ptr<const std::vector<MCUiScanTable>>& MCOperationVideo::ScanTablesFor(int32_t height)
+{
+    if (_ScanLines > 0 && (_ScanTables == nullptr || _ScanTables->size() != static_cast<size_t>(std::max(height, 0))))
+    {
+        _ScanTables = std::make_shared<const std::vector<MCUiScanTable>>(
+            MCVideoMenu::ScanTables(MCVideoMenu::ScanLines(height, _ScanLines)));
+    }
+
+    return _ScanTables;
 }
 
 void MCOperationVideo::DropHd(std::string_view why)
@@ -451,6 +565,54 @@ bool MCVideoMenu::Open(std::string_view cinema, std::string eyebrow)
     made.Play(std::move(*video), std::move(eyebrow), std::move(still));
     made.Show();
     return true;
+}
+
+void MCVideoMenu::Prepare(std::string_view cinema)
+{
+    std::shared_ptr<MCOpening>& ahead = Ahead();
+
+    if (ahead != nullptr && ahead->Cinema == cinema)
+    {
+        return;
+    }
+
+    ahead = std::make_shared<MCOpening>();
+    ahead->Cinema = cinema;
+    MCRmlArt::OnReader(
+        [opening = ahead, path = GamePath(MoviePath, cinema, ".smk")]
+        {
+            MCOpened opened = OpenMovie(path);
+
+            {
+                const std::scoped_lock lock(opening->Lock);
+                opening->Opened = std::move(opened);
+            }
+
+            opening->Done.notify_all();
+        });
+}
+
+bool MCVideoMenu::Prepared()
+{
+    const std::shared_ptr<MCOpening>& ahead = Ahead();
+
+    if (ahead == nullptr)
+    {
+        return true;
+    }
+
+    const std::scoped_lock lock(ahead->Lock);
+    return ahead->Opened.has_value() && (ahead->Opened->Hd == nullptr || ahead->Opened->Hd->Ahead());
+}
+
+void MCVideoMenu::Unprepare()
+{
+    Ahead().reset();
+}
+
+uint64_t MCVideoMenu::OpenedInPlace()
+{
+    return InPlace();
 }
 
 void MCVideoMenu::Close()

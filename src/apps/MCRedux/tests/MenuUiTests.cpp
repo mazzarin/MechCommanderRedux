@@ -1,9 +1,11 @@
 #include "stdafx.h"
+#include "MCHdMovieFixture.h"
 #include "MCScratchFolder.h"
 #include "MCMenusPictures.h"
 #include "MCTest.h"
 #include "TestGame.h"
 #include "gui/MCGuiGlobals.h"
+#include "logistics/MCOperationVideo.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCGpuLimits.h"
@@ -13,6 +15,7 @@
 #include "platform/MCUtf8Path.h"
 #include "platform/MCVulkanShaders.h"
 #include "sprite/MCHdArt.h"
+#include "sprite/MCHdMovie.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlFlow.h"
@@ -2001,6 +2004,134 @@ TEST_CASE_ISOLATED("menus: the GPU writes a live picture's next frame over its l
         // One of another size: a texture of its own.
         CHECK(drawn(frame(Target / 2, Blue)) == as(Blue));
         CHECK_EQ(ui.TexturesMade(), textures + 1);
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// <summary>
+/// Port-only (the WIP 14 review): the operation video's HD frames go to the GPU's menus as their planes, which make
+/// their colours byte for byte as the CPU made them (SDL's conversion, MCHdMovie::Rgba, then each row through its scan
+/// line's table, MCVideoMenu::ScanLinesOver), as release 9 had the game's renderer make them; WIP 14 converted each
+/// frame on the game's thread. Random planes in each colour space SDL converts, of odd sizes, under scan lines and not,
+/// one frame after another of one live picture in its textures (none made for the next), then at another size; the
+/// same draws again make no colours. Planes of every byte too where SDL converts with its C code (not on an x86 CPU).
+/// Skipped without a GPU.
+/// </summary>
+TEST_CASE_ISOLATED("menus: the GPU makes the operation video's HD frames' colours as the CPU made them")
+{
+    constexpr int32_t Width = 37;
+    constexpr int32_t Height = 21;
+    // As the game's: an HD frame four times a 1998 interlaced movie's, a scan line for each of its lit rows.
+    constexpr int32_t ScanLines = Height / 8;
+    constexpr uint32_t Seed = 0x55494d56;
+    constexpr uint8_t Index = 0x30;
+    constexpr std::array<SDL_Colorspace, 5> Colorspaces = {SDL_COLORSPACE_BT601_LIMITED, SDL_COLORSPACE_BT601_FULL,
+                                                           SDL_COLORSPACE_BT709_LIMITED, SDL_COLORSPACE_BT709_FULL,
+                                                           SDL_COLORSPACE_BT2020_FULL};
+
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+    {
+        std::cout << std::format("  (skipped: no video: {})\n", SDL_GetError());
+        return;
+    }
+
+    if (const std::shared_ptr<SDL_GPUDevice> device = GpuDevice(MCVulkanShaders::Format, MCVulkanShaders::Driver))
+    {
+        auto made = MCUiGpu::Create(device);
+        REQUIRE_EQ(WhyNot(made), "");
+        MCUiGpu& ui = **made;
+        const uint64_t live = MCUiNewLive();
+        const auto tablesFor = [](int32_t height)
+        {
+            return std::make_shared<const std::vector<MCUiScanTable>>(
+                MCVideoMenu::ScanTables(MCVideoMenu::ScanLines(height, ScanLines)));
+        };
+
+        // The frame drawn by the GPU's menus over a target its size, against the CPU's colours: the bytes that differ.
+        const auto differing = [&](const std::shared_ptr<const MCHdArt::Frame>& frame,
+                                   const std::shared_ptr<const std::vector<MCUiScanTable>>& tables)
+        {
+            const auto width = static_cast<uint32_t>(frame->Width);
+            const auto height = static_cast<uint32_t>(frame->Height);
+            auto draws = std::make_shared<MCUiDraws>(MCUiDraws{.Width = frame->Width, .Height = frame->Height});
+            draws->Draws.push_back(MCUiDraw{.Geometry = MCUiPictureRectangle(frame->Width, frame->Height),
+                                            .Texture = MCUiMakeMovieTexture(frame, tables, live)});
+            const auto gpu =
+                GpuReadBack(device, width, height, [&](SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target)
+                            { return ui.DrawKept(commands, target, GpuFormat, width, height, draws, true); });
+            std::expected<std::vector<uint8_t>, std::string> cpu = MCHdMovie::Rgba(*frame);
+            REQUIRE_EQ(WhyNot(gpu), "");
+            REQUIRE_EQ(WhyNot(cpu), "");
+
+            if (tables != nullptr)
+            {
+                MCVideoMenu::ScanLinesOver(*cpu, frame->Width, *tables);
+            }
+
+            REQUIRE_EQ(gpu->size(), cpu->size());
+            size_t differ = 0;
+
+            for (size_t at = 0; at < gpu->size(); ++at)
+            {
+                differ += (*gpu)[at] != (*cpu)[at] ? 1 : 0;
+            }
+
+            return std::pair{differ, draws};
+        };
+
+        std::mt19937 random(Seed);
+        const uint64_t movie = MCHdArt::NewFrameId();
+        const bool everyByte = !SDL_HasSSE2();
+        const std::shared_ptr<const std::vector<MCUiScanTable>> tables = tablesFor(Height);
+        std::optional<uint64_t> textures;
+        uint64_t frames = 0;
+
+        for (const SDL_Colorspace colorspace : Colorspaces)
+        {
+            MCTest::Scope scope(std::format("colour space {:#x}", static_cast<uint32_t>(colorspace)));
+            const MCHdMovieFixture::PlaneBytes& inTable = SDL_ISCOLORSPACE_LIMITED_RANGE(colorspace)
+                                                              ? MCHdMovieFixture::InTableLimited
+                                                              : MCHdMovieFixture::InTableFull;
+
+            for (const bool scanned : {true, false})
+            {
+                const auto frame =
+                    MCHdMovieFixture::RandomMovieFrame(random, movie, colorspace, inTable, Width, Height, 1, Index);
+                CHECK_EQ(differing(frame, scanned ? tables : nullptr).first, size_t{0});
+                frames++;
+                // The first frame made the textures; the others went into them.
+                textures = textures.value_or(ui.TexturesMade());
+                CHECK_EQ(ui.TexturesMade(), *textures);
+            }
+
+            if (everyByte)
+            {
+                const auto frame = MCHdMovieFixture::RandomMovieFrame(
+                    random, movie, colorspace, MCHdMovieFixture::EveryByte, Width, Height, 1, Index);
+                CHECK_EQ(differing(frame, tables).first, size_t{0});
+                frames++;
+            }
+        }
+
+        CHECK_EQ(ui.MoviesMade(), frames);
+
+        // Another size: textures of its own, its own tables.
+        const auto larger =
+            MCHdMovieFixture::RandomMovieFrame(random, movie, SDL_COLORSPACE_BT709_LIMITED,
+                                               MCHdMovieFixture::InTableLimited, Width + 1, Height + 1, 1, Index);
+        const auto [largerDiffer, draws] = differing(larger, tablesFor(Height + 1));
+        CHECK_EQ(largerDiffer, size_t{0});
+        CHECK_EQ(ui.TexturesMade(), *textures + 1);
+        CHECK_EQ(ui.MoviesMade(), frames + 1);
+
+        // The same draws again (a frame of the menus whose video holds): its colours not made again.
+        const auto again =
+            GpuReadBack(device, static_cast<uint32_t>(Width + 1), static_cast<uint32_t>(Height + 1),
+                        [&](SDL_GPUCommandBuffer& commands, SDL_GPUTexture& target)
+                        { return ui.DrawKept(commands, target, GpuFormat, Width + 1, Height + 1, draws, true); });
+        CHECK_EQ(WhyNot(again), "");
+        CHECK_EQ(ui.MoviesMade(), frames + 1);
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);

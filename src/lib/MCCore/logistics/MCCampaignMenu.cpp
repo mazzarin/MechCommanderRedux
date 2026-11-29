@@ -475,8 +475,10 @@ void MCCampaignScreen::OnHide()
 {
     // However it hides (logistics' screen changing hides the remade ones), the way back comes to this tab.
     LeftOn = Tab();
-    // The operation's video goes with the briefing (a mission begun, the main menu); a deal or a drag with its tab.
+    // The operation's video goes with the briefing (a mission begun, the main menu), and the one opened ahead; a deal
+    // or a drag with its tab.
     MCVideoMenu::Close();
+    MCVideoMenu::Unprepare();
     _Logistics->Leave();
 
     // Nothing carried is kept past the screen (a mission's teardown takes the units).
@@ -590,6 +592,18 @@ void MCCampaignScreen::ReadBriefing()
     _MapSource = mission.MapSource;
     // The operation's video: a campaign mission's (a match has none: 1998's video tab was its chat).
     _Video = !_Multiplayer && GlobalLog() != nullptr && !GlobalLog()->OperationCinema.empty();
+
+    // Port-only (the WIP 14 review): its movie opened ahead while the briefing prepares (the change into it waits for
+    // it), so Space plays it at once.
+    if (_Video)
+    {
+        MCVideoMenu::Prepare(GlobalLog()->OperationCinema);
+    }
+    else
+    {
+        MCVideoMenu::Unprepare();
+    }
+
     _VideoEyebrow = mission.Mission > 0
                         ? std::format(MCCampaignMenu::VideoEyebrowFormat, mission.Operation, mission.OperationName)
                         : mission.OperationName;
@@ -1845,6 +1859,12 @@ void MCCampaignScreen::OnFrame()
         PlayVideo();
     }
 
+    // Port-only (the WIP 14 review): opened ahead again once its video has played, for the next Space.
+    if (_Video && !MCVideoMenu::Shown() && GlobalLog() != nullptr)
+    {
+        MCVideoMenu::Prepare(GlobalLog()->OperationCinema);
+    }
+
     bool changed = FillBar();
 
     // The operation's video docked at BRIEFING's orders' foot, the briefing around it as it was: it goes with BRIEFING
@@ -2063,8 +2083,9 @@ std::vector<MCScreenChange::MCPiece> MCCampaignMenu::ShowPieces()
                       .Run = ifSetUp([](MCCampaignScreen& screen) { screen.ReadPictures(); }),
                       .Until = []
                       {
+                          // Port-only (the WIP 14 review): and the operation's video opened ahead (set-up's).
                           const MCOptionalRef<MCCampaignScreen> screen = Screen();
-                          return !screen.has_value() || screen->get().PicturesIn();
+                          return !screen.has_value() || (screen->get().PicturesIn() && MCVideoMenu::Prepared());
                       }});
     pieces.push_back(
         {.Part = "change.campaign shown", .Run = ifSetUp([](MCCampaignScreen& screen) { screen.Show(); })});

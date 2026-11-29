@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "platform/MCUiDraws.h"
+#include "sprite/MCHdArt.h"
 
 namespace
 {
@@ -197,6 +198,21 @@ std::shared_ptr<const MCUiTexture> MCUiMakeTexture(int32_t width, int32_t height
     texture->Height = height;
     texture->Pixels = std::move(pixels);
     texture->Smooth = smooth;
+    return texture;
+}
+
+std::shared_ptr<const MCUiTexture> MCUiMakeMovieTexture(std::shared_ptr<const MCHdArt::Frame> movie,
+                                                        std::shared_ptr<const std::vector<MCUiScanTable>> scanTables,
+                                                        uint64_t live)
+{
+    auto texture = std::make_shared<MCUiTexture>();
+    texture->Id = NextTextureId.fetch_add(1, std::memory_order_relaxed);
+    texture->Live = live;
+    texture->Width = movie != nullptr ? movie->Width : 0;
+    texture->Height = movie != nullptr ? movie->Height : 0;
+    texture->Smooth = true;
+    texture->Movie = std::move(movie);
+    texture->ScanTables = std::move(scanTables);
     return texture;
 }
 

@@ -17767,61 +17767,12 @@ TEST_CASE_ISOLATED("game: a sharp screen shows a movie's HD frame over the part 
     std::filesystem::remove_all(scratch);
 }
 
-namespace
-{
-    /// <summary>The bytes a movie frame's random planes take: its Y's, and its U's and V's, lowest and highest.</summary>
-    struct PlaneBytes
-    {
-        int LumaLow = 0;
-        int LumaHigh = UINT8_MAX;
-        int ChromaLow = 0;
-        int ChromaHigh = UINT8_MAX;
-    };
-
-    /// <summary>
-    /// Bytes whose sums SDL's table holds (its clampU8 takes -128 to 383 times 64) in every colour space: there its C
-    /// conversion and its SSE2 one (an x86 CPU's) make the same colours. A limited range's Y keeps to 16-235, the U and
-    /// V of all to 72-184 (a strong colour's); every byte is as likely otherwise, sums past SDL's table too.
-    /// </summary>
-    constexpr PlaneBytes InTableLimited{16, 235, 72, 184};
-    constexpr PlaneBytes InTableFull{0, UINT8_MAX, 72, 184};
-    constexpr PlaneBytes EveryByte{};
-
-    /// <summary>
-    /// A frame of a movie (<paramref name="movie"/>) of random planes of <paramref name="bytes"/> in
-    /// <paramref name="colorspace"/>, <paramref name="width"/> x <paramref name="height"/> at <paramref name="scale"/>
-    /// HD pixels an original's, over the original's indices <paramref name="indices"/>.
-    /// </summary>
-    std::shared_ptr<MCHdArt::Frame> RandomMovieFrame(std::mt19937& random, uint64_t movie, SDL_Colorspace colorspace,
-                                                     const PlaneBytes& bytes, int32_t width, int32_t height,
-                                                     int32_t scale, uint8_t indices)
-    {
-        auto frame = std::make_shared<MCHdArt::Frame>();
-        frame->Id = MCHdArt::NewFrameId();
-        frame->Movie = movie;
-        frame->Width = width;
-        frame->Height = height;
-        frame->Scale = scale;
-        frame->Format = MCHdArt::ColorFormat::Yuv420;
-        frame->Colorspace = colorspace;
-        const auto luma = static_cast<size_t>(width) * height;
-        const auto chroma = static_cast<size_t>((width + 1) / 2) * ((height + 1) / 2);
-        frame->Colors.resize(luma + 2 * chroma);
-        std::uniform_int_distribution<int> lumaBytes(bytes.LumaLow, bytes.LumaHigh);
-        std::uniform_int_distribution<int> chromaBytes(bytes.ChromaLow, bytes.ChromaHigh);
-        const std::span<uint8_t> planes = frame->Colors;
-        std::ranges::generate(planes.first(luma), [&] { return static_cast<uint8_t>(lumaBytes(random)); });
-        std::ranges::generate(planes.subspan(luma), [&] { return static_cast<uint8_t>(chromaBytes(random)); });
-
-        for (int32_t pixel = 0; pixel < frame->OriginalWidth() * frame->OriginalHeight(); ++pixel)
-        {
-            frame->Indices.push_back(indices);
-            frame->Indices.push_back(MCHdArt::HasIndex);
-        }
-
-        return frame;
-    }
-}
+// The movie frames of random planes the GPU's colours are checked on (MCHdMovieFixture's, the menus' too).
+using MCHdMovieFixture::EveryByte;
+using MCHdMovieFixture::InTableFull;
+using MCHdMovieFixture::InTableLimited;
+using MCHdMovieFixture::PlaneBytes;
+using MCHdMovieFixture::RandomMovieFrame;
 
 /// <summary>
 /// Port-only (HD movies): the GPU makes a movie's HD frame's colours from its planes byte for byte as the CPU made them

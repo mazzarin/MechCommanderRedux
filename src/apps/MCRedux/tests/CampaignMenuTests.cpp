@@ -1575,6 +1575,49 @@ TEST_CASE_ISOLATED("game: BRIEFING's Space opens the operation's video, Space ho
 }
 
 /// <summary>
+/// Port-only (the WIP 14 review): BRIEFING's operation video is opened ahead on a menus' reader while the briefing
+/// prepares (the change into it waits for it), so Space plays it without opening its file in a frame of the game's;
+/// and again once it has played, for the next Space. WIP 14 opened it as Space played it (and with the HD art pack
+/// waited there for its first frame, however long).
+/// </summary>
+TEST_CASE_ISOLATED("game: BRIEFING's operation video is opened ahead, not as Space plays it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Plays = 2;
+    // Longer than a reader takes to open the movie however loaded the machine.
+    constexpr auto MostWait = std::chrono::seconds(10);
+    const uint64_t inPlace = MCVideoMenu::OpenedInPlace();
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    REQUIRE(screen.HasVideo());
+    CHECK(MCVideoMenu::Prepared());
+
+    for (int32_t play = 0; play < Plays; play++)
+    {
+        MCTest::Scope scope(std::format("play {}", play));
+        const auto until = std::chrono::steady_clock::now() + MostWait;
+
+        while (!MCVideoMenu::Prepared() && std::chrono::steady_clock::now() < until)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        REQUIRE(MCVideoMenu::Prepared());
+        MCScreenInput::RealKey(SDL_SCANCODE_SPACE);
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(MCVideoMenu::Shown());
+        CHECK_EQ(MCVideoMenu::OpenedInPlace(), inPlace);
+        ClickOn(ElementOf(MCVideoMenu::Window()->get(), "close"));
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(!MCVideoMenu::Shown());
+    }
+}
+
+/// <summary>
 /// OB-191 on the remade BRIEFING: the operation's video asked for again at once, as Space reaching BRIEFING while its
 /// AutoPlay starts it would (MCCampaignScreen::PlayVideo), plays once, from its start, and on: asked for while the
 /// window shows, at once and once its frames come, it leaves the video as it is; CLOSE at once leaves BRIEFING with

@@ -14,6 +14,8 @@
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPauseScreen.h"
+#include "logistics/MCSavesMenu.h"
+#include "main/MCLogistics.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -781,6 +783,83 @@ TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no pictu
     }
 
     PressReadsNoPicture("MECH BAY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::MechBay); });
+}
+
+namespace
+{
+    /// <summary>The missions LOAD GAME's pick test saves the campaign at, a save each (their maps differ).</summary>
+    constexpr std::array<int32_t, 3> PickedMissions = {0, 1, 2};
+    /// <summary>The longest a picked save's map is waited for (the menus' readers', in real time).</summary>
+    constexpr std::chrono::seconds MostMapWait{10};
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: no late read): LOAD GAME's pick moved from save to save, as a player's app shows it (the
+/// player's pack when there, GuardPack), reads and decodes no map on the game's thread: each picked save's map is read
+/// and decoded on the menus' readers, its HD copy asked for from what they decode, and drawn once made. The pick read
+/// and decoded it on the game's thread, and the map's draw read it again there.
+/// </summary>
+TEST_CASE_ISOLATED("menus: LOAD GAME's pick moved from save to save reads and decodes no map on the game's thread")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::filesystem::path pack = GuardPack();
+    MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+    MCTestGame::BootOptions.PicturesAtOnce = false;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+
+    // A save of the campaign at each of three missions, then the main menu.
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+    REQUIRE(MCTestGame::FinishChanges());
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const int32_t mission = logistics->CurrentMission;
+
+    for (const int32_t picked : PickedMissions)
+    {
+        logistics->CurrentMission = picked;
+        REQUIRE_EQ(MCLogistics::SaveCampaign(std::format("Mission {}", picked)), 0);
+    }
+
+    logistics->CurrentMission = mission;
+    MCMenuScreens::LeaveCampaign();
+    REQUIRE(MCTestGame::FinishChanges());
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    REQUIRE(MCTestGame::FinishChanges());
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+    REQUIRE_EQ(screen.Saves().size(), PickedMissions.size());
+
+    // Each row picked in turn (the newest, picked as it opened, last): its map drawn once made, none read here.
+    for (int row = 1; row <= static_cast<int>(PickedMissions.size()); ++row)
+    {
+        const int picked = row % static_cast<int>(PickedMissions.size());
+        MCTest::Scope entry(screen.Saves()[static_cast<size_t>(picked)]);
+        MCFirstUses::PlayStarted();
+        screen.Pick(picked);
+        REQUIRE(!screen.MapSource().empty());
+        const auto start = std::chrono::steady_clock::now();
+
+        while (screen.MapShown() != screen.MapSource() && std::chrono::steady_clock::now() - start < MostMapWait)
+        {
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        CHECK_EQ(screen.MapShown(), screen.MapSource());
+
+        for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+        {
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        std::vector<MCFirstUse> uses = MCFirstUses::Take();
+        MCFirstUses::PlayEnded();
+        RequireNoPictureUses(uses, std::format("after picking {}", screen.Saves()[static_cast<size_t>(picked)]));
+    }
 }
 
 namespace

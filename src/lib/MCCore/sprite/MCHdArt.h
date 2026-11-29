@@ -1133,7 +1133,8 @@ namespace MCHdArt
     uint64_t PackVersion();
 
     /// <summary>
-    /// A number for <see cref="Frame::Id"/> that no other frame read in this run has (a movie's frames take one too).
+    /// A number for <see cref="Frame::Id"/> that no other frame read in this run has (a movie's frames take one too),
+    /// from any thread (a movie opened on a menus' reader numbers its frames there).
     /// </summary>
     uint64_t NewFrameId();
 

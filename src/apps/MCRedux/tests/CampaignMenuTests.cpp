@@ -5085,6 +5085,82 @@ TEST_CASE_ISOLATED("game: a match's ready player can't open PURCHASING or the ME
     CHECK(mech->Deployed != 0);
 }
 
+namespace
+{
+    /// <summary>The carried BEGIN MISSION's test's port of its own (carried_begin).</summary>
+    constexpr std::string_view CarriedBeginPort = "29111";
+
+    /// <summary>A drop slot the player may fill with nothing in it; none with none.</summary>
+    std::optional<size_t> EmptyOpenSlot()
+    {
+        for (size_t slot = 0; slot < MCDeploy::Slots; ++slot)
+        {
+            if (MCDeploy::Open(slot) && MCDeploy::SlotUnit(slot) == nullptr)
+            {
+                return slot;
+            }
+        }
+
+        return std::nullopt;
+    }
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): a match's BEGIN MISSION pressed while the keys carry a unit (lifted from READY AREA
+/// with Space, BEGIN reached with Tab) is refused, the unit still carried, and goes once it's put back. Ready, nothing
+/// goes into the drop: a place or a send refused, nothing told the others. WIP 15 said ready with the unit carried, and
+/// Space on a slot then put it into the drop of a player the others took as ready, its add sent to them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's BEGIN MISSION waits for a unit the keys carry, and nothing goes in after it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, CarriedBeginPort);
+    ResourcePoints = RepairPoints;
+    FieldMechs(screen, 2);
+    DeployByRightButton(screen, MCDeploy::ReadyUnits()[0]);
+    const std::shared_ptr<MCLogPart> second = MCDeploy::ReadyUnits()[0];
+    // Room for the second too: only the lock keeps it out.
+    MaxDeployTonnage = CurDeployTonnage + static_cast<int32_t>(second->CurTonnage);
+    REQUIRE(MCDeploy::CanBegin());
+    // The first's add in before the watch.
+    MCTestGuest::Settle();
+    ann.Watch(MCMPMessageType::Chat);
+    ann.Watch(MCMPMessageType::DeployForce);
+
+    // Carried by the keys: BEGIN MISSION refused, nothing said, the unit still carried.
+    screen.PickUpReady(0, true);
+    REQUIRE(screen.Carried() == second);
+    screen.PressBegin();
+    MCTestGuest::Settle();
+    CHECK(!MCDeploy::Locked());
+    CHECK(screen.Carried() == second);
+    CHECK(ann.Watched(MCMPMessageType::Chat).empty());
+
+    // Put back (Escape's), it goes: ready, said once.
+    screen.PutBack();
+    REQUIRE(screen.Carried() == nullptr);
+    screen.PressBegin();
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::Chat).empty(); }));
+    MCTestGuest::Settle();
+    REQUIRE(MCDeploy::Locked());
+    const size_t adds = ann.Watched(MCMPMessageType::DeployForce).size();
+
+    // Ready: the second put or sent into an empty slot is refused, nothing told.
+    const std::optional<size_t> empty = EmptyOpenSlot();
+    REQUIRE(empty.has_value());
+    CHECK(MCDeploy::Place(*second, *empty) == MCDeploy::MCRefusal::Locked);
+    CHECK(MCDeploy::Send(*second, std::nullopt) == MCDeploy::MCRefusal::Locked);
+    MCTestGuest::Settle();
+    CHECK(MCDeploy::SlotUnit(*empty) == nullptr);
+    CHECK(second->Deployed == 0);
+    CHECK_EQ(ann.Watched(MCMPMessageType::DeployForce).size(), adds);
+}
+
 /// <summary>
 /// Z and C change the list a screen's switch shows as Q and E its tabs (the user's, 26 Nov): MECHS to VEHICLES on
 /// PURCHASING and the 'MECH BAY alike, C on and Z back, round from either end, the tab kept; the key hint line names them

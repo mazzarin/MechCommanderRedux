@@ -49,6 +49,24 @@ namespace MCBriefingText
         std::vector<std::string> Warnings;
     };
 
+    /// <summary>
+    /// A line of a briefing's text as MCSmuti writes it: to its %n (the file's own line ends left out), its formatting
+    /// codes left out and its runs of spaces one; whether it's centred (its %c: 1998's briefings centre their heads), and
+    /// whether it starts at a tab (a line carried on).
+    /// </summary>
+    struct MCLine
+    {
+        std::string Text;
+        bool Centred = false;
+        bool Tabbed = false;
+    };
+
+    /// <summary>
+    /// The lines of <paramref name="text"/>, a briefing's text as its file holds it (<see cref="MCLine"/>). Port-only (the
+    /// WIP 15 review): the one reading of them, for its parts here and its title and headings (MCMissionNames).
+    /// </summary>
+    std::vector<MCLine> Lines(std::string_view text);
+
     /// <summary>The parts of <paramref name="text"/>, a briefing's text as its file holds it.</summary>
     MCRead Read(std::string_view text);
 

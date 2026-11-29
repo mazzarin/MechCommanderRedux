@@ -8,6 +8,8 @@
 namespace
 {
     constexpr uint32_t PixelBytes = 4;
+    /// <summary>Port-only, for the tests: every pipeline not made yet refused (MCUiGpu::RefusePipelinesForTests).</summary>
+    std::atomic<bool> PipelinesRefused = false;
     constexpr float ByteMax = 255.0f;
     /// <summary>quad.vshader's rectangle: two triangles, six vertices.</summary>
     constexpr uint32_t QuadVertices = 6;
@@ -108,6 +110,12 @@ auto MCUiGpu::PipelineFor(SDL_GPUTextureFormat format)
         return std::ref(*found->second);
     }
 
+    if (PipelinesRefused.load(std::memory_order_relaxed))
+    {
+        return std::unexpected(
+            std::format("the menus' pipeline (format {}) refused by the tests", static_cast<int>(format)));
+    }
+
     SDL_GPUColorTargetDescription target{};
     target.format = format;
     SDL_GPUColorTargetBlendState& blend = target.blend_state;
@@ -138,6 +146,11 @@ auto MCUiGpu::PipelineFor(SDL_GPUTextureFormat format)
     SDL_GPUGraphicsPipeline& kept = *made;
     _Pipelines.emplace(format, std::move(made));
     return std::ref(kept);
+}
+
+void MCUiGpu::RefusePipelinesForTests(bool refused)
+{
+    PipelinesRefused.store(refused, std::memory_order_relaxed);
 }
 
 auto MCUiGpu::Upload(SDL_GPUCopyPass& pass, std::span<const uint8_t> pixels, uint32_t width, uint32_t height)

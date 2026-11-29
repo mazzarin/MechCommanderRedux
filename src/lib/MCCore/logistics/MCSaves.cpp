@@ -10,6 +10,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "main/MCTelemetry.h"
+#include "mission/MCMission.h"
 #include "platform/MCFileSystem.h"
 #include "sound/MCSoundSystem.h"
 
@@ -44,8 +45,7 @@ namespace
     constexpr int32_t DefaultNames = 1000;
     /// <summary>The longest default save name (the original's 0x68-byte buffer).</summary>
     constexpr size_t MaxDefaultNameLength = 0x67;
-    /// <summary>The longest scenario and briefing names the game reads (GetCurrentMission's).</summary>
-    constexpr size_t ScenarioChars = 0xff;
+    /// <summary>The longest briefing name the game reads (GetCurrentMission's).</summary>
     constexpr size_t BriefingChars = 0x7f;
     /// <summary>
     /// The most a save's packet may unpack to (MCLogisticsCampaign.cpp's MostSavePacket: far over any real save's).
@@ -202,14 +202,20 @@ namespace
         int32_t Tons = 0;
         /// <summary>Its briefing file.</summary>
         std::string Briefing;
-        /// <summary>With no mission's name, its briefing's first heading (MCMissionNames::Heading); else empty.</summary>
-        std::string Heading;
+        /// <summary>
+        /// Its title as the menus show it, its briefing read (MCMissionNames::Title, the file's name asked for last); else
+        /// empty.
+        /// </summary>
+        std::string Title;
         /// <summary>Where its read stopped (a single mission's SOLO MISSIONS row says why).</summary>
         MCSaves::MCSoloStop Stop;
     };
 
-    /// <summary>What <paramref name="scenario"/>'s mission file and briefing say of it.</summary>
-    MCMissionFacts FactsOf(std::string_view scenario)
+    /// <summary>
+    /// What <paramref name="scenario"/>'s mission file and briefing say of it, <paramref name="fileName"/> the name its
+    /// title falls back to last (a single mission's).
+    /// </summary>
+    MCMissionFacts FactsOf(std::string_view scenario, std::string_view fileName = {})
     {
         using MCSoloFault = MCSaves::MCSoloFault;
         MCFitIniFile file;
@@ -245,12 +251,13 @@ namespace
         const MCMissionNames::MCWritten written = MCMissionNames::FromBriefing(*text);
         facts.Operation = MCMissionNames::Operation(written.Operation);
         facts.Mission = MCMissionNames::Mission(briefing, written.Mission);
+        // Port-only (the WIP 15 review): its briefing's rule (MCCampaignMenu::ReadMission's).
+        facts.Title = MCMissionNames::Title(briefing, *text, fileName);
 
         if (facts.Mission.empty())
         {
             SDL_Log("MCSaves: the briefing %s has no title in 1998's layout, and the missions' names lack it",
                     briefingPath.c_str());
-            facts.Heading = MCMissionNames::Heading(*text);
             facts.Stop = {.Fault = MCSoloFault::NoTitle, .File = briefing};
         }
 
@@ -342,34 +349,26 @@ auto MCSaves::ReadScenarios(std::string_view master) -> std::vector<MCScenario>
 
 auto MCSaves::OpenScenarios(std::string_view master) -> std::expected<std::vector<MCScenario>, int32_t>
 {
-    std::vector<MCScenario> scenarios;
     MCFitIniFile file;
     const std::string gamePath = GamePath(MissionPath, master, MissionExtension);
-    int32_t result = file.Open(gamePath);
+    const int32_t opened = file.Open(gamePath);
 
-    if (result == 0)
+    // Port-only (the WIP 15 review): read as the load reads it (MCMission::ReloadCampaign), its blocks all there, so
+    // SOLO MISSIONS lists no campaign file the load can't play as one it can.
+    const std::expected<MCMissionLists, int32_t> lists =
+        opened == 0 ? MCMission::ReadMissionLists(file, true, false) : std::unexpected(opened);
+
+    if (!lists.has_value())
     {
-        result = file.SeekBlock("Scenarios");
+        SDL_Log("MCSaves: the master mission file %s can't be read (%d)", gamePath.c_str(), lists.error());
+        return std::unexpected(lists.error());
     }
 
-    if (result != 0)
+    std::vector<MCScenario> scenarios;
+
+    for (const std::string& name : lists->Scenarios)
     {
-        SDL_Log("MCSaves: the master mission file %s can't be read (%d)", gamePath.c_str(), result);
-        return std::unexpected(result);
-    }
-
-    const uint32_t count = file.Read<uint32_t>("numScenarios").value_or(0);
-
-    for (uint32_t index = 0; index < count; index++)
-    {
-        std::string name;
-
-        if (!ReadText(file, std::format("Scenario{}", index), ScenarioChars, name))
-        {
-            break;
-        }
-
-        scenarios.push_back(MCScenario{.File = std::move(name)});
+        scenarios.push_back(MCScenario{.File = name});
     }
 
     if (file.SeekBlock("OpInfo") == 0)
@@ -722,17 +721,20 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
     solo.Files.push_back(GamePath(MissionPath, master, MissionExtension));
     const std::expected<std::vector<MCScenario>, int32_t> scenarios = OpenScenarios(master);
 
-    if (!scenarios.has_value())
+    // A campaign file listing no scenario (which the load can't read) doesn't have its mission.
+    if (!scenarios.has_value() && scenarios.error() != MCMission::EmptyList)
     {
         solo.Stop = {
             .Fault = MCSoloFault::NoCampaign, .File = masterFile, .Missing = scenarios.error() == FILE_NOT_FOUND};
         return solo;
     }
 
-    if (*missionNumber < 0 || static_cast<size_t>(*missionNumber) >= scenarios->size())
+    const size_t listed = scenarios.has_value() ? scenarios->size() : 0;
+
+    if (*missionNumber < 0 || static_cast<size_t>(*missionNumber) >= listed)
     {
         SDL_Log("MCSaves: the single mission %s names mission %d, past its campaign file %s's %zu", soloPath.c_str(),
-                *missionNumber, masterFile.c_str(), scenarios->size());
+                *missionNumber, masterFile.c_str(), listed);
         solo.Stop = {.Fault = MCSoloFault::MissionPast, .File = masterFile};
         return solo;
     }
@@ -743,7 +745,7 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
                  ForceCount(settings, "AssVehicles", "NumAssVehicles");
     const std::string& scenario = (*scenarios)[static_cast<size_t>(*missionNumber)].File;
     solo.Files.push_back(GamePath(MissionPath, scenario, MissionExtension));
-    MCMissionFacts facts = FactsOf(scenario);
+    MCMissionFacts facts = FactsOf(scenario, solo.Name);
     solo.Stop = std::move(facts.Stop);
     solo.Briefing = std::move(facts.Briefing);
     solo.Tons = facts.Tons;
@@ -753,17 +755,21 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
         solo.Files.push_back(GamePath(MissionPath, solo.Briefing));
     }
 
-    // With no title in 1998's layout it plays all the same, named by its briefing's first heading, else by its file's.
-    if (!facts.Mission.empty())
+    // Named as its briefing heads it (with no title in 1998's layout it plays all the same, named by its briefing's
+    // first heading, else by its file's); one whose briefing can't be read, by its file's.
+    if (!facts.Title.empty())
     {
-        solo.MissionName = std::move(facts.Mission);
-    }
-    else if (solo.Plays() && !facts.Heading.empty())
-    {
-        solo.MissionName = std::move(facts.Heading);
+        solo.MissionName = std::move(facts.Title);
     }
 
     return solo;
+}
+
+auto MCSaves::SoloOf(std::string_view master) -> std::string
+{
+    const bool named = master.size() > SoloMasterPrefix.size() &&
+                       Lowered(master.substr(0, SoloMasterPrefix.size())) == Lowered(SoloMasterPrefix);
+    return named ? std::string(master.substr(SoloMasterPrefix.size())) : std::string();
 }
 
 auto MCSaves::StampOf(const std::string& gamePath) -> MCFileStamp

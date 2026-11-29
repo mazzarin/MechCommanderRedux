@@ -107,8 +107,9 @@ public:
     uint32_t FramesInFlight() const { return _FramesInFlight; }
 
     /// <summary>
-    /// Port-only, for the tests (the WIP 14 review): whether the menus' renderer was made as the presenter started, its
-    /// pipeline for the window's images and the device's largest texture with it.
+    /// Port-only (the WIP 14 review): whether the menus' renderer was made as the presenter started, its pipeline for
+    /// the window's images and the device's largest texture with it. Port-only (the WIP 15 review): without them the
+    /// presenter isn't made (<see cref="Create"/>), so the game starts on the software renderer.
     /// </summary>
     bool MenusPrepared() const;
 
@@ -485,10 +486,9 @@ private:
     std::optional<ShownLayout> _Unshown;
     std::string _LateError;
     /// <summary>
-    /// Port-only (the WIP 14 review): the menus' draw failing over the frames shown, and over the window recorded
-    /// (<see cref="RecordWindow"/>), each said once.
+    /// Port-only (the WIP 14 review): the menus' draw failing over the window recorded (<see cref="RecordWindow"/>),
+    /// said once (the frames shown's is MCPresenter's).
     /// </summary>
-    MCMenusFailure _MenusFailure;
     MCMenusFailure _RecordedMenusFailure;
     /// <summary>
     /// Port-only: how long the last frame shown waited for its swapchain image (ms; ShowFrame), and the frames run

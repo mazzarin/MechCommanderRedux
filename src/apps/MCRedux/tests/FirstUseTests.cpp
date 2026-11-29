@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -35,6 +36,7 @@
 #include "sprite/MCOpeningLists.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlMenus.h"
 
 #include <condition_variable>
 
@@ -872,7 +874,7 @@ namespace
 /// Port-only (the WIP 14 review): a campaign tab pressed before its pictures are in (a disk slower than the click:
 /// the menus' readers held, what was read ahead forgotten) keeps the tab shown until they are, then shows, its first
 /// frames reading and decoding no picture on the game's thread. Before, it showed at once and its first frame finished
-/// the reads there.
+/// the reads there. The WIP 15 review's: its pictures listed once as it was pressed, not again each frame it waits.
 /// </summary>
 TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in keeps the tab shown until they are")
 {
@@ -899,6 +901,7 @@ TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in kee
     REQUIRE(held.Holding());
     MCRmlArt::Forget();
     MCFirstUses::PlayStarted();
+    const size_t lists = screen.PictureLists();
     screen.ChooseTab(MCTab::Deploy);
 
     for (int32_t frame = 0; frame < HeldFrames; ++frame)
@@ -908,6 +911,7 @@ TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in kee
 
     CHECK(screen.Tab() == MCTab::Briefing);
     CHECK(screen.WantedTab() == MCTab::Deploy);
+    CHECK_EQ(screen.PictureLists(), lists + 1);
     held.Open();
     const auto start = std::chrono::steady_clock::now();
 
@@ -927,6 +931,139 @@ TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in kee
     std::vector<MCFirstUse> uses = MCFirstUses::Take();
     MCFirstUses::PlayEnded();
     RequireNoPictureUses(uses, "after DEPLOY's early press");
+    WaitForReaders();
+}
+
+namespace
+{
+    /// <summary>
+    /// The campaign begun anew as a player's app shows it (the player's pack when there, GuardPack), on PURCHASING with
+    /// every picture read ahead for it in.
+    /// </summary>
+    MCCampaignScreen& StartOnPurchasing()
+    {
+        const std::filesystem::path pack = GuardPack();
+        MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+        MCTestGame::BootOptions.PicturesAtOnce = false;
+        MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+        REQUIRE(MCTestGame::StartLogistics());
+        MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+        REQUIRE(MCTestGame::FinishChanges());
+        const MCOptionalRef<MCCampaignScreen> campaign = MCCampaignMenu::Screen();
+        REQUIRE(campaign.has_value());
+        MCCampaignScreen& screen = campaign->get();
+        WaitForHiddenPictures(screen);
+        screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+        REQUIRE(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
+        WaitForHiddenPictures(screen);
+        REQUIRE(screen.Logistics().Kind() == MCLogisticsTabs::MCKind::Mechs);
+        return screen;
+    }
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): a kind chosen on PURCHASING before its pictures are in (the store changed since they
+/// were read ahead, or a disk slower than the click: the menus' readers held, what was read ahead forgotten) keeps the
+/// kind shown until they are, as a tab pressed does, its pictures listed once; then shows, its first frames reading and
+/// decoding no picture on the game's thread. Before, it showed at once and its first frame read them there.
+/// </summary>
+TEST_CASE_ISOLATED("menus: a kind chosen on PURCHASING before its pictures are in keeps the kind shown until they are")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCKind = MCLogisticsTabs::MCKind;
+    MCCampaignScreen& screen = StartOnPurchasing();
+    const MCCampaignScreen::MCKindChoice components{.Stock = false, .Choice = static_cast<int>(MCKind::Components)};
+    REQUIRE(!screen.Logistics().PicturesOf(MCKind::Components).empty());
+
+    MCHeldReaders held;
+    REQUIRE(held.Holding());
+    MCRmlArt::Forget();
+    MCFirstUses::PlayStarted();
+    const size_t lists = screen.PictureLists();
+    screen.ChooseKind(components);
+
+    for (int32_t frame = 0; frame < HeldFrames; ++frame)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    CHECK(screen.Logistics().Kind() == MCKind::Mechs);
+    CHECK(screen.WantedKind() == components);
+    CHECK_EQ(screen.PictureLists(), lists + 1);
+    held.Open();
+    const auto start = std::chrono::steady_clock::now();
+
+    while (screen.Logistics().Kind() != MCKind::Components && std::chrono::steady_clock::now() - start < MostHiddenWait)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    REQUIRE(screen.Logistics().Kind() == MCKind::Components);
+    CHECK(!screen.WantedKind().has_value());
+
+    for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    std::vector<MCFirstUse> uses = MCFirstUses::Take();
+    MCFirstUses::PlayEnded();
+    RequireNoPictureUses(uses, "after COMPONENTS' early choice");
+    WaitForReaders();
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): PURCHASING brought back by RETURN TO GAME (what was read ahead forgotten on the main
+/// menu) shows with its lists' other kinds' pictures in, checked in the change's dark as a tab pressed is: COMPONENTS
+/// chosen at once reads and decodes no picture on the game's thread. It was set up without the tab's check, those
+/// pictures read ahead unwaited, so a quick COMPONENTS drew icons still being read.
+/// </summary>
+TEST_CASE_ISOLATED("menus: PURCHASING brought back by RETURN TO GAME shows with its other kinds' pictures in")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using MCKind = MCLogisticsTabs::MCKind;
+    REQUIRE(!StartOnPurchasing().Logistics().PicturesOf(MCKind::Components).empty());
+    MCMenuScreens::LeaveCampaign();
+    REQUIRE(MCTestGame::FinishChanges());
+    MCRmlArt::Forget();
+    MCTestGuest::ClickOn(MCMainPanel::Main, "return");
+    const MCOptionalRef<MCCampaignScreen> campaign = MCCampaignMenu::Screen();
+    REQUIRE(campaign.has_value());
+    MCCampaignScreen& screen = campaign->get();
+    const auto start = std::chrono::steady_clock::now();
+
+    while (!screen.Shown() && std::chrono::steady_clock::now() - start < MostHiddenWait)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    REQUIRE(screen.Shown());
+    REQUIRE(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+    REQUIRE(menus.has_value());
+    CHECK(MCRmlArt::Drawable(screen.Logistics().PicturesOf(MCKind::Components), menus->get().Hd()));
+    CHECK(MCRmlArt::Drawable(screen.Logistics().PicturesOf(MCKind::MechWarriors), menus->get().Hd()));
+
+    // COMPONENTS chosen as it shows (the lists' own choice, no kind's wait).
+    MCFirstUses::PlayStarted();
+    screen.Logistics().ChooseKind(MCKind::Components);
+
+    for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+    {
+        MCTestGame::RunFrame(PlayFrameSeconds);
+    }
+
+    std::vector<MCFirstUse> uses = MCFirstUses::Take();
+    MCFirstUses::PlayEnded();
+    RequireNoPictureUses(uses, "after COMPONENTS chosen as PURCHASING came back");
     WaitForReaders();
 }
 

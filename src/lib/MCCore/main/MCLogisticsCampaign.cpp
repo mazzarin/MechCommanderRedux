@@ -330,31 +330,6 @@ namespace
         return !solo ? std::string(planet == 0 ? "mechcmdr1" : "xmechcmdr1") : std::format("campaign{}", saveName);
     }
 
-    /// <summary>
-    /// The scenarios master mission file <paramref name="master"/> lists (its Scenarios block's NumScenarios, which
-    /// MCMission::ReloadCampaign reads); none when it can't be read.
-    /// </summary>
-    std::optional<size_t> ScenarioCount(const std::string& master)
-    {
-        MCFitIniFile file;
-
-        if (file.Open(GamePath(MissionPath, master, ".fit")) != 0 || file.SeekBlock("Scenarios") != 0)
-        {
-            SDL_Log("MCLogistics: the master mission file %s can't be read", master.c_str());
-            return std::nullopt;
-        }
-
-        const MCFitResult<uint32_t> count = file.Read<uint32_t>("NumScenarios");
-
-        if (!count.has_value())
-        {
-            SDL_Log("MCLogistics: the master mission file %s names no scenario count", master.c_str());
-            return std::nullopt;
-        }
-
-        return *count;
-    }
-
     /// <summary>A save's component entry: the component (its master ID) and how many the force has.</summary>
     struct MCComponentEntry
     {
@@ -553,22 +528,31 @@ auto MCLogistics::RefusalAhead(std::string_view saveName, bool solo, MCFitIniFil
 
     read.Mission = *number;
 
-    // A campaign whose master file can't be read is left to the load, as before.
-    if (const std::optional<size_t> scenarios = ScenarioCount(MasterOf(solo, planet, saveName)); scenarios.has_value())
+    // Port-only (the WIP 15 review): its campaign's master file read as the load reads it (MCMission::ReloadCampaign),
+    // and one that doesn't read refused: left to the load, it emptied the campaign playing, or played the last
+    // campaign's mission with the save's force.
+    const std::string master = MasterOf(solo, planet, saveName);
+    const std::expected<MCMissionLists, int32_t> lists = MCMission::ReadCampaignLists(master);
+
+    if (!lists.has_value())
     {
-        read.Scenarios = static_cast<int32_t>(*scenarios);
+        SDL_Log("MCLogistics: %s's campaign file %s doesn't read (%d)", name.c_str(), master.c_str(), lists.error());
+        return Refused(read, MCLoadRefusal::Other, lists.error());
+    }
 
-        if (*number < 0 || static_cast<size_t>(*number) > *scenarios)
-        {
-            SDL_Log("MCLogistics: %s names mission %d of %zu", name.c_str(), *number, *scenarios);
-            return Refused(read, MCLoadRefusal::MissionPast, READ_ERR);
-        }
+    const size_t scenarios = lists->Scenarios.size();
+    read.Scenarios = static_cast<int32_t>(scenarios);
 
-        if (static_cast<size_t>(*number) == *scenarios)
-        {
-            SDL_Log("MCLogistics: %s names the campaign's end, mission %d", name.c_str(), *number);
-            return Refused(read, MCLoadRefusal::CampaignEnd, READ_ERR);
-        }
+    if (*number < 0 || static_cast<size_t>(*number) > scenarios)
+    {
+        SDL_Log("MCLogistics: %s names mission %d of %zu", name.c_str(), *number, scenarios);
+        return Refused(read, MCLoadRefusal::MissionPast, READ_ERR);
+    }
+
+    if (static_cast<size_t>(*number) == scenarios)
+    {
+        SDL_Log("MCLogistics: %s names the campaign's end, mission %d", name.c_str(), *number);
+        return Refused(read, MCLoadRefusal::CampaignEnd, READ_ERR);
     }
 
     // Its spare units' copies (ReadCampaignMechs and ReadCampaignVehicles), counted as the load counts them. An entry
@@ -747,7 +731,14 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
 
         read.Planet = CurPlanet;
         MissionName = MasterOf(Solo, CurPlanet, saveName);
-        Mission()->ReloadCampaign(MissionName);
+
+        // Port-only (the WIP 15 review): a campaign file that doesn't read refuses the save (the load went on with the
+        // last campaign's scenarios, playing its mission with this save's force). RefusalAhead refuses it first for a
+        // player's load.
+        if (result = Mission()->ReloadCampaign(MissionName); result != 0)
+        {
+            return Refused(read, MCLoadRefusal::Other, result);
+        }
     }
 
     result = file.SeekBlock("General");

@@ -204,6 +204,12 @@ public:
     /// <summary>For the tests: the single missions read (their files opened) since the game started.</summary>
     uint64_t SoloReads() const { return _SoloReads; }
 
+    /// <summary>
+    /// Port-only (the WIP 15 review): the single mission whose campaign file is <paramref name="master"/> (MCLogistics'
+    /// MissionName for a .sol: "campaign" and its name), by its name as SOLO MISSIONS lists it; empty for another.
+    /// </summary>
+    static std::string SoloOf(std::string_view master);
+
     /// <summary>The game's list (read when a screen refreshes it).</summary>
     static MCSaves& Game();
 
@@ -461,8 +467,9 @@ private:
     };
 
     /// <summary>
-    /// The scenarios a campaign's master mission file lists; the error opening it gave when it can't be read (MCFile's,
-    /// FILE_NOT_FOUND for none, or BLOCK_NOT_FOUND without its Scenarios), the log told naming it.
+    /// The scenarios a campaign's master mission file lists, read as the load reads it (MCMission::ReadMissionLists);
+    /// the error when it can't be read (MCFile's, FILE_NOT_FOUND for none; a block or entry the load needs missing;
+    /// MCMission::EmptyList for no scenario), the log told naming it.
     /// </summary>
     static std::expected<std::vector<MCScenario>, int32_t> OpenScenarios(std::string_view master);
     /// <summary>The same, none when it can't be read.</summary>

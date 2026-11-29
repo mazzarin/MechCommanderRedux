@@ -296,10 +296,13 @@ namespace
     constexpr std::string_view SoloExtension = ".sol";
     constexpr std::array<std::string_view, 8> CopiedSolos = {"ASD",   "C1_01", "C1_02", "C1_03",
                                                              "C1_04", "C1_05", "C1_06", "C1_07"};
-    /// <summary>One more copy, whose campaign file (put in memory) names a mission the install doesn't have.</summary>
+    /// <summary>
+    /// One more copy, whose campaign file (put in memory, with the blocks the load reads) names a mission the install
+    /// doesn't have.
+    /// </summary>
     constexpr std::string_view LostSolo = "LOST";
-    constexpr std::string_view LostCampaign =
-        "FITini\n[Scenarios]\nul numScenarios = 1\nst Scenario0 = \"nomission\"\nFITend\n";
+    constexpr std::string_view LostCampaign = "FITini\n[Movies]\nul numMovies = 0\n[Scenarios]\nul numScenarios = 1\n"
+                                              "ul LastScenario = 0\nst Scenario0 = \"nomission\"\nFITend\n";
     /// <summary>The master file of a single mission (MCLogistics' MissionName for a .sol: "campaign" and its name).</summary>
     constexpr std::string_view SoloMasterPrefix = "campaign";
     /// <summary>How many SOLO MISSIONS lists then; the last, the shipped THEGUNS (Destroy Garrison).</summary>
@@ -399,12 +402,17 @@ namespace
                                              "%fc4The aces wait in the hills.%n%n\r\n"
                                              "%fc6<<<<END DISPATCH\r\n";
 
-    /// <summary>A campaign file of one scenario, <paramref name="scenario"/>, or of none.</summary>
+    /// <summary>
+    /// A campaign file of one scenario, <paramref name="scenario"/>, or of none, with the blocks the load reads (its
+    /// movies none: MCMission::ReadMissionLists).
+    /// </summary>
     std::string CampaignOf(std::optional<std::string_view> scenario)
     {
+        constexpr std::string_view Head = "FITini\n[Movies]\nul numMovies = 0\n[Scenarios]\n";
         return scenario.has_value()
-                   ? std::format("FITini\n[Scenarios]\nul numScenarios = 1\nst Scenario0 = \"{}\"\nFITend\n", *scenario)
-                   : std::string("FITini\n[Scenarios]\nul numScenarios = 0\nFITend\n");
+                   ? std::format("{}ul numScenarios = 1\nul LastScenario = 0\nst Scenario0 = \"{}\"\nFITend\n", Head,
+                                 *scenario)
+                   : std::format("{}ul numScenarios = 0\nul LastScenario = 0\nFITend\n", Head);
     }
 
     /// <summary>The game file <paramref name="gamePath"/>'s text as the game reads it (loose, or its FastFile's).</summary>
@@ -449,6 +457,33 @@ namespace
         PutText(MissionFile(NoTitleScenario),
                 Swapped(GameText(MissionFile(ShippedScenario)), ShippedBriefing, NoTitleBriefing));
         PutText(MissionFile(NoTitleBriefing, ""), std::string(NoTitleText));
+    }
+
+    /// <summary>
+    /// A copy of the shipped single mission whose briefing has neither a title in 1998's layout nor a centred heading:
+    /// it plays, named by its file's name.
+    /// </summary>
+    constexpr std::string_view UnheadedSolo = "UNHEADED";
+    constexpr std::string_view UnheadedScenario = "unheaded";
+    constexpr std::string_view UnheadedBriefing = "unheaded.txt";
+    constexpr std::string_view UnheadedText = "%fm%fc1%c****CLASSIFIED****%n\r\n"
+                                              "%fs%fc4%cFEDCOM:NIGHTFALL/01PRDN01%n\r\n"
+                                              "%fc5%c----------%n\r\n"
+                                              "%fc21-Destroy Ace Madcat%n%n\r\n"
+                                              "%fc5%c----------%n\r\n"
+                                              "%fc4The aces wait in the hills.%n%n\r\n"
+                                              "%fc6<<<<END DISPATCH\r\n";
+
+    /// <summary>The pinned save folder's single missions and <see cref="UnheadedSolo"/>, its files in memory.</summary>
+    void AddUnheadedSolo()
+    {
+        CopySolo(UnheadedSolo);
+        PutText(SoloCampaignFile(UnheadedSolo),
+                Swapped(GameText(SoloCampaignFile(ShippedScenario)), std::format("\"{}\"", ShippedScenario),
+                        std::format("\"{}\"", UnheadedScenario)));
+        PutText(MissionFile(UnheadedScenario),
+                Swapped(GameText(MissionFile(ShippedScenario)), ShippedBriefing, UnheadedBriefing));
+        PutText(MissionFile(UnheadedBriefing, ""), std::string(UnheadedText));
     }
 
     /// <summary>Whether <paramref name="row"/> shows whole in its list's room (the list scrolled to it).</summary>
@@ -1025,6 +1060,44 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS' missions are read ahead and kept, one r
     REQUIRE(OnTop(MCMainPanel::Solo));
     CHECK_EQ(Panel(MCMainPanel::Solo).Rows().size(), rows);
     CHECK_EQ(saves.SoloReads(), ahead + 1);
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): a single mission whose briefing has neither a title in 1998's layout nor a heading
+/// is named by its file's name on SOLO MISSIONS and on its briefing alike, by one rule. Its briefing opened with an
+/// empty heading.
+/// </summary>
+TEST_CASE_ISOLATED("game: a single mission its briefing doesn't name is named by its file on SOLO MISSIONS and its "
+                   "briefing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    const PutFiles put;
+    MCTestUpdater::MCFakeUpdater updater;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics(
+        [&pinned]
+        {
+            pinned.emplace();
+            AddUnheadedSolo();
+        }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(OnTop(MCMainPanel::Solo));
+    const std::vector<MCMainMenuScreen::MCRow>& solos = Panel(MCMainPanel::Solo).Rows();
+    const auto found = std::ranges::find(solos, UnheadedSolo, &MCMainMenuScreen::MCRow::Title);
+    REQUIRE(found != solos.end());
+    Panel(MCMainPanel::Solo).Pick(static_cast<int>(found - solos.begin()));
+    Click(MCMainPanel::Solo, "main");
+    RequireBriefing();
+    REQUIRE(MCCampaignMenu::Screen().has_value());
+    CHECK_EQ(MCCampaignMenu::Screen()->get().Title(), std::string(UnheadedSolo));
 }
 
 /// <summary>

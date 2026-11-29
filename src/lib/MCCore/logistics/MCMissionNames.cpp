@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCMissionNames.h"
+#include "logistics/MCBriefingText.h"
 #include "platform/MCUtf8Path.h"
 
 #include <nlohmann/json.hpp>
@@ -27,8 +28,6 @@ namespace
     constexpr std::array<std::string_view, 2> OperationMarks = {"FEDCOM:", "STARCOM:"};
     /// <summary>The dispatch's starred head over every briefing ("****CLASSIFIED****"), never its mission's title.</summary>
     constexpr std::string_view ClassifiedHead = "CLASSIFIED";
-    /// <summary>The formatting code that centres a briefing's line (after its %).</summary>
-    constexpr char CentreCode = 'c';
     /// <summary>What a line of only a rule or stars is made of: no heading's words.</summary>
     constexpr std::string_view RuleMarks = "*- \t\r";
     /// <summary>The most a data file may hold (it is a few kilobytes): a larger one isn't read.</summary>
@@ -96,68 +95,6 @@ namespace
         }
 
         return text.substr(first, text.find_last_not_of(Blanks) - first + 1);
-    }
-
-    /// <summary>A briefing's line read: its words without its formatting codes, and whether it's centred.</summary>
-    struct MCLine
-    {
-        std::string Text;
-        /// <summary>Its %c: 1998's briefings centre their heads (the dispatch's, the sender's, the rules, the title).</summary>
-        bool Centred = false;
-    };
-
-    /// <summary>
-    /// A briefing line's words without its formatting codes (MCSmuti's: %fc and a colour's digit, %f and a font's
-    /// letter, %t and a tab's digits, %c, %n and the like), and whether it's centred.
-    /// </summary>
-    MCLine ReadLine(std::string_view line)
-    {
-        MCLine read;
-
-        for (size_t at = 0; at < line.size(); ++at)
-        {
-            if (line[at] != '%' || at + 1 >= line.size())
-            {
-                read.Text += line[at];
-                continue;
-            }
-
-            const char code = line[++at];
-
-            if (code == 'f' && at + 1 < line.size())
-            {
-                // %fc and one digit (a colour); %f and one letter (a font).
-                at += line[at + 1] == 'c' && at + 2 < line.size() ? 2 : 1;
-            }
-            else if (code == 't')
-            {
-                while (at + 1 < line.size() && std::isdigit(static_cast<unsigned char>(line[at + 1])) != 0)
-                {
-                    ++at;
-                }
-            }
-            else if (code == CentreCode)
-            {
-                read.Centred = true;
-            }
-        }
-
-        return read;
-    }
-
-    /// <summary><paramref name="text"/>'s lines, without their line ends' \n (a \r kept: the lines are trimmed).</summary>
-    std::vector<std::string_view> Lines(std::string_view text)
-    {
-        std::vector<std::string_view> lines;
-
-        for (size_t start = 0; start <= text.size();)
-        {
-            const size_t end = std::min(text.find('\n', start), text.size());
-            lines.push_back(text.substr(start, end - start));
-            start = end + 1;
-        }
-
-        return lines;
     }
 
     /// <summary>A title line's words, between its runs of stars ("***DESTROY CLAN***"); none for another line.</summary>
@@ -288,9 +225,11 @@ auto MCMissionNames::FromBriefing(std::string_view text, bool marked) -> MCWritt
     bool afterMark = !marked;
     std::vector<std::string> title;
 
-    for (const std::string_view line : Lines(text))
+    // Port-only (the WIP 15 review): the lines as the briefing shows them (MCBriefingText's, to each %n), so a centred
+    // title and the line after it in one of the file's lines are two; they were read at the file's own line ends.
+    for (const MCBriefingText::MCLine& line : MCBriefingText::Lines(text))
     {
-        const std::string visible = ReadLine(line).Text;
+        const std::string& visible = line.Text;
 
         if (const std::optional<std::string_view> rest = afterMark ? std::nullopt : AfterMark(visible);
             rest.has_value())
@@ -341,9 +280,9 @@ auto MCMissionNames::FromBriefing(std::string_view text, bool marked) -> MCWritt
 
 auto MCMissionNames::Heading(std::string_view text) -> std::string
 {
-    for (const std::string_view raw : Lines(text))
+    // Its lines as FromBriefing's.
+    for (const MCBriefingText::MCLine& line : MCBriefingText::Lines(text))
     {
-        const MCLine line = ReadLine(raw);
         const std::string_view plain = Trimmed(line.Text);
 
         // Past the dispatch's head, the sender's line and the rules (or a line of stars).
@@ -362,6 +301,22 @@ auto MCMissionNames::Heading(std::string_view text) -> std::string
     }
 
     return {};
+}
+
+auto MCMissionNames::Title(std::string_view briefingFile, std::string_view text, std::string_view fileName)
+    -> std::string
+{
+    if (std::string named = Mission(briefingFile, FromBriefing(text).Mission); !named.empty())
+    {
+        return named;
+    }
+
+    if (std::string heading = Heading(text); !heading.empty())
+    {
+        return heading;
+    }
+
+    return std::string(fileName);
 }
 
 auto MCMissionNames::Load(const std::filesystem::path& file) -> std::expected<void, std::string>

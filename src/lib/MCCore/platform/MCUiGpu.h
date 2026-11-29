@@ -62,6 +62,12 @@ public:
         SDL_GPUTextureFormat format);
 
     /// <summary>
+    /// Port-only, for the tests (the WIP 15 review): from now on every pipeline not made yet is refused, as a GPU that
+    /// can't make the menus' leaves them; false, made again.
+    /// </summary>
+    static void RefusePipelinesForTests(bool refused);
+
+    /// <summary>
     /// Port-only (the WIP 14 review): the longest side of a texture the device holds asked now (MCGpuLimits: on
     /// Vulkan, an instance of the game's own), as the presenter starts, not at the first picture over Vulkan's least.
     /// </summary>

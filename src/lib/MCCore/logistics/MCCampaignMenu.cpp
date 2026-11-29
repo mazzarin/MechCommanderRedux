@@ -21,6 +21,7 @@
 #include "main/MCLogWarrior.h"
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
+#include "main/MCSystemConfig.h"
 #include "main/MCMPPlayerLights.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
@@ -161,16 +162,36 @@ namespace
     constexpr std::chrono::seconds MostTabWait{3};
 
     /// <summary>
-    /// The log's line for tab <paramref name="tab"/> pressed and waiting for <paramref name="pictures"/>: how many aren't
-    /// in yet, and the first.
+    /// The log's line for <paramref name="what"/> (a tab pressed, a kind chosen) waiting for <paramref name="pictures"/>:
+    /// how many aren't in yet, and the first.
     /// </summary>
-    void LogTabWait(MCCampaignScreen::MCTab tab, std::span<const std::string> pictures, bool hd)
+    void LogWait(std::string_view what, std::span<const std::string> pictures, bool hd)
     {
         const auto notIn = [hd](const std::string& picture) { return !MCRmlArt::Drawable(std::span(&picture, 1), hd); };
         const auto waiting = std::ranges::count_if(pictures, notIn);
         const auto first = std::ranges::find_if(pictures, notIn);
-        SDL_Log("Menus: the campaign's tab %d waits for %lld of its %zu pictures, %s first", static_cast<int>(tab),
-                static_cast<long long>(waiting), pictures.size(), first != pictures.end() ? first->c_str() : "none");
+        SDL_Log("Menus: the campaign's %.*s waits for %lld of its %zu pictures, %s first",
+                static_cast<int>(what.size()), what.data(), static_cast<long long>(waiting), pictures.size(),
+                first != pictures.end() ? first->c_str() : "none");
+    }
+
+    /// <summary>What a wait for tab <paramref name="tab"/>'s pictures is called in the log.</summary>
+    std::string TabWaitName(MCCampaignScreen::MCTab tab)
+    {
+        return std::format("tab {}", static_cast<int>(tab));
+    }
+
+    /// <summary>What a wait for the lists' kind <paramref name="choice"/>'s pictures is called in the log.</summary>
+    std::string KindWaitName(const MCCampaignScreen::MCKindChoice& choice)
+    {
+        return std::format("{} {}", choice.Stock ? "inventory's kind" : "kind", choice.Choice);
+    }
+
+    /// <summary>The store's kind <paramref name="choice"/> shows (the INVENTORY's switch's mapped to it).</summary>
+    MCLogisticsTabs::MCKind KindOf(const MCCampaignScreen::MCKindChoice& choice)
+    {
+        return choice.Stock ? MCLogisticsTabs::KindOf(static_cast<MCLogisticsTabs::MCStock>(choice.Choice))
+                            : static_cast<MCLogisticsTabs::MCKind>(choice.Choice);
     }
 
     /// <summary>
@@ -446,9 +467,8 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     OnClick("hide-map", [this] { ToggleMap(); });
     OnChange(TabsId, [this](int tab) { ChooseTab(static_cast<MCTab>(tab)); });
     // PURCHASING's and the 'MECH BAY's controls.
-    OnChange("kinds", [this](int kind) { _Logistics->ChooseKind(static_cast<MCLogisticsTabs::MCKind>(kind)); });
-    OnChange("stock-kinds",
-             [this](int stock) { _Logistics->ChooseStock(static_cast<MCLogisticsTabs::MCStock>(stock)); });
+    OnChange("kinds", [this](int kind) { ChooseKind({.Stock = false, .Choice = kind}); });
+    OnChange("stock-kinds", [this](int stock) { ChooseKind({.Stock = true, .Choice = stock}); });
     OnChange("deal-count", [this](int choice) { _Logistics->DealCount(choice + 1); });
     OnChange("armor", [this](int place) { _Logistics->MoveSlider(MCMechBay::MCKnob::Armor, place); });
     OnChange("structure", [this](int place) { _Logistics->MoveSlider(MCMechBay::MCKnob::Internal, place); });
@@ -537,9 +557,12 @@ void MCCampaignScreen::OnHide()
     }
 
     _ReadyUnits.clear();
-    // A tab pressed and not shown yet goes with the screen, and the pictures read for it.
+    // A tab pressed or a kind chosen and not shown yet goes with the screen, and the pictures read for it.
     _WantedTab.reset();
-    _TabPictures.reset();
+    _TabWait = {};
+    _WantedKind.reset();
+    _KindWait = {};
+    _SetUpWaits = false;
 }
 
 MCOptionalRef<Rml::Element> MCCampaignScreen::FirstFocus(Rml::ElementDocument& document)
@@ -561,6 +584,8 @@ void MCCampaignScreen::SetUp(MCTab tab)
     _Carry.reset();
     _WhyCard.reset();
     _WantedTab.reset();
+    _WantedKind.reset();
+    _SetUpWaits = false;
 
     // Back to a tab held since (a ready player's PURCHASING or 'MECH BAY): DEPLOY, where they pressed BEGIN MISSION.
     if (Held(tab))
@@ -1225,23 +1250,10 @@ void MCCampaignScreen::ChooseTab(MCTab tab)
     // Port-only (the WIP 14 review): a tab whose pictures aren't all in (pressed as BRIEFING shows, before its hidden
     // pictures were): those not being read read ahead, and waited for with the tab shown kept, so its first frame never
     // reads one on the game's thread.
-    if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); menus.has_value() && tab != Tab())
+    if (MCRmlMenus::Running().has_value() && tab != Tab() && !_TabWait.Begin(TabPictures(tab), TabWaitName(tab)))
     {
-        const std::vector<std::string> pictures = TabPictures(tab);
-        const bool hd = menus->get().Hd();
-
-        if (!MCRmlArt::Drawable(pictures, hd))
-        {
-            _TabPictures = MCRmlArt::ReadAhead(pictures, hd, menus->get().Files());
-
-            if (!MCRmlArt::Drawable(pictures, hd))
-            {
-                _WantedTab = tab;
-                _WantedAt = std::chrono::steady_clock::now();
-                LogTabWait(tab, pictures, hd);
-                return;
-            }
-        }
+        _WantedTab = tab;
+        return;
     }
 
     ShowTab(tab);
@@ -1249,6 +1261,7 @@ void MCCampaignScreen::ChooseTab(MCTab tab)
 
 std::vector<std::string> MCCampaignScreen::TabPictures(MCTab tab)
 {
+    ++_PictureLists;
     std::vector<std::string> pictures;
 
     for (const char* const id : TabParts(tab))
@@ -1285,21 +1298,132 @@ void MCCampaignScreen::ShowWantedTab()
         return;
     }
 
-    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
-
-    if (menus.has_value() && !MCRmlArt::Drawable(TabPictures(wanted), menus->get().Hd()))
+    // Port-only (the WIP 15 review): the pictures listed as it was pressed, not listed again each frame.
+    if (!_TabWait.Over())
     {
-        if (std::chrono::steady_clock::now() - _WantedAt < MostTabWait)
-        {
-            return;
-        }
-
-        SDL_Log("Menus: the campaign's tab %d waited %lld s for its pictures: shown now", static_cast<int>(wanted),
-                static_cast<long long>(MostTabWait.count()));
+        return;
     }
 
     _WantedTab.reset();
     ShowTab(wanted);
+}
+
+bool MCCampaignScreen::MCPicturesWait::Begin(std::vector<std::string> pictures, std::string what)
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    // No menus: nothing to read ahead, nor wait for.
+    if (!menus.has_value())
+    {
+        return true;
+    }
+
+    const bool hd = menus->get().Hd();
+
+    if (MCRmlArt::Drawable(pictures, hd))
+    {
+        return true;
+    }
+
+    Reading = MCRmlArt::ReadAhead(pictures, hd, menus->get().Files());
+
+    if (MCRmlArt::Drawable(pictures, hd))
+    {
+        return true;
+    }
+
+    LogWait(what, pictures, hd);
+    Pictures = std::move(pictures);
+    Since = std::chrono::steady_clock::now();
+    What = std::move(what);
+    return false;
+}
+
+bool MCCampaignScreen::MCPicturesWait::Over() const
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    if (!menus.has_value() || MCRmlArt::Drawable(Pictures, menus->get().Hd()))
+    {
+        return true;
+    }
+
+    if (std::chrono::steady_clock::now() - Since < MostTabWait)
+    {
+        return false;
+    }
+
+    SDL_Log("Menus: the campaign's %s waited %lld s for its pictures: shown now", What.c_str(),
+            static_cast<long long>(MostTabWait.count()));
+    return true;
+}
+
+void MCCampaignScreen::ChooseKind(MCKindChoice choice)
+{
+    const bool shown = KindOf(choice) == _Logistics->Kind();
+
+    // Back to the kind shown while another waits: the wait called off, the lists as they are.
+    if (_WantedKind.has_value() && shown)
+    {
+        _WantedKind.reset();
+        return;
+    }
+
+    _WantedKind.reset();
+
+    // Port-only (the WIP 15 review): a kind whose pictures aren't all in (the store's or the INVENTORY's changed since
+    // they were read ahead, or their reads slower than the click) keeps the kind shown until they are, as a tab pressed
+    // does (ChooseTab), so the lists' first frame at it never reads one on the game's thread.
+    if (MCRmlMenus::Running().has_value() && !shown && !_KindWait.Begin(KindPictures(choice), KindWaitName(choice)))
+    {
+        _WantedKind = choice;
+        return;
+    }
+
+    ShowKind(choice);
+}
+
+std::vector<std::string> MCCampaignScreen::KindPictures(MCKindChoice choice)
+{
+    ++_PictureLists;
+    return _Logistics->PicturesOf(KindOf(choice));
+}
+
+void MCCampaignScreen::ShowWantedKind()
+{
+    if (!_WantedKind.has_value() || !_KindWait.Over())
+    {
+        return;
+    }
+
+    const MCKindChoice wanted = *_WantedKind;
+    _WantedKind.reset();
+    ShowKind(wanted);
+}
+
+void MCCampaignScreen::ShowKind(MCKindChoice choice)
+{
+    if (choice.Stock)
+    {
+        _Logistics->ChooseStock(static_cast<MCLogisticsTabs::MCStock>(choice.Choice));
+    }
+    else
+    {
+        _Logistics->ChooseKind(static_cast<MCLogisticsTabs::MCKind>(choice.Choice));
+    }
+}
+
+void MCCampaignScreen::ReadSetUpPictures()
+{
+    ReadPictures();
+    const MCTab tab = Tab();
+    _SetUpWaits =
+        (tab == MCTab::Purchasing || tab == MCTab::MechBay) && !_TabWait.Begin(TabPictures(tab), TabWaitName(tab));
+}
+
+bool MCCampaignScreen::SetUpPicturesIn() const
+{
+    return PicturesIn() && (!_SetUpWaits || _TabWait.Over());
 }
 
 void MCCampaignScreen::ShowTab(MCTab tab)
@@ -1308,6 +1432,9 @@ void MCCampaignScreen::ShowTab(MCTab tab)
     {
         PutBack();
     }
+
+    // A kind chosen on the tab before and not shown yet goes with it (the switches marked as the new tab's lists stand).
+    _WantedKind.reset();
 
     // PURCHASING and the 'MECH BAY read the logistics data afresh as they show; a deal or a drag goes with its tab.
     _Logistics->Leave();
@@ -1583,6 +1710,15 @@ void MCCampaignScreen::PressBegin()
     // (MCBriefingScreen::HandleClick's !MCDeploy::Locked()). Another would send the ready word and its line again.
     if (MCDeploy::Locked())
     {
+        return;
+    }
+
+    // Port-only (the WIP 15 review): a unit carried by the keys (lifted with Space, BEGIN MISSION reached with Tab)
+    // puts BEGIN off, the refusal's sound said: the unit is still to be put down or back (Escape). Ready, a match's
+    // carry was still put down into the drop after it, and told the others.
+    if (_Carry.has_value())
+    {
+        Layer().Kit().Refuse();
         return;
     }
 
@@ -2005,6 +2141,7 @@ void MCCampaignScreen::OnFrame()
     }
 
     ShowWantedTab();
+    ShowWantedKind();
 
     // 1998's AutoPlay (the campaign file's, on each operation's first mission): the operation's video plays by itself
     // once BRIEFING shows whole (the change's fade in over, nothing said over it), once: the flag cleared as it starts,
@@ -2238,12 +2375,12 @@ std::vector<MCScreenChange::MCPiece> MCCampaignMenu::ShowPieces()
     // Port-only (SPEC-menus.md: no late read): what set-up put in (the mission's map, its pilots' faces) read off the
     // game's thread, the dark held until it's in.
     pieces.push_back({.Part = "change.campaign pictures",
-                      .Run = ifSetUp([](MCCampaignScreen& screen) { screen.ReadPictures(); }),
+                      .Run = ifSetUp([](MCCampaignScreen& screen) { screen.ReadSetUpPictures(); }),
                       .Until = []
                       {
                           // Port-only (the WIP 14 review): and the operation's video opened ahead (set-up's).
                           const MCOptionalRef<MCCampaignScreen> screen = Screen();
-                          return !screen.has_value() || (screen->get().PicturesIn() && MCVideoMenu::Prepared());
+                          return !screen.has_value() || (screen->get().SetUpPicturesIn() && MCVideoMenu::Prepared());
                       }});
     pieces.push_back(
         {.Part = "change.campaign shown", .Run = ifSetUp([](MCCampaignScreen& screen) { screen.Show(); })});
@@ -2281,14 +2418,10 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     const MCMissionNames::MCWritten written = MCMissionNames::FromBriefing(text);
     // The game's paths are written with backslashes (data\missions\brf0101.txt).
     const std::string briefingFile = path.substr(path.find_last_of("\\/") + 1);
-    MCMissionRead read{.Title = MCMissionNames::Mission(briefingFile, written.Mission),
+    // Port-only (Redux HD): a player's briefing with no title in 1998's layout headed as SOLO MISSIONS names it, by
+    // one rule (the WIP 15 review): its first heading, else its single mission's file's name.
+    MCMissionRead read{.Title = MCMissionNames::Title(briefingFile, text, Solo ? MCSaves::SoloOf(MissionName) : ""),
                        .Briefing = MCBriefingText::Read(text)};
-
-    // Port-only (Redux HD): a player's briefing with no title in 1998's layout headed as SOLO MISSIONS names it.
-    if (read.Title.empty())
-    {
-        read.Title = MCMissionNames::Heading(text);
-    }
 
     // A few objectives' 1998 words as the menus put them ("Destroy 12 of 12": "Destroy all 12"), as the battle's do.
     for (size_t at = 0; at < read.Briefing.Objectives.size(); ++at)

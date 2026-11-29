@@ -86,6 +86,18 @@ public:
         Deploy,
     };
 
+    /// <summary>
+    /// A list's kind chosen with its switch, as its OnChange gives it: PURCHASING's (an MCLogisticsTabs::MCKind) or the
+    /// INVENTORY's (an MCLogisticsTabs::MCStock).
+    /// </summary>
+    struct MCKindChoice
+    {
+        bool Stock = false;
+        int Choice = 0;
+
+        bool operator==(const MCKindChoice&) const = default;
+    };
+
     /// <summary>A line of the briefing (an objective with its number, a paragraph of the orders, a warning).</summary>
     struct MCLine
     {
@@ -224,6 +236,27 @@ public:
     void ChooseTab(MCTab tab);
     /// <summary>Port-only: the tab pressed whose pictures are being read, shown once they're in; none.</summary>
     std::optional<MCTab> WantedTab() const { return _WantedTab; }
+    /// <summary>
+    /// A list's kind chosen (PURCHASING's switch, the INVENTORY's). Port-only (the WIP 15 review): one whose pictures
+    /// aren't in yet (the store changed since they were read ahead) is checked as a tab pressed is
+    /// (<see cref="ChooseTab"/>), the kind shown kept until they are (<see cref="WantedKind"/>).
+    /// </summary>
+    void ChooseKind(MCKindChoice choice);
+    /// <summary>Port-only: the kind chosen whose pictures are being read, shown once they're in; none.</summary>
+    std::optional<MCKindChoice> WantedKind() const { return _WantedKind; }
+    /// <summary>
+    /// Port-only (the WIP 15 review): how many times a choice (a tab, a kind) has listed the pictures it waits for:
+    /// once a wait (the tests count them).
+    /// </summary>
+    size_t PictureLists() const { return _PictureLists; }
+    /// <summary>
+    /// Port-only (the WIP 15 review): <see cref="ReadPictures"/>, and the tab set up checked as a tab pressed is
+    /// (<see cref="ChooseTab"/>): PURCHASING and the 'MECH BAY, set up as RETURN TO GAME brings them back, have their
+    /// lists' other choices' pictures read ahead and waited for in the change's dark (<see cref="SetUpPicturesIn"/>).
+    /// </summary>
+    void ReadSetUpPictures();
+    /// <summary>Whether those are in (<see cref="PicturesIn"/>'s too), or the tab set up has waited too long.</summary>
+    bool SetUpPicturesIn() const;
 
     /// <summary>What shows (the tests read it).</summary>
     const std::string& Eyebrow() const { return _Eyebrow; }
@@ -340,6 +373,12 @@ private:
     void ShowTab(MCTab tab);
     /// <summary>The tab pressed shown once its pictures are in, or once it has waited too long (the frame's).</summary>
     void ShowWantedTab();
+    /// <summary>The pictures the lists draw at kind <paramref name="choice"/> (MCLogisticsTabs::PicturesOf).</summary>
+    std::vector<std::string> KindPictures(MCKindChoice choice);
+    /// <summary>The kind chosen shown once its pictures are in, or once it has waited too long (the frame's).</summary>
+    void ShowWantedKind();
+    /// <summary>The kind <paramref name="choice"/> shown in the lists (its switch's action).</summary>
+    void ShowKind(MCKindChoice choice);
 
     /// <summary>A unit carried: where from (a READY AREA card, a slot), and by what.</summary>
     struct MCCarry
@@ -420,12 +459,38 @@ private:
     std::unique_ptr<MCLogisticsTabs> _Logistics;
     int _Tab = 0;
     /// <summary>
-    /// Port-only (the WIP 14 review): the tab pressed while its pictures are read, since when; the pictures read ahead
-    /// for the tab last pressed (kept until RmlUi takes them at their first draw).
+    /// Port-only (the WIP 14 and 15 reviews): a choice's wait for the pictures it draws (a tab pressed, a list's kind,
+    /// the tab set up in the change's dark): those pictures, listed once as it begins; since when; what was read ahead
+    /// for them (kept until RmlUi takes them at their first draw).
+    /// </summary>
+    struct MCPicturesWait
+    {
+        std::vector<std::string> Pictures;
+        std::chrono::steady_clock::time_point Since;
+        std::shared_ptr<MCRmlArt::MCPicturesAhead> Reading;
+        /// <summary>What waits, for the log ("tab 2").</summary>
+        std::string What;
+
+        /// <summary>
+        /// Whether <paramref name="pictures"/> draw now; if not, those not being read read ahead, and if they still
+        /// don't, the wait begun (them kept, its clock started) and logged as <paramref name="what"/>'s.
+        /// </summary>
+        bool Begin(std::vector<std::string> pictures, std::string what);
+        /// <summary>Whether the wait begun is over: its pictures in, or it has waited the longest a choice waits.</summary>
+        bool Over() const;
+    };
+
+    /// <summary>
+    /// Port-only (the WIP 14 review): the tab pressed while its pictures are read, and its wait. The WIP 15 review's:
+    /// the kind chosen while its pictures are read, its wait; whether the tab set up waits in the change's dark; the
+    /// pictures' lists made for the waits (<see cref="PictureLists"/>).
     /// </summary>
     std::optional<MCTab> _WantedTab;
-    std::chrono::steady_clock::time_point _WantedAt;
-    std::shared_ptr<MCRmlArt::MCPicturesAhead> _TabPictures;
+    MCPicturesWait _TabWait;
+    std::optional<MCKindChoice> _WantedKind;
+    MCPicturesWait _KindWait;
+    bool _SetUpWaits = false;
+    size_t _PictureLists = 0;
     /// <summary>The units READY AREA's cards stand for, in the cards' order.</summary>
     std::vector<std::weak_ptr<MCLogPart>> _ReadyUnits;
     std::optional<MCCarry> _Carry;

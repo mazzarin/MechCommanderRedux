@@ -15,10 +15,12 @@
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "network/MCMultiPlayer.h"
+#include "lib/MCFatal.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
+#include "platform/MCUiGpu.h"
 #include "platform/MCVulkanPresenter.h"
 #include "platform/MCWin32Defs.h"
 #include "terrain/MCTacticalMap.h"
@@ -1150,6 +1152,127 @@ TEST_CASE_ISOLATED("game: menus the GPU can't draw are the Vulkan renderer's fai
     {
         CheckUndrawableMenus(MCRendererKind::Vulkan);
     }
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): a menus' draw failure has lasted once it has gone on for both its frames and its
+/// time, none drawn between; a frame whose menus are drawn starts it again, and frames alone, or time alone, never do.
+/// </summary>
+TEST_CASE("presenter: menus that can't be drawn have lasted after their frames and their time")
+{
+    using MCClock = MCMenusFailure::MCClock;
+    const std::expected<void, std::string> drawn;
+    const std::expected<void, std::string> noTexture = std::unexpected(std::string("no texture"));
+    const MCClock::time_point start{};
+    const MCClock::duration step =
+        std::chrono::duration_cast<MCClock::duration>(MCMenusFailure::LastingTime) / MCMenusFailure::LastingFrames;
+    MCMenusFailure failure;
+
+    // Its frames inside the time: not yet; past the time, the next frame's failure has.
+    MCClock::time_point now = start;
+
+    for (uint32_t frame = 0; frame < MCMenusFailure::LastingFrames; ++frame)
+    {
+        static_cast<void>(failure.Noted("test", noTexture, now));
+        CHECK(!failure.Lasted(now).has_value());
+        now += step / 2;
+    }
+
+    CHECK(!failure.Lasted(start + MCMenusFailure::LastingTime - step).has_value());
+    const std::optional<std::string> lasted = failure.Lasted(start + MCMenusFailure::LastingTime);
+    REQUIRE(lasted.has_value());
+    CHECK_EQ(*lasted, std::string("no texture"));
+
+    // A frame drawn starts it again: the time alone, one frame failing, isn't it.
+    static_cast<void>(failure.Noted("test", drawn, now));
+    CHECK(!failure.Lasted(now + MCMenusFailure::LastingTime).has_value());
+    static_cast<void>(failure.Noted("test", noTexture, now));
+    CHECK(!failure.Lasted(now + MCMenusFailure::LastingTime * 2).has_value());
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): a GPU that can't make the menus' pipeline as the game starts (the tests refuse it)
+/// starts the game on the software renderer, its menus drawn. WIP 15 kept the Vulkan renderer, which drew no menu
+/// while they took clicks and keys, and tried to make the pipeline again each frame. (Where Vulkan can't start at all,
+/// the software renderer is what it gets either way.)
+/// </summary>
+TEST_CASE_ISOLATED("game: a GPU that can't make the menus' pipeline starts on the software renderer")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    GRenderer = static_cast<int>(MCRendererKind::Vulkan);
+    MCUiGpu::RefusePipelinesForTests(true);
+    REQUIRE(MCTestGame::StartLogistics());
+    MCUiGpu::RefusePipelinesForTests(false);
+    REQUIRE(MCTestGame::FinishChanges());
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    CHECK(display->RendererKind() == MCRendererKind::Software);
+
+    // The main menu's frames drawn, its menus with them.
+    for (int32_t frame = 0; frame < UndrawableFrames; frame++)
+    {
+        MCTestGame::RunFrame(1.0f / 15.0f);
+        CHECK(display->Present().has_value());
+    }
+}
+
+namespace
+{
+    /// <summary>The report the game stopped with, thrown by the fatal hook to end the game in the test, not the process.</summary>
+    struct MCStopped
+    {
+        std::string Report;
+    };
+
+    /// <summary>The longest the undrawable menus' test runs frames for (real time) before the game should stop.</summary>
+    constexpr std::chrono::seconds MostUndrawnWait{10};
+    /// <summary>What the game stops with then.</summary>
+    constexpr std::string_view UndrawnReport = "The menus can't be drawn";
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): menus no frame can draw (each frame's draw of them failing) end the game once that
+/// has lasted, saying why, rather than leave it taking clicks and keys on menus no one sees; frames drawing them again
+/// before then go on. On the software renderer, which every machine has.
+/// </summary>
+TEST_CASE_ISOLATED("game: menus no frame can draw for seconds end the game, saying why")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    REQUIRE(display->RendererKind() == MCRendererKind::Software);
+    MCFatalHook = [](std::string_view report) { throw MCStopped{std::string(report)}; };
+    std::optional<std::string> stopped;
+    display->SetOverlaySource(UndrawableMenus());
+    const auto start = std::chrono::steady_clock::now();
+
+    try
+    {
+        while (std::chrono::steady_clock::now() - start < MostUndrawnWait)
+        {
+            MCTestGame::RunFrame(1.0f / 15.0f);
+        }
+    }
+    catch (const MCStopped& stop)
+    {
+        stopped = stop.Report;
+    }
+
+    MCFatalHook = nullptr;
+    display->SetOverlaySource(nullptr);
+    REQUIRE(stopped.has_value());
+    CHECK(stopped->find(UndrawnReport) != std::string::npos);
+    CHECK(std::chrono::steady_clock::now() - start >= MCMenusFailure::LastingTime);
 }
 
 namespace

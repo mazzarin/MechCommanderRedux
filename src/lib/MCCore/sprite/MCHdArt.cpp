@@ -921,7 +921,12 @@ namespace
         std::unordered_map<FrameKey, Cached, FrameKeyHash> Frames;
         /// <summary>The keys of the frames held (those in Frames with one), least recently used first.</summary>
         std::list<FrameKey> Order;
-        uint64_t LastId = 0;
+        /// <summary>
+        /// The last number given a frame (MCHdArt::NewFrameId). Port-only (the WIP 15 review): atomic, as the operation
+        /// video opens on a menus' reader (MCVideoMenu::Prepare) and numbers its frames there while the game's thread
+        /// numbers the pictures it reads.
+        /// </summary>
+        std::atomic<uint64_t> LastId = 0;
         size_t Bytes = 0;
         /// <summary>Port-only (the ledger): what Bytes' frames take, as the allocator rounds their blocks up.</summary>
         size_t AllocatedBytes = 0;
@@ -7383,7 +7388,8 @@ void MCHdArt::ReadShapesAhead(std::span<const ShapeAhead> shapes, ReadAs as)
 
 uint64_t MCHdArt::NewFrameId()
 {
-    return ++TheState().LastId;
+    // Only the number's own uniqueness is asked: nothing else is ordered by it.
+    return TheState().LastId.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
 std::optional<std::filesystem::path> MCHdArt::FindMovie(std::string_view movie)

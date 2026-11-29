@@ -173,6 +173,13 @@ public:
     /// ones (MCRmlScreen::LaterPictures). The units' outlines are drawn at their first draw.
     /// </summary>
     std::vector<std::string> PicturesAhead() const;
+    /// <summary>
+    /// Port-only (the WIP 15 review): the pictures the store's and the INVENTORY's lists draw at kind
+    /// <paramref name="kind"/> (<see cref="PicturesAhead"/>'s part for it; the units' kinds none).
+    /// </summary>
+    std::vector<std::string> PicturesOf(MCKind kind) const;
+    /// <summary>The store's kind the INVENTORY's switch at <paramref name="stock"/> chooses (one choice on both).</summary>
+    static MCKind KindOf(MCStock stock);
     /// <summary>The tab left (or the screen hidden): a deal or a drag dropped, nothing kept.</summary>
     void Leave();
     /// <summary>A frame: the lists read again when the data changed; whether anything shown changed.</summary>

@@ -113,13 +113,14 @@ namespace MCDeploy
     /// empty one, or one filled, whose unit leaves the drop first (OB-166 kept: its pilot stays marked deployed). It
     /// goes in if it fits what is free then (else <see cref="MCRefusal::TooHeavy"/>, the slot's unit out all the same,
     /// as the original's); its HD art is held from then. The other players are told of each: the slot's unit out, then
-    /// the new one in.
+    /// the new one in. A match's ready lock holds the drop (<see cref="MCRefusal::Locked"/>, nothing moved or told).
     /// </summary>
     MCRefusal Place(MCLogPart& part, size_t slot);
 
     /// <summary>
     /// The right button's send: <paramref name="part"/> into the first open empty slot of group <paramref name="group"/>
-    /// (1, 2 or 3 held: up to its first closed slot), else of the whole drop.
+    /// (1, 2 or 3 held: up to its first closed slot), else of the whole drop; held by the ready lock as
+    /// <see cref="Place"/> is.
     /// </summary>
     MCRefusal Send(MCLogPart& part, std::optional<size_t> group);
 

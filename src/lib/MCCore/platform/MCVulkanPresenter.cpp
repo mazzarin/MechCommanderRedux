@@ -1065,6 +1065,14 @@ std::expected<std::unique_ptr<MCVulkanPresenter>, std::string> MCVulkanPresenter
         }
     }
 
+    // Port-only (the WIP 15 review): the menus' pipeline checked as the composites' are. A device that can't make it
+    // would draw no menu while they take clicks and keys, so the game starts on the software renderer instead
+    // (MCDisplay's fallback); each menus' frame tried to make it again before.
+    if (!presenter->MenusPrepared())
+    {
+        return std::unexpected(std::string("SDL_CreateGPUGraphicsPipeline(the menus') failed"));
+    }
+
     if (made.has_value())
     {
         auto& renderer = *made;

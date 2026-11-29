@@ -31,6 +31,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCSystemConfig.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCPrefs.h"
 #include "mission/MCMission.h"
@@ -1221,6 +1222,104 @@ TEST_CASE_ISOLATED(
     CHECK(!logistics->ForceMechList->Mechs.empty());
     CHECK(!logistics->AssignedWarriorList->Warriors.empty());
     CHECK(!logistics->PurMechList->Mechs.empty());
+    logistics->SetUpMainScreen();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>The save whose campaign file is broken under it.</summary>
+    constexpr std::string_view UnreadCampaignSave = "p3master";
+    /// <summary>The campaign file's block every load reads (MCMission::ReadMissionLists), and the name that hides it.</summary>
+    constexpr std::string_view MoviesBlock = "[Movies]";
+    constexpr std::string_view HiddenMoviesBlock = "[Xovies]";
+
+    /// <summary>The files the test put (MCFileSystem::PutImage) taken away, however the test ends.</summary>
+    class PutFiles
+    {
+    public:
+        PutFiles() = default;
+        PutFiles(const PutFiles&) = delete;
+        PutFiles& operator=(const PutFiles&) = delete;
+
+        ~PutFiles() { MCFileSystem::ClearPutImages(); }
+    };
+
+    /// <summary>The game file <paramref name="gamePath"/>'s text.</summary>
+    std::string GameFileText(const std::string& gamePath)
+    {
+        MCFile file;
+        REQUIRE_EQ(file.Open(gamePath), 0);
+        std::string text(file.FileSize(), '\0');
+        REQUIRE_EQ(file.Read(std::span(reinterpret_cast<uint8_t*>(text.data()), text.size())),
+                   static_cast<int32_t>(text.size()));
+        return text;
+    }
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): a save whose campaign file doesn't read (a fan campaign's without a Movies block, here
+/// the game's own with it hidden) is refused with the campaign playing kept. RefusalAhead read only the Scenarios block,
+/// and the load went on past ReloadCampaign's failure, playing the last campaign's scenarios with the save's force; the
+/// game's own load (a mission's start) now stops there, leaving no campaign, as any load refused once begun.
+/// </summary>
+TEST_CASE_ISOLATED("game: a save whose campaign file doesn't read is refused with the campaign kept")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    NewCampaign();
+    Settle();
+    const int32_t goodMission = logistics->CurrentMission;
+    REQUIRE(goodMission >= 0);
+    REQUIRE_EQ(logistics->SaveCampaign(UnreadCampaignSave), 0);
+    const size_t mechs = logistics->ForceMechList->Mechs.size();
+    REQUIRE(mechs > 0);
+
+    {
+        // The campaign's file read as itself with its Movies block hidden.
+        const PutFiles put;
+        const std::string master = GamePath(MissionPath, MissionName, ".fit");
+        std::string text = GameFileText(master);
+        ReplaceOnce(text, MoviesBlock, HiddenMoviesBlock);
+        MCFileSystem::PutImage(master, [text = std::move(text)]
+                               { return std::optional(std::vector<uint8_t>(text.begin(), text.end())); });
+
+        // LOAD refuses it, saying so, the campaign as it was.
+        logistics->SetUpMainScreen();
+        Settle();
+        REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
+        LoadFromScreen(UnreadCampaignSave);
+        REQUIRE(MCSavesMenu::Screen().has_value());
+        MCSavesScreen& loadGame = MCSavesMenu::Screen()->get();
+        CHECK(loadGame.Shown());
+        REQUIRE(loadGame.Dialog());
+        CHECK(loadGame.Dialog()->Shown());
+        CHECK_EQ(loadGame.Dialog()->Saying().Question, std::string(MCSavesMenu::RefusedText));
+        CHECK_EQ(logistics->CurrentMission, goodMission);
+        CHECK_EQ(logistics->ForceMechList->Mechs.size(), mechs);
+        MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+        Settle();
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        Settle();
+        REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
+
+        // The game's own load stops at the campaign file.
+        CHECK(logistics->LoadCampaign(UnreadCampaignSave, ".sav", false, true) != 0);
+        CHECK_EQ(logistics->CurrentMission, -1);
+    }
+
+    // With the file whole, the save loads.
+    LoadFromScreen(UnreadCampaignSave);
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    CHECK_EQ(logistics->CurrentMission, goodMission);
+    CHECK_EQ(logistics->ForceMechList->Mechs.size(), mechs);
     logistics->SetUpMainScreen();
     Settle();
 }

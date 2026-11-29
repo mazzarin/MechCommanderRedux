@@ -1586,6 +1586,15 @@ void MCCampaignScreen::PressBegin()
         return;
     }
 
+    // Port-only (the WIP 15 review): a unit carried by the keys (lifted with Space, BEGIN MISSION reached with Tab)
+    // puts BEGIN off, the refusal's sound said: the unit is still to be put down or back (Escape). Ready, a match's
+    // carry was still put down into the drop after it, and told the others.
+    if (_Carry.has_value())
+    {
+        Layer().Kit().Refuse();
+        return;
+    }
+
     if (!MCDeploy::CanBegin())
     {
         SoundSystem()->PlayBettySample(BeginRefusedBetty);

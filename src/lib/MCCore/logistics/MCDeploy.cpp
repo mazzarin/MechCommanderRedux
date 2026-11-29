@@ -571,6 +571,13 @@ auto MCDeploy::RefusalString(MCRefusal refusal) -> std::optional<uint32_t>
 
 auto MCDeploy::Place(MCLogPart& part, size_t slot) -> MCRefusal
 {
+    // Port-only (the WIP 15 review): a match's ready lock holds the drop as Lift and the take-outs do; nothing goes in
+    // after BEGIN MISSION has told the others it's ready.
+    if (Locked())
+    {
+        return MCRefusal::Locked;
+    }
+
     TheRevision++;
     const MCLogistics::DeploySlot& deploy = DeploySlotOf(slot);
     const bool filled = deploy.Unit > -1 || deploy.Vehicle > -1;
@@ -580,6 +587,12 @@ auto MCDeploy::Place(MCLogPart& part, size_t slot) -> MCRefusal
 
 auto MCDeploy::Send(MCLogPart& part, std::optional<size_t> group) -> MCRefusal
 {
+    // Port-only (the WIP 15 review): as Place's.
+    if (Locked())
+    {
+        return MCRefusal::Locked;
+    }
+
     const size_t from = group.value_or(0);
     const size_t to = group.has_value() ? *group + 1 : Groups;
 

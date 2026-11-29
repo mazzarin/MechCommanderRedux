@@ -202,14 +202,20 @@ namespace
         int32_t Tons = 0;
         /// <summary>Its briefing file.</summary>
         std::string Briefing;
-        /// <summary>With no mission's name, its briefing's first heading (MCMissionNames::Heading); else empty.</summary>
-        std::string Heading;
+        /// <summary>
+        /// Its title as the menus show it, its briefing read (MCMissionNames::Title, the file's name asked for last); else
+        /// empty.
+        /// </summary>
+        std::string Title;
         /// <summary>Where its read stopped (a single mission's SOLO MISSIONS row says why).</summary>
         MCSaves::MCSoloStop Stop;
     };
 
-    /// <summary>What <paramref name="scenario"/>'s mission file and briefing say of it.</summary>
-    MCMissionFacts FactsOf(std::string_view scenario)
+    /// <summary>
+    /// What <paramref name="scenario"/>'s mission file and briefing say of it, <paramref name="fileName"/> the name its
+    /// title falls back to last (a single mission's).
+    /// </summary>
+    MCMissionFacts FactsOf(std::string_view scenario, std::string_view fileName = {})
     {
         using MCSoloFault = MCSaves::MCSoloFault;
         MCFitIniFile file;
@@ -245,12 +251,13 @@ namespace
         const MCMissionNames::MCWritten written = MCMissionNames::FromBriefing(*text);
         facts.Operation = MCMissionNames::Operation(written.Operation);
         facts.Mission = MCMissionNames::Mission(briefing, written.Mission);
+        // Port-only (the WIP 15 review): its briefing's rule (MCCampaignMenu::ReadMission's).
+        facts.Title = MCMissionNames::Title(briefing, *text, fileName);
 
         if (facts.Mission.empty())
         {
             SDL_Log("MCSaves: the briefing %s has no title in 1998's layout, and the missions' names lack it",
                     briefingPath.c_str());
-            facts.Heading = MCMissionNames::Heading(*text);
             facts.Stop = {.Fault = MCSoloFault::NoTitle, .File = briefing};
         }
 
@@ -739,22 +746,26 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
     solo.Units = ForceCount(settings, "Mechs", "NumMechs") + ForceCount(settings, "AssMechs", "NumAssMechs") +
                  ForceCount(settings, "Vehicles", "NumVehicles") +
                  ForceCount(settings, "AssVehicles", "NumAssVehicles");
-    MCMissionFacts facts = FactsOf((*scenarios)[static_cast<size_t>(*missionNumber)].File);
+    MCMissionFacts facts = FactsOf((*scenarios)[static_cast<size_t>(*missionNumber)].File, solo.Name);
     solo.Stop = std::move(facts.Stop);
     solo.Briefing = std::move(facts.Briefing);
     solo.Tons = facts.Tons;
 
-    // With no title in 1998's layout it plays all the same, named by its briefing's first heading, else by its file's.
-    if (!facts.Mission.empty())
+    // Named as its briefing heads it (with no title in 1998's layout it plays all the same, named by its briefing's
+    // first heading, else by its file's); one whose briefing can't be read, by its file's.
+    if (!facts.Title.empty())
     {
-        solo.MissionName = std::move(facts.Mission);
-    }
-    else if (solo.Plays() && !facts.Heading.empty())
-    {
-        solo.MissionName = std::move(facts.Heading);
+        solo.MissionName = std::move(facts.Title);
     }
 
     return solo;
+}
+
+auto MCSaves::SoloOf(std::string_view master) -> std::string
+{
+    const bool named = master.size() > SoloMasterPrefix.size() &&
+                       Lowered(master.substr(0, SoloMasterPrefix.size())) == Lowered(SoloMasterPrefix);
+    return named ? std::string(master.substr(SoloMasterPrefix.size())) : std::string();
 }
 
 auto MCSaves::SoloMissions() -> std::vector<MCSolo>

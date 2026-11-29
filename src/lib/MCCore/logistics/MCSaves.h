@@ -191,6 +191,12 @@ public:
     /// <summary>The single missions on disk, read now, by their files' names.</summary>
     static std::vector<MCSolo> SoloMissions();
 
+    /// <summary>
+    /// Port-only (the WIP 15 review): the single mission whose campaign file is <paramref name="master"/> (MCLogistics'
+    /// MissionName for a .sol: "campaign" and its name), by its name as SOLO MISSIONS lists it; empty for another.
+    /// </summary>
+    static std::string SoloOf(std::string_view master);
+
     /// <summary>The game's list (read when a screen refreshes it).</summary>
     static MCSaves& Game();
 

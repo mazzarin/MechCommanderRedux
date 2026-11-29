@@ -45,6 +45,14 @@ namespace MCMissionNames
     std::string Heading(std::string_view text);
 
     /// <summary>
+    /// Port-only (the WIP 15 review): the title the menus show a mission by, SOLO MISSIONS and its briefing alike: the
+    /// menus' name for its briefing <paramref name="briefingFile"/> (<see cref="Mission"/>), else the title its text
+    /// <paramref name="text"/> writes in 1998's layout, else its first heading (<see cref="Heading"/>: a player's
+    /// briefing), else <paramref name="fileName"/> (a single mission's file's name; empty for none).
+    /// </summary>
+    std::string Title(std::string_view briefingFile, std::string_view text, std::string_view fileName);
+
+    /// <summary>
     /// The data file's names read from <paramref name="file"/> (a JSON object with "operations", "missions" and
     /// "maps"), in place of any read before; why not when it can't be read (no names then: every name as written).
     /// </summary>

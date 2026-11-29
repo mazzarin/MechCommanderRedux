@@ -451,6 +451,33 @@ namespace
         PutText(MissionFile(NoTitleBriefing, ""), std::string(NoTitleText));
     }
 
+    /// <summary>
+    /// A copy of the shipped single mission whose briefing has neither a title in 1998's layout nor a centred heading:
+    /// it plays, named by its file's name.
+    /// </summary>
+    constexpr std::string_view UnheadedSolo = "UNHEADED";
+    constexpr std::string_view UnheadedScenario = "unheaded";
+    constexpr std::string_view UnheadedBriefing = "unheaded.txt";
+    constexpr std::string_view UnheadedText = "%fm%fc1%c****CLASSIFIED****%n\r\n"
+                                              "%fs%fc4%cFEDCOM:NIGHTFALL/01PRDN01%n\r\n"
+                                              "%fc5%c----------%n\r\n"
+                                              "%fc21-Destroy Ace Madcat%n%n\r\n"
+                                              "%fc5%c----------%n\r\n"
+                                              "%fc4The aces wait in the hills.%n%n\r\n"
+                                              "%fc6<<<<END DISPATCH\r\n";
+
+    /// <summary>The pinned save folder's single missions and <see cref="UnheadedSolo"/>, its files in memory.</summary>
+    void AddUnheadedSolo()
+    {
+        CopySolo(UnheadedSolo);
+        PutText(SoloCampaignFile(UnheadedSolo),
+                Swapped(GameText(SoloCampaignFile(ShippedScenario)), std::format("\"{}\"", ShippedScenario),
+                        std::format("\"{}\"", UnheadedScenario)));
+        PutText(MissionFile(UnheadedScenario),
+                Swapped(GameText(MissionFile(ShippedScenario)), ShippedBriefing, UnheadedBriefing));
+        PutText(MissionFile(UnheadedBriefing, ""), std::string(UnheadedText));
+    }
+
     /// <summary>Whether <paramref name="row"/> shows whole in its list's room (the list scrolled to it).</summary>
     bool InView(Rml::Element& row)
     {
@@ -976,6 +1003,44 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS says why each that can't start can't, an
              MCMissionNames::Lowered(std::format("{}{}", SoloMasterPrefix, NoTitleSolo)));
     REQUIRE(MCCampaignMenu::Screen().has_value());
     CHECK_EQ(MCCampaignMenu::Screen()->get().Title(), std::string(NoTitleHeading));
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): a single mission whose briefing has neither a title in 1998's layout nor a heading
+/// is named by its file's name on SOLO MISSIONS and on its briefing alike, by one rule. Its briefing opened with an
+/// empty heading.
+/// </summary>
+TEST_CASE_ISOLATED("game: a single mission its briefing doesn't name is named by its file on SOLO MISSIONS and its "
+                   "briefing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    const PutFiles put;
+    MCTestUpdater::MCFakeUpdater updater;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics(
+        [&pinned]
+        {
+            pinned.emplace();
+            AddUnheadedSolo();
+        }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(OnTop(MCMainPanel::Solo));
+    const std::vector<MCMainMenuScreen::MCRow>& solos = Panel(MCMainPanel::Solo).Rows();
+    const auto found = std::ranges::find(solos, UnheadedSolo, &MCMainMenuScreen::MCRow::Title);
+    REQUIRE(found != solos.end());
+    Panel(MCMainPanel::Solo).Pick(static_cast<int>(found - solos.begin()));
+    Click(MCMainPanel::Solo, "main");
+    RequireBriefing();
+    REQUIRE(MCCampaignMenu::Screen().has_value());
+    CHECK_EQ(MCCampaignMenu::Screen()->get().Title(), std::string(UnheadedSolo));
 }
 
 /// <summary>

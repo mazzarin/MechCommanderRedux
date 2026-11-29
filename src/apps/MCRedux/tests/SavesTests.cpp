@@ -183,6 +183,31 @@ TEST_CASE(
     CHECK(MCMissionNames::Heading("").empty());
 }
 
+/// <summary>
+/// Port-only (the WIP 15 review): a briefing's title and headings are read from its lines as it shows them (each to its
+/// %n, MCBriefingText's): a centred title and the line after it in one of the file's lines are two, the title alone
+/// naming it (read at the file's line ends, the next line ran into it). And the one title rule SOLO MISSIONS and the
+/// briefing share: the menus' name, else 1998's title, else the first heading, else the file's name.
+/// </summary>
+TEST_CASE("saves: a briefing's title reads its lines as it shows them, its file's name last")
+{
+    const std::string_view titled = "%fm%fc1%c****CLASSIFIED****%n\r\n"
+                                    "%fs%fc4%cFEDCOM:NIGHTFALL/01PRDN01%n\r\n"
+                                    "%fc5%c----------%n\r\n"
+                                    "%fc6%c***AMBUSH***%n%fc4The aces wait in the hills.%n\r\n";
+    CHECK_EQ(MCMissionNames::FromBriefing(titled).Mission, std::string("AMBUSH"));
+    const std::string_view headed = "%fm%fc1%c****CLASSIFIED****%n\r\n"
+                                    "%fc6%cAMBUSH AT DAWN%n%fc4%cThe aces wait.%n\r\n";
+    CHECK_EQ(MCMissionNames::Heading(headed), std::string("AMBUSH AT DAWN"));
+
+    constexpr std::string_view Briefing = "ambush.txt";
+    constexpr std::string_view File = "Ambush";
+    CHECK_EQ(MCMissionNames::Title(Briefing, titled, File), std::string("AMBUSH"));
+    CHECK_EQ(MCMissionNames::Title(Briefing, headed, File), std::string("AMBUSH AT DAWN"));
+    CHECK_EQ(MCMissionNames::Title(Briefing, "Commander,\r\nTake the base.%n\r\n", File), std::string(File));
+    CHECK(MCMissionNames::Title(Briefing, "", "").empty());
+}
+
 TEST_CASE("saves: the menus' names come from the data file, case ignored, and one it lacks shows as written")
 {
     const MCScratchFolder folder("mc_saves_tests", "names");

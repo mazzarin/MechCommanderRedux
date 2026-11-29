@@ -40,13 +40,6 @@ namespace
     constexpr char TimeMark = ':';
     constexpr size_t SecondsDigits = 2;
 
-    /// <summary>A line of the text (to its %n), its codes left out; whether it starts at a tab (a line carried on).</summary>
-    struct MCLine
-    {
-        std::string Text;
-        bool Tabbed = false;
-    };
-
     std::string Trimmed(std::string_view text)
     {
         const size_t first = text.find_first_not_of(' ');
@@ -73,82 +66,6 @@ namespace
         }
 
         return Trimmed(spaced);
-    }
-
-    /// <summary>The text's lines as MCSmuti writes them, its codes left out.</summary>
-    std::vector<MCLine> Lines(std::string_view text)
-    {
-        std::vector<MCLine> lines(1);
-
-        for (size_t at = 0; at < text.size(); ++at)
-        {
-            const char c = text[at];
-
-            if (c != CodeMark)
-            {
-                if (static_cast<unsigned char>(c) >= FirstPrinted)
-                {
-                    lines.back().Text += c;
-                }
-
-                continue;
-            }
-
-            if (at + 1 >= text.size())
-            {
-                break;
-            }
-
-            const char code = static_cast<char>(std::tolower(static_cast<unsigned char>(text[++at])));
-
-            if (code == LineEnd)
-            {
-                lines.emplace_back();
-            }
-            else if (code == FontCode)
-            {
-                // A colour's digit follows its code; a size (l, m, s) is the code's own letter.
-                if (at + 1 < text.size() && std::tolower(static_cast<unsigned char>(text[++at])) == ColorCode &&
-                    at + 1 < text.size())
-                {
-                    ++at;
-                }
-            }
-            else if (code == TabCode)
-            {
-                while (at + 1 < text.size() && std::isdigit(static_cast<unsigned char>(text[at + 1])) != 0)
-                {
-                    ++at;
-                }
-
-                // A tab at a line's start carries the line before on; inside one it parts words.
-                if (Trimmed(lines.back().Text).empty())
-                {
-                    lines.back().Tabbed = true;
-                }
-                else
-                {
-                    lines.back().Text += ' ';
-                }
-            }
-            else if (code == CodeMark)
-            {
-                lines.back().Text += CodeMark;
-            }
-            else if (code != ColorCode)
-            {
-                // Any other code is text, as MCSmuti writes it (a centred line's %c is left out).
-                lines.back().Text += CodeMark;
-                lines.back().Text += text[at];
-            }
-        }
-
-        for (MCLine& line : lines)
-        {
-            line.Text = Spaced(line.Text);
-        }
-
-        return lines;
     }
 
     /// <summary>The number after <paramref name="lead"/> in <paramref name="line"/>, and before <paramref name="word"/> when given.</summary>
@@ -329,6 +246,86 @@ namespace
     {
         return std::format("{} {}{}", count, one, plural && count != 1 ? "s" : "");
     }
+}
+
+auto MCBriefingText::Lines(std::string_view text) -> std::vector<MCLine>
+{
+    std::vector<MCLine> lines(1);
+
+    for (size_t at = 0; at < text.size(); ++at)
+    {
+        const char c = text[at];
+
+        if (c != CodeMark)
+        {
+            if (static_cast<unsigned char>(c) >= FirstPrinted)
+            {
+                lines.back().Text += c;
+            }
+
+            continue;
+        }
+
+        if (at + 1 >= text.size())
+        {
+            break;
+        }
+
+        const char code = static_cast<char>(std::tolower(static_cast<unsigned char>(text[++at])));
+
+        if (code == LineEnd)
+        {
+            lines.emplace_back();
+        }
+        else if (code == FontCode)
+        {
+            // A colour's digit follows its code; a size (l, m, s) is the code's own letter.
+            if (at + 1 < text.size() && std::tolower(static_cast<unsigned char>(text[++at])) == ColorCode &&
+                at + 1 < text.size())
+            {
+                ++at;
+            }
+        }
+        else if (code == TabCode)
+        {
+            while (at + 1 < text.size() && std::isdigit(static_cast<unsigned char>(text[at + 1])) != 0)
+            {
+                ++at;
+            }
+
+            // A tab at a line's start carries the line before on; inside one it parts words.
+            if (Trimmed(lines.back().Text).empty())
+            {
+                lines.back().Tabbed = true;
+            }
+            else
+            {
+                lines.back().Text += ' ';
+            }
+        }
+        else if (code == CodeMark)
+        {
+            lines.back().Text += CodeMark;
+        }
+        else if (code == ColorCode)
+        {
+            // A centred line's %c is left out, the line marked centred.
+            lines.back().Centred = true;
+        }
+        else
+        {
+            // Any other code is text, as MCSmuti writes it.
+            lines.back().Text += CodeMark;
+            lines.back().Text += text[at];
+        }
+    }
+
+    for (MCLine& line : lines)
+    {
+        line.Text = Spaced(line.Text);
+    }
+
+    return lines;
 }
 
 auto MCBriefingText::Read(std::string_view text) -> MCRead

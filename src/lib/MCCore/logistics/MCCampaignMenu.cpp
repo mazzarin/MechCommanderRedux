@@ -21,6 +21,7 @@
 #include "main/MCLogWarrior.h"
 #include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
+#include "main/MCSystemConfig.h"
 #include "main/MCMPPlayerLights.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
@@ -2290,14 +2291,10 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     const MCMissionNames::MCWritten written = MCMissionNames::FromBriefing(text);
     // The game's paths are written with backslashes (data\missions\brf0101.txt).
     const std::string briefingFile = path.substr(path.find_last_of("\\/") + 1);
-    MCMissionRead read{.Title = MCMissionNames::Mission(briefingFile, written.Mission),
+    // Port-only (Redux HD): a player's briefing with no title in 1998's layout headed as SOLO MISSIONS names it, by
+    // one rule (the WIP 15 review): its first heading, else its single mission's file's name.
+    MCMissionRead read{.Title = MCMissionNames::Title(briefingFile, text, Solo ? MCSaves::SoloOf(MissionName) : ""),
                        .Briefing = MCBriefingText::Read(text)};
-
-    // Port-only (Redux HD): a player's briefing with no title in 1998's layout headed as SOLO MISSIONS names it.
-    if (read.Title.empty())
-    {
-        read.Title = MCMissionNames::Heading(text);
-    }
 
     // A few objectives' 1998 words as the menus put them ("Destroy 12 of 12": "Destroy all 12"), as the battle's do.
     for (size_t at = 0; at < read.Briefing.Objectives.size(); ++at)

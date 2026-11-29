@@ -337,6 +337,8 @@ void MCRoomScreen::OnShow()
         say->SetAttribute(ValueAttribute, std::string());
     }
 
+    // Port-only (the WIP 14 review): CHOOSE MAP's maps looked at off the game's thread, ready as it opens.
+    MCMatchMapCatalogue::Game().Look();
     ShowRoom();
     ShowControls();
 

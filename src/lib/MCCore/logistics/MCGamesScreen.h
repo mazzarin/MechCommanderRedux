@@ -247,7 +247,7 @@ private:
     std::string Place() const;
     /// <summary>
     /// A listed game's map, sent as its own name (<paramref name="written"/>, its LongMissionName), by the name this
-    /// game's menus show it by (MCShownMapName); this game's maps read the first time.
+    /// game's menus show it by (MCShownMapName), as the shared catalogue of this game's maps knows them.
     /// </summary>
     std::string ShownMap(std::string_view written);
 
@@ -321,8 +321,8 @@ private:
     /// <summary>The picked game on the list as last shown (its row <see cref="_PickedRow"/>).</summary>
     std::optional<std::string> _ShownPick;
     std::optional<std::string> _PickedKey;
-    /// <summary>This game's room packets, read once a listed game names its map (<see cref="ShownMap"/>).</summary>
-    std::optional<std::vector<MCMatchMap>> _Maps;
+    /// <summary>The revision of the maps (MCMatchMapCatalogue) the picked game's lines were named by.</summary>
+    uint64_t _MapsRevision = 0;
     MCGuiHandle<MCHostWindow> _HostWindow;
     MCHostWindow::MCHost _LastHost;
     MCGuiHandle<MCPasswordWindow> _PasswordWindow;

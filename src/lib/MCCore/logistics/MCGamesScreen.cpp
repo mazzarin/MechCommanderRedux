@@ -616,6 +616,8 @@ void MCGamesScreen::OnShow()
     }
 
     _List.Open();
+    // Port-only (the WIP 14 review): the maps a game in battle is on are named by, looked at off the game's thread.
+    MCMatchMapCatalogue::Game().Look();
     // MCO read afresh: back from its match, the player is in its room again.
     _McoRevision = 0;
     TendMco();
@@ -683,6 +685,16 @@ void MCGamesScreen::OnFrame()
     if (_List.Update())
     {
         ShowList();
+    }
+
+    // The maps looked at again, a changed one (a map added) naming the picked game's anew.
+    MCMatchMapCatalogue& maps = MCMatchMapCatalogue::Game();
+    maps.Update();
+
+    if (maps.Revision() != _MapsRevision)
+    {
+        _MapsRevision = maps.Revision();
+        ShowPick();
     }
 
     if (_Join.Pending())
@@ -941,12 +953,16 @@ void MCGamesScreen::FollowPick()
 
 std::string MCGamesScreen::ShownMap(std::string_view written)
 {
-    if (!_Maps.has_value())
+    // Port-only (the WIP 14 review): the maps as the shared catalogue last looked at them (OnShow started a look, off
+    // the game's thread); waited for only when none has ended yet.
+    MCMatchMapCatalogue& maps = MCMatchMapCatalogue::Game();
+
+    if (!maps.Current())
     {
-        _Maps = MCMatchMaps();
+        maps.Wait();
     }
 
-    return MCShownMapName(written, *_Maps);
+    return MCShownMapName(written, maps.Maps());
 }
 
 void MCGamesScreen::ShowPick()

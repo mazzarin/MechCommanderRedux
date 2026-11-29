@@ -873,25 +873,33 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture alone, and r
     Settle();
     CHECK_EQ(menus.TexturesKept(), chosen);
 
-    // The maps read once in all those openings; a map added, then taken away: read again each time.
-    CHECK_EQ(choose.MapsRead(), 1u);
+    // The maps read once in all those openings (each opening looks at their files again off the game's thread, the
+    // shared catalogue's); a map added, then taken away: listed again each time as the window shows, the new packet
+    // alone read.
+    const MCMatchMapCatalogue& catalogue = MCMatchMapCatalogue::Game();
+    CHECK_EQ(catalogue.Revision(), 1u);
+    const uint64_t packets = catalogue.PacketsRead();
     const size_t listed = choose.Maps().size();
+    CHECK_EQ(packets, catalogue.Maps().size());
     choose.PressCancel();
     Settle();
     const std::string added = GamePath(SavePath, AddedMap, MCMatchMapExtension);
     REQUIRE(MCFileSystem::CopyFile(GamePath(SavePath, "CPTRBASE", MCMatchMapExtension), added));
     MCTestGuest::PressInRoom("change-map");
     REQUIRE(ChooseMapWindowShown());
-    CHECK_EQ(choose.MapsRead(), 2u);
+    REQUIRE(SettleUntil([&] { return HasMap(choose.Maps(), AddedMap); }));
+    CHECK_EQ(catalogue.Revision(), 2u);
+    CHECK_EQ(catalogue.PacketsRead(), packets + 1);
     CHECK_EQ(choose.Maps().size(), listed + 1);
-    CHECK(HasMap(choose.Maps(), AddedMap));
     choose.PressCancel();
     Settle();
     REQUIRE(MCFileSystem::RemoveFile(added));
     MCTestGuest::PressInRoom("change-map");
     REQUIRE(ChooseMapWindowShown());
-    CHECK_EQ(choose.MapsRead(), 3u);
-    CHECK_EQ(choose.Maps().size(), listed);
+    REQUIRE(SettleUntil([&] { return choose.Maps().size() == listed; }));
+    CHECK_EQ(catalogue.Revision(), 3u);
+    CHECK_EQ(catalogue.PacketsRead(), packets + 1);
+    CHECK(!HasMap(choose.Maps(), AddedMap));
     choose.PressCancel();
     Settle();
 }

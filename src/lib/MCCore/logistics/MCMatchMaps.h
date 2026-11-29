@@ -4,11 +4,16 @@
 // (data/savegame/*.mpk, and the user folder's): each one's name, its file, the points each team starts with, its time
 // limit and its description, read as the room reads the one it loads (MCRoomModel::LoadMission).
 
+#include <array>
+#include <atomic>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 /// <summary>A room packet, as CHOOSE MAP lists it.</summary>
@@ -48,6 +53,111 @@ std::optional<MCMatchMap> MCReadMatchMap(std::string_view file);
 
 /// <summary>Every room packet the game finds that can be read (the NA maps too), by name, then file.</summary>
 std::vector<MCMatchMap> MCMatchMaps();
+
+/// <summary>
+/// Port-only (the WIP 14 review): the room packets the game finds (<see cref="MCMatchMaps"/>' list) as one catalogue
+/// CHOOSE MAP and the games' screens share. Their files are looked at off the game's thread (<see cref="Look"/>), a
+/// packet read again only once its file changes (its size or time); the maps are named and sorted on the game's thread
+/// as a look is taken in (<see cref="Update"/>). CHOOSE MAP checked every file on the game's thread at each opening,
+/// and picking a game in battle read every packet in that frame.
+/// </summary>
+class MCMatchMapCatalogue
+{
+public:
+    MCMatchMapCatalogue() = default;
+    ~MCMatchMapCatalogue() = default;
+    MCMatchMapCatalogue(const MCMatchMapCatalogue&) = delete;
+    MCMatchMapCatalogue& operator=(const MCMatchMapCatalogue&) = delete;
+
+    /// <summary>The game's, which CHOOSE MAP and the games' screens share.</summary>
+    static MCMatchMapCatalogue& Game();
+
+    /// <summary>
+    /// The maps' files looked at again off the game's thread; the maps stay as they are until <see cref="Update"/>
+    /// takes the look in. Asked while a look runs, nothing more.
+    /// </summary>
+    void Look();
+    /// <summary>
+    /// A look ended (<see cref="Look"/>) taken in: the maps made again when a file changed, <see cref="Revision"/>
+    /// counting it. From the game's thread, each frame of a screen that shows maps.
+    /// </summary>
+    void Update();
+    /// <summary>
+    /// The look running waited for and taken in; then, with the maps not <see cref="Current"/>, a look made now on this
+    /// thread: what a screen needs at once when no look has ended yet (CHOOSE MAP's first opening).
+    /// </summary>
+    void Wait();
+    /// <summary>Whether the maps are those of the game's save folder and data as they are now (a look taken in).</summary>
+    bool Current() const;
+    /// <summary>The maps (the NA maps too), by name, then file; none before the first look is taken in.</summary>
+    const std::vector<MCMatchMap>& Maps() const { return _Maps; }
+    /// <summary>The times the maps changed (the first look's counts).</summary>
+    uint64_t Revision() const { return _Revision; }
+    /// <summary>For the tests: the packets read in all (each file's first look, and again once it changed).</summary>
+    uint64_t PacketsRead() const { return _PacketsRead; }
+
+private:
+    /// <summary>The folders a look reads, as the game's thread names them: the save folder, the game's, the launcher's.</summary>
+    struct MCPlace
+    {
+        std::string Folder;
+        std::array<std::filesystem::path, 2> Roots;
+
+        bool operator==(const MCPlace&) const = default;
+    };
+
+    /// <summary>A room packet's file as a look found it, and the packet as read from it (none: it can't be read).</summary>
+    struct MCMapFile
+    {
+        std::string Name;
+        bool InUserFolder = false;
+        bool InLauncherFolder = false;
+        bool InGameFolder = false;
+        uintmax_t Bytes = 0;
+        std::filesystem::file_time_type Written{};
+        std::optional<MCMatchMap> Read;
+
+        /// <summary>Whether it is the same file, unchanged (its packet not compared).</summary>
+        bool Same(const MCMapFile& other) const;
+    };
+
+    /// <summary>What a look found.</summary>
+    struct MCLooked
+    {
+        MCPlace Place;
+        std::vector<MCMapFile> Files;
+        uint64_t Reads = 0;
+    };
+
+    /// <summary>A look off the game's thread: its thread, and what it found once it's done.</summary>
+    struct MCLookJob
+    {
+        std::atomic<bool> Done = false;
+        MCLooked Looked;
+        std::jthread Thread;
+    };
+
+    /// <summary>The place a look would read now (the game's thread's).</summary>
+    static MCPlace PlaceNow();
+    /// <summary>
+    /// The room packets in <paramref name="place"/>, each read unless <paramref name="known"/> has its file unchanged.
+    /// Any thread: it reads those folders' files only, as the saves' look does.
+    /// </summary>
+    static MCLooked LookIn(const MCPlace& place, const std::vector<MCMapFile>& known);
+    /// <summary>The files the last look found, when it looked in <paramref name="place"/>; none otherwise.</summary>
+    std::vector<MCMapFile> KnownIn(const MCPlace& place) const;
+    /// <summary>A look taken in: the maps named, sorted and counted again when a file changed.</summary>
+    void TakeIn(MCLooked looked);
+    /// <summary>The look running or done, waited for and taken in; nothing without one.</summary>
+    void FinishLook();
+
+    std::unique_ptr<MCLookJob> _Look;
+    std::optional<MCPlace> _Place;
+    std::vector<MCMapFile> _Files;
+    std::vector<MCMatchMap> _Maps;
+    uint64_t _Revision = 0;
+    uint64_t _PacketsRead = 0;
+};
 
 /// <summary>
 /// The name a room's map shows by when all that came of it is its own name, <paramref name="written"/> (a game on the

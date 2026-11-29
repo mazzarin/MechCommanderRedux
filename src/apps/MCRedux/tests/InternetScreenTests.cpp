@@ -21,6 +21,7 @@
 #include "logistics/MCIdleCheck.h"
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCLogChat.h"
+#include "logistics/MCMatchMaps.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCUpdateModel.h"
@@ -344,6 +345,11 @@ TEST_CASE_ISOLATED("game: MULTIPLAYER offers INTERNET, with how many are online,
 
     // A game in battle on a 1998 map its packet names by its file's abbreviation, as its host sends it ("CaptIsld"):
     // the menus' name for it (Lost Outpost, which this game hasn't, as sent).
+    // Port-only (the WIP 14 review): named from the maps' shared catalogue, looked at off the game's thread as INTERNET
+    // showed, the pick reading no map's packet.
+    const MCMatchMapCatalogue& catalogue = MCMatchMapCatalogue::Game();
+    REQUIRE(SettleUntil([&catalogue] { return catalogue.Current(); }));
+    const uint64_t packets = catalogue.PacketsRead();
     nlohmann::json onIsland = EveryKindOfGame(37, 12);
     onIsland["games"][2]["mission"] = "CaptIsld";
     list.Send(onIsland);
@@ -353,6 +359,7 @@ TEST_CASE_ISOLATED("game: MULTIPLAYER offers INTERNET, with how many are online,
         {
             return screen.Seen().PickLines == Rows{"Public, hosted in Asia", "In battle for 12 min, on Capture Island"};
         }));
+    CHECK_EQ(catalogue.PacketsRead(), packets);
 
     // A code typed (either case): JOIN GAME takes it, whatever is picked; JOIN GAME off without it.
     screen.PickKey("PXYL");

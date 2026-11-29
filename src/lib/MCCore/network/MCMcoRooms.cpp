@@ -2167,17 +2167,21 @@ void MCMcoRooms::BothMatchOver()
         });
 }
 
-void MCMcoRooms::CallOffBoth()
+void MCMcoRooms::CallOffBoth(bool failed)
 {
     Post(
-        [this]
+        [this, failed]
         {
             if (_Both && _Match && _Seat && _Seat->Host)
             {
-                SDL_Log("MechCommander Online: no player let in joined the internet game; match %s called off",
-                        _Match->SessionHex.c_str());
+                SDL_Log("MechCommander Online: no player let in joined the internet game%s; match %s called off",
+                        failed ? "" : " (all left MCO's room)", _Match->SessionHex.c_str());
                 EndMatch(false);
-                Refused(std::string(LetInFailedText));
+
+                if (failed)
+                {
+                    Refused(std::string(LetInFailedText));
+                }
             }
         });
 }

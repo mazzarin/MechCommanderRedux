@@ -141,7 +141,8 @@ namespace MCRoomEnd
 
     /// <summary>
     /// Whether the host's results offer REMATCH: a game the menus took to its room, the room's host, with a guest still in
-    /// the session whose build takes it.
+    /// the session whose build takes it, or (Port-only, Redux HD) an internet game's MCO players to let in again
+    /// (MCMcoSeats::HoldsMcoPlayers).
     /// </summary>
     bool OffersRematch();
 

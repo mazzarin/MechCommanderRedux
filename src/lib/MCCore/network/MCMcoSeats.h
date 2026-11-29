@@ -83,6 +83,13 @@ namespace MCMcoSeats
     /// </summary>
     void KeepForRematch();
 
+    /// <summary>
+    /// Port-only (Redux HD): whether the host's internet game has MCO players who can come back to a rematch through LET
+    /// IN (MCRoomEnd::OffersRematch): its MCO room seats a player other than the host and its Redux HD guests (one let
+    /// in, or waiting), whom <see cref="KeepForRematch"/> keeps it for.
+    /// </summary>
+    bool HoldsMcoPlayers();
+
     /// <summary>How long a room kept for a rematch waits for the room hosted again: as long as a guest's rejoin.</summary>
     inline constexpr std::chrono::seconds RematchKeep{30};
 
@@ -107,9 +114,10 @@ namespace MCMcoSeats
     /// <summary>
     /// The host (SPEC-mco-hosting.md's "REMOVE"): a removed player out of the MCO room for MCRemove::KeptOutFor, its
     /// seat kicked (kick_peer) now and whenever it comes back, and never waiting: guest <paramref name="playerId"/>'s
-    /// seat as it said (or, one come over MCO's relay, the seat let in named as its account), or MCO's waiting player
-    /// <paramref name="name"/>: Port-only (Redux HD), the seat <paramref name="seat"/> (its card's MCO id) when given,
-    /// never another of the name.
+    /// seat as it said (or, one come over MCO's relay, the seat let in it was known as when it came: Port-only (Redux
+    /// HD), <see cref="ArrivedAs"/>; none kicked when MCO had let in more than one player of its name), or MCO's waiting
+    /// player <paramref name="name"/>: Port-only (Redux HD), the seat <paramref name="seat"/> (its card's MCO id) when
+    /// given, never another of the name.
     /// </summary>
     /// <returns>Whether the room had its seat.</returns>
     bool KeepOut(std::optional<uint32_t> playerId, std::string_view name, std::string_view seat = {});
@@ -240,6 +248,26 @@ namespace MCMcoSeats
                                      const std::vector<MCMcoApi::MCRoomPlayer>& seats,
                                      std::chrono::steady_clock::time_point since,
                                      std::chrono::steady_clock::time_point now);
+
+    /// <summary>Port-only (Redux HD): the seat a player come over MCO's relay is, as <see cref="ArrivedAs"/> finds it.</summary>
+    struct MCArrival
+    {
+        /// <summary>Its seat's MCO id; empty when none is known as its.</summary>
+        std::string Seat;
+        /// <summary>More than one seat could be its: MCO let in several players of its name (each new guest "Player").</summary>
+        bool Ambiguous = false;
+        bool operator==(const MCArrival&) const = default;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): the seat a player come over MCO's relay into the session, named <paramref name="name"/>
+    /// (MCO's launcher names its game's player as its account), is as it comes: the one seat of the room
+    /// (<paramref name="seats"/>) let in (<paramref name="letIn"/>, by MCO id) under that name, not the host's, nor one
+    /// known as another player's (<paramref name="taken"/>). Ambiguous when more than one is; none when none is (not yet
+    /// heard as let in).
+    /// </summary>
+    MCArrival ArrivedAs(const std::vector<MCMcoApi::MCRoomPlayer>& seats, const std::set<std::string>& letIn,
+                        const std::set<std::string>& taken, std::string_view name);
 
     /// <summary>
     /// The players our service's list counts in a host's room: the session's <paramref name="players"/>, then MCO's

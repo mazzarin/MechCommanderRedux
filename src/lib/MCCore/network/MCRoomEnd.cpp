@@ -806,10 +806,13 @@ auto MCRoomEnd::MatchStarts() -> void
 auto MCRoomEnd::OffersRematch() -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    // MCO's matches have none: MCO's own games quit after theirs.
+    // MCO's matches have none: MCO's own games quit after theirs. Port-only (Redux HD): an internet game's MCO players
+    // come back to it through LET IN, its MCO room kept for the rematch (MCMcoSeats::KeepForRematch), so a host whose
+    // other players are all MCO's has it too.
     return game != nullptr && game->IsHost && !LaunchedFromLobby && MatchRoom.has_value() && MatchRoom->Hosting &&
            MatchRoom->From != MCGames::Mco && !Ending.has_value() &&
-           game->SessionManager->CurrentSession() != nullptr && !TakingGuests(*game).empty();
+           game->SessionManager->CurrentSession() != nullptr &&
+           (!TakingGuests(*game).empty() || (MatchRoom->From == MCGames::Internet && MCMcoSeats::HoldsMcoPlayers()));
 }
 
 auto MCRoomEnd::Rematch() -> void

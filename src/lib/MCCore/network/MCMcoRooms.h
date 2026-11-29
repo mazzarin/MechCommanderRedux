@@ -305,9 +305,11 @@ public:
     void BothMatchOver();
     /// <summary>
     /// Port-only (Redux HD): the host's LET IN came to nothing, none of MCO's players let in having joined the game
-    /// (MCMcoSeats::ArriveWait): MCO's match called off, the room waiting again, and LET IN said to have failed.
+    /// (MCMcoSeats::ArriveWait, or they all left MCO's room): MCO's match called off, the room waiting again, and LET IN
+    /// said to have failed when <paramref name="failed"/> (one let in still waits in the room); with all gone there's
+    /// no one to name, and the next to come waits as any player.
     /// </summary>
-    void CallOffBoth();
+    void CallOffBoth(bool failed);
     /// <summary>
     /// The internet game's room takes the player <paramref name="clientId"/> out (kick_peer: the host's REMOVE, and again
     /// should they come back while kept out). MCO's refusal is only logged.

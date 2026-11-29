@@ -264,15 +264,24 @@ namespace MCFakeMcoService
         {
             const std::scoped_lock lock(_Lock);
 
-            for (auto& [id, peer] : _Peers)
+            if (const std::optional<std::string> id = Unseat(roomId, username))
             {
-                if (peer.RoomId == roomId && peer.Username == username)
-                {
-                    peer.RoomId.clear();
-                    _Removed[id] = {.Kind = "kicked", .By = std::move(by)};
-                    AppendLine(std::string(roomId), Event("removed", username));
-                    return;
-                }
+                _Removed[*id] = {.Kind = "kicked", .By = std::move(by)};
+                AppendLine(std::string(roomId), Event("removed", username));
+            }
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): <paramref name="username"/> (a player <see cref="AddPlayer"/> made) leaves
+        /// <paramref name="roomId"/> of its own accord: its seat goes, and the room's chat says so.
+        /// </summary>
+        void Leave(std::string_view roomId, std::string_view username)
+        {
+            const std::scoped_lock lock(_Lock);
+
+            if (Unseat(roomId, username).has_value())
+            {
+                AppendLine(std::string(roomId), Event("left", username));
             }
         }
 
@@ -619,6 +628,24 @@ namespace MCFakeMcoService
             }
 
             _Rooms.erase(roomId);
+        }
+
+        /// <summary>
+        /// <paramref name="username"/>'s seat in <paramref name="roomId"/> taken from it (under the lock): its MCO id, none
+        /// when it has none there.
+        /// </summary>
+        std::optional<std::string> Unseat(std::string_view roomId, std::string_view username)
+        {
+            for (auto& [id, peer] : _Peers)
+            {
+                if (peer.RoomId == roomId && peer.Username == username)
+                {
+                    peer.RoomId.clear();
+                    return id;
+                }
+            }
+
+            return std::nullopt;
         }
 
         /// <summary>MCO's own line of <paramref name="event"/> about <paramref name="player"/>.</summary>

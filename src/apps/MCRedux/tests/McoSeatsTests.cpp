@@ -158,6 +158,35 @@ TEST_CASE("mco seats: MCO's players let in are on their way until their games jo
 }
 
 /// <summary>
+/// Port-only (Redux HD; review WIP 15's #2): a player come over MCO's relay is the one seat let in under its name that
+/// isn't known as another's, kept from then on for REMOVE; with two let in as "Player" (MCO's name for each new guest)
+/// either could be, so REMOVE kicks neither. By name alone at REMOVE, it banned the first of them from MCO's room.
+/// </summary>
+TEST_CASE("mco seats: a player come over MCO's relay is the seat let in under its name, never one of two alike")
+{
+    using MCMcoSeats::MCArrival;
+    const std::vector<MCMcoApi::MCRoomPlayer> seats{
+        {.ClientId = "a", .Username = "ANN", .Ready = true, .Host = true},
+        {.ClientId = "b", .Username = "Player", .Ready = true},
+        {.ClientId = "c", .Username = "Player", .Ready = true},
+        {.ClientId = "d", .Username = "KERENSKY", .Ready = true},
+    };
+
+    const std::set<std::string> letIn{"b", "c", "d"};
+    CHECK((MCMcoSeats::ArrivedAs(seats, letIn, {}, "KERENSKY") == MCArrival{.Seat = "d"}));
+    // Two let in as Player: either could be the one come.
+    CHECK((MCMcoSeats::ArrivedAs(seats, letIn, {}, "Player") == MCArrival{.Ambiguous = true}));
+    // One known as another player's (it came first, the only Player let in then): the other is this one.
+    CHECK((MCMcoSeats::ArrivedAs(seats, letIn, {"b"}, "Player") == MCArrival{.Seat = "c"}));
+    // A Player waiting, not let in, is never the one come.
+    CHECK((MCMcoSeats::ArrivedAs(seats, {"c", "d"}, {}, "Player") == MCArrival{.Seat = "c"}));
+    // None let in under the name and free (or not yet heard as let in): none known; and never the host's seat.
+    CHECK((MCMcoSeats::ArrivedAs(seats, letIn, {"b", "c"}, "Player") == MCArrival{}));
+    CHECK((MCMcoSeats::ArrivedAs(seats, {}, {}, "KERENSKY") == MCArrival{}));
+    CHECK((MCMcoSeats::ArrivedAs(seats, {"a", "b", "c", "d"}, {}, "ANN") == MCArrival{}));
+}
+
+/// <summary>
 /// Port-only (Redux HD): a guest's word of its seat counts only for a seat that came to the room after the guest was told
 /// the room, or one there as the host first heard it (a game rolled over): a modified guest can't name a waiting MCO
 /// player's seat as its own, to hide them, have them kicked by its REMOVE, or be handed the room.

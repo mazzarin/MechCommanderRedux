@@ -469,6 +469,46 @@ TEST_CASE("release copy: in a match a fan map's own files, which the copy doesn'
     CHECK(matchHash().first != hash);
 }
 
+/// <summary>
+/// Port-only (Redux HD): the data's hash is kept for a match and outside one while its files are the same, so the next
+/// match's checks read nothing again (each switch into or out of a match dropped it, and it was read again).
+/// </summary>
+TEST_CASE("release copy: the data's hash is kept from one match to the next, and outside a match the game folder's is")
+{
+    constexpr std::string_view FanMission = "data\\savegame\\FANMAP.MPK";
+    const MCScratchFolder game(Group, "kept-hash");
+    const MCScratchFolder user(Group, "kept-hash-user");
+    WriteRelease(game.Path());
+    InstallRelease(game.Path());
+    WriteMission(game.Path() / "data" / "savegame" / "FANMAP.MPK", "fanmap");
+    Write(game.Path() / "data" / "missions" / "fanmap.fit",
+          "FITini\n[TerrainSystem]\nst TerrainFileName = \"fanmap\"\nFITend\n");
+    Write(game.Path() / "data" / "terrain" / "fanmap.dat", "the fan map's cells");
+    WriteArchive(game.Path() / "AA_MOD.FST", {{GameSystem, "FITini\n; the mod's game system\nFITend\n"}});
+    const MCGameFiles files(game.Path(), user.Path());
+
+    // The report, and how many files it read.
+    const auto report = [&]
+    {
+        MCDataHashJob job(FanMission);
+        const uint32_t value = job.Finish();
+        return std::pair(value, job.FilesRead());
+    };
+
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+    const auto [match, matchRead] = report();
+    CHECK(matchRead > 0u);
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    const auto [single, singleRead] = report();
+    CHECK(singleRead > 0u);
+    CHECK(single != match);
+
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+    CHECK(report() == std::pair(match, size_t{0}));
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    CHECK(report() == std::pair(single, size_t{0}));
+}
+
 TEST_CASE(
     "release copy: a copy filled for another release than the one installed isn't read: a match reads the game folder")
 {

@@ -48,6 +48,12 @@ namespace
     constexpr std::string_view ClanGroupName = "ClanGroup";
 
     /// <summary>
+    /// Port-only (Redux HD): how long a frame works on a file report owed (ProcessReceiveList): a whole read of the
+    /// shared data took 70-110 ms (17-26 frames) in one frame; a slice keeps a 240 Hz frame's time.
+    /// </summary>
+    constexpr std::chrono::microseconds FileReportSlice{1000};
+
+    /// <summary>
     /// Reads <paramref name="name"/> as the original's ReadId calls did: the value on success, 0 when the entry is
     /// missing, unchanged otherwise.
     /// </summary>
@@ -625,10 +631,22 @@ int32_t MCMultiPlayer::JoinSession(std::string_view sessionName, std::string_vie
     return -1;
 }
 
-int32_t MCMultiPlayer::ProcessReceiveList() const
+int32_t MCMultiPlayer::ProcessReceiveList()
 {
     Assert(SessionManager != nullptr, 0);
     SessionManager->ProcessMessages();
+
+    // Port-only (Redux HD): a slice of the report owed, sent once worked out.
+    if (OwedReport.has_value())
+    {
+        if (const std::optional<uint32_t> value = OwedReport->Job.Step(FileReportSlice); value.has_value())
+        {
+            const MCOwedReport owed = std::move(*OwedReport);
+            OwedReport.reset();
+            SendFileReport(owed.To, owed.Job.MissionFile(), *value);
+        }
+    }
+
     return 0;
 }
 
@@ -1261,6 +1279,8 @@ void MCMultiPlayer::LeaveSession()
 {
     SessionManager->LeaveSession();
     InitStartupParameters();
+    // Port-only (Redux HD): no report is owed the host left.
+    OwedReport.reset();
 }
 
 void MCMultiPlayer::ResetForNewGame()

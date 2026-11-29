@@ -957,6 +957,33 @@ namespace MCTestGuest
         /// </summary>
         void SendRoomAgain(uint32_t to) { SendTwoLongs(to, MCMPMessageType::SwitchScreen, SwitchToRoom, 0); }
 
+        /// <summary>
+        /// Asks player <paramref name="to"/> whether it has mission file <paramref name="name"/>, as a host's room does
+        /// (MCMultiPlayer::SendFileInquiry: the name right after the header).
+        /// </summary>
+        void SendFileInquiry(uint32_t to, std::string_view name)
+        {
+            struct Inquiry
+            {
+                MCFIGuaranteedMessageHeader Header{};
+                std::array<char, MaxMissionName> Name{};
+            } message;
+
+            message.Header.Header = PlainHeader(MCMPMessageType::FileInquiry);
+            std::ranges::copy(name.substr(0, MaxMissionName - 1), message.Name.begin());
+            Send(to, message);
+        }
+
+        /// <summary>
+        /// The file reports taken so far, each once (a guaranteed message comes again until acknowledged, which this
+        /// host never does): the mission file named and the report's value.
+        /// </summary>
+        std::set<std::pair<std::string, uint32_t>> FileReports()
+        {
+            const std::lock_guard lock(_Mutex);
+            return _FileReports;
+        }
+
     private:
         /// <summary>A SwitchScreen's screen: the room.</summary>
         static constexpr int32_t SwitchToRoom = 1;
@@ -990,7 +1017,7 @@ namespace MCTestGuest
 
         /// <summary>
         /// Counts <paramref name="message"/> from <paramref name="from"/> if it is a guest's Updating or a player joining,
-        /// and keeps a guest's word that it seats in place.
+        /// and keeps a guest's word that it seats in place, and a file report.
         /// </summary>
         void Take(uint32_t from, std::span<const uint8_t> message) override
         {
@@ -1015,6 +1042,16 @@ namespace MCTestGuest
                 {
                     const std::lock_guard lock(_Mutex);
                     _SeatingGuests.insert(from);
+                    return;
+                }
+
+                if (type == static_cast<uint16_t>(MCMPMessageType::FileReport) &&
+                    message.size() > sizeof(MCMPFileNameMessage))
+                {
+                    const std::span<const uint8_t> name = message.subspan(sizeof(MCMPFileNameMessage));
+                    const auto value = static_cast<uint32_t>(ReadLinkupMessage<MCMPFileNameMessage>(message).Value);
+                    const std::lock_guard lock(_Mutex);
+                    _FileReports.emplace(std::string(name.begin(), std::ranges::find(name, uint8_t{0})), value);
                     return;
                 }
 
@@ -1054,6 +1091,7 @@ namespace MCTestGuest
 
         std::vector<uint32_t> _Joined;
         std::set<uint32_t> _SeatingGuests;
+        std::set<std::pair<std::string, uint32_t>> _FileReports;
         /// <summary>The joiners' cards' rules, and the refusal every joiner gets (none: each is let in).</summary>
         std::vector<std::optional<uint32_t>> _Cards;
         std::optional<std::string> _RefuseWith;

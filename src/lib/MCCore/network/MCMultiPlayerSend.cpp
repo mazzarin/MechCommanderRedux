@@ -814,6 +814,30 @@ int32_t MCMultiPlayer::SendFileInquiry(std::string_view fileName, std::optional<
     return 0;
 }
 
+void MCMultiPlayer::OweFileReport(uint32_t to, std::string_view fileName)
+{
+    // The same file's work goes on (a host showing its room again asks again); another's is dropped.
+    if (OwedReport.has_value() && OwedReport->Job.MissionFile() == fileName)
+    {
+        OwedReport->To = to;
+        return;
+    }
+
+    OwedReport.emplace(MCOwedReport{.To = to, .Job = MCDataHashJob(fileName)});
+}
+
+void MCMultiPlayer::SendFileReport(uint32_t to, std::string_view fileName, uint32_t value)
+{
+    constexpr size_t nameOffset = sizeof(MCMPFileNameMessage);
+    auto report = StartGuaranteedMessage<MCMPFileNameMessage>(MCMPMessageType::FileReport);
+    report.Value = static_cast<int32_t>(value);
+    PutMessage(report);
+    const size_t length = std::min(fileName.size(), MsgBufferSize - nameOffset - 1);
+    std::memcpy(MsgBuffer.data() + nameOffset, fileName.data(), length);
+    MsgBuffer[nameOffset + length] = 0;
+    SessionManager->SendMessageToPlayerGuaranteed(to, Outgoing(static_cast<uint32_t>(length + nameOffset + 1)), true);
+}
+
 int32_t MCMultiPlayer::UpdateClients()
 {
     if (!InMission)

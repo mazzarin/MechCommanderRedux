@@ -8,13 +8,56 @@
 #include "main/MCGamePaths.h"
 #include "main/MCLogisticsShared.h"
 #include "platform/MCFileSystem.h"
+#include <chrono>
+#include <deque>
+#include <filesystem>
 #include <limits>
 // xxHash, header-only: its functions inline in this file alone.
 #define XXH_INLINE_ALL
 #include "xxhash.h"
 
+/// <summary>
+/// Port-only (Redux HD): a context's kept parts (network/MCGameDataHash.h), for a match (the release's copy read, when
+/// the game has one) and outside one.
+/// </summary>
+struct MCKeptDataHashes
+{
+    /// <summary>
+    /// Where a file is read from, for telling a kept part is still its files': a loose file's size and time; an
+    /// archive's entry or no file, nothing more (the game's archives and the release's copy are read as they were
+    /// opened, OpenGameFastFiles, until the game's session ends).
+    /// </summary>
+    struct MCFileStamp
+    {
+        bool Loose = false;
+        std::uintmax_t Size = 0;
+        std::filesystem::file_time_type Time{};
+
+        bool operator==(const MCFileStamp&) const = default;
+    };
+
+    /// <summary>A part's files as they were hashed.</summary>
+    struct MCPart
+    {
+        /// <summary>The files the part's rule named, in order.</summary>
+        std::vector<std::string> Named;
+        /// <summary>Every file hashed (those named and what they include): its game path and stamp, by key.</summary>
+        std::vector<std::pair<std::string, MCFileStamp>> Stamps;
+        /// <summary>The files laid out to be hashed (MCDataFiles::AppendTo).</summary>
+        std::vector<uint8_t> Appended;
+    };
+
+    /// <summary>Every match's part, by whether the release's copy is read.</summary>
+    std::array<std::shared_ptr<const MCPart>, 2> Shared;
+    /// <summary>Each mission's own part, by whether the release's copy is read, then the mission file's key.</summary>
+    std::array<std::map<std::string, std::shared_ptr<const MCPart>>, 2> Missions;
+};
+
 namespace
 {
+    using MCFileStamp = MCKeptDataHashes::MCFileStamp;
+    using MCKeptPart = MCKeptDataHashes::MCPart;
+
     /// <summary>The kind of the editors' backups, which the game never reads.</summary>
     constexpr std::array<std::string_view, 1> BackupKinds = {".BAK"};
     /// <summary>The kinds of a map's pictures (the tactical map's and the briefing's), which only show it.</summary>
@@ -242,15 +285,97 @@ namespace
         uint64_t Hash = 0;
     };
 
-    /// <summary>A part's files, each counted once, by key: its game path and its digest (none: the game hasn't it).</summary>
+    /// <summary>
+    /// <paramref name="gamePath"/>'s stamp as MCFile::Open would find it now; none when it's held in memory (a file the
+    /// game put, a test's), which has no time.
+    /// </summary>
+    std::optional<MCFileStamp> StampOf(std::string_view gamePath)
+    {
+        if (MCFileSystem::PutsImage(gamePath))
+        {
+            return std::nullopt;
+        }
+
+        const MCReleaseData::MCHeld held = MCReleaseData::Find(gamePath);
+
+        if (held.InArchive)
+        {
+            return MCFileStamp{};
+        }
+
+        std::error_code error;
+        const std::filesystem::directory_entry entry(
+            held.Loose.has_value() ? *held.Loose : MCFileSystem::Resolve(gamePath), error);
+
+        if (!error && entry.is_regular_file(error))
+        {
+            const std::uintmax_t size = entry.file_size(error);
+            const std::filesystem::file_time_type time = entry.last_write_time(error);
+
+            if (!error)
+            {
+                return MCFileStamp{.Loose = true, .Size = size, .Time = time};
+            }
+        }
+
+        // The copy's loose file gone reads as none (MCFile::Open); otherwise a test's in memory, or an archive's.
+        if (!held && MCFileSystem::FindImage(gamePath).has_value())
+        {
+            return std::nullopt;
+        }
+
+        return MCFileStamp{};
+    }
+
+    /// <summary>Whether <paramref name="until"/> (none: never) has come.</summary>
+    bool Late(std::optional<std::chrono::steady_clock::time_point> until)
+    {
+        return until.has_value() && std::chrono::steady_clock::now() >= *until;
+    }
+
+    /// <summary>
+    /// A part's files, each counted once, by key: its game path and its digest (none: the game hasn't it). Added by
+    /// name, then read (<see cref="Read"/>), a slice at a time if need be.
+    /// </summary>
     class MCDataFiles
     {
     public:
         /// <summary>
-        /// Adds <paramref name="gamePath"/> (not a backup) as the game finds it now, and for a script what it includes,
-        /// its own folder the module's.
+        /// Adds <paramref name="gamePath"/> (not a backup), to be read as the game finds it then, and for a script what
+        /// it includes, its own folder the module's.
         /// </summary>
-        void Add(std::string_view gamePath) { Add(gamePath, Folder(gamePath)); }
+        void Add(std::string_view gamePath)
+        {
+            _Named.emplace_back(gamePath);
+            _ToRead.push_back({.Path = std::string(gamePath), .ModuleFolder = std::string(Folder(gamePath))});
+        }
+
+        /// <summary>The files added by name, in order (what their scripts include follows from them).</summary>
+        [[nodiscard]] const std::vector<std::string>& Named() const { return _Named; }
+
+        /// <summary>
+        /// Reads the files added, and what their scripts include, a file at least, until <paramref name="until"/> (none:
+        /// to the end); whether every one is read.
+        /// </summary>
+        bool Read(std::optional<std::chrono::steady_clock::time_point> until)
+        {
+            while (!_ToRead.empty())
+            {
+                const MCToRead next = std::move(_ToRead.front());
+                _ToRead.pop_front();
+                ReadFile(next.Path, next.ModuleFolder);
+
+                if (!_ToRead.empty() && Late(until))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>How many files were read.</summary>
+        [[nodiscard]] size_t FilesRead() const { return _FilesRead; }
 
         /// <summary>The number of files.</summary>
         [[nodiscard]] size_t Count() const { return _Files.size(); }
@@ -267,6 +392,28 @@ namespace
             }
 
             return paths;
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): every file's game path and stamp as it was read, by key; none when one is held in
+        /// memory.
+        /// </summary>
+        [[nodiscard]] std::optional<std::vector<std::pair<std::string, MCFileStamp>>> Stamps() const
+        {
+            std::vector<std::pair<std::string, MCFileStamp>> stamps;
+            stamps.reserve(_Files.size());
+
+            for (const auto& [key, file] : _Files)
+            {
+                if (!file.Stamp.has_value())
+                {
+                    return std::nullopt;
+                }
+
+                stamps.emplace_back(file.Path, *file.Stamp);
+            }
+
+            return stamps;
         }
 
         /// <summary>The files' lengths together (for the log).</summary>
@@ -303,10 +450,19 @@ namespace
         {
             std::string Path;
             std::optional<MCFileDigest> Digest;
+            /// <summary>Port-only (Redux HD): where it was read from (none: held in memory).</summary>
+            std::optional<MCFileStamp> Stamp;
         };
 
-        /// <summary>Adds <paramref name="gamePath"/>, a source of the module whose file is in <paramref name="moduleFolder"/>.</summary>
-        void Add(std::string_view gamePath, std::string_view moduleFolder)
+        /// <summary>A file still to read: its game path and the folder of the module it's a source of.</summary>
+        struct MCToRead
+        {
+            std::string Path;
+            std::string ModuleFolder;
+        };
+
+        /// <summary>Reads <paramref name="gamePath"/>, a source of the module whose file is in <paramref name="moduleFolder"/>.</summary>
+        void ReadFile(std::string_view gamePath, std::string_view moduleFolder)
         {
             const std::string key = Key(gamePath);
 
@@ -328,6 +484,9 @@ namespace
                 return;
             }
 
+            // Stamped before it's read, so a file changed meanwhile reads as changed the next time.
+            file->second.Stamp = StampOf(gamePath);
+            _FilesRead++;
             MCFile reader;
 
             if (reader.Open(gamePath) != 0)
@@ -340,12 +499,19 @@ namespace
             file->second.Digest =
                 MCFileDigest{.Length = contents.size(), .Hash = XXH3_64bits(contents.data(), contents.size())};
 
+            // Read next, in order, each with what it includes before the one after it (the order a file is first
+            // found in names it in Paths).
             if (OfKind(key, ScriptKinds))
             {
-                for (const std::string& included : Includes(contents, moduleFolder))
+                std::vector<MCToRead> includes;
+
+                for (std::string& included : Includes(contents, moduleFolder))
                 {
-                    Add(included, moduleFolder);
+                    includes.push_back({.Path = std::move(included), .ModuleFolder = std::string(moduleFolder)});
                 }
+
+                _ToRead.insert(_ToRead.begin(), std::make_move_iterator(includes.begin()),
+                               std::make_move_iterator(includes.end()));
             }
         }
 
@@ -353,9 +519,15 @@ namespace
         std::map<std::string, MCDataFile> _Files;
         /// <summary>The sources read for their includes: key and module folder.</summary>
         std::set<std::string> _Scanned;
+        /// <summary>The files added by name.</summary>
+        std::vector<std::string> _Named;
+        /// <summary>The files still to read, first to last.</summary>
+        std::deque<MCToRead> _ToRead;
+        /// <summary>How many were read.</summary>
+        size_t _FilesRead = 0;
     };
 
-    /// <summary>Every match's gameplay files (the rule is in network/MCGameDataHash.h).</summary>
+    /// <summary>Every match's gameplay files (the rule is in network/MCGameDataHash.h), added to be read.</summary>
     MCDataFiles SharedFiles()
     {
         MCDataFiles files;
@@ -399,7 +571,7 @@ namespace
     /// <summary>
     /// Mission file <paramref name="missionFile"/>'s gameplay files, by what it names as the game reads it
     /// (MCLogistics::LoadCampaign, MCScenario::Load): itself, its purchase list, its scenario, the scenario's script and
-    /// map. A file that can't be read names nothing more.
+    /// map, added to be read. A file that can't be read names nothing more.
     /// </summary>
     MCDataFiles MissionFiles(std::string_view missionFile)
     {
@@ -469,54 +641,281 @@ namespace
         return files;
     }
 
-    /// <summary>XXH3-64 of <paramref name="files"/> as <see cref="MCDataFiles::AppendTo"/> lays them out.</summary>
-    uint64_t HashOf(const MCDataFiles& files)
+    /// <summary>
+    /// Port-only (Redux HD): one part's hash worked out a slice at a time, or found kept: its files named, then each
+    /// kept file's stamp checked (named as before), else every file read.
+    /// </summary>
+    class MCPartHash
     {
-        std::vector<uint8_t> hashed;
-        files.AppendTo(hashed);
-        return XXH3_64bits(hashed.data(), hashed.size());
+    public:
+        /// <param name="kept">Where the part is kept (the store outlives the part's hash).</param>
+        /// <param name="name">Names the part's files.</param>
+        /// <param name="what">The part, for the log.</param>
+        MCPartHash(std::shared_ptr<const MCKeptPart>& kept, std::function<MCDataFiles()> name, std::string what)
+            : _Kept(kept), _Name(std::move(name)), _What(std::move(what))
+        {
+        }
+
+        /// <summary>
+        /// Works on the part, a step at least, until <paramref name="until"/> (none: to the end); the part as hashed once
+        /// it's worked out.
+        /// </summary>
+        std::shared_ptr<const MCKeptPart> Step(std::optional<std::chrono::steady_clock::time_point> until)
+        {
+            if (_Done != nullptr)
+            {
+                return _Done;
+            }
+
+            const auto start = std::chrono::steady_clock::now();
+            _Steps++;
+            std::shared_ptr<const MCKeptPart> done = Work(until);
+            _Spent += std::chrono::steady_clock::now() - start;
+
+            if (done == nullptr)
+            {
+                return nullptr;
+            }
+
+            if (_Files->FilesRead() != 0)
+            {
+                const std::chrono::duration<double, std::milli> spent = _Spent;
+                SDL_Log("Game data: %s: %zu files (%llu bytes) hashed in %.1f ms over %d frames", _What.c_str(),
+                        _Files->Count(), static_cast<unsigned long long>(_Files->Bytes()), spent.count(), _Steps);
+            }
+
+            _Done = std::move(done);
+            return _Done;
+        }
+
+        /// <summary>How many files were read for it so far.</summary>
+        [[nodiscard]] size_t FilesRead() const { return _Files.has_value() ? _Files->FilesRead() : 0; }
+
+    private:
+        /// <summary><see cref="Step"/>'s work.</summary>
+        std::shared_ptr<const MCKeptPart> Work(std::optional<std::chrono::steady_clock::time_point> until)
+        {
+            if (!_Files.has_value())
+            {
+                _Files = _Name();
+
+                // Taken now, so a part kept by another's hash meanwhile is checked whole.
+                if (_Kept != nullptr && _Kept->Named == _Files->Named())
+                {
+                    _Checking = _Kept;
+                }
+
+                if (Late(until))
+                {
+                    return nullptr;
+                }
+            }
+
+            while (_Checking != nullptr && _Checked < _Checking->Stamps.size())
+            {
+                const auto& [path, stamp] = _Checking->Stamps[_Checked++];
+
+                if (StampOf(path) != stamp)
+                {
+                    SDL_Log("Game data: %s: %s changed, hashed again", _What.c_str(), path.c_str());
+                    _Checking.reset();
+                    break;
+                }
+
+                if (_Checked < _Checking->Stamps.size() && Late(until))
+                {
+                    return nullptr;
+                }
+            }
+
+            if (_Checking != nullptr)
+            {
+                return _Checking;
+            }
+
+            if (!_Files->Read(until))
+            {
+                return nullptr;
+            }
+
+            auto part = std::make_shared<MCKeptPart>();
+            part->Named = _Files->Named();
+            _Files->AppendTo(part->Appended);
+
+            // A file held in memory has no time to tell it's the same by: such a part is hashed again each time.
+            if (std::optional stamps = _Files->Stamps(); stamps.has_value())
+            {
+                part->Stamps = std::move(*stamps);
+                _Kept = part;
+            }
+            else
+            {
+                _Kept.reset();
+            }
+
+            return part;
+        }
+
+        std::shared_ptr<const MCKeptPart>& _Kept;
+        std::function<MCDataFiles()> _Name;
+        std::string _What;
+        /// <summary>The files named, read if need be.</summary>
+        std::optional<MCDataFiles> _Files;
+        /// <summary>The kept part being checked, and how many of its files are.</summary>
+        std::shared_ptr<const MCKeptPart> _Checking;
+        size_t _Checked = 0;
+        std::shared_ptr<const MCKeptPart> _Done;
+        /// <summary>For the log: the time worked and the steps (frames) it took.</summary>
+        std::chrono::steady_clock::duration _Spent{};
+        int32_t _Steps = 0;
+    };
+
+    /// <summary>The current context's kept parts, made the first time.</summary>
+    std::shared_ptr<MCKeptDataHashes> KeptHashes()
+    {
+        std::shared_ptr<MCKeptDataHashes>& kept = MCGameContext::Current().KeptDataHashes();
+
+        if (kept == nullptr)
+        {
+            kept = std::make_shared<MCKeptDataHashes>();
+        }
+
+        return kept;
+    }
+
+    /// <summary>Every match's part's hash, kept in <paramref name="kept"/> as the release's copy is read or not.</summary>
+    MCPartHash SharedPart(MCKeptDataHashes& kept, bool playing)
+    {
+        return MCPartHash(kept.Shared[playing ? 1 : 0], SharedFiles, "shared gameplay files");
+    }
+
+    /// <summary>XXH3-64 of a part's files as laid out.</summary>
+    uint64_t HashOf(const MCKeptPart& part)
+    {
+        return XXH3_64bits(part.Appended.data(), part.Appended.size());
     }
 }
 
-std::vector<std::string> MCSharedDataFiles()
+/// <summary>Port-only (Redux HD): a report's work: the mission file looked for, then the two parts.</summary>
+struct MCDataHashJob::MCWork
 {
-    return SharedFiles().Paths();
-}
-
-std::vector<std::string> MCMissionDataFiles(std::string_view missionFile)
-{
-    return MissionFiles(missionFile).Paths();
-}
-
-uint64_t MCSharedDataHash()
-{
-    std::optional<uint64_t>& kept = MCGameContext::Current().SharedDataHash();
-
-    if (!kept.has_value())
+    MCWork(std::string_view missionFile, std::shared_ptr<MCKeptDataHashes> kept, bool playing)
+        : MissionFile(missionFile)
+        , Kept(std::move(kept))
+        , Shared(SharedPart(*Kept, playing))
+        , Mission(
+              Kept->Missions[playing ? 1 : 0][Key(missionFile)], [file = MissionFile] { return MissionFiles(file); },
+              MissionFile)
     {
-        const auto start = std::chrono::steady_clock::now();
-        const MCDataFiles files = SharedFiles();
-        kept = HashOf(files);
-        const std::chrono::duration<double, std::milli> took = std::chrono::steady_clock::now() - start;
-        SDL_Log("Game data: %zu shared gameplay files (%llu bytes) hashed in %.1f ms", files.Count(),
-                static_cast<unsigned long long>(files.Bytes()), took.count());
     }
 
-    return *kept;
+    std::string MissionFile;
+    /// <summary>The context's kept parts, held while the job works on them.</summary>
+    std::shared_ptr<MCKeptDataHashes> Kept;
+    /// <summary>Whether the mission file is there (none: not looked for yet).</summary>
+    std::optional<bool> Found;
+    MCPartHash Shared;
+    MCPartHash Mission;
+    std::optional<uint32_t> Report;
+};
+
+MCDataHashJob::MCDataHashJob(std::string_view missionFile)
+    : _Work(std::make_unique<MCWork>(missionFile, KeptHashes(), MCReleaseData::Playing()))
+{
 }
 
-uint32_t MCMissionDataHash(std::string_view missionFile)
+MCDataHashJob::~MCDataHashJob() = default;
+MCDataHashJob::MCDataHashJob(MCDataHashJob&&) noexcept = default;
+MCDataHashJob& MCDataHashJob::operator=(MCDataHashJob&&) noexcept = default;
+
+const std::string& MCDataHashJob::MissionFile() const
 {
-    if (MCFile file; file.Open(missionFile) != 0)
+    return _Work->MissionFile;
+}
+
+std::optional<uint32_t> MCDataHashJob::Step(std::chrono::steady_clock::duration budget)
+{
+    return Run(std::chrono::steady_clock::now() + budget);
+}
+
+uint32_t MCDataHashJob::Finish()
+{
+    // Worked to the end, every part is done, so the report is there.
+    return Run(std::nullopt).value_or(NoFile);
+}
+
+std::optional<uint32_t> MCDataHashJob::Run(std::optional<std::chrono::steady_clock::time_point> until)
+{
+    MCWork& work = *_Work;
+
+    if (work.Report.has_value())
     {
-        return NoFile;
+        return work.Report;
+    }
+
+    if (!work.Found.has_value())
+    {
+        MCFile file;
+        work.Found = file.Open(work.MissionFile) == 0;
+
+        if (!*work.Found)
+        {
+            work.Report = NoFile;
+            return work.Report;
+        }
+    }
+
+    // The mission's part goes on in the same step (a file at least), so a step always gets somewhere.
+    const std::shared_ptr<const MCKeptPart> shared = work.Shared.Step(until);
+
+    if (shared == nullptr)
+    {
+        return std::nullopt;
+    }
+
+    const std::shared_ptr<const MCKeptPart> mission = work.Mission.Step(until);
+
+    if (mission == nullptr)
+    {
+        return std::nullopt;
     }
 
     // The shared part's hash, then the mission's files.
     std::vector<uint8_t> hashed;
-    PutWord(hashed, MCSharedDataHash());
-    MissionFiles(missionFile).AppendTo(hashed);
+    PutWord(hashed, HashOf(*shared));
+    hashed.insert(hashed.end(), mission->Appended.begin(), mission->Appended.end());
     const uint64_t hash = XXH3_64bits(hashed.data(), hashed.size());
     const auto folded = static_cast<uint32_t>(hash ^ (hash >> FoldShift));
-    return folded != NoFile ? folded : ZeroFolded;
+    work.Report = folded != NoFile ? folded : ZeroFolded;
+    return work.Report;
+}
+
+size_t MCDataHashJob::FilesRead() const
+{
+    return _Work->Shared.FilesRead() + _Work->Mission.FilesRead();
+}
+
+std::vector<std::string> MCSharedDataFiles()
+{
+    MCDataFiles files = SharedFiles();
+    files.Read(std::nullopt);
+    return files.Paths();
+}
+
+std::vector<std::string> MCMissionDataFiles(std::string_view missionFile)
+{
+    MCDataFiles files = MissionFiles(missionFile);
+    files.Read(std::nullopt);
+    return files.Paths();
+}
+
+uint64_t MCSharedDataHash()
+{
+    const std::shared_ptr<MCKeptDataHashes> kept = KeptHashes();
+    return HashOf(*SharedPart(*kept, MCReleaseData::Playing()).Step(std::nullopt));
+}
+
+uint32_t MCMissionDataHash(std::string_view missionFile)
+{
+    return MCDataHashJob(missionFile).Finish();
 }

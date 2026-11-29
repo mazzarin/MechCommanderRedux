@@ -4,6 +4,7 @@
 #include "fakes/MCLoopbackTransport.h"
 #include "TestGame.h"
 #include "ai/MCScenarioMap.h"
+#include "MCScratchFolder.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFitIniFile.h"
@@ -37,6 +38,7 @@
 #include "object/MCTurretType.h"
 #include "object/MCWeaponFireChunk.h"
 #include "object/MCWeaponShotInfo.h"
+#include "platform/MCFileSystem.h"
 #include "sprite/MCMechStops.h"
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
@@ -1647,39 +1649,44 @@ namespace
     constexpr std::string_view DataMission = "data\\savegame\\TEST.MPK";
 
     /// <summary>
-    /// A small game's data in memory, as the retail game lays it out: every match's gameplay files, a mission (its
-    /// file, scenario, script, an include and its map) and what doesn't count (art, a map picture, another mission's
-    /// script and map, a mech's pictures, a backup).
+    /// A small game's data, as the retail game lays it out: every match's gameplay files, a mission's (its scenario,
+    /// script, an include and its map) and what doesn't count (art, a map picture, another mission's script and map, a
+    /// mech's pictures, a backup): game path and contents.
     /// </summary>
-    void AddDataGame(MCMemoryFileSource& files)
-    {
-        files.AddFile("data\\missions\\gamesys.fit", "FITini\n[General]\nf MaxVisualRange = 600.0\nFITend\n");
-        files.AddFile("data\\objects\\compbas.csv", "1,Medium Laser,3\n");
-        files.AddFile("data\\objects\\object2.pak", "objects");
-        files.AddFile("data\\missions\\warriors\\pbrain.abl", "module pbrain;\n#include_ \"UnitConst.abi\"\n");
-        files.AddFile("data\\missions\\warriors\\UnitConst.abi", "const\n");
-        files.AddFile("data\\missions\\warriors\\pbrain.bak", "an old brain");
-        files.AddFile("data\\missions\\profiles\\PM100100.fit", "FITini\nFITend\n");
-        files.AddFile("data\\missions\\orders.abx", "library orders;\n#include_ \"OConst.abi\"\n");
-        files.AddFile("data\\missions\\OConst.abi", "const\n");
-        files.AddFile("data\\missions\\purchase.fit", "FITini\n[PilotCosts]\nl Green = 1\nFITend\n");
-        files.AddFile("data\\missions\\mp0703.fit", "FITini\n[TerrainSystem]\nst TerrainFileName = \"mp0703\"\n"
-                                                    "[Script]\nst ScenarioScript = \"mp0703\"\nFITend\n");
-        files.AddFile("data\\missions\\mp0703.abl", "module mp0703;\n#include_ \"MP7_3VAR.ABI\"\n"
-                                                    "// #include_ \"gone.abi\"\n/* #include \"gone2.abi\" */\n");
-        files.AddFile("data\\missions\\MP7_3VAR.ABI", "var\n");
-        files.AddFile("data\\missions\\other.abl", "module other;\n");
-        files.AddFile("data\\terrain\\mp0703.dat", "cells");
-        files.AddFile("data\\terrain\\mp0703.elv", "heights");
-        files.AddFile("data\\terrain\\mp0703.tga", "a picture");
-        files.AddFile("data\\terrain\\mp0703.log.tga", "the briefing's picture");
-        files.AddFile("data\\terrain\\mp0704.dat", "another map");
-        files.AddFile("data\\sprites\\cm.hsp", "hot spots");
-        files.AddFile("data\\sprites\\cm.inf", "FITini\nFITend\n");
-        files.AddFile("data\\sprites\\legs.pak", "legs");
-        files.AddFile("data\\art\\button.tga", "a button");
+    constexpr std::array<std::pair<std::string_view, std::string_view>, 23> DataGameFiles = {{
+        {"data\\missions\\gamesys.fit", "FITini\n[General]\nf MaxVisualRange = 600.0\nFITend\n"},
+        {"data\\objects\\compbas.csv", "1,Medium Laser,3\n"},
+        {"data\\objects\\object2.pak", "objects"},
+        {"data\\missions\\warriors\\pbrain.abl", "module pbrain;\n#include_ \"UnitConst.abi\"\n"},
+        {"data\\missions\\warriors\\UnitConst.abi", "const\n"},
+        {"data\\missions\\warriors\\pbrain.bak", "an old brain"},
+        {"data\\missions\\profiles\\PM100100.fit", "FITini\nFITend\n"},
+        {"data\\missions\\orders.abx", "library orders;\n#include_ \"OConst.abi\"\n"},
+        {"data\\missions\\OConst.abi", "const\n"},
+        {"data\\missions\\purchase.fit", "FITini\n[PilotCosts]\nl Green = 1\nFITend\n"},
+        {"data\\missions\\mp0703.fit", "FITini\n[TerrainSystem]\nst TerrainFileName = \"mp0703\"\n"
+                                       "[Script]\nst ScenarioScript = \"mp0703\"\nFITend\n"},
+        {"data\\missions\\mp0703.abl", "module mp0703;\n#include_ \"MP7_3VAR.ABI\"\n"
+                                       "// #include_ \"gone.abi\"\n/* #include \"gone2.abi\" */\n"},
+        {"data\\missions\\MP7_3VAR.ABI", "var\n"},
+        {"data\\missions\\other.abl", "module other;\n"},
+        {"data\\terrain\\mp0703.dat", "cells"},
+        {"data\\terrain\\mp0703.elv", "heights"},
+        {"data\\terrain\\mp0703.tga", "a picture"},
+        {"data\\terrain\\mp0703.log.tga", "the briefing's picture"},
+        {"data\\terrain\\mp0704.dat", "another map"},
+        {"data\\sprites\\cm.hsp", "hot spots"},
+        {"data\\sprites\\cm.inf", "FITini\nFITend\n"},
+        {"data\\sprites\\legs.pak", "legs"},
+        {"data\\art\\button.tga", "a button"},
+    }};
 
-        // The mission file: packet 0 its settings (no PurchaseInfo block: the "purchase" list), as the game writes it.
+    /// <summary>
+    /// The small game's mission file, written where the game writes (the current context's files): packet 0 its
+    /// settings (no PurchaseInfo block: the "purchase" list), as the game writes it.
+    /// </summary>
+    void WriteDataMission()
+    {
         MCPacketFile mission;
         REQUIRE_EQ(mission.Create(DataMission), 0);
         mission.Reserve(1);
@@ -1688,6 +1695,17 @@ namespace
         mission.WritePacket(0, std::span(reinterpret_cast<const uint8_t*>(Settings.data()), Settings.size()),
                             MCPacketStorage::Raw);
         mission.Close();
+    }
+
+    /// <summary>The small game's data (<see cref="DataGameFiles"/>, <see cref="WriteDataMission"/>) in memory.</summary>
+    void AddDataGame(MCMemoryFileSource& files)
+    {
+        for (const auto& [path, contents] : DataGameFiles)
+        {
+            files.AddFile(path, contents);
+        }
+
+        WriteDataMission();
     }
 
     /// <summary>The bytes of <paramref name="text"/>.</summary>
@@ -1723,7 +1741,7 @@ namespace
 /// but its pictures; the objects', pilots' and profiles' folders, the game system, the ABL libraries and what they
 /// include, the mechs' shape data. A loose file of the player's own over a gameplay file changes it; one over the art,
 /// a map's picture, another mission's script, a mech's pictures or a backup doesn't. Without the mission file it is 0,
-/// as the original's report; it is never 0 otherwise. Every match's part is worked out once in a context and kept.
+/// as the original's report; it is never 0 otherwise.
 /// </summary>
 TEST_CASE("network: the game data's hash changes with a gameplay file's loose override, not with an art file")
 {
@@ -1747,10 +1765,11 @@ TEST_CASE("network: the game data's hash changes with a gameplay file's loose ov
                              "data\\missions\\warriors\\UnitConst.abi", "data\\objects\\compbas.csv",
                              "data\\objects\\object2.pak", "data\\sprites\\cm.hsp", "data\\sprites\\cm.inf"}));
 
-        // Kept once worked out: a file changed later doesn't change it.
-        const uint64_t kept = MCSharedDataHash();
+        // Port-only (Redux HD): files held in memory have no time to tell they're the same by, so the part is hashed
+        // again each time: a file changed later changes it.
+        const uint64_t before = MCSharedDataHash();
         files.AddUserFile("data\\missions\\gamesys.fit", Bytes("FITini\nFITend\n"));
-        CHECK_EQ(MCSharedDataHash(), kept);
+        CHECK(MCSharedDataHash() != before);
     }
 
     const uint32_t original = DataGameHash();
@@ -1786,6 +1805,86 @@ TEST_CASE("network: the game data's hash changes with a gameplay file's loose ov
     scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
     scope.Context().SetFastFiles(std::make_unique<MCFastFileSet>());
     CHECK_EQ(MCMissionDataHash(DataMission), 0u);
+}
+
+namespace
+{
+    /// <summary>Writes <paramref name="contents"/> to game path <paramref name="gamePath"/> under <paramref name="root"/>.</summary>
+    void WriteUnder(const std::filesystem::path& root, std::string_view gamePath, std::string_view contents)
+    {
+        std::string relative(gamePath);
+        std::ranges::replace(relative, '\\', '/');
+        const std::filesystem::path path = root / MCFileSystem::FromUtf8(relative);
+        std::filesystem::create_directories(path.parent_path());
+        std::ofstream(path, std::ios::binary).write(contents.data(), static_cast<std::streamsize>(contents.size()));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): each part of the game data's hash is kept while its files' sizes and times are the same
+/// (network/MCGameDataHash.h), so a check again reads nothing; a loose file written again is read again, its hash
+/// changing with its contents. A report is worked out a slice at a time (a guest's: MCMultiPlayer::OweFileReport),
+/// the same as the whole hash.
+/// </summary>
+TEST_CASE("network: the game data's hash is kept while its files' sizes and times are the same, a slice at a time")
+{
+    const RetailPaths paths;
+    const MCScratchFolder game("mc-data-hash", "game");
+    const MCScratchFolder user("mc-data-hash", "user");
+    MCTestContextScope scope;
+    scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+    scope.Context().SetFastFiles(std::make_unique<MCFastFileSet>());
+    MCFileSystem::SetGameRoot(game.Path());
+    MCFileSystem::SetUserRoot(user.Path());
+
+    for (const auto& [path, contents] : DataGameFiles)
+    {
+        WriteUnder(game.Path(), path, contents);
+    }
+
+    WriteDataMission();
+
+    // A slice at a time: one file a step, given no time.
+    MCDataHashJob sliced(DataMission);
+    std::optional<uint32_t> report;
+    int32_t steps = 0;
+
+    while (!(report = sliced.Step(std::chrono::steady_clock::duration::zero())).has_value())
+    {
+        steps++;
+    }
+
+    CHECK(steps > 1);
+    CHECK(sliced.FilesRead() > 0u);
+    REQUIRE(*report != 0u);
+
+    // Kept: the same report, nothing read.
+    MCDataHashJob again(DataMission);
+    CHECK_EQ(again.Finish(), *report);
+    CHECK_EQ(again.FilesRead(), 0u);
+
+    // A map's file written again, the same size: read again, a new report; its contents back, the first one again.
+    constexpr std::string_view Heights = "data\\terrain\\mp0703.elv";
+    const std::filesystem::path heights = game.Path() / "data" / "terrain" / "mp0703.elv";
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(heights);
+    WriteUnder(game.Path(), Heights, "HEIGHTS");
+    std::filesystem::last_write_time(heights, written + std::chrono::seconds(1));
+    MCDataHashJob changed(DataMission);
+    const uint32_t changedReport = changed.Finish();
+    CHECK(changedReport != *report);
+    CHECK(changed.FilesRead() > 0u);
+
+    WriteUnder(game.Path(), Heights, "heights");
+    std::filesystem::last_write_time(heights, written + std::chrono::seconds(2));
+    MCDataHashJob back(DataMission);
+    CHECK_EQ(back.Finish(), *report);
+    CHECK(back.FilesRead() > 0u);
+
+    // A shared file the player puts over the install's in the user folder: every match's part is read again.
+    WriteUnder(user.Path(), "data\\missions\\gamesys.fit", "FITini\nFITend\n");
+    MCDataHashJob overridden(DataMission);
+    CHECK(overridden.Finish() != *report);
+    CHECK(overridden.FilesRead() > 0u);
 }
 
 /// <summary>

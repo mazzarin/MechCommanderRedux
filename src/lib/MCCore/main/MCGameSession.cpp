@@ -151,6 +151,7 @@ MCGameSession::~MCGameSession()
     MCGameContext::Current().FastFiles().Clear();
     MCReleaseData::Close();
     MCGameContext::Current().DescriptionTexts().reset();
+    MCGameContext::Current().KeptDataHashes().reset();
     MCGameContext::Current().SetSoundSystem(nullptr);
 
     if (_GameSystemWindow != nullptr)

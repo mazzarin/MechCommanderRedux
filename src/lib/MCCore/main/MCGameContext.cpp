@@ -402,12 +402,11 @@ std::shared_ptr<MCMultiPlayer> MCGameContext::MultiPlayer() const
 std::shared_ptr<MCMultiPlayer> MCGameContext::SetMultiPlayer(std::shared_ptr<MCMultiPlayer> multiPlayer)
 {
     // Port-only (Redux HD): a match plays the release's own copy of the data (lib/MCReleaseData.h). What was read ahead
-    // and the data's hash were taken from the other files; what's kept across missions is read again at its next use
-    // (MCReleaseData::Switches).
+    // was taken from the other files; what's kept across missions is read again at its next use
+    // (MCReleaseData::Switches). The data's hashes are kept for each (network/MCGameDataHash.h).
     if (MCReleaseData::SetPlaying(multiPlayer != nullptr))
     {
         MCFilesAhead::Forget();
-        _SharedDataHash.reset();
     }
 
     return std::exchange(_MultiPlayer, std::move(multiPlayer));

@@ -1263,6 +1263,44 @@ TEST_CASE_ISOLATED("game: a lobby's guest restarting into an update tells the ro
 }
 
 /// <summary>
+/// Port-only (Redux HD): a guest's file report is worked out over the frames after the host's map check, not in the
+/// check's frame, and only the latest check is answered: a host that picked one map, then another, hears of the second
+/// alone, with the same report the whole hash gives.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lobby's guest answers only the host's latest map check, as the whole hash would")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29275";
+    Host bob;
+    REQUIRE(bob.Open(Port, std::string(HostName), std::string(RoomName)));
+    REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1:{} -player ANN -session \"{}\"", Port, RoomName)));
+    REQUIRE(SettleUntil([&] { return !bob.Joined().empty(); }));
+
+    // The game's folders are its own once it has started.
+    const std::string first = GamePath(SavePath, "CPTRBASE", ".mpk");
+    const std::string second = GamePath(SavePath, StartMission, ".mpk");
+
+    // Numbered, so its game sends its reports (one without a number holds them).
+    const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
+    bob.SendNumbers(ann, {bob.Id(), ann});
+    REQUIRE(SettleUntil([&bob] { return MultiPlayer()->SessionManager->ServerID == bob.Id(); }));
+    bob.SendFileInquiry(ann, first);
+    bob.SendFileInquiry(ann, second);
+    REQUIRE(SettleUntil([&] { return !bob.FileReports().empty(); }));
+    Settle();
+
+    const std::set<std::pair<std::string, uint32_t>> reports = bob.FileReports();
+    const uint32_t whole = MCMissionDataHash(second);
+    CHECK(whole != 0u);
+    CHECK_EQ(reports.size(), 1u);
+    CHECK(reports.contains({second, whole}));
+}
+
+/// <summary>
 /// A lobby's guest whose host said it restarts but whose room doesn't come back within its half minute says the room has
 /// closed, and its OK ends the game, back to the lobby.
 /// </summary>

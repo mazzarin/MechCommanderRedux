@@ -58,15 +58,24 @@ namespace MCMainMenuModel
 
     /// <summary>
     /// SOLO MISSIONS: a row a single mission the game ships, by its briefing's name with what it starts with under it
-    /// ("Buy 245 tons with 325,000 RP"; one that can't be read by its file's name), and each one's file.
+    /// ("Buy 245 tons with 325,000 RP"), and each one's file. One that can't start is listed by its file's name, why
+    /// under it (<see cref="SoloRefusal"/>), and refused.
     /// </summary>
     struct MCSoloList
     {
         std::vector<MCRow> Rows;
         std::vector<std::string> Files;
+        /// <summary>Why each can't start, its row's line (PLAY says it); empty for one that plays.</summary>
+        std::vector<std::string> Refusals;
     };
 
     MCSoloList SoloMissions();
+
+    /// <summary>
+    /// Port-only (Redux HD): why a single mission whose read stopped at <paramref name="stop"/> can't start, naming the
+    /// file: "Its campaign file campaignASD.fit is missing."; empty for one that plays.
+    /// </summary>
+    std::string SoloRefusal(const MCSaves::MCSoloStop& stop);
 
     /// <summary>
     /// The menus' foot: the version running ("Redux HD 0.6.3"; none without an updater); UPDATE's word while an update

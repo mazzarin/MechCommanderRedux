@@ -421,6 +421,7 @@ void MCMainMenuScreen::RefreshSolo()
     MCMainMenuModel::MCSoloList list = MCMainMenuModel::SoloMissions();
     _Rows = std::move(list.Rows);
     _SoloNames = std::move(list.Files);
+    _SoloRefusals = std::move(list.Refusals);
     Pick(_Picked >= 0 && static_cast<size_t>(_Picked) < _Rows.size() ? _Picked : (_Rows.empty() ? -1 : 0));
 }
 
@@ -619,10 +620,22 @@ void MCMainMenuScreen::NewCampaign()
 
 void MCMainMenuScreen::PlaySolo()
 {
-    if (_Picked >= 0 && static_cast<size_t>(_Picked) < _SoloNames.size())
+    if (_Picked < 0 || static_cast<size_t>(_Picked) >= _SoloNames.size())
     {
-        Play(_SoloNames[static_cast<size_t>(_Picked)], false, "solo mission");
+        return;
     }
+
+    const auto picked = static_cast<size_t>(_Picked);
+
+    // Port-only (Redux HD): one that can't start says why, as its row does, over the panel (the game's load would
+    // refuse it, saying only that it couldn't be loaded).
+    if (picked < _SoloRefusals.size() && !_SoloRefusals[picked].empty())
+    {
+        MCRmlDialogs::Show(MCRmlDialog::MCSay{.Eyebrow = _Rows[picked].Title, .Text = _SoloRefusals[picked]});
+        return;
+    }
+
+    Play(_SoloNames[picked], false, "solo mission");
 }
 
 // ---- MCMainMenuScreens ----

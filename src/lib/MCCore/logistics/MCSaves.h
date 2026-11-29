@@ -96,6 +96,43 @@ public:
     };
 
     /// <summary>
+    /// Port-only (SOLO MISSIONS): the step a single mission's read stopped at, in the order they're read. The game's load
+    /// opens the same files, so one stopped before <see cref="NoTitle"/> can't start; one stopped there plays.
+    /// </summary>
+    enum class MCSoloFault : uint8_t
+    {
+        /// <summary>Every step read: it plays, named by its briefing.</summary>
+        None,
+        /// <summary>Its .sol can't be read, or names no mission (General's MissionNumber) or no points.</summary>
+        Unreadable,
+        /// <summary>Its campaign file ("campaign" and its name, as the game's load opens it) is missing or unreadable.</summary>
+        NoCampaign,
+        /// <summary>Its mission number names none of its campaign file's scenarios.</summary>
+        MissionPast,
+        /// <summary>Its scenario's mission file is missing or can't be read.</summary>
+        NoMission,
+        /// <summary>Its mission file names no briefing (its Campaign block's BriefingFile).</summary>
+        NoBriefingFile,
+        /// <summary>Its briefing is missing or can't be read.</summary>
+        NoBriefing,
+        /// <summary>
+        /// Its briefing has no title in 1998's layout (starred lines under the dispatch's head) and ui/missions.json
+        /// doesn't name it: it plays, named by the briefing's first heading, else by its file's name.
+        /// </summary>
+        NoTitle,
+    };
+
+    /// <summary>Where a single mission's read stopped: the step, and the file it looked for there.</summary>
+    struct MCSoloStop
+    {
+        MCSoloFault Fault = MCSoloFault::None;
+        /// <summary>The file by its name in the game ("campaignASD.fit", "xsbrf0401.TXT"); empty for none.</summary>
+        std::string File;
+        /// <summary>Whether that file wasn't found (else it was, but couldn't be read or lacked what was looked for).</summary>
+        bool Missing = false;
+    };
+
+    /// <summary>
     /// Port-only (SPEC-menus.md's stage 7, SOLO MISSIONS): a single mission shipped, a .sol in SavePath (a save of a
     /// campaign of one mission, its master file "campaign" and its name): its briefing's name for its mission, and what
     /// it starts with.
@@ -104,9 +141,12 @@ public:
     {
         /// <summary>Its file's name, without .sol ("ACEHUNT"), as the game loads it.</summary>
         std::string Name;
-        /// <summary>Whether its settings could be read: one that can't is listed by its file's name alone.</summary>
-        bool Read = false;
-        /// <summary>The mission by its briefing's name ("Destroy All Aces").</summary>
+        /// <summary>Where its read stopped: one that can't start is listed by its file's name and why.</summary>
+        MCSoloStop Stop{.Fault = MCSoloFault::Unreadable};
+        /// <summary>
+        /// The mission by its briefing's name ("Destroy All Aces"); with no title in 1998's layout, by its briefing's
+        /// first heading; else, and for one that can't start, by its file's name.
+        /// </summary>
         std::string MissionName;
         /// <summary>Its mission's briefing file (the mission FIT's BriefingFile), as res/ui/missions.json names it.</summary>
         std::string Briefing;
@@ -115,6 +155,9 @@ public:
         int32_t Tons = 0;
         /// <summary>The units it starts with (its force's 'Mechs and vehicles); none for the shipped three.</summary>
         int32_t Units = 0;
+
+        /// <summary>Whether PLAY can start it: every step read, but perhaps its briefing's title.</summary>
+        bool Plays() const { return Stop.Fault == MCSoloFault::None || Stop.Fault == MCSoloFault::NoTitle; }
     };
 
     /// <summary>What a campaign save's settings (its first packet) say of it.</summary>
@@ -228,7 +271,12 @@ private:
     /// <summary>The single mission <paramref name="name"/>'s .sol read (<see cref="SoloMissions"/>).</summary>
     static MCSolo ReadSolo(std::string name);
 
-    /// <summary>The scenarios a campaign's master mission file lists; none when it can't be read.</summary>
+    /// <summary>
+    /// The scenarios a campaign's master mission file lists; the error opening it gave when it can't be read (MCFile's,
+    /// FILE_NOT_FOUND for none, or BLOCK_NOT_FOUND without its Scenarios), the log told naming it.
+    /// </summary>
+    static std::expected<std::vector<MCScenario>, int32_t> OpenScenarios(std::string_view master);
+    /// <summary>The same, none when it can't be read.</summary>
     static std::vector<MCScenario> ReadScenarios(std::string_view master);
     /// <summary><paramref name="save"/>'s mission <paramref name="scenario"/>, named by its briefing (read once in <paramref name="named"/>).</summary>
     static void NameMission(MCSave& save, const MCScenario& scenario, std::unordered_map<std::string, MCNamed>& named);

@@ -39,6 +39,19 @@ namespace
     constexpr std::string_view OneOnline = "1 player online";
     constexpr std::string_view SoloReturn = "Solo mission";
     constexpr std::string_view SoloExtension = ".sol";
+    /// <summary>
+    /// Why a single mission can't start (MCMainMenuModel::SoloRefusal), its row's line at 640x480: what's missing or
+    /// unreadable, by the file the game looks for.
+    /// </summary>
+    constexpr std::string_view MissingFormat = "Its {} {} is missing.";
+    constexpr std::string_view UnreadableFormat = "Its {} {} can't be read.";
+    constexpr std::string_view MissionPastFormat = "Its mission isn't in {}.";
+    constexpr std::string_view NoBriefingFileFormat = "Its mission file {} names no briefing.";
+    /// <summary>The files' kinds in those sentences: the .sol, its campaign file, its mission's and its briefing.</summary>
+    constexpr std::string_view SoloFileKind = "file";
+    constexpr std::string_view CampaignFileKind = "campaign file";
+    constexpr std::string_view MissionFileKind = "mission file";
+    constexpr std::string_view BriefingKind = "briefing";
     /// <summary>The campaigns, and their own names under CAMPAIGNS' rows.</summary>
     constexpr std::array<MCCampaign, 2> CampaignOrder = {MCCampaign::Original, MCCampaign::Expansion};
     constexpr std::array<std::string_view, 2> CampaignTitles = {"MechCommander", "Desperate Measures"};
@@ -133,14 +146,47 @@ auto MCMainMenuModel::SoloMissions() -> MCSoloList
 
     for (const MCSaves::MCSolo& solo : MCSaves::SoloMissions())
     {
-        list.Rows.push_back({.Title = solo.Read ? solo.MissionName : solo.Name,
-                             .Line = solo.Read
+        std::string refusal = SoloRefusal(solo.Stop);
+        list.Rows.push_back({.Title = solo.MissionName,
+                             .Line = solo.Plays()
                                          ? std::format(SoloFormat, solo.Tons, MCSaves::PointsText(solo.ResourcePoints))
-                                         : std::string()});
+                                         : refusal});
         list.Files.push_back(solo.Name);
+        list.Refusals.push_back(std::move(refusal));
     }
 
     return list;
+}
+
+auto MCMainMenuModel::SoloRefusal(const MCSaves::MCSoloStop& stop) -> std::string
+{
+    using MCSoloFault = MCSaves::MCSoloFault;
+    const auto absent = [&stop](std::string_view kind)
+    {
+        return stop.Missing ? std::format(MissingFormat, kind, stop.File)
+                            : std::format(UnreadableFormat, kind, stop.File);
+    };
+
+    switch (stop.Fault)
+    {
+        case MCSoloFault::None:
+        case MCSoloFault::NoTitle:
+            return {};
+        case MCSoloFault::Unreadable:
+            return absent(SoloFileKind);
+        case MCSoloFault::NoCampaign:
+            return absent(CampaignFileKind);
+        case MCSoloFault::MissionPast:
+            return std::format(MissionPastFormat, stop.File);
+        case MCSoloFault::NoMission:
+            return absent(MissionFileKind);
+        case MCSoloFault::NoBriefingFile:
+            return std::format(NoBriefingFileFormat, stop.File);
+        case MCSoloFault::NoBriefing:
+            return absent(BriefingKind);
+    }
+
+    return {};
 }
 
 auto MCMainMenuModel::Foot() -> MCFoot

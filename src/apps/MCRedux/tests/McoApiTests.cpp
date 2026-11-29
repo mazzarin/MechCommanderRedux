@@ -1013,6 +1013,41 @@ TEST_CASE("mco api: a room's poll keeps its newest hundred lines, each cut to it
     CHECK_EQ(MCMcoApi::Printable(cut), cut);
 }
 
+/// <summary>
+/// Port-only (Redux HD; review's Left 3): a lobby's rooms and a room's players are kept to MCMcoApi::RoomsKept and
+/// PlayersKept, a player's fields cut as the chat's, however many the answer lists.
+/// </summary>
+TEST_CASE("mco api: a lobby's rooms and a room's players are kept to their most, however many the answer lists")
+{
+    constexpr size_t Listed = 5000;
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    Json rooms = Json::array();
+    Json peers = Json::array();
+
+    for (size_t i = 0; i < Listed; i++)
+    {
+        rooms.push_back({{"room_id", std::format("r{}", i)}, {"name", "Redux night"}, {"engine", "redux"}});
+        peers.push_back({{"client_id", std::string(MCMcoApi::MessageFieldMost * 2, 'c')},
+                         {"username", std::string(MCMcoApi::MessageFieldMost * 2, 'N')}});
+    }
+
+    mco.AnswerJson(Success({{"peers", Json::array()}, {"rooms", rooms}}));
+    const auto lobby = service.Lobby(peer);
+    REQUIRE(lobby);
+    REQUIRE_EQ(lobby->Rooms.size(), MCMcoApi::RoomsKept);
+    CHECK_EQ(lobby->Rooms.front().RoomId, std::string("r0"));
+
+    MCMcoApi::MCSeat seat{.Room = "Solaris Night", .RoomId = RoomId, .Ready = true};
+    mco.AnswerJson(Success({{"peers", peers}, {"messages", Json::array()}}));
+    const auto state = service.RoomPoll(peer, seat);
+    REQUIRE(state);
+    REQUIRE_EQ(state->Players.size(), MCMcoApi::PlayersKept);
+    CHECK_EQ(state->Players.front().ClientId.size(), MCMcoApi::MessageFieldMost);
+    CHECK_EQ(state->Players.front().Username.size(), MCMcoApi::MessageFieldMost);
+}
+
 TEST_CASE("mco api: START asks for the match with the room's engine and no countdown, held to what the launcher "
           "takes: protocol 2, hex session and room, a relay named by DNS on a port it allows")
 {

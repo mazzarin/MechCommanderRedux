@@ -308,7 +308,7 @@ public:
     void SetPoints(int8_t team, int32_t points);
     /// <summary>Loads the multiplayer mission <paramref name="mission"/> (its packet's name), asking everyone for it.</summary>
     void ChooseMission(std::string_view mission);
-    /// <summary>Starts the match (the host's BEGIN PLANNING), when it can start and no one waits on MCO.</summary>
+    /// <summary>Starts the match (the host's BEGIN PLANNING), when it can start and no one waits on MCO or is let in.</summary>
     void BeginPlanning();
 
     // ---- Port-only (Redux HD; SPEC-mco-hosting.md's "In the room"): MCO's players waiting in an internet game's room ----
@@ -322,6 +322,11 @@ public:
     bool LetsIn() const;
     /// <summary>Whether LET IN is on: anyone waits, every one READY.</summary>
     bool CanLetIn() const;
+    /// <summary>
+    /// Port-only (Redux HD): whether MCO's players the host let in are on their way into the game
+    /// (MCMcoSeats::Admitting): BEGIN PLANNING is off meanwhile, and LET IN's failure is said if it comes.
+    /// </summary>
+    bool Admitting() const;
     /// <summary>The host's LET IN, when it's on: MCO's waiting players come into the game (MCMcoSeats::LetIn).</summary>
     void LetIn();
     /// <summary>Whether the host's last LET IN failed: said until LET IN is pressed again, or no one waits.</summary>

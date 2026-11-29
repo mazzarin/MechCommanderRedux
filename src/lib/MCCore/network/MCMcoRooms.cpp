@@ -24,11 +24,8 @@ namespace
     /// <summary>HTTP's "too many requests", and the first of its server errors.</summary>
     constexpr int TooManyStatus = 429;
     constexpr int ServerErrorStatus = 500;
-    /// <summary>The room's polls that may fail in a row (MCO unreachable, busy) before the room is given up.</summary>
-    constexpr int PollFailuresMost = 10;
-    /// <summary>How often a guest tries a match the relay or its host wasn't ready for, and how long between.</summary>
+    /// <summary>How often a guest tries a match the relay or its host wasn't ready for (MCMcoSetup::MatchRetryEvery apart).</summary>
     constexpr int MatchTries = 5;
-    constexpr auto MatchRetryEvery = std::chrono::seconds(3);
     /// <summary>What a relay or MCO says of a match whose session has gone (the launcher reports it).</summary>
     constexpr std::string_view SessionGoneText = "no longer available";
     /// <summary>With nothing to poll, the thread waits for a request this long at most.</summary>
@@ -232,6 +229,13 @@ MCMcoRooms::~MCMcoRooms()
     }
 
     _Cancel = true;
+
+    // Port-only (Redux HD): a relay's connection or handshake under way ends too (MCMcoSetup::Quit).
+    if (_Setup.Quit != nullptr)
+    {
+        *_Setup.Quit = true;
+    }
+
     // A request under way ends at once: quitting never waits on MCO (a stalled answer would hold the exit up to the
     // transfer's 30 s). Nothing is asked after: MCO drops a player whose polls stop.
     _Transfer->Cancel();
@@ -301,6 +305,7 @@ Clock::time_point MCMcoRooms::Tend()
     if (Clock::now() >= _NextPoll)
     {
         _PollHeld = {};
+        _PollFailed = false;
 
         if (_Seat)
         {
@@ -311,11 +316,23 @@ Clock::time_point MCMcoRooms::Tend()
             PollLobby();
         }
 
-        // The launcher's cadence, or longer when MCO asked to wait (retry_after on a refusal: busy, too many requests).
-        _NextPoll = Clock::now() + std::max<std::chrono::milliseconds>(PollGap(), std::min(_PollHeld, RetryAfterMost));
+        // The launcher's cadence; Port-only (Redux HD): longer after each poll in a row MCO refused or didn't answer
+        // (FailureGap), and longer still when MCO asked to wait (retry_after on a refusal: busy, too many requests).
+        _PollsFailed = _PollFailed ? _PollsFailed + 1 : 0;
+        _NextPoll = Clock::now() + RetryGap(_PollsFailed, _PollHeld);
     }
 
     return _NextPoll;
+}
+
+std::chrono::milliseconds MCMcoRooms::RetryGap(int failed, std::chrono::seconds asked)
+{
+    return std::max<std::chrono::milliseconds>(FailureGap(PollGap(), failed), std::min(asked, RetryAfterMost));
+}
+
+std::chrono::milliseconds MCMcoRooms::FailureGap(std::chrono::milliseconds gap, int failed)
+{
+    return failed <= 1 ? gap : gap * (int64_t{1} << std::min(failed - 1, FailureDoublingsMost));
 }
 
 // The account.
@@ -325,7 +342,7 @@ void MCMcoRooms::Resume()
     Post([this] { DoResume(); });
 }
 
-void MCMcoRooms::DoResume()
+void MCMcoRooms::DoResume(bool quiet)
 {
     if (std::exchange(_Resumed, true) || !_Setup.Keys || !_Peer.PeerToken.empty())
     {
@@ -354,13 +371,17 @@ void MCMcoRooms::DoResume()
         return;
     }
 
-    Show(
-        [](MCMcoSeen& seen)
-        {
-            seen.Busy = true;
-            seen.Doing = std::string(ResumingText);
-            seen.Refusal.clear();
-        });
+    if (!quiet)
+    {
+        Show(
+            [](MCMcoSeen& seen)
+            {
+                seen.Busy = true;
+                seen.Doing = std::string(ResumingText);
+                seen.Refusal.clear();
+            });
+    }
+
     const auto signIn = _Service->Resume(kept->AccountToken, kept->ClientId);
 
     if (!signIn)
@@ -371,11 +392,33 @@ void MCMcoRooms::DoResume()
             _Setup.Keys->Erase();
         }
 
-        Refused(signIn.error());
+        if (quiet)
+        {
+            SDL_Log("MechCommander Online: resuming the kept sign-in: %s", MCMcoApi::Describe(signIn.error()).c_str());
+        }
+        else
+        {
+            Refused(signIn.error());
+        }
+
         return;
     }
 
     Activated(*signIn, false);
+}
+
+bool MCMcoRooms::Identified(const std::string& guestName, bool quiet)
+{
+    DoResume(quiet);
+
+    // An account's sign-in kept waits for the player; with none, a guest's profile under the player's name, as INTERNET
+    // plays one (also once MCO signed this game's guest out: its token refused, Forget).
+    if (_Peer.PeerToken.empty() && !_AccountKept && !guestName.empty())
+    {
+        DoGuest(GuestName(guestName), quiet);
+    }
+
+    return !_Peer.PeerToken.empty();
 }
 
 void MCMcoRooms::SignIn(std::string email, std::string password)
@@ -675,20 +718,36 @@ void MCMcoRooms::Forget()
         _Setup.Keys->Erase();
     }
 
+    // Port-only (Redux HD): the room goes as leaving lets it go (LetSeatGo), MCO not asked: a match, its bridges, a
+    // quiet seat, the internet game's room and a takeover waiting go with the sign-in, so the next room starts clean.
+    StopBridges();
+    MatchGone();
+
+    if (_Taking)
+    {
+        Wipe(_Taking->Both.Password);
+        _Taking.reset();
+    }
+
+    LetSeatGo();
     Wipe(_Peer.PeerToken);
     Wipe(_Peer.AccountToken);
     _Peer = {};
     _InLobby = false;
-    _Seat.reset();
     _Stock.clear();
     Show(
         [](MCMcoSeen& seen)
         {
             const uint64_t revision = seen.Revision;
+            const uint64_t lobbyRevision = seen.LobbyRevision;
             const std::string refusal = seen.Refusal;
+            // A quiet seat's room stays named, so its game tells its host the seat has gone (MCMcoSeats).
+            const std::string seatRoom = seen.SeatRoom;
             seen = {};
             seen.Revision = revision;
+            seen.LobbyRevision = lobbyRevision + 1;
             seen.Refusal = refusal;
+            seen.SeatRoom = seatRoom;
         });
 }
 
@@ -715,21 +774,13 @@ void MCMcoRooms::OpenLobby(std::string guestName)
         {
             _LobbyWanted = true;
             _NextPoll = Clock::now();
-            DoResume();
 
-            if (guestName.empty())
+            // INTERNET signs no one in: a player with no sign-in kept plays as a guest under its name (the one step
+            // hosting and seating take too), and a guest takes the name.
+            if (Identified(guestName, false) && !guestName.empty())
             {
-                return;
+                Rename(guestName);
             }
-
-            // INTERNET signs no one in: a player with no sign-in kept plays as a guest under its name.
-            if (_Peer.PeerToken.empty() && !_AccountKept)
-            {
-                DoGuest(GuestName(guestName));
-                return;
-            }
-
-            Rename(guestName);
         });
 }
 
@@ -798,6 +849,7 @@ void MCMcoRooms::CloseLobby()
                 {
                     seen.Listed = false;
                     seen.Rooms.clear();
+                    seen.LobbyRevision++;
                 });
         });
 }
@@ -805,6 +857,7 @@ void MCMcoRooms::CloseLobby()
 void MCMcoRooms::HoldPolls(const MCMcoApi::MCError& error)
 {
     _PollHeld = std::chrono::seconds(error.RetryAfter);
+    _PollFailed = true;
 }
 
 bool MCMcoRooms::Registered()
@@ -877,6 +930,16 @@ void MCMcoRooms::PollLobby()
         }
     }
 
+    // Port-only (Redux HD): the lobby as it was is nothing new for the screens (INTERNET's list isn't made again).
+    {
+        const std::scoped_lock lock(_Lock);
+
+        if (_Seen.Listed && _Seen.Rooms == rooms && _Seen.Online == lobby->Players && _Seen.LobbyTrouble.empty())
+        {
+            return;
+        }
+    }
+
     Show(
         [&](MCMcoSeen& seen)
         {
@@ -884,6 +947,7 @@ void MCMcoRooms::PollLobby()
             seen.Rooms = std::move(rooms);
             seen.Online = lobby->Players;
             seen.LobbyTrouble.clear();
+            seen.LobbyRevision++;
         });
 }
 
@@ -1102,13 +1166,13 @@ void MCMcoRooms::HostBoth(MCMcoBoth both)
 
 void MCMcoRooms::DoHostBoth(MCMcoBoth both)
 {
-    // MCO signed this game's guest out (its token refused, peer_auth_failed: Forget) while the game lives on: a new
-    // guest under the host's name, as INTERNET plays one, so the host's tries to host again (MCMcoSeats::RehostEvery)
-    // can come back on MCO rather than each giving up at once. An account's sign-in waits for the player.
-    if (!_Seat && _Peer.PeerToken.empty() && !_AccountKept && !both.GuestName.empty())
+    // Port-only (Redux HD): the player on MCO as the lobby has it (Identified), whether or not INTERNET opened MCO's
+    // lobby (its rooms switched off): the kept sign-in resumed, never written over, else a guest under the host's name.
+    // MCO signed this game's guest out while the game lives on: a new guest, so the host's tries to host again
+    // (MCMcoSeats::RehostEvery) can come back on MCO rather than each giving up at once.
+    if (!_Seat)
     {
-        SDL_Log("MechCommander Online: the internet game's host has no player there; playing as a guest again");
-        DoGuest(GuestName(both.GuestName), true);
+        Identified(both.GuestName, true);
     }
 
     if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || _Stock.empty())
@@ -1181,8 +1245,9 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
         return;
     }
 
-    // MCO edits no room while its match is on: told when the match ends (EndMatch).
-    if (_Match)
+    // MCO edits no room while its match is on: told when the match ends (EndMatch). Port-only (Redux HD): nor before
+    // the time a failed one was to be asked again (its retry time kept, the newest description the one asked).
+    if (_Match || Clock::now() < _DescribeAt)
     {
         _HeldDescription.emplace(description, maxPlayers);
         return;
@@ -1192,22 +1257,26 @@ void MCMcoRooms::DoDescribe(const std::string& description, int32_t maxPlayers)
 
     if (const auto updated = _Service->UpdateRoom(_Peer, *_Seat, _Both->Name, description, players); !updated)
     {
-        // MCO busy or not answering: asked again at each poll MCO answers, so its room never takes more players than
-        // the game has room for (MCMcoSeats asks each change once). A refusal of its own stands.
+        // MCO busy or not answering: asked again at a poll MCO answers once its retry time has come (MCO's retry_after,
+        // or longer after each failure: FailureGap), so its room never takes more players than the game has room for
+        // (MCMcoSeats asks each change once). A refusal of its own stands.
         const MCMcoApi::MCError& error = updated.error();
         const bool again = error.Unreachable || error.Status == 0 || error.Status == TooManyStatus ||
                            error.Status >= ServerErrorStatus;
         SDL_Log("MechCommander Online: describing the internet game's room: %s%s", MCMcoApi::Describe(error).c_str(),
-                again ? "; asked again at the next poll" : "");
+                again ? "; asked again once it's due" : "");
 
         if (again)
         {
             _HeldDescription.emplace(description, maxPlayers);
+            _DescribeFailed++;
+            _DescribeAt = Clock::now() + RetryGap(_DescribeFailed, std::chrono::seconds(error.RetryAfter));
         }
 
         return;
     }
 
+    _DescribeFailed = 0;
     _Described = description;
     _DescribedMax = players;
     Show(
@@ -1354,10 +1423,22 @@ void MCMcoRooms::HostTaken()
     DoHostBoth(std::move(both));
 }
 
-void MCMcoRooms::Sit(std::string roomId, std::string name, int32_t maxPlayers, std::string password)
+void MCMcoRooms::Sit(std::string roomId, std::string name, int32_t maxPlayers, std::string password,
+                     std::string guestName)
 {
-    Post([this, roomId = std::move(roomId), name = std::move(name), maxPlayers,
-          password = std::move(password)]() mutable { DoSit(roomId, name, maxPlayers, std::move(password)); });
+    Post(
+        [this, roomId = std::move(roomId), name = std::move(name), maxPlayers, password = std::move(password),
+         guestName = std::move(guestName)]() mutable
+        {
+            // Port-only (Redux HD): the player on MCO as hosting has it (Identified), whether or not INTERNET opened
+            // MCO's lobby: the kept sign-in resumed, else a guest under the player's name.
+            if (!_Seat && Identified(guestName, true) && !guestName.empty())
+            {
+                Rename(guestName);
+            }
+
+            DoSit(roomId, name, maxPlayers, std::move(password));
+        });
 }
 
 void MCMcoRooms::DoSit(const std::string& roomId, const std::string& name, int32_t maxPlayers, std::string password)
@@ -1422,21 +1503,31 @@ void MCMcoRooms::Unsit()
         });
 }
 
-void MCMcoRooms::LetSeatGo()
+void MCMcoRooms::LetSeatGo(std::string left)
 {
     _Seat.reset();
     _Both.reset();
     _Described.clear();
     _DescribedMax = 0;
+    _HeldDescription.reset();
+    _DescribeFailed = 0;
+    _DescribeAt = {};
     _Silent = false;
     _SilentMatch.clear();
+    _RoomFailingSince.reset();
+    _MatchTries = 0;
     _NextPoll = Clock::now();
     Show(
-        [](MCMcoSeen& seen)
+        [&](MCMcoSeen& seen)
         {
             seen.Room.reset();
             seen.Match = MCMcoMatchStage::None;
             seen.Seated = false;
+
+            if (!left.empty())
+            {
+                seen.Left = std::move(left);
+            }
         });
 }
 
@@ -1733,20 +1824,22 @@ void MCMcoRooms::LeftRoom(std::string why)
     }
 
     EndMatch(false);
-    _Seat.reset();
     _InLobby = false;
-    _NextPoll = Clock::now();
-    Show(
-        [&](MCMcoSeen& seen)
-        {
-            seen.Room.reset();
-            seen.Match = MCMcoMatchStage::None;
-            seen.Left = std::move(why);
-        });
+    LetSeatGo(std::move(why));
 }
 
 void MCMcoRooms::PollRoom()
 {
+    // Port-only (Redux HD; review #20): the internet game's match ends as its bridge stops (MCO's relay dropped the
+    // host): the room waits again and LET IN is said to have failed, never stuck in a match no one can reach.
+    if (_Both && _Seat && _Seat->Host && _Match && _Hosted && !_Hosted->Running())
+    {
+        SDL_Log("MechCommander Online: the internet game's relay link ended (%s); its match %s is over",
+                _Hosted->Ended().c_str(), _Match->SessionHex.c_str());
+        EndMatch(false);
+        Refused(std::string(LetInFailedText));
+    }
+
     // A quiet seat's game is in its room's match on our links: it's reported running, so MCO keeps the seat.
     const bool running =
         _Silent ? !_SilentMatch.empty()
@@ -1770,17 +1863,24 @@ void MCMcoRooms::PollRoom()
         HoldPolls(state.error());
         SDL_Log("MechCommander Online: the room's poll: %s", MCMcoApi::Describe(state.error()).c_str());
 
-        // MCO unreachable or busy for a moment isn't the room gone: it's asked again.
-        if (++_PollFailures >= PollFailuresMost)
+        // MCO unreachable or busy for a moment isn't the room gone: it's asked again. Port-only (Redux HD): given up
+        // once its polls have failed for a time, however far apart (MCO's retry_after, the gaps growing).
+        const Clock::time_point now = Clock::now();
+
+        if (!_RoomFailingSince)
         {
-            _PollFailures = 0;
+            _RoomFailingSince = now;
+        }
+
+        if (now - *_RoomFailingSince >= _Setup.RoomLostAfter)
+        {
             LeftRoom(std::string(UnreachableText));
         }
 
         return;
     }
 
-    _PollFailures = 0;
+    _RoomFailingSince.reset();
 
     if (state->Gone)
     {
@@ -1789,11 +1889,7 @@ void MCMcoRooms::PollRoom()
     }
 
     // Port-only (Redux HD): the internet game's room's description MCO didn't take, asked again now it answers.
-    if (_Both && _Seat->Host && !_Match && _HeldDescription)
-    {
-        const std::pair<std::string, int32_t> held = std::move(*_HeldDescription);
-        DoDescribe(held.first, held.second);
-    }
+    DescribeHeld();
 
     // A quiet seat shows nothing and plays no match: its room's lines reach the game through its host.
     if (_Silent)
@@ -1838,15 +1934,23 @@ void MCMcoRooms::PollRoom()
     TakeMessages(state->Messages);
 
     // A guest plays the host's match once (its start signal stays while the match runs), trying again a few times
-    // when the relay or the host wasn't ready for it.
+    // when the relay or the host wasn't ready for it; its last try failed, that's said (the host's next START is tried
+    // afresh).
     if (!_Seat->Host && state->Start && !_Match && state->Start->SessionHex != _Played &&
-        (_MatchTries == 0 || Clock::now() - _MatchTried >= MatchRetryEvery))
+        (_MatchTries == 0 || Clock::now() - _MatchTried >= _Setup.MatchRetryEvery))
     {
         _MatchTried = Clock::now();
         PlayAsGuest(*state->Start);
 
         if (_Match || ++_MatchTries >= MatchTries)
         {
+            if (!_Match && _Played != state->Start->SessionHex)
+            {
+                SDL_Log("MechCommander Online: match %s couldn't be joined in %d tries",
+                        state->Start->SessionHex.c_str(), MatchTries);
+                Refused(std::string(NoMatchText));
+            }
+
             _Played = _Match ? std::string() : state->Start->SessionHex;
             _MatchTries = 0;
         }
@@ -1972,6 +2076,21 @@ void MCMcoRooms::BothMatchOver()
             if (_Both && _Match)
             {
                 EndMatch(true);
+            }
+        });
+}
+
+void MCMcoRooms::CallOffBoth()
+{
+    Post(
+        [this]
+        {
+            if (_Both && _Match && _Seat && _Seat->Host)
+            {
+                SDL_Log("MechCommander Online: no player let in joined the internet game; match %s called off",
+                        _Match->SessionHex.c_str());
+                EndMatch(false);
+                Refused(std::string(LetInFailedText));
             }
         });
 }
@@ -2208,7 +2327,7 @@ void MCMcoRooms::GameEnded()
         });
 }
 
-void MCMcoRooms::EndMatch(bool played)
+void MCMcoRooms::StopBridges()
 {
     if (_Guest)
     {
@@ -2221,6 +2340,24 @@ void MCMcoRooms::EndMatch(bool played)
         _Hosted->Stop();
         _Hosted.reset();
     }
+}
+
+void MCMcoRooms::MatchGone()
+{
+    _Match.reset();
+    _GameIn = false;
+    Show(
+        [](MCMcoSeen& seen)
+        {
+            seen.Match = MCMcoMatchStage::None;
+            seen.GamePort = 0;
+            seen.SessionName.clear();
+        });
+}
+
+void MCMcoRooms::EndMatch(bool played)
+{
+    StopBridges();
 
     // The host's match closed: one its game came back from with the room's engine, one called off without.
     if (_Match && _Seat && _Seat->Host)
@@ -2240,20 +2377,18 @@ void MCMcoRooms::EndMatch(bool played)
         }
     }
 
-    _Match.reset();
-    _GameIn = false;
-    Show(
-        [](MCMcoSeen& seen)
-        {
-            seen.Match = MCMcoMatchStage::None;
-            seen.GamePort = 0;
-            seen.SessionName.clear();
-        });
+    MatchGone();
 
     // What the room came to be during the match, told now MCO takes it.
-    if (_HeldDescription)
+    DescribeHeld();
+}
+
+void MCMcoRooms::DescribeHeld()
+{
+    if (_HeldDescription && _Both && _Seat && _Seat->Host && !_Match && Clock::now() >= _DescribeAt)
     {
         const std::pair<std::string, int32_t> held = std::move(*_HeldDescription);
+        _HeldDescription.reset();
         DoDescribe(held.first, held.second);
     }
 }
@@ -2270,6 +2405,30 @@ uint64_t MCMcoRooms::Revision() const
 {
     const std::scoped_lock lock(_Lock);
     return _Seen.Revision;
+}
+
+uint64_t MCMcoRooms::LobbyRevision() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _Seen.LobbyRevision;
+}
+
+std::vector<MCMcoApi::MCRoom> MCMcoRooms::ListedRooms() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _Seen.Listed ? _Seen.Rooms : std::vector<MCMcoApi::MCRoom>();
+}
+
+std::string MCMcoRooms::Refusal() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _Seen.Refusal;
+}
+
+std::string MCMcoRooms::SessionName() const
+{
+    const std::scoped_lock lock(_Lock);
+    return _Seen.SessionName;
 }
 
 void MCMcoRooms::Refused(const MCMcoApi::MCError& error)

@@ -11,6 +11,7 @@
 #include <mbedtls/x509_crt.h>
 #include <psa/crypto.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <format>
@@ -38,6 +39,23 @@ namespace
     {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
         return left > 0 ? static_cast<int>(left) : 0;
+    }
+
+    /// <summary>Whether <paramref name="settings"/>' quit has been set.</summary>
+    bool Quitting(const MCTlsLink::MCSettings& settings)
+    {
+        return settings.Quit != nullptr && settings.Quit->load();
+    }
+
+    /// <summary>
+    /// The sooner of <paramref name="deadline"/> and the next look at <paramref name="settings"/>' quit (none: the
+    /// deadline).
+    /// </summary>
+    Clock::time_point NextLook(const MCTlsLink::MCSettings& settings, Clock::time_point deadline)
+    {
+        return settings.Quit != nullptr
+                   ? std::min(deadline, Clock::now() + std::chrono::milliseconds(MCTlsLink::QuitLookMs))
+                   : deadline;
     }
 }
 
@@ -145,7 +163,34 @@ std::expected<std::unique_ptr<MCTlsLink>, std::string> MCTlsLink::Connect(const 
         return std::unexpected(std::format("{} wasn't found", settings.Host));
     }
 
-    state->Socket = state->Sockets.ConnectTcp(MCSocket::Address{*ip, settings.Port}, settings.TimeoutMs);
+    if (settings.Quit == nullptr)
+    {
+        state->Socket = state->Sockets.ConnectTcp(MCSocket::Address{*ip, settings.Port}, settings.TimeoutMs);
+    }
+    else
+    {
+        // Port-only (Redux HD): begun without waiting, looked at until it's made, fails, times out or the game quits.
+        state->Socket = state->Sockets.BeginConnectTcp(MCSocket::Address{*ip, settings.Port});
+        MCSocket::Connection connection = MCSocket::Connection::Pending;
+
+        while (state->Socket != MCSocket::InvalidHandle &&
+               (connection = state->Sockets.ConnectedTcp(state->Socket)) == MCSocket::Connection::Pending &&
+               !Quitting(settings) && Clock::now() < deadline)
+        {
+            state->WaitFor(true, NextLook(settings, deadline));
+        }
+
+        if (state->Socket != MCSocket::InvalidHandle && connection != MCSocket::Connection::Made)
+        {
+            state->Sockets.Close(state->Socket);
+            state->Socket = MCSocket::InvalidHandle;
+
+            if (Quitting(settings))
+            {
+                return std::unexpected(std::string(QuitText));
+            }
+        }
+    }
 
     if (state->Socket == MCSocket::InvalidHandle)
     {
@@ -222,15 +267,23 @@ std::expected<std::unique_ptr<MCTlsLink>, std::string> MCTlsLink::Connect(const 
             break;
         }
 
-        if ((code != MBEDTLS_ERR_SSL_WANT_READ && code != MBEDTLS_ERR_SSL_WANT_WRITE) ||
-            !state->WaitFor(code == MBEDTLS_ERR_SSL_WANT_WRITE, deadline))
+        if (code != MBEDTLS_ERR_SSL_WANT_READ && code != MBEDTLS_ERR_SSL_WANT_WRITE)
         {
-            if (code == MBEDTLS_ERR_SSL_WANT_READ || code == MBEDTLS_ERR_SSL_WANT_WRITE)
+            return failed("the TLS handshake", code);
+        }
+
+        // Port-only (Redux HD): the wait looks at the quit as it goes (MCSettings::Quit).
+        while (!state->WaitFor(code == MBEDTLS_ERR_SSL_WANT_WRITE, NextLook(settings, deadline)))
+        {
+            if (Quitting(settings))
+            {
+                return std::unexpected(std::string(QuitText));
+            }
+
+            if (Clock::now() >= deadline)
             {
                 return std::unexpected(std::format("{}:{} took too long to answer", settings.Host, settings.Port));
             }
-
-            return failed("the TLS handshake", code);
         }
     }
 

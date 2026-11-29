@@ -3,6 +3,7 @@
 #include "lib/MCOptionalRef.h"
 #include "platform/MCSocket.h"
 
+#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -48,7 +49,17 @@ public:
         std::string AnchorPem;
         /// <summary>The computer's trust, when there's no <see cref="AnchorPem"/>.</summary>
         MCOptionalRef<const MCTrust> Trust = std::nullopt;
+        /// <summary>
+        /// Port-only (Redux HD): once set, the connection and its handshake are given up within
+        /// <see cref="QuitLookMs"/> (the game's quit); none, they take up to <see cref="TimeoutMs"/>.
+        /// </summary>
+        std::shared_ptr<const std::atomic<bool>> Quit;
     };
+
+    /// <summary>How often a connection under way looks at <see cref="MCSettings::Quit"/>.</summary>
+    static constexpr int QuitLookMs = 50;
+    /// <summary>What a connection given up for <see cref="MCSettings::Quit"/> says.</summary>
+    static constexpr std::string_view QuitText = "stopped";
 
     /// <summary>Connects and completes the handshake, the server's certificates trusted.</summary>
     /// <returns>The link, or what failed (the address, the connection, the handshake, the trust or the protocol).</returns>

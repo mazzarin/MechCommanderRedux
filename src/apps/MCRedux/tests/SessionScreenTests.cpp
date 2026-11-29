@@ -1734,6 +1734,20 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     CHECK(room.Seen().Waiting.empty());
     CHECK_EQ(RemoveQuestion(), std::string());
     CHECK_EQ(room.Keys.front().Does, std::string("Say"));
+
+    // Port-only (Redux HD; review #18): two waiting players MCO names alike: REMOVE on the second card takes out that
+    // seat alone.
+    const MCMcoSeats::MCWaiting firstPlayer{.Name = "Player", .Ready = true, .ClientId = "seat-1"};
+    const MCMcoSeats::MCWaiting secondPlayer{.Name = "Player", .Ready = true, .ClientId = "seat-2"};
+    MCMcoSeats::SetWaitingForTests(std::vector{firstPlayer, secondPlayer});
+    Settle();
+    REQUIRE(cardOf("data-remove-seat", "seat-2") != nullptr);
+    cardOf("data-remove-seat", "seat-2")->Focus(true);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Settle();
+    REQUIRE_EQ(RemoveQuestion(), std::string("Remove Player from the game? They can't come back for 10 minutes."));
+    PressRemoveAnswer();
+    CHECK((MCMcoSeats::Waiting() == std::vector{firstPlayer}));
     MCRemove::SetClockForTests({});
 }
 

@@ -16,6 +16,8 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -85,6 +87,9 @@ namespace MCFakeMcoService
     inline constexpr int HttpUnavailable = 503;
     /// <summary>A relay's ticket's least length (the launcher's), each role's its own letter.</summary>
     inline constexpr size_t TicketLength = 64;
+    /// <summary>The form field of the request MCService::HoldSessions holds, and how often it looks to let it go.</summary>
+    inline constexpr std::string_view HeldAction = "action=create_session";
+    inline constexpr std::chrono::milliseconds HoldStep{2};
     /// <summary>The room's chat lines a poll brings at most (as room_poll's limit asks).</summary>
     inline constexpr size_t MessagesPerPoll = 50;
     /// <summary>The name MCO's own chat lines carry.</summary>
@@ -166,6 +171,8 @@ namespace MCFakeMcoService
         /// (retry_after); 0, answered.
         /// </summary>
         std::atomic<int> BusyForSeconds = 0;
+        /// <summary>The lobby's and the rooms' polls answered at once with a server error, no retry_after (HTTP 503).</summary>
+        std::atomic<bool> PollsFailing = false;
         /// <summary>A room another launcher hosts, in the lobby beside ours (its build and content as given).</summary>
         void AddRoom(MCRoom room)
         {
@@ -215,8 +222,18 @@ namespace MCFakeMcoService
 
         /// <summary>MCO refuses the chat's lines (send_message), saying so.</summary>
         std::atomic<bool> ChatRefused = false;
-        /// <summary>The next update_rooms MCO answers as too busy for (HTTP 503), each counted off as it's asked.</summary>
+        /// <summary>
+        /// The next update_rooms MCO answers as too busy for (HTTP 503; with <see cref="UpdateRoomRetryAfter"/>, 429 asking
+        /// to wait that many seconds), each counted off as it's asked.
+        /// </summary>
         std::atomic<int> UpdateRoomBusy = 0;
+        std::atomic<int> UpdateRoomRetryAfter = 0;
+        /// <summary>
+        /// A host's create_session waits while this is set (its START under way, as MCO takes its time), then is
+        /// refused while <see cref="SessionRefused"/> is.
+        /// </summary>
+        std::atomic<bool> HoldSessions = false;
+        std::atomic<bool> SessionRefused = false;
 
         /// <summary><paramref name="username"/> in <paramref name="roomId"/> says <paramref name="text"/> (a text line).</summary>
         void Say(std::string_view roomId, std::string_view username, std::string text)
@@ -378,6 +395,12 @@ namespace MCFakeMcoService
         std::expected<void, MCHttpSource::MCGetError> Post(const std::string& url, const MCHttpSource::MCPost& post,
                                                            MCHttpSource::MCReply& reply) override
         {
+            // Held outside the lock, so the test can change MCO meanwhile.
+            while (HoldSessions && post.Body.contains(HeldAction))
+            {
+                std::this_thread::sleep_for(HoldStep);
+            }
+
             const std::scoped_lock lock(_Lock);
 
             if (Unreachable)
@@ -431,6 +454,15 @@ namespace MCFakeMcoService
         static MCAnswer Error(int status, std::string_view code, std::string_view text)
         {
             return {status, Json{{"success", false}, {"code", code}, {"error", text}}};
+        }
+
+        /// <summary>Too many requests: wait <paramref name="seconds"/> (retry_after).</summary>
+        static MCAnswer TooMany(int seconds)
+        {
+            return {HttpTooMany, Json{{"success", false},
+                                      {"code", "rate_limited"},
+                                      {"error", "Too many requests."},
+                                      {"retry_after", seconds}}};
         }
 
         std::string NextHex(size_t digits = MCMcoApi::ClientIdDigits)
@@ -736,10 +768,12 @@ namespace MCFakeMcoService
 
             if (const int busy = BusyForSeconds; busy > 0 && (action == "lobby_poll" || action == "room_poll"))
             {
-                return {HttpTooMany, Json{{"success", false},
-                                          {"code", "rate_limited"},
-                                          {"error", "Too many requests."},
-                                          {"retry_after", busy}}};
+                return TooMany(busy);
+            }
+
+            if (PollsFailing && (action == "lobby_poll" || action == "room_poll"))
+            {
+                return Error(HttpUnavailable, "server_busy", "The server is busy. Try again.");
             }
 
             if (action == "unregister_peer")
@@ -857,6 +891,12 @@ namespace MCFakeMcoService
             if (action == "update_room" && UpdateRoomBusy > 0)
             {
                 UpdateRoomBusy--;
+
+                if (const int wait = UpdateRoomRetryAfter; wait > 0)
+                {
+                    return TooMany(wait);
+                }
+
                 return Error(HttpUnavailable, "server_busy", "The server is busy. Try again.");
             }
 
@@ -878,6 +918,11 @@ namespace MCFakeMcoService
                                          {"request_id", fields["request_id"]},
                                          {"type", "text"}});
                 return {HttpOk, Success()};
+            }
+
+            if (action == "create_session" && SessionRefused)
+            {
+                return Error(HttpUnavailable, "session_failed", "The match couldn't be made. Try again.");
             }
 
             if (action == "create_session")
@@ -982,8 +1027,15 @@ namespace MCFakeMcoService
     inline const std::string OtherContent(MCMcoApi::TokenDigits, '8');
 
     /// <summary>
+    /// How long a room's polls fail before the room is given up in the tests (the game's is ten seconds): a few of their
+    /// polls, which come every 20-30 ms.
+    /// </summary>
+    inline constexpr std::chrono::milliseconds RoomLostAfter{200};
+
+    /// <summary>
     /// MCO in a test's game, asking <paramref name="mco"/>, its match's relay dialled by <paramref name="dial"/> (none:
-    /// no match), its polls every <paramref name="pollLeast"/> to <paramref name="pollMost"/>.
+    /// no match), its polls every <paramref name="pollLeast"/> to <paramref name="pollMost"/>, a room given up after
+    /// <see cref="RoomLostAfter"/> of failed polls.
     /// </summary>
     inline MCMcoSetup Setup(MCService& mco, std::shared_ptr<MCMcoKeys> keys,
                             std::function<MCMcoBridge::MCDial(const MCMcoApi::MCMatch&)> dial = {},
@@ -1000,7 +1052,8 @@ namespace MCFakeMcoService
                           .Dial = std::move(dial),
                           .Content = [content] { return std::expected<std::string, std::string>(content); },
                           .PollLeast = pollLeast,
-                          .PollMost = pollMost};
+                          .PollMost = pollMost,
+                          .RoomLostAfter = RoomLostAfter};
     }
 
     /// <summary>A room another launcher hosts on MCO's stock build, with <paramref name="content"/>'s data.</summary>

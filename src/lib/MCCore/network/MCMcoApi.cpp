@@ -248,6 +248,12 @@ namespace
         return signIn;
     }
 
+    /// <summary>A string member of <paramref name="object"/>, its first <paramref name="most"/> bytes (whole characters).</summary>
+    std::string TextCut(const Json& object, std::string_view key, size_t most)
+    {
+        return std::string(MCMcoApi::WholeCharacters(TextOf(object, key), most));
+    }
+
     /// <summary>A room of a lobby's "rooms".</summary>
     MCMcoApi::MCRoom RoomFrom(const Json& room)
     {
@@ -266,7 +272,10 @@ namespace
                 .AdmissionClosed = FlagOf(room, "admission_closed")};
     }
 
-    /// <summary>The rooms an answer lists, or none when it has no "rooms" array.</summary>
+    /// <summary>
+    /// The rooms an answer lists, or none when it has no "rooms" array. Port-only (Redux HD): its first
+    /// MCMcoApi::RoomsKept alone, as the chat keeps its lines.
+    /// </summary>
     std::optional<std::vector<MCMcoApi::MCRoom>> RoomsFrom(const Json& answer)
     {
         const auto rooms = answer.find("rooms");
@@ -280,6 +289,11 @@ namespace
 
         for (const Json& room : *rooms)
         {
+            if (found.size() >= MCMcoApi::RoomsKept)
+            {
+                break;
+            }
+
             if (room.is_object())
             {
                 found.push_back(RoomFrom(room));
@@ -337,7 +351,10 @@ namespace
         return match;
     }
 
-    /// <summary>A room's players, as its poll lists them.</summary>
+    /// <summary>
+    /// A room's players, as its poll lists them. Port-only (Redux HD): its first MCMcoApi::PlayersKept alone, each
+    /// field cut to MCMcoApi::MessageFieldMost, as the chat's.
+    /// </summary>
     std::vector<MCMcoApi::MCRoomPlayer> PlayersFrom(const Json& answer)
     {
         std::vector<MCMcoApi::MCRoomPlayer> players;
@@ -350,10 +367,15 @@ namespace
 
         for (const Json& peer : *peers)
         {
+            if (players.size() >= MCMcoApi::PlayersKept)
+            {
+                break;
+            }
+
             if (peer.is_object())
             {
-                players.push_back({.ClientId = TextOf(peer, "client_id"),
-                                   .Username = TextOf(peer, "username"),
+                players.push_back({.ClientId = TextCut(peer, "client_id", MCMcoApi::MessageFieldMost),
+                                   .Username = TextCut(peer, "username", MCMcoApi::MessageFieldMost),
                                    .Ready = FlagOf(peer, "is_ready"),
                                    .Host = FlagOf(peer, "is_host")});
             }
@@ -377,12 +399,6 @@ namespace
         }
 
         return cursor;
-    }
-
-    /// <summary>A string member of <paramref name="object"/>, its first <paramref name="most"/> bytes (whole characters).</summary>
-    std::string TextCut(const Json& object, std::string_view key, size_t most)
-    {
-        return std::string(MCMcoApi::WholeCharacters(TextOf(object, key), most));
     }
 
     /// <summary>

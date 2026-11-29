@@ -489,7 +489,7 @@ auto MCRoomModel::ChooseMission(std::string_view mission) -> void
 
 auto MCRoomModel::BeginPlanning() -> void
 {
-    if (Made() && Hosting() && CanStart && !LetsIn())
+    if (Made() && Hosting() && CanStart && !LetsIn() && !Admitting())
     {
         Begin();
     }
@@ -508,6 +508,11 @@ auto MCRoomModel::LetsIn() const -> bool
 auto MCRoomModel::CanLetIn() const -> bool
 {
     return LetsIn() && std::ranges::all_of(Waiting(), &MCMcoSeats::MCWaiting::Ready);
+}
+
+auto MCRoomModel::Admitting() const -> bool
+{
+    return Made() && Hosting() && MCMcoSeats::Admitting();
 }
 
 auto MCRoomModel::LetIn() -> void
@@ -531,8 +536,9 @@ auto MCRoomModel::Tend() -> void
         game->UpdateMatchOptions();
     }
 
-    // MCO's refusal stays until LET IN asks again: its failure is said only while anyone still waits.
-    if (_LetInPressed && Waiting().empty())
+    // MCO's refusal stays until LET IN asks again: its failure is said only while anyone still waits. Port-only
+    // (Redux HD): kept while those let in are on their way, so a failure then is said as their cards come back.
+    if (_LetInPressed && Waiting().empty() && !Admitting())
     {
         _LetInPressed = false;
     }

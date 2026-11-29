@@ -822,6 +822,92 @@ TEST_CASE("mco relay: a TLS link gives up on a server that takes the connection 
     CHECK(Clock::now() - start < std::chrono::milliseconds(SilentTimeoutMs + OverrunMs));
 }
 
+namespace
+{
+    /// <summary>How long the tests' quit comes after a connection to a silent server begins.</summary>
+    constexpr auto QuitAfter = std::chrono::milliseconds(100);
+
+    /// <summary>A plain connection to the relay whose game quits once <see cref="_Quit"/> is set (MCStream::Quitting).</summary>
+    class MCQuittingStream final : public MCMcoBridge::MCStream
+    {
+    public:
+        MCQuittingStream(std::unique_ptr<MCMcoBridge::MCStream> stream, std::shared_ptr<const std::atomic<bool>> quit)
+            : _Stream(std::move(stream)), _Quit(std::move(quit))
+        {
+        }
+
+        MCSocket::Handle Socket() const override { return _Stream->Socket(); }
+        bool Buffered() const override { return _Stream->Buffered(); }
+        int Read(std::span<uint8_t> data) override { return _Stream->Read(data); }
+
+        std::expected<void, std::string> Write(std::span<const uint8_t> data, int timeoutMs) override
+        {
+            return _Stream->Write(data, timeoutMs);
+        }
+
+        bool Quitting() const override { return _Quit->load(); }
+
+    private:
+        std::unique_ptr<MCMcoBridge::MCStream> _Stream;
+        std::shared_ptr<const std::atomic<bool>> _Quit;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD; review's MCO 1): the game's quit ends a TLS link's handshake with a server that never answers,
+/// and a wait for the relay's answer, at once rather than at their time limits.
+/// </summary>
+TEST_CASE("mco relay: the game's quit ends a TLS handshake and a wait for the relay's answer at once")
+{
+    {
+        MCTlsServer server({.Speaks = false});
+        MCTlsLink::MCSettings settings = TestSettings(server.Port());
+        const auto quit = std::make_shared<std::atomic<bool>>(false);
+        settings.Quit = quit;
+        const std::jthread quitter(
+            [quit]
+            {
+                std::this_thread::sleep_for(QuitAfter);
+                *quit = true;
+            });
+        const Clock::time_point start = Clock::now();
+        const auto link = MCTlsLink::Connect(settings);
+        REQUIRE(!link.has_value());
+        CHECK_EQ(link.error(), std::string(MCTlsLink::QuitText));
+        CHECK(Clock::now() - start < QuitAfter + std::chrono::milliseconds(OverrunMs));
+    }
+
+    // A relay that takes the connection and never answers the hello: the probe's wait ends with the quit.
+    MCTlsServer silent({.Speaks = false});
+    const auto quit = std::make_shared<std::atomic<bool>>(false);
+    const uint16_t port = silent.Port();
+    const MCMcoBridge::MCDial dial = [port,
+                                      quit]() -> std::expected<std::unique_ptr<MCMcoBridge::MCStream>, std::string>
+    {
+        MCSocketTransport sockets;
+        const MCSocket::Handle socket = sockets.ConnectTcp(MCSocket::Address{MCSocket::LoopbackIp, port}, TlsTimeoutMs);
+
+        if (socket == MCSocket::InvalidHandle)
+        {
+            return std::unexpected(std::string("the silent relay couldn't be reached"));
+        }
+
+        return std::make_unique<MCQuittingStream>(std::make_unique<MCFakeMcoRelay::MCPlainStream>(socket), quit);
+    };
+
+    const std::jthread quitter(
+        [quit]
+        {
+            std::this_thread::sleep_for(QuitAfter);
+            *quit = true;
+        });
+    const Clock::time_point start = Clock::now();
+    const auto epoch = MCMcoBridge::Probe(dial);
+    REQUIRE(!epoch.has_value());
+    CHECK_EQ(epoch.error(), std::string(MCTlsLink::QuitText));
+    CHECK(Clock::now() - start < QuitAfter + std::chrono::milliseconds(OverrunMs));
+}
+
 TEST_CASE("mco relay: the bridges carry a guest's game to the host's through the relay, as MCO's helper does")
 {
     MCFakeMcoRelay::MCRelay relay;

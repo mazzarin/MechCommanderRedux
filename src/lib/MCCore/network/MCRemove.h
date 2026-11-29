@@ -29,9 +29,12 @@ namespace MCRemove
     /// <returns>Whether it did.</returns>
     bool Player(uint32_t playerId);
 
-    /// <summary>The host removes MCO's waiting player <paramref name="name"/>: out of MCO's room, and kept out.</summary>
+    /// <summary>
+    /// The host removes MCO's waiting player <paramref name="name"/>: out of MCO's room, and kept out. Port-only (Redux
+    /// HD): the seat <paramref name="seat"/> (its MCO id, the card's) when given, never another of the name.
+    /// </summary>
     /// <returns>Whether MCO's room had them.</returns>
-    bool Waiting(std::string_view name);
+    bool Waiting(std::string_view name, std::string_view seat = {});
 
     /// <summary>
     /// The host's door: the refusal for a player joining from <paramref name="ip"/> (host order) while it's kept out,

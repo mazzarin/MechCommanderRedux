@@ -109,8 +109,11 @@ public:
     /// host's own card.
     /// </summary>
     void PressRemove(uint32_t playerId);
-    /// <summary>The host's REMOVE on the card of MCO's waiting player <paramref name="name"/>, asked the same way.</summary>
-    void PressRemoveWaiting(const std::string& name);
+    /// <summary>
+    /// The host's REMOVE on the card of MCO's waiting player <paramref name="name"/>, asked the same way. Port-only
+    /// (Redux HD): the card of seat <paramref name="seat"/> (its MCO id) when given, as MCO names its new guests alike.
+    /// </summary>
+    void PressRemoveWaiting(const std::string& name, const std::string& seat = {});
 
     void OnFrame() override;
     /// <summary>Enter with the keys on a card the host removes asks REMOVE's question (the chat's box keeps its Enter).</summary>
@@ -155,6 +158,8 @@ private:
     {
         std::string Name;
         std::string Mark;
+        /// <summary>Port-only (Redux HD): its seat's MCO id (the host's; a guest's cards have none), which REMOVE takes out.</summary>
+        std::string Seat;
 
         bool operator==(const MCWaitingCard&) const = default;
     };

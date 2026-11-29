@@ -94,10 +94,12 @@ namespace MCMcoSeats
     /// <summary>
     /// The host (SPEC-mco-hosting.md's "REMOVE"): a removed player out of the MCO room for MCRemove::KeptOutFor, its
     /// seat kicked (kick_peer) now and whenever it comes back, and never waiting: guest <paramref name="playerId"/>'s
-    /// seat as it said, or the seat named <paramref name="name"/> (MCO's waiting players, and those let in).
+    /// seat as it said (or, one come over MCO's relay, the seat let in named as its account), or MCO's waiting player
+    /// <paramref name="name"/>: Port-only (Redux HD), the seat <paramref name="seat"/> (its card's MCO id) when given,
+    /// never another of the name.
     /// </summary>
     /// <returns>Whether the room had its seat.</returns>
-    bool KeepOut(std::optional<uint32_t> playerId, std::string_view name);
+    bool KeepOut(std::optional<uint32_t> playerId, std::string_view name, std::string_view seat = {});
 
     /// <summary>The host's LET IN: MCO's waiting players come into the game (MCO's START).</summary>
     void LetIn();
@@ -106,6 +108,14 @@ namespace MCMcoSeats
     /// MCMcoRooms::LetInFailedText), until LET IN is pressed again.
     /// </summary>
     bool LetInFailed();
+    /// <summary>
+    /// Port-only (Redux HD): whether the host's MCO players let in are on their way into the game (LET IN, MCO's session
+    /// starting or on): their places held at the door and BEGIN PLANNING off until each one's game joins, MCO's match
+    /// fails or ends, or <see cref="ArriveWait"/> passes.
+    /// </summary>
+    bool Admitting();
+    /// <summary>How long MCO's players let in have to join the game before their places are let go.</summary>
+    inline constexpr std::chrono::seconds ArriveWait{45};
     /// <summary>
     /// The host (SPEC-mco-hosting.md's "LET IN and the match"; an MCDirectPlay::JoinName): the session's name the
     /// joiner from <paramref name="ip"/> is told. A game MCO's relay carries (MCIceTransport::GuestAt's empty name) is
@@ -207,6 +217,16 @@ namespace MCMcoSeats
     /// </summary>
     std::vector<MCWaiting> WaitingIn(const std::vector<MCMcoApi::MCRoomPlayer>& seats,
                                      const std::set<std::string>& inSession, const std::set<std::string>& joining);
+
+    /// <summary>
+    /// Port-only (Redux HD): MCO's players let in (<paramref name="arriving"/>, their MCO ids, let in at
+    /// <paramref name="since"/>) still on their way at <paramref name="now"/>: not yet in the session
+    /// (<paramref name="inSession"/>), still in the room (<paramref name="seats"/>), and under <see cref="ArriveWait"/>.
+    /// </summary>
+    std::set<std::string> ArrivingIn(const std::set<std::string>& arriving, const std::set<std::string>& inSession,
+                                     const std::vector<MCMcoApi::MCRoomPlayer>& seats,
+                                     std::chrono::steady_clock::time_point since,
+                                     std::chrono::steady_clock::time_point now);
 
     /// <summary>
     /// The players our service's list counts in a host's room: the session's <paramref name="players"/>, then MCO's

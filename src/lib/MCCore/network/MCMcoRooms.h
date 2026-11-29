@@ -53,6 +53,20 @@ struct MCMcoSetup
     /// </summary>
     static constexpr std::chrono::milliseconds DefaultHandOnWait{10000};
     std::chrono::milliseconds HandOnWait = DefaultHandOnWait;
+    /// <summary>
+    /// Port-only (Redux HD): how long a room's polls may fail in a row (MCO unreachable, busy) before the room is given
+    /// up: about ten of the launcher's polls, however far apart MCO's retry_after and the failures' gaps put them.
+    /// </summary>
+    static constexpr std::chrono::milliseconds DefaultRoomLostAfter{10000};
+    std::chrono::milliseconds RoomLostAfter = DefaultRoomLostAfter;
+    /// <summary>
+    /// Port-only (Redux HD): set as MCO's thread is stopped (the game's quit), so a relay's connection or handshake under
+    /// way (MCMcoBridge::TlsDial's, given it) gives up at once; none, they take their time limits.
+    /// </summary>
+    std::shared_ptr<std::atomic<bool>> Quit;
+    /// <summary>How long a guest waits before trying again a match the relay or its host wasn't ready for.</summary>
+    static constexpr std::chrono::milliseconds DefaultMatchRetryEvery{3000};
+    std::chrono::milliseconds MatchRetryEvery = DefaultMatchRetryEvery;
 };
 
 /// <summary>
@@ -155,6 +169,11 @@ struct MCMcoSeen
     std::vector<MCMcoApi::MCRoom> Rooms;
     /// <summary>The players online, as the lobby's poll counts them.</summary>
     size_t Online = 0;
+    /// <summary>
+    /// Port-only (Redux HD): changed only as <see cref="Listed"/>, <see cref="Rooms"/> or <see cref="Online"/> do, so
+    /// INTERNET's list is made again only then (<see cref="MCMcoRooms::LobbyRevision"/>).
+    /// </summary>
+    uint64_t LobbyRevision = 0;
     /// <summary>The lobby's last poll failed: why, in the screens' words (the list keeps what it had).</summary>
     std::string LobbyTrouble;
     /// <summary>The room the player is in.</summary>
@@ -261,8 +280,12 @@ public:
     void TakeBoth(MCMcoBoth both);
     /// <summary>The internet game's room describes <paramref name="description"/> (its mission) for <paramref name="maxPlayers"/>.</summary>
     void Describe(std::string description, int32_t maxPlayers);
-    /// <summary>A guest of an internet game sits in its host's MCO room, READY, never playing its match.</summary>
-    void Sit(std::string roomId, std::string name, int32_t maxPlayers, std::string password);
+    /// <summary>
+    /// A guest of an internet game sits in its host's MCO room, READY, never playing its match; with no player on MCO
+    /// yet (INTERNET never opened its lobby), the kept sign-in, else a guest's profile as <paramref name="guestName"/>.
+    /// </summary>
+    void Sit(std::string roomId, std::string name, int32_t maxPlayers, std::string password,
+             std::string guestName = {});
     /// <summary>The guest's seat is let go (the guest left the game).</summary>
     void Unsit();
     /// <summary>
@@ -274,6 +297,11 @@ public:
     void StartBoth(bool battle);
     /// <summary>The internet game's match is over (its scenario ended): MCO's session closed, the room waiting again.</summary>
     void BothMatchOver();
+    /// <summary>
+    /// Port-only (Redux HD): the host's LET IN came to nothing, none of MCO's players let in having joined the game
+    /// (MCMcoSeats::ArriveWait): MCO's match called off, the room waiting again, and LET IN said to have failed.
+    /// </summary>
+    void CallOffBoth();
     /// <summary>
     /// The internet game's room takes the player <paramref name="clientId"/> out (kick_peer: the host's REMOVE, and again
     /// should they come back while kept out). MCO's refusal is only logged.
@@ -307,6 +335,14 @@ public:
     MCMcoSeen Seen() const;
     /// <summary>The revision of what <see cref="Seen"/> would give (cheap: a screen asks each frame).</summary>
     uint64_t Revision() const;
+    /// <summary>Port-only (Redux HD): <see cref="MCMcoSeen::LobbyRevision"/> alone, without the copy.</summary>
+    uint64_t LobbyRevision() const;
+    /// <summary>Port-only (Redux HD): MCO's Redux rooms once the lobby is listed (none before), without the rest's copy.</summary>
+    std::vector<MCMcoApi::MCRoom> ListedRooms() const;
+    /// <summary>Port-only (Redux HD): <see cref="MCMcoSeen::Refusal"/> alone, read each frame by the room.</summary>
+    std::string Refusal() const;
+    /// <summary>Port-only (Redux HD): <see cref="MCMcoSeen::SessionName"/> alone, asked at the door.</summary>
+    std::string SessionName() const;
 
     /// <summary>What the room's host START needs: two players at least, every guest READY (MCO's launcher's rule).</summary>
     static bool Startable(const MCMcoRoomSeen& room);
@@ -320,6 +356,14 @@ public:
     static std::string LeftText(std::string_view why, std::string_view host, bool inMatch, std::string_view by = {});
     /// <summary>A line of the room's chat as the screens show it; none for one with nothing to show.</summary>
     static std::optional<MCMcoChatLine> ChatLineOf(const MCMcoApi::MCRoomMessage& message);
+
+    /// <summary>
+    /// Port-only (Redux HD): the wait before MCO is asked again after <paramref name="failed"/> asks in a row it refused
+    /// or didn't answer: <paramref name="gap"/> (the launcher's cadence, jittered: PollGap) for the first, then twice as
+    /// long each time, <see cref="FailureDoublingsMost"/> times at most (about half a minute).
+    /// </summary>
+    static std::chrono::milliseconds FailureGap(std::chrono::milliseconds gap, int failed);
+    static constexpr int FailureDoublingsMost = 5;
 
     /// <summary>The room's chat lines kept, and the longest line said (the room's chat box's, as the room screen's).</summary>
     static constexpr size_t ChatLinesKept = 100;
@@ -366,11 +410,29 @@ private:
     /// <summary>The lobby or the room polled when due, a guest's match started; when to look again.</summary>
     std::chrono::steady_clock::time_point Tend();
     std::chrono::milliseconds PollGap();
-    /// <summary>A poll MCO refused: the next waits as long as it asked (retry_after), the launcher's gap at least.</summary>
+    /// <summary>
+    /// The wait before MCO is asked again, <paramref name="failed"/> asks in a row having failed (FailureGap) and MCO
+    /// having asked for <paramref name="asked"/> (retry_after, RetryAfterMost at most): the longer.
+    /// </summary>
+    std::chrono::milliseconds RetryGap(int failed, std::chrono::seconds asked);
+    /// <summary>
+    /// A poll MCO refused or didn't answer: the next waits as long as it asked (retry_after), and longer after each
+    /// failure in a row (FailureGap).
+    /// </summary>
     void HoldPolls(const MCMcoApi::MCError& error);
+    /// <summary>The internet game's room's description held (a match on, a failure's retry time) asked for once it's due.</summary>
+    void DescribeHeld();
 
     // On the model's thread.
-    void DoResume();
+
+    /// <summary>The sign-in kept from the last start resumed, once; <paramref name="quiet"/>: the screens told nothing.</summary>
+    void DoResume(bool quiet = false);
+    /// <summary>
+    /// Port-only (Redux HD): the player on MCO, loaded or made in the one step the lobby, hosting and seating share: the
+    /// kept sign-in resumed (once), else, with <paramref name="guestName"/>, a guest's profile under it (an account's
+    /// sign-in kept waits for the player). Whether there's a player on MCO now.
+    /// </summary>
+    bool Identified(const std::string& guestName, bool quiet);
     void Activated(const MCMcoApi::MCSignIn& signIn, bool takeOver);
     void SignedIn(const MCMcoApi::MCSignIn& signIn, std::string peerToken);
     /// <summary>
@@ -394,8 +456,12 @@ private:
     void DoHostBoth(MCMcoBoth both);
     void DoDescribe(const std::string& description, int32_t maxPlayers);
     void DoSit(const std::string& roomId, const std::string& name, int32_t maxPlayers, std::string password);
-    /// <summary>The seat let go, quietly (a guest's seat in its host's room, or the host's room on both).</summary>
-    void LetSeatGo();
+    /// <summary>
+    /// The seat let go here, quietly, MCO not asked (a guest's seat in its host's room, the host's room on both, any
+    /// room): the quiet seat's and the internet game's room's state with it, and <paramref name="left"/> said as why, when
+    /// given. Leaving, the room gone and a sign-out all end here.
+    /// </summary>
+    void LetSeatGo(std::string left = {});
     void DoLeave();
     void DoStart();
     void DoSay(const std::string& text, const std::string& requestId);
@@ -416,6 +482,10 @@ private:
     /// <summary>The internet game's room off MCO for the battle (MCO won't start it): left quietly, with why.</summary>
     void OffForBattle(std::string_view why);
     void EndMatch(bool played);
+    /// <summary>The match's bridges stopped, their links with them.</summary>
+    void StopBridges();
+    /// <summary>The match let go here, MCO not asked (its bridges stopped first): none shown.</summary>
+    void MatchGone();
     /// <summary>The room left behind (closed, or the player taken out), with why.</summary>
     void LeftRoom(std::string why);
     void Refused(const MCMcoApi::MCError& error);
@@ -455,14 +525,20 @@ private:
     std::chrono::steady_clock::time_point _NextPoll;
     /// <summary>How long MCO asked the last poll's next to wait (retry_after; none after an answer).</summary>
     std::chrono::seconds _PollHeld{0};
+    /// <summary>Port-only (Redux HD): the last poll failed, and the polls (the lobby's or a room's) failed in a row.</summary>
+    bool _PollFailed = false;
+    int _PollsFailed = 0;
     std::optional<MCMcoApi::MCMatch> _Match;
     /// <summary>The match a guest played last (not played again while its start signal stays).</summary>
     std::string _Played;
     std::unique_ptr<MCMcoBridge::MCGuest> _Guest;
     std::unique_ptr<MCMcoBridge::MCHost> _Hosted;
     bool _GameIn = false;
-    /// <summary>The room's polls failed in a row; a guest's tries at the match the room started, and the last's time.</summary>
-    int _PollFailures = 0;
+    /// <summary>
+    /// Since when the room's polls have failed in a row (none: its last was answered); a guest's tries at the match the
+    /// room started, and the last's time.
+    /// </summary>
+    std::optional<std::chrono::steady_clock::time_point> _RoomFailingSince;
     int _MatchTries = 0;
     std::chrono::steady_clock::time_point _MatchTried;
     /// <summary>Set by the screens' thread when the game couldn't host: the wait for its answer gives up at once.</summary>
@@ -474,9 +550,12 @@ private:
     /// <summary>
     /// A description asked for while a match is on MCO, which refuses a room's edit until its session closes (HTTP 409,
     /// "Finish the current game/session before editing the room."): told once the match ends. One MCO didn't take (busy,
-    /// not answering): asked again at its next poll's answer.
+    /// not answering): asked again at a poll's answer once its retry time has come (_DescribeAt: MCO's retry_after, or
+    /// longer after each failure in a row, _DescribeFailed), a newer one held till then too.
     /// </summary>
     std::optional<std::pair<std::string, int32_t>> _HeldDescription;
+    std::chrono::steady_clock::time_point _DescribeAt;
+    int _DescribeFailed = 0;
     /// <summary>A guest's quiet seat, and the match its room runs (reported as running: its game is in it, on our links).</summary>
     bool _Silent = false;
     std::string _SilentMatch;

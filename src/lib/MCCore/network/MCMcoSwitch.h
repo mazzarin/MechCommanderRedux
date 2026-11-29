@@ -18,6 +18,15 @@ namespace MCMcoSwitch
     /// <summary>Whether INTERNET shows MCO's rooms: the rooms part as last heard, kept; on if never heard.</summary>
     bool RoomsOn();
 
-    /// <summary>The tests': the kept rooms part read again from the user folder, as at the game's next start.</summary>
+    /// <summary>
+    /// Port-only (Redux HD): the kept rooms part read at the game's start (Main.cpp), so INTERNET never reads its file;
+    /// without it, <see cref="RoomsOn"/>'s first ask reads it. Its changes are written on a thread of their own.
+    /// </summary>
+    void Load();
+
+    /// <summary>
+    /// The tests': the kept rooms part read again from the user folder, as at the game's next start, once its writes
+    /// under way are done.
+    /// </summary>
     void ReadAgainForTests();
 }

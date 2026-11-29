@@ -5,6 +5,7 @@
 #include "network/MCMultiPlayer.h"
 #include "platform/MCIceTransport.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <format>
@@ -42,7 +43,10 @@ namespace
     class MCTlsStream final : public MCMcoBridge::MCStream
     {
     public:
-        explicit MCTlsStream(std::unique_ptr<MCTlsLink> link) : _Link(std::move(link)) {}
+        MCTlsStream(std::unique_ptr<MCTlsLink> link, std::shared_ptr<const std::atomic<bool>> quit)
+            : _Link(std::move(link)), _Quit(std::move(quit))
+        {
+        }
 
         MCSocket::Handle Socket() const override { return _Link->Socket(); }
 
@@ -55,8 +59,11 @@ namespace
             return _Link->Write(data, timeoutMs);
         }
 
+        bool Quitting() const override { return _Quit != nullptr && _Quit->load(); }
+
     private:
         std::unique_ptr<MCTlsLink> _Link;
+        std::shared_ptr<const std::atomic<bool>> _Quit;
     };
 
     /// <summary>A connection to the relay with its frames read as they come.</summary>
@@ -150,11 +157,17 @@ namespace
                     return std::unexpected(std::string("the relay didn't answer in time"));
                 }
 
+                // Port-only (Redux HD): the game's quit ends the wait (MCStream::Quitting), looked at as it goes.
+                if (_Stream->Quitting())
+                {
+                    return std::unexpected(std::string(MCTlsLink::QuitText));
+                }
+
                 if (!_Stream->Buffered())
                 {
                     std::array<MCSocketTransport::MCWaiting, 1> waiting{
                         MCSocketTransport::MCWaiting{_Stream->Socket()}};
-                    MCSocketTransport::Wait(waiting, left);
+                    MCSocketTransport::Wait(waiting, std::min(left, MCTlsLink::QuitLookMs));
                 }
             }
         }
@@ -930,7 +943,7 @@ namespace MCMcoBridge
                 return std::unexpected(link.error());
             }
 
-            return std::make_unique<MCTlsStream>(std::move(*link));
+            return std::make_unique<MCTlsStream>(std::move(*link), settings.Quit);
         };
     }
 

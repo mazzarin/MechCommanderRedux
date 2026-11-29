@@ -86,6 +86,43 @@ namespace
         return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     }
 
+    /// <summary>
+    /// The files a write of game path <paramref name="gamePath"/> left beside it (MCUpdateDisk's BesideName: its name,
+    /// then a number of its own and .tmp), but for the shared name (its name and .tmp) the tests plant as another copy's.
+    /// </summary>
+    std::vector<std::string> LeftBeside(std::string_view gamePath)
+    {
+        const std::filesystem::path file = MCFileSystem::ResolveWrite(gamePath);
+        const std::string start = MCFileSystem::ToUtf8(file.filename()) + ".";
+        std::vector<std::string> left;
+
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(file.parent_path()))
+        {
+            const std::string name = MCFileSystem::ToUtf8(entry.path().filename());
+
+            if (name.starts_with(start) && name.ends_with(".tmp") && name != start + "tmp")
+            {
+                left.push_back(name);
+            }
+        }
+
+        return left;
+    }
+
+    /// <summary>Writes <paramref name="bytes"/> as the file at game path <paramref name="gamePath"/>.</summary>
+    void PutFile(std::string_view gamePath, std::string_view bytes)
+    {
+        std::ofstream out(MCFileSystem::ResolveWrite(gamePath), std::ios::binary);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        REQUIRE(out.good());
+    }
+
+    /// <summary>The bytes <paramref name="text"/> holds.</summary>
+    std::vector<uint8_t> BytesOf(std::string_view text)
+    {
+        return {text.begin(), text.end()};
+    }
+
     /// <summary>Sets when the save <paramref name="name"/> was written to <paramref name="secondsAgo"/> seconds ago.</summary>
     void SetSavedAgo(std::string_view name, int64_t secondsAgo)
     {
@@ -411,8 +448,10 @@ TEST_CASE_ISOLATED("game: the saves list names each save by its mission, newest 
 
 /// <summary>
 /// OB-200 (fixed): a save written over another (SAVE GAME's OVERWRITE, the game's own before and after each mission) is
-/// written beside it and renamed over it once it's all on the disk, so the old save stays whole while it's written, and
-/// one that fails partway leaves it as it was.
+/// packed in memory, written beside it and renamed over it once it's all on the disk, so the old save stays whole while
+/// it's written, and one that fails partway leaves it as it was. Port-only (Redux HD, the WIP 15 review's Other 3):
+/// beside it under a name of its own, its shop in memory, so another copy of the game saving under that name at the
+/// same time keeps its own (release 9 shared NAME.sav.tmp and NAME.pur, and either could pack the other's shop).
 /// </summary>
 TEST_CASE_ISOLATED("game: a save written over another keeps the old one whole until it's on the disk, and one that "
                    "fails keeps it")
@@ -429,15 +468,21 @@ TEST_CASE_ISOLATED("game: a save written over another keeps the old one whole un
     Settle();
     const std::string before = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
     const std::string file = GamePath(SavePath, before, ".sav");
-    const std::string beside = file + ".tmp";
     REQUIRE_EQ(MCLogistics::SaveCampaign(before), 0);
     const std::vector<uint8_t> first = FileBytes(file);
+    // Another copy's files under the names release 9 shared, as they would be while it saves under the same name.
+    const std::string othersBeside = file + ".tmp";
+    const std::string othersShop = GamePath(SavePath, before, ".pur");
+    constexpr std::string_view OthersBytes = "another copy's";
+    PutFile(othersBeside, OthersBytes);
+    PutFile(othersShop, OthersBytes);
     REQUIRE(!first.empty());
     REQUIRE(MCSaves::ReadSettings(file).has_value());
     const uint32_t points = MCSaves::ReadSettings(file)->ResourcePoints;
     constexpr int32_t MorePoints = 500;
 
-    // Written again with more points: as each packet is written, the old save is all there, the new one beside it.
+    // Written again with more points: as each packet is packed, the old save is all there; nothing is left beside it
+    // after, and the other copy's files are as they were.
     ResourcePoints += MorePoints;
     int32_t packets = 0;
     bool whole = true;
@@ -445,14 +490,16 @@ TEST_CASE_ISOLATED("game: a save written over another keeps the old one whole un
         [&](int32_t)
         {
             packets++;
-            whole = whole && FileBytes(file) == first && FileExists(beside);
+            whole = whole && FileBytes(file) == first;
             return true;
         });
     CHECK_EQ(MCLogistics::SaveCampaign(before), 0);
     MCMissionLogisticsBridge::SetPacketCheck({});
     CHECK(packets > 2);
     CHECK(whole);
-    CHECK(!FileExists(beside));
+    CHECK(LeftBeside(file).empty());
+    CHECK(FileBytes(othersBeside) == BytesOf(OthersBytes));
+    CHECK(FileBytes(othersShop) == BytesOf(OthersBytes));
     REQUIRE(MCSaves::ReadSettings(file).has_value());
     CHECK_EQ(MCSaves::ReadSettings(file)->ResourcePoints, points + MorePoints);
 
@@ -466,9 +513,12 @@ TEST_CASE_ISOLATED("game: a save written over another keeps the old one whole un
     CHECK(MCSaves::Game().Write(before) == MCSaves::MCWritten::Failed);
     MCMissionLogisticsBridge::SetPacketCheck({});
     CHECK(FileBytes(file) == second);
-    CHECK(!FileExists(beside));
+    CHECK(LeftBeside(file).empty());
     REQUIRE(MCSaves::ReadSettings(file).has_value());
     CHECK_EQ(MCSaves::ReadSettings(file)->ResourcePoints, points + MorePoints);
+    CHECK(FileBytes(othersBeside) == BytesOf(OthersBytes));
+    REQUIRE(std::filesystem::remove(MCFileSystem::ResolveWrite(othersBeside)));
+    REQUIRE(std::filesystem::remove(MCFileSystem::ResolveWrite(othersShop)));
     MCSaves::Game().Refresh();
     REQUIRE_EQ(MCSaves::Game().All().size(), size_t{1});
     CHECK_EQ(MCSaves::Game().All()[0].Name, before);
@@ -476,11 +526,11 @@ TEST_CASE_ISOLATED("game: a save written over another keeps the old one whole un
 
 #if !defined(_WIN32)
 /// <summary>
-/// OB-200 (fixed): a save whose campaign file and profiles come up short as they're written (here a disk full until
-/// they're packed: no file past a few bytes) is refused before it's packed, the old save as it was. Release 9 packed
-/// what it got, said "Game saved." and the save then listed by its name alone. Mac only (MCFileSizeLimit).
+/// OB-200 (fixed): a save whose file comes up short as it's written (here a full disk: no file past a few bytes) is
+/// refused, the old save as it was and nothing left beside it. Release 9 packed what it got, said "Game saved." and
+/// the save then listed by its name alone. Mac only (MCFileSizeLimit).
 /// </summary>
-TEST_CASE_ISOLATED("game: a save whose campaign files come up short as they're written is refused, the old one kept")
+TEST_CASE_ISOLATED("game: a save whose file comes up short as it's written is refused, the old one kept")
 {
     if (!MCTestGame::Available())
     {
@@ -500,25 +550,53 @@ TEST_CASE_ISOLATED("game: a save whose campaign files come up short as they're w
     constexpr int32_t MorePoints = 500;
     ResourcePoints += MorePoints;
 
-    // Room again once the parts are written: only their writes come up short, the packet's would go in whole.
     constexpr rlim_t FullAt = 64;
-    std::optional<MCFileSizeLimit> full(std::in_place, FullAt);
-    REQUIRE(full->Set());
-    MCMissionLogisticsBridge::SetPacketCheck(
-        [&full](int32_t)
-        {
-            full.reset();
-            return true;
-        });
-    const int32_t result = MCLogistics::SaveCampaign(before);
-    full.reset();
-    MCMissionLogisticsBridge::SetPacketCheck({});
+    int32_t result = 0;
+
+    {
+        const MCFileSizeLimit full(FullAt);
+        REQUIRE(full.Set());
+        result = MCLogistics::SaveCampaign(before);
+    }
+
     CHECK(result != 0);
     CHECK(FileBytes(file) == first);
-    CHECK(!FileExists(file + ".tmp"));
+    CHECK(LeftBeside(file).empty());
     REQUIRE(MCSaves::ReadSettings(file).has_value());
 }
 #endif
+
+/// <summary>
+/// OB-270 (fixed): a save with a MechWarrior's profile's name (tpak0, tpak1 ...) loads: its campaign file is made under
+/// a name of its own. The original made it under the save's name, so that profile took its place, and the save, called
+/// made, didn't load.
+/// </summary>
+TEST_CASE_ISOLATED("game: a save named as a MechWarrior's profile (tpak0) loads")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    constexpr int32_t MorePoints = 500;
+    ResourcePoints += MorePoints;
+    const uint32_t points = static_cast<uint32_t>(ResourcePoints);
+
+    for (const std::string_view name : {"tpak0", "tpak1"})
+    {
+        MCTest::Scope entry(name);
+        CHECK(MCSaves::Game().Write(name) == MCSaves::MCWritten::Saved);
+        const std::optional<MCSaves::MCSettings> read = MCSaves::ReadSettings(GamePath(SavePath, name, ".sav"));
+        REQUIRE(read.has_value());
+        CHECK_EQ(read->ResourcePoints, points);
+        CHECK_EQ(GlobalLog()->LoadCampaign(name, ".sav", false, true), 0);
+    }
+}
 
 /// <summary>
 /// Port-only (Redux HD): the saves list reads a save again only once its file changes (its size or time), and a look
@@ -1333,6 +1411,7 @@ TEST_CASE_ISOLATED("game: SAVE GAME saves under the name typed, asks before writ
     MCMissionLogisticsBridge::SetPacketCheck([](int32_t packet) { return packet == 0; });
     screen.PressMain();
     screen.Dialog()->Answer();
+    WhileWriting(screen);
     MCMissionLogisticsBridge::SetPacketCheck({});
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SaveFailedText));
     screen.Dialog()->Answer();
@@ -1802,7 +1881,7 @@ TEST_CASE_ISOLATED(
 namespace
 {
     /// <summary>
-    /// A write's commit held on its own thread (MCSaves::SetCommit) until let go, then done as the game does it; let go
+    /// A write's pack and commit held on its own thread (MCSaves::SetCommit) until let go, then done as the game does it; let go
     /// as it goes, so a test that ends early leaves no thread waiting.
     /// </summary>
     class MCHeldCommit
@@ -1811,7 +1890,7 @@ namespace
         MCHeldCommit()
         {
             MCSaves::Game().SetCommit(
-                [this](const MCMissionLogisticsBridge::MCPackedSave& packed)
+                [this](const MCMissionLogisticsBridge::MCSaveParts& parts)
                 {
                     {
                         std::unique_lock held(_Lock);
@@ -1821,7 +1900,7 @@ namespace
                         _Changed.wait(held, [this] { return _Go; });
                     }
 
-                    return MCMissionLogisticsBridge::CommitSave(packed);
+                    return MCMissionLogisticsBridge::CommitSave(parts);
                 });
         }
 
@@ -1867,10 +1946,12 @@ namespace
 }
 
 /// <summary>
-/// Port-only (Redux HD): SAVE's disk work runs off the game's thread: the press packs the campaign beside the save and
-/// returns with its commit (the flushes, the rename, the folder looked at again) under way on a thread of its own, the
-/// screen taking no key or button meanwhile; "Game saved." shows once it's done, the save on the disk and listed. The
-/// press did it all in its frame (10-40 ms on the Mac; up to 900 ms on Windows with another program holding the old file).
+/// Port-only (Redux HD): SAVE's disk work runs off the game's thread: the press makes the campaign's parts in memory and
+/// returns with their packing (the WIP 15 review's Other 4: each packet's LZ and the checksum) and commit (the write
+/// beside the save, the flushes, the rename, the folder looked at again) under way on a thread of its own, the screen
+/// taking no key or button meanwhile; "Game saved." shows once it's done, the save on the disk and listed. The press did
+/// it all in its frame (10-40 ms on the Mac; up to 900 ms on Windows with another program holding the old file), and
+/// until WIP 15 still packed it there.
 /// </summary>
 TEST_CASE_ISOLATED("game: SAVE GAME's write is put on the disk off the game's thread, the screen still until it's done")
 {
@@ -1894,14 +1975,38 @@ TEST_CASE_ISOLATED("game: SAVE GAME's write is put on the disk off the game's th
     const std::string file = GamePath(SavePath, name, ".sav");
     REQUIRE(!FileExists(file));
 
-    // SAVE: the press returns with the campaign packed beside the save, its commit held on its own thread.
+    // SAVE: the press returns with the campaign's parts made, nothing packed yet (no packet written), their packing and
+    // commit held on their own thread.
+    std::mutex packetsLock;
+    std::vector<std::thread::id> packers;
+    MCMissionLogisticsBridge::SetPacketCheck(
+        [&](int32_t)
+        {
+            const std::scoped_lock held(packetsLock);
+            packers.push_back(std::this_thread::get_id());
+            return true;
+        });
+
+    struct MCPacketCheckReset
+    {
+        ~MCPacketCheckReset() { MCMissionLogisticsBridge::SetPacketCheck({}); }
+    };
+
     std::optional<MCHeldCommit> held(std::in_place);
+    // Declared after the held commit, so it goes first: a test that ends early drops the check before the thread is let
+    // go, so it never calls into this test's locals.
+    std::optional<MCPacketCheckReset> packetCheckReset(std::in_place);
     screen.PressMain();
     CHECK(screen.Writing());
     const std::optional<std::thread::id> committer = held->Started();
     REQUIRE(committer.has_value());
     CHECK(*committer != std::this_thread::get_id());
-    CHECK(FileExists(file + ".tmp"));
+    {
+        const std::scoped_lock packetsHeld(packetsLock);
+        CHECK(packers.empty());
+    }
+
+    CHECK(LeftBeside(file).empty());
     CHECK(!FileExists(file));
 
     // Meanwhile Enter, Delete, Escape and the buttons do nothing: no message, no other screen.
@@ -1918,14 +2023,21 @@ TEST_CASE_ISOLATED("game: SAVE GAME's write is put on the disk off the game's th
     CHECK((!screen.Dialog() || !screen.Dialog()->Shown()));
     CHECK_EQ(MCScreenFlow::StackText(), std::string("main > save"));
 
-    // Let go: "Game saved." once it's on the disk, the save listed.
+    // Let go: packed on the write's thread, every packet; "Game saved." once it's on the disk, the save listed.
     held->LetGo();
     WhileWriting(screen);
+    packetCheckReset.reset();
+    {
+        const std::scoped_lock packetsHeld(packetsLock);
+        CHECK(packers.size() > 2);
+        CHECK(std::ranges::all_of(packers, [&](std::thread::id packer) { return packer == *committer; }));
+    }
+
     REQUIRE(screen.Dialog());
     CHECK(screen.Dialog()->Shown());
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SavedText));
     CHECK(FileExists(file));
-    CHECK(!FileExists(file + ".tmp"));
+    CHECK(LeftBeside(file).empty());
     CHECK(MCSaves::Game().Find(name).has_value());
     held.reset();
 }

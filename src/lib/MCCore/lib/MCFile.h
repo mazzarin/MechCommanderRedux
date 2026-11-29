@@ -22,7 +22,13 @@ enum class MCFileMode : uint8_t
     /// <summary>Read an existing file (from the disk, a test's memory source or the FastFiles).</summary>
     Read,
     /// <summary>Create (truncate) a file in the user folder and write it.</summary>
-    Create
+    Create,
+    /// <summary>
+    /// Port-only (Redux HD): create a file in memory and write it, never on the disk; its bytes are taken as it closes
+    /// (<see cref="MCFile::CloseToImage"/>): a save's parts and the settings, made on the game's thread and written to
+    /// the disk off it.
+    /// </summary>
+    CreateInMemory
 };
 
 /// <summary>What kind of <see cref="MCFile"/> an object is (<see cref="MCFile::GetFileClass"/>).</summary>
@@ -103,6 +109,20 @@ public:
 
     /// <summary>Closes the file and its children.</summary>
     virtual void Close();
+
+    /// <summary>
+    /// Port-only (Redux HD): closes a file made in memory (<see cref="MCFileMode::CreateInMemory"/>) as
+    /// <see cref="Close"/> does (a FIT file's footer, a packet file's table written first), handing over its bytes;
+    /// none for any other file.
+    /// </summary>
+    virtual std::vector<uint8_t> CloseToImage();
+
+    /// <summary>
+    /// Port-only (Redux HD): opens <paramref name="image"/> to read as the file <paramref name="fileName"/>, as a file
+    /// read whole into memory (the settings' defaults when the disk takes none).
+    /// </summary>
+    /// <returns>0, or the error its kind gives (a FIT file without blocks).</returns>
+    virtual int32_t OpenImage(std::string_view fileName, std::vector<uint8_t> image);
 
     /// <summary>What kind of file this is.</summary>
     virtual MCFileClass GetFileClass() const { return MCFileClass::Base; }

@@ -1,9 +1,14 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string_view>
+#include <vector>
 
 class MCFitIniFile;
+class MCUpdateDisk;
 
 // The player's settings that live nowhere else, and their writing to PREFS.CFG, which MCSystemConfig reads. Port-only
 // (SPEC-menus.md's stage 9, step 2): pulled out of the 1998 preferences screen (logistics/MCPreferencesMenu), which
@@ -35,8 +40,9 @@ extern bool TouchpadNoticeSeen;
 
 /// <summary>
 /// OB-245 (fixed): writes the settings file <paramref name="target"/> (a game path: MCFileSystem::SettingsToWrite's)
-/// with <paramref name="fill"/>: beside it first, every write checked, then put in its place durably (PutDurably), so
-/// whatever stops the write, the file is either all the old settings or all the new.
+/// with <paramref name="fill"/>, now, after the saves asked before (<see cref="SavePrefs"/>): made in memory, written
+/// beside it under a name of its own, then put in its place durably (PutBytesDurably), so whatever stops the write,
+/// the file is either all the old settings or all the new.
 /// </summary>
 /// <returns>Whether the new settings are in place (when not, the old are, and why is logged).</returns>
 bool WritePrefsDurably(std::string_view target, const std::function<void(MCFitIniFile&)>& fill);
@@ -45,11 +51,39 @@ bool WritePrefsDurably(std::string_view target, const std::function<void(MCFitIn
 bool WriteDefaultPrefs(std::string_view target);
 
 /// <summary>
-/// Port-only: writes the settings as they are now to prefs.cfg (the settings' ACCEPT; the in-mission interface size
-/// keys save through it too): its format (<see cref="PrefsVersion"/>), then only the settings that differ from their
-/// defaults (<see cref="MCPrefsDefaults"/>, <see cref="MCHdSettings::Default"/>), so a missing key follows the build.
+/// Port-only (Redux HD): the bytes of a prefs.cfg holding every setting at its default (the format alone), for the
+/// game to start from when the disk takes no file of them (MCSystemConfig's OpenPrefs).
 /// </summary>
-void SavePrefs();
+std::vector<uint8_t> DefaultPrefsImage();
+
+/// <summary>
+/// Port-only: saves the settings as they are now to prefs.cfg (the settings' ACCEPT; the in-mission interface size
+/// keys and the notices save through it too): its format (<see cref="PrefsVersion"/>), then only the settings that
+/// differ from their defaults (<see cref="MCPrefsDefaults"/>, <see cref="MCHdSettings::Default"/>), so a missing key
+/// follows the build. Port-only (Redux HD, the WIP 15 review's #6): made in memory now, then written to the disk off the
+/// game's thread, one save at a time, the latest one asked (<see cref="PrefsWritten"/> tells how it went;
+/// <see cref="FinishPrefsWrites"/> waits for it).
+/// </summary>
+/// <returns>The save's number, for <see cref="PrefsWritten"/>; 0 when none was made (a benchmark runs).</returns>
+uint64_t SavePrefs();
+
+/// <summary>
+/// Port-only (Redux HD): whether save <paramref name="write"/>'s settings (<see cref="SavePrefs"/>'s number) are on the
+/// disk, once its write (or a newer one written in its place, which holds them too) has ended; none until then.
+/// </summary>
+std::optional<bool> PrefsWritten(uint64_t write);
+
+/// <summary>
+/// Port-only (Redux HD): waits until every save of the settings asked (<see cref="SavePrefs"/>) has ended: the game's
+/// quit, and a read of prefs.cfg (OpenPrefs), so it reads the latest.
+/// </summary>
+void FinishPrefsWrites();
+
+/// <summary>
+/// For the tests: the disk the settings are written to, made for each write on the writer's thread (the game's disk,
+/// MakeDisk, without one). The writes asked before end first.
+/// </summary>
+void SetPrefsDisk(std::function<std::unique_ptr<MCUpdateDisk>()> make);
 
 /// <summary>
 /// Port-only: the interface size (<see cref="GInterfaceSize"/>'s percent) <paramref name="steps"/> choices of

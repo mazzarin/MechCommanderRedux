@@ -65,6 +65,7 @@ namespace
     /// <summary>Every HD setting read from the PREFS at <paramref name="path"/>.</summary>
     void ReadHdPrefs(const std::filesystem::path& path)
     {
+        FinishPrefsWrites();
         MCFitIniFile prefs;
         REQUIRE_EQ(prefs.Open(MCFileSystem::ToUtf8(path)), 0);
         REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
@@ -74,6 +75,7 @@ namespace
     /// <summary>The value PREFS at <paramref name="path"/> holds for <paramref name="key"/>, if any.</summary>
     std::optional<int32_t> SavedSetting(const std::filesystem::path& path, std::string_view key)
     {
+        FinishPrefsWrites();
         MCFitIniFile prefs;
         REQUIRE_EQ(prefs.Open(MCFileSystem::ToUtf8(path)), 0);
         REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
@@ -285,6 +287,7 @@ TEST_CASE_ISOLATED("game: PREFS keeps only what differs from the defaults, so a 
     GShowFpsPreference = MCPrefsDefaults::ShowFps ? 1 : 0;
     DeployMapShown = MCPrefsDefaults::DeployMap;
     SavePrefs();
+    FinishPrefsWrites();
 
     // Every key the saved PREFS holds, by name.
     std::set<std::string> keys;
@@ -380,6 +383,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
     keys[static_cast<size_t>(MCKeyCommand::Eject)] = MCKeyBindings::NoKey;
     MCKeyBindings::SetPlayer(keys);
     SavePrefs();
+    FinishPrefsWrites();
 
     std::string written;
     {

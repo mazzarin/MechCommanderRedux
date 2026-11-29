@@ -221,7 +221,7 @@ int32_t MCFitIniFile::CountBlocks()
 
 int32_t MCFitIniFile::AfterOpen()
 {
-    if (_FileMode == MCFileMode::Create && !_IsChild)
+    if (_FileMode != MCFileMode::Read && !_IsChild)
     {
         WriteText(std::format("{} \r\n", FitIniHeader));
         _Blocks.clear();
@@ -274,7 +274,7 @@ int32_t MCFitIniFile::AfterOpen()
 
 void MCFitIniFile::AtClose()
 {
-    if (_FileMode == MCFileMode::Create)
+    if (_FileMode != MCFileMode::Read)
     {
         Seek(0, SEEK_END);
         WriteText(std::format("{} \r\n", FitIniFooter));
@@ -319,6 +319,23 @@ void MCFitIniFile::Close()
 {
     AtClose();
     MCFile::Close();
+}
+
+std::vector<uint8_t> MCFitIniFile::CloseToImage()
+{
+    AtClose();
+    return MCFile::CloseToImage();
+}
+
+int32_t MCFitIniFile::OpenImage(std::string_view fileName, std::vector<uint8_t> image)
+{
+    if (const int32_t result = MCFile::OpenImage(fileName, std::move(image)); result != 0)
+    {
+        return result;
+    }
+
+    Seek(0, SEEK_SET);
+    return AfterOpen();
 }
 
 int32_t MCFitIniFile::SeekBlock(std::string_view blockId)

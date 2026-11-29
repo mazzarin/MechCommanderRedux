@@ -125,6 +125,12 @@ public:
     void Close() override;
 
     /// <summary>
+    /// Port-only (Redux HD): <see cref="Close"/> of a packet file made in memory (its table and checksum written),
+    /// handing over its bytes; <see cref="WriteFailed"/> tells whether all of it is there.
+    /// </summary>
+    std::vector<uint8_t> CloseToImage() override;
+
+    /// <summary>
     /// Port-only (Redux HD): finishes a file written (its table and checksum, as <see cref="Close"/> does) and closes
     /// it, telling whether all of it is there.
     /// </summary>

@@ -48,26 +48,29 @@ namespace MCMissionLogisticsBridge
     /// </summary>
     int32_t LogisticsSaveGame(std::string_view fileName);
 
-    /// <summary>A save packed beside its place (<see cref="Written"/>, its .tmp), to be put in it (<see cref="Save"/>).</summary>
-    struct MCPackedSave
+    /// <summary>
+    /// A save's parts as its packets hold them (<see cref="PackSaveGame"/>): its campaign file, each profile, then its
+    /// shop; and where it goes (<see cref="Save"/>).
+    /// </summary>
+    struct MCSaveParts
     {
-        std::filesystem::path Written;
+        std::vector<std::vector<uint8_t>> Packets;
         std::filesystem::path Save;
     };
 
     /// <summary>
-    /// Port-only (Redux HD): <see cref="LogisticsSaveGame"/>'s first half, the game's thread's: the logistics state
-    /// written and packed beside save <paramref name="fileName"/>, every write checked, its parts cleared away; the first
-    /// error (the packed file deleted) when one fails.
+    /// Port-only (Redux HD): <see cref="LogisticsSaveGame"/>'s first half, the game's thread's: the logistics state, as
+    /// save <paramref name="fileName"/>'s parts, made in memory (the WIP 15 review's Other 4: nothing packed or written
+    /// to the disk here); the first error when one fails.
     /// </summary>
-    std::expected<MCPackedSave, int32_t> PackSaveGame(std::string_view fileName);
+    std::expected<MCSaveParts, int32_t> PackSaveGame(std::string_view fileName);
 
     /// <summary>
-    /// Port-only (Redux HD): <see cref="LogisticsSaveGame"/>'s second half, from any thread (SAVE GAME's own): the packed
-    /// save's bytes flushed, renamed over the old save, its folder flushed; 0, or WRITE_ERR, the packed file deleted and
-    /// the old save kept.
+    /// Port-only (Redux HD): <see cref="LogisticsSaveGame"/>'s second half, from any thread (SAVE GAME's own): the parts
+    /// packed (LZ, checksums) in memory, every packet checked, then written beside the old save under a name of its own,
+    /// flushed, renamed over it, its folder flushed; 0, or WRITE_ERR, nothing left beside it and the old save kept.
     /// </summary>
-    int32_t CommitSave(const MCPackedSave& packed);
+    int32_t CommitSave(const MCSaveParts& parts);
 
     /// <summary>
     /// Port-only, for the tests: asked before each packet the bridge packs (a save's, a mission's start's) is written,

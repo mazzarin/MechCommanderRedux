@@ -440,7 +440,9 @@ void MCPrefsScreen::BeforeRestart()
         tactical->TakePlayerKeys();
     }
 
-    MCSettingsModel::Keep();
+    // Port-only (Redux HD, the WIP 15 review's #6): written off the game's thread; a save that fails says so once it
+    // has ended, over the screen ACCEPT shows.
+    MCSettingsModel::TellIfNotSaved(MCSettingsModel::Keep(), _Place == MCPlace::Mission);
 }
 
 void MCPrefsScreen::Leave()

@@ -70,9 +70,11 @@ namespace MCTest
     /// <summary>
     /// Starts this program's test <paramref name="name"/> in a process of its own, as another machine for the test that
     /// starts it (a multiplayer game's other player): the run's options and <paramref name="options"/> go with it, and
-    /// its temporary folder (so its user folder) is its own. The future holds its end.
+    /// its temporary folder (so its user folder) is its own, or <paramref name="tempFolder"/> (another run sharing one).
+    /// The future holds its end.
     /// </summary>
-    std::future<PeerResult> StartPeer(std::string_view name, std::vector<std::pair<std::string, std::string>> options);
+    std::future<PeerResult> StartPeer(std::string_view name, std::vector<std::pair<std::string, std::string>> options,
+                                      std::optional<std::filesystem::path> tempFolder = std::nullopt);
 
     /// <summary>The name of the test running in this process, or an empty string between tests.</summary>
     std::string_view CurrentTestName();

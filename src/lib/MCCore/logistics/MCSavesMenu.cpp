@@ -539,9 +539,17 @@ void MCSavesScreen::ShowPick()
         return;
     }
 
+    // Being read already, for the save picked before (another of the same mission, its map not yet in): that read
+    // kept, drawn once made (OnFrame). A read asked again would skip the map being read, the old read dropped with it.
+    if (_MapAhead != nullptr && _MapReading == _MapSource)
+    {
+        return;
+    }
+
     ShowMap({});
     const std::array sources{_MapSource};
     _MapAhead = MCRmlArt::ReadAhead(sources, menus->get().Hd(), menus->get().Files());
+    _MapReading = _MapSource;
 
     // One drawn before is made already.
     if (_MapAhead->Advance())

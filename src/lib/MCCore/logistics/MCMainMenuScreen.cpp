@@ -707,7 +707,19 @@ MCScreenFlow::MCScreenKind MCMainMenuScreens::Kind(MCMainPanel panel)
     {
         kind.Leave = [panel] { SwapBack(panel); };
     }
-    else
+
+    if (panel == MCMainPanel::Solo)
+    {
+        // Port-only (Redux HD, the WIP 15 review's Other 5): the single missions read ahead with the panel (the main
+        // menu's reads ahead, a piece a frame), and kept, so its press reads only those whose files changed since.
+        kind.Prepare = [made = std::move(kind.Prepare)]
+        {
+            std::vector<MCScreenChange::MCPiece> pieces = made();
+            pieces.push_back({.Part = "solo.rows", .Run = [] { MCSaves::Game().KeptSolos(); }});
+            return pieces;
+        };
+    }
+    else if (panel == MCMainPanel::Main)
     {
         // Port-only (Redux HD): the saves looked at off the game's thread while the main menu is made, for its first show.
         kind.Prepare = [made = std::move(kind.Prepare)]

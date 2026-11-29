@@ -1247,6 +1247,7 @@ TEST_CASE_ISOLATED("game: DEPLOY's briefing map shows at READY AREA's foot and h
     // Kept between launches: hidden, PREFS says so; shown again, the key is gone (the default).
     const auto savedMap = []
     {
+        FinishPrefsWrites();
         MCFitIniFile prefs;
         REQUIRE_EQ(prefs.Open(MCFileSystem::SettingsToWrite(PrefsFile)), 0);
         REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);

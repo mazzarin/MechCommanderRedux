@@ -18,6 +18,7 @@
 #include "gui/MCGuiStartup.h"
 #include "main/MCBenchmark.h"
 #include "main/MCHdSettings.h"
+#include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCUpdater.h"
 #include "linkup/MCSessionManager.h"
@@ -992,6 +993,8 @@ int main(int argc, char** argv)
     // The threads let go of as their objects went (a socket's finishing its close, a request's stopping) are joined:
     // each ends within its own wait (a socket's close a second at most).
     MCThreadKeeper::Process().JoinAll();
+    // The settings' last save (written off the game's thread, main/MCPrefs.h) is on the disk before the game goes.
+    FinishPrefsWrites();
 
     // A clean quit: staging stops (what's staged stays for the next try), and the reports' black box marks the run as
     // ended.

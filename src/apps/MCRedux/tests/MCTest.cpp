@@ -26,6 +26,8 @@
 #include "iface/MCKeyBindings.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCCampaignMenu.h"
+#include "main/MCPrefs.h"
+#include "MCPort.h"
 #include "platform/MCAllocator.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCUtf8Path.h"
@@ -525,8 +527,12 @@ namespace
     /// <summary>The peers started so far, which names each one's temporary folder.</summary>
     std::atomic<int32_t> PeersStarted = 0;
 
-    /// <summary>The folder of this process's temporary folder that keeps the running test's settings.</summary>
-    constexpr std::string_view SettingsFolderName = "mc_tests_settings";
+    /// <summary>
+    /// What starts the name of the folder in this process's temporary folder that keeps its running test's settings,
+    /// the process's id after it: two runs sharing a temporary folder (two runs of --only started by hand) each empty
+    /// their own before each test, never the other's.
+    /// </summary>
+    constexpr std::string_view SettingsFolderPrefix = "mc_tests_settings_";
 
     /// <summary>MCTest::SettingsFolder: set once this process's temporary folder is (main's options read).</summary>
     std::filesystem::path& SettingsPath()
@@ -543,6 +549,8 @@ namespace
     /// <returns>Why it couldn't be, or nothing.</returns>
     std::optional<std::string> FreshSettings()
     {
+        // The test before's saves of the settings (written off the game's thread) land in its folder, not this one's.
+        FinishPrefsWrites();
         const std::filesystem::path& folder = SettingsPath();
         std::error_code error;
         std::filesystem::remove_all(folder, error);
@@ -568,11 +576,13 @@ std::filesystem::path MCTest::SettingsFolder()
 }
 
 std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
-                                                  std::vector<std::pair<std::string, std::string>> options)
+                                                  std::vector<std::pair<std::string, std::string>> options,
+                                                  std::optional<std::filesystem::path> tempFolder)
 {
     std::error_code error;
-    const std::filesystem::path folder =
-        std::filesystem::temp_directory_path(error) / std::format("mc_tests_peer_{}", PeersStarted++);
+    const std::filesystem::path folder = tempFolder.has_value() ? *std::move(tempFolder)
+                                                                : std::filesystem::temp_directory_path(error) /
+                                                                      std::format("mc_tests_peer_{}", PeersStarted++);
     std::filesystem::create_directories(folder, error);
     std::string command = std::format("\"{}\" --only \"{}\"", ProgramPath(), name);
 
@@ -715,7 +725,8 @@ int main(int argc, char** argv)
 
     {
         std::error_code error;
-        SettingsPath() = std::filesystem::temp_directory_path(error) / SettingsFolderName;
+        SettingsPath() = std::filesystem::temp_directory_path(error) /
+                         std::format("{}{}", SettingsFolderPrefix, MCPort::ProcessId());
 
         if (error)
         {
@@ -861,6 +872,18 @@ int main(int argc, char** argv)
     for (const std::function<void()>& run : MCTest::EndRuns())
     {
         run();
+    }
+
+    // This process's settings folder, named by its id, goes with it, so the runs' folders don't pile up.
+    {
+        std::error_code error;
+        std::filesystem::remove_all(SettingsPath(), error);
+
+        if (error)
+        {
+            std::cerr << "can't remove the tests' settings folder " << MCFileSystem::ToUtf8(SettingsPath()) << ": "
+                      << error.message() << "\n";
+        }
     }
 
     const auto totalMs =

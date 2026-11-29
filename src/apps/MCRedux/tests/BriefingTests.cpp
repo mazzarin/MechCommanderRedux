@@ -685,6 +685,7 @@ TEST_CASE_ISOLATED("game: an art mode the debug console showed ends at the prefe
     const std::filesystem::path prefsPath = MCTestGame::PrefsPath();
     const auto savedLighting = [&]
     {
+        FinishPrefsWrites();
         MCFitIniFile prefs;
         REQUIRE_EQ(prefs.Open(MCFileSystem::ToUtf8(prefsPath)), 0);
         REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
@@ -745,6 +746,7 @@ TEST_CASE_ISOLATED("game: HD LIGHTING set to NIGHT on the HD OPTIONS page darken
     CHECK_EQ(MCRemadeTest::ChosenWords(*prefs, "hd-lighting"), "Night");
     REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "accept"));
     CHECK_EQ(GHdLighting, static_cast<int>(HdLightingNight));
+    FinishPrefsWrites();
 
     {
         MCFitIniFile prefs;

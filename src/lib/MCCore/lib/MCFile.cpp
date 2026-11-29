@@ -95,6 +95,19 @@ int32_t MCFile::Open(std::string_view fileName, MCFileMode mode)
     _FileMode = mode;
     _WriteFailed = false;
 
+    // Port-only (Redux HD): made in memory, never on the disk, its bytes taken as it closes (CloseToImage).
+    if (mode == MCFileMode::CreateInMemory)
+    {
+        _State.reset();
+        _IsChild = false;
+        _ParentState.reset();
+        _FileImage.clear();
+        _InRam = true;
+        _Length = 0;
+        _LogicalPosition = 0;
+        return NO_ERR;
+    }
+
     // Read whole into memory: a file like this takes no children.
     const auto inRam = [this](std::vector<uint8_t>&& image)
     {
@@ -268,6 +281,32 @@ void MCFile::Close()
     _ParentState.reset();
     _InRam = false;
     _FileImage = {};
+}
+
+std::vector<uint8_t> MCFile::CloseToImage()
+{
+    std::vector<uint8_t> image;
+
+    if (_InRam && _FileMode == MCFileMode::CreateInMemory)
+    {
+        image = std::move(_FileImage);
+    }
+
+    MCFile::Close();
+    return image;
+}
+
+int32_t MCFile::OpenImage(std::string_view fileName, std::vector<uint8_t> image)
+{
+    Close();
+    _FileName = fileName;
+    _FileMode = MCFileMode::Read;
+    _WriteFailed = false;
+    _FileImage = std::move(image);
+    _InRam = true;
+    _Length = static_cast<uint32_t>(_FileImage.size());
+    _LogicalPosition = 0;
+    return NO_ERR;
 }
 
 int32_t MCFile::Seek(int32_t pos, int32_t from)
@@ -479,6 +518,17 @@ int32_t MCFile::ReadLine(std::span<uint8_t> buffer, int32_t maxLength)
 
 int32_t MCFile::WriteRaw(std::span<const uint8_t> data)
 {
+    // Port-only (Redux HD): a file made in memory grows as it's written.
+    if (_InRam && _FileMode == MCFileMode::CreateInMemory)
+    {
+        const size_t end = size_t{_LogicalPosition} + data.size();
+        _FileImage.resize(std::max(_FileImage.size(), end));
+        std::ranges::copy(data, _FileImage.begin() + _LogicalPosition);
+        _LogicalPosition = static_cast<uint32_t>(end);
+        _Length = static_cast<uint32_t>(_FileImage.size());
+        return static_cast<int32_t>(data.size());
+    }
+
     if (_IsChild || !IsOpen() || _State == nullptr || !_State->Disk.has_value())
     {
         _WriteFailed = _WriteFailed || !data.empty();

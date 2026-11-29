@@ -318,6 +318,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   only once it is all on the disk. A save that fails, or a crash or power cut while it's written, leaves the old one
   as it was, and the game no longer says the game was saved when a write came up short (OB-200). The original wrote
   the file afresh in its place, so the old save was gone as soon as the new one began.
+- A save named tpak0, tpak1 and so on loads. The original made the save's campaign file under its name beside the
+  MechWarriors' files, which have those names, so one of them replaced it and the save, said to be saved, didn't load
+  (OB-270).
 - A save file far longer than any the game writes (damaged, or made up) is refused before it's read. The original copied
   the whole file into memory to check it, whatever its length (OB-201).
 - The settings are written beside prefs.cfg and replace it only once they are all on the disk, so a power cut or a full

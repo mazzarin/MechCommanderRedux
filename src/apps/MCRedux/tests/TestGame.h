@@ -133,7 +133,8 @@ namespace MCTestGame
 
     /// <summary>
     /// The test's PREFS.CFG, where the game saves it (MCTest::SettingsFolder) and reads it first: none as the test
-    /// starts, so the game reads the user folder's or the install's until the test or the game writes this.
+    /// starts, so the game reads the user folder's or the install's until the test or the game writes this. The game's
+    /// saves asked before (SavePrefs, written off the game's thread) are on the disk once it returns.
     /// </summary>
     std::filesystem::path PrefsPath();
 

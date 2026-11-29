@@ -727,7 +727,9 @@ TEST_CASE("file: a copy without prefs.cfg gets one where it's saved: the folder'
 /// OB-245 (fixed): ACCEPT's settings are written beside prefs.cfg and put in its place only once all of them are on the
 /// disk, so a write cut short (here a full disk: no file past a few hundred bytes) leaves the old settings as they were;
 /// and a prefs.cfg that can't be read (empty, or its header alone, as a write cut short left it before) is replaced by
-/// the defaults instead of stopping every start. Mac only (MCFileSizeLimit).
+/// the defaults instead of stopping every start. Port-only (Redux HD, the WIP 15 review's Other 3): beside it under a
+/// name of its own, so another copy of the game saving its settings at the same time keeps its own (release 9's WIP
+/// builds shared prefs.cfg.tmp, each writing into the other's). Mac only (MCFileSizeLimit).
 /// </summary>
 TEST_CASE_ISOLATED("file: prefs.cfg cut short by a full disk keeps the old settings, and one that can't be read starts "
                    "from the defaults (OB-245)")
@@ -758,6 +760,22 @@ TEST_CASE_ISOLATED("file: prefs.cfg cut short by a full disk keeps the old setti
 
     const std::vector<uint8_t> players = Bytes("FITini\r\n[MechCommander]\r\nl Difficulty = 2\r\n\r\nFITend\r\n");
     WriteFile(user / "prefs.cfg", players);
+    // Another copy's settings under the name the WIP builds shared, as they would be while it saves them.
+    const std::vector<uint8_t> others = Bytes("another copy's");
+    WriteFile(user / "prefs.cfg.tmp", others);
+    // What this copy's writes left beside prefs.cfg (MCUpdateDisk's BesideName: a number of its own, then .tmp).
+    const auto leftBeside = [&user]
+    {
+        constexpr std::string_view Start = "prefs.cfg.";
+        return std::ranges::count_if(std::filesystem::directory_iterator(user),
+                                     [&](const std::filesystem::directory_entry& entry)
+                                     {
+                                         const std::string name = MCFileSystem::ToUtf8(entry.path().filename());
+                                         return name.starts_with(Start) && name.ends_with(".tmp") &&
+                                                name != "prefs.cfg.tmp";
+                                     });
+    };
+
     bool written = true;
 
     {
@@ -768,11 +786,13 @@ TEST_CASE_ISOLATED("file: prefs.cfg cut short by a full disk keeps the old setti
 
     CHECK(!written);
     CHECK(ReadFile(user / "prefs.cfg") == players);
-    CHECK(!std::filesystem::exists(user / "prefs.cfg.tmp"));
+    CHECK_EQ(leftBeside(), 0);
 
-    // With room, they're all there.
+    // With room, they're all there; the other copy's as it was.
     REQUIRE(WritePrefsDurably(PrefsFile, many));
-    CHECK(!std::filesystem::exists(user / "prefs.cfg.tmp"));
+    CHECK_EQ(leftBeside(), 0);
+    CHECK(ReadFile(user / "prefs.cfg.tmp") == others);
+    std::filesystem::remove(user / "prefs.cfg.tmp");
 
     {
         MCFitIniFile prefs;
@@ -806,6 +826,64 @@ TEST_CASE_ISOLATED("file: prefs.cfg cut short by a full disk keeps the old setti
     prefs.Close();
     CHECK(ReadFile(user / "prefs.cfg") == players);
 }
+
+/// <summary>
+/// Port-only (Redux HD, the WIP 15 review's Other 1): a prefs.cfg that can't be read on a disk that takes no file of the
+/// defaults either (full, or its folder read-only) opens as every setting at its default, from memory, and the game
+/// starts; the file is left as it was. Release 9 stopped every start with "Could not open prefs.cfg." Mac only
+/// (MCFileSizeLimit, the folder's permissions).
+/// </summary>
+TEST_CASE_ISOLATED("file: an unreadable prefs.cfg on a full or read-only disk opens as the defaults, from memory")
+{
+    ScratchFolder folder("prefs-in-memory");
+    const std::filesystem::path install = folder.Path() / "install";
+    const std::filesystem::path user = folder.Path() / "user";
+    std::filesystem::create_directories(install);
+    std::filesystem::create_directories(user);
+    MCTestContextScope scope;
+    scope.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+    MCFileSystem::SetGameRoot(install);
+    MCFileSystem::SetUserRoot(user);
+    MCFileSystem::SetSettingsRoot({});
+    const std::vector<uint8_t> unreadable = Bytes("FITini \r\n");
+    WriteFile(user / "prefs.cfg", unreadable);
+
+    // Opened as the defaults: the format's version, no setting of the player's.
+    const auto opensAsDefaults = []
+    {
+        MCFitIniFile prefs;
+        REQUIRE_EQ(OpenPrefs(prefs), 0);
+        CHECK(prefs.Read<int32_t>("PrefsVersion") == MCFitResult<int32_t>(PrefsVersion));
+        CHECK(!prefs.Read<int32_t>("Difficulty").has_value());
+    };
+
+    {
+        MCTest::Scope entry("a full disk");
+        constexpr rlim_t FullAt = 4;
+        const MCFileSizeLimit full(FullAt);
+        REQUIRE(full.Set());
+        opensAsDefaults();
+    }
+
+    CHECK(ReadFile(user / "prefs.cfg") == unreadable);
+
+    {
+        MCTest::Scope entry("a read-only folder");
+        constexpr std::filesystem::perms ReadOnly =
+            std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec;
+        std::filesystem::permissions(user, ReadOnly);
+
+        struct MCWritable
+        {
+            std::filesystem::path Folder;
+            ~MCWritable() { std::filesystem::permissions(Folder, std::filesystem::perms::owner_all); }
+        } writable{user};
+
+        opensAsDefaults();
+    }
+
+    CHECK(ReadFile(user / "prefs.cfg") == unreadable);
+}
 #endif
 
 /// <summary>
@@ -838,6 +916,29 @@ TEST_CASE("tests: each test's settings folder starts empty, what the test before
     REQUIRE(std::filesystem::is_directory(folder));
     CHECK(std::filesystem::is_empty(folder));
     CHECK(MCFileSystem::SettingsToRead("prefs.cfg") != MCFileSystem::ToUtf8(folder / "prefs.cfg"));
+}
+
+/// <summary>
+/// Two runs sharing a temporary folder (two runs of --only started by hand, say) each keep their tests' settings in a
+/// folder of their own: the other run's test, emptying its folder as it starts, leaves this test's alone.
+/// </summary>
+TEST_CASE("tests: a run sharing this one's temporary folder leaves this run's settings alone")
+{
+    const std::filesystem::path folder = MCTest::SettingsFolder();
+    REQUIRE(std::filesystem::is_directory(folder));
+    WriteFile(folder / "prefs.cfg", Bytes("FITini\r\n[MechCommander]\r\nl Difficulty = 2\r\n\r\nFITend\r\n"));
+
+    const auto [passed, output] =
+        MCTest::StartPeer("tests: each test's settings folder starts empty, what the test before saved gone", {},
+                          std::filesystem::temp_directory_path())
+            .get();
+
+    if (!CHECK(passed))
+    {
+        FAIL_CHECK(output);
+    }
+
+    CHECK(std::filesystem::is_regular_file(folder / "prefs.cfg"));
 }
 
 /// <summary>

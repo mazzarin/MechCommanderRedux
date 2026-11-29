@@ -22,6 +22,7 @@
 #include "sprite/MCSpriteManager.h"
 #include "terrain/MCTerrainTiles.h"
 #include "update/MCContentList.h"
+#include "update/MCUpdateDisk.h"
 
 std::string CampaignFile = "campaign";
 std::string MissionName = "MechCmdr1.fit";
@@ -304,17 +305,20 @@ bool EnsurePrefs()
     if (std::filesystem::is_regular_file(setAside, error))
     {
         const std::filesystem::path written = MCFileSystem::ResolveWrite(target);
+        // Port-only (Redux HD, the WIP 15 review's Other 1): carried over durably, as the game writes it (beside it,
+        // then renamed), so a full disk never leaves a prefs.cfg cut short.
+        std::ifstream file(setAside, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
-        if (std::filesystem::copy_file(setAside, written, error))
+        if (!file.bad() && PutBytesDurably(*MakeDisk(), written, bytes))
         {
             SDL_Log("Settings: none yet; the folder's own, set aside by an update in %s, carried over to %s",
                     MCFileSystem::ToUtf8(setAside).c_str(), MCFileSystem::ToUtf8(written).c_str());
             return true;
         }
 
-        SDL_Log("Settings: none yet; the folder's own in %s can't be carried over to %s (%s): every setting at its "
-                "default",
-                MCFileSystem::ToUtf8(setAside).c_str(), MCFileSystem::ToUtf8(written).c_str(), error.message().c_str());
+        SDL_Log("Settings: none yet; the folder's own in %s can't be carried over to %s: every setting at its default",
+                MCFileSystem::ToUtf8(setAside).c_str(), MCFileSystem::ToUtf8(written).c_str());
     }
 
     if (!WriteDefaultPrefs(target))
@@ -335,6 +339,8 @@ int32_t OpenPrefs(MCFitIniFile& prefs)
         return opened != 0 ? opened : prefs.SeekBlock(PrefsBlock);
     };
 
+    // The settings' saves asked before (SavePrefs, on the writer's thread) on the disk first: the latest is read.
+    FinishPrefsWrites();
     EnsurePrefs();
     const std::string read = MCFileSystem::SettingsToRead(PrefsFile);
     const int32_t result = open(read);
@@ -351,12 +357,22 @@ int32_t OpenPrefs(MCFitIniFile& prefs)
     SDL_Log("Settings: %s can't be read (%#x); every setting at its default, in %s", read.c_str(),
             static_cast<uint32_t>(result), target.c_str());
 
-    if (!WriteDefaultPrefs(target))
+    if (WriteDefaultPrefs(target))
     {
-        return result;
+        if (const int32_t reopened = open(MCFileSystem::SettingsToRead(PrefsFile)); reopened == 0)
+        {
+            return 0;
+        }
+
+        prefs.Close();
     }
 
-    return open(MCFileSystem::SettingsToRead(PrefsFile));
+    // Port-only (Redux HD, the WIP 15 review's Other 1): a disk that takes no file of them (full, read-only) starts the
+    // game from the defaults in memory, as a new install's; ACCEPT saves them once the disk takes a file again.
+    SDL_Log("Settings: %s can't be written; the game starts with every setting at its default, in memory",
+            target.c_str());
+    const int32_t opened = prefs.OpenImage(target, DefaultPrefsImage());
+    return opened != 0 ? opened : prefs.SeekBlock(PrefsBlock);
 }
 
 void SystemInit()

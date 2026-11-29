@@ -26,10 +26,12 @@ inline constexpr std::string_view PrefsBlock = "MechCommander";
 bool EnsurePrefs();
 
 /// <summary>
-/// Opens the player's PREFS.CFG (<see cref="EnsurePrefs"/> first) at its settings' block. OB-245 (fixed): one that can't
-/// be read, or has no such block, is replaced by every setting at its default (WriteDefaultPrefs), then opened.
+/// Opens the player's PREFS.CFG (<see cref="EnsurePrefs"/> first, the settings' saves asked before on the disk) at its
+/// settings' block. OB-245 (fixed): one that can't be read, or has no such block, is replaced by every setting at its
+/// default (WriteDefaultPrefs), then opened. Port-only (Redux HD, the WIP 15 review's Other 1): when the disk takes no
+/// file of them either (full, read-only), every setting at its default is opened from memory, and the game starts.
 /// </summary>
-/// <returns>0, or the error when not even the defaults can be written and read.</returns>
+/// <returns>0, or the error opening even the defaults in memory gave.</returns>
 int32_t OpenPrefs(MCFitIniFile& prefs);
 
 /// <summary>The campaign control FIT the game session starts ("campaign", in the mission path).</summary>

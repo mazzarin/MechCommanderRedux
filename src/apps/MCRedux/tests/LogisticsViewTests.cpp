@@ -66,6 +66,7 @@ TEST_CASE_ISOLATED("game: the preferences screen chooses the renderer and saves 
     REQUIRE(MCRemadeTest::KeyOn(*prefs, "renderer", SDL_SCANCODE_RIGHT));
     REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "accept"));
     CHECK_EQ(GRenderer, running);
+    FinishPrefsWrites();
 
     char renderer[32] = {};
     {
@@ -171,6 +172,7 @@ TEST_CASE_ISOLATED("game: SCROLL SPEED sets the scroll speed, CANCEL puts it bac
     CHECK_EQ(GScrollSpeed, 300);
     REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "accept"));
     CHECK_EQ(GScrollSpeed, 300);
+    FinishPrefsWrites();
     int32_t saved = 0;
     {
         MCFitIniFile prefsFile;

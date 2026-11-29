@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -345,8 +346,12 @@ namespace MCMcoApi
         /// </summary>
         MCResult<void> Register(MCPeer& peer);
 
-        /// <summary>The lobby's rooms and players (lobby_poll, else get_rooms where the poll has none).</summary>
-        MCResult<MCLobby> Lobby(MCPeer& peer);
+        /// <summary>
+        /// The lobby's rooms and players (lobby_poll, else get_rooms where the poll has none). Port-only (Redux HD): the
+        /// rooms <paramref name="keep"/> takes (none given: every room), its first RoomsKept, so a room the game shows is
+        /// never cut off by others listed before it.
+        /// </summary>
+        MCResult<MCLobby> Lobby(MCPeer& peer, const std::function<bool(const MCRoom&)>& keep = {});
 
         /// <summary>The build MCO's Redux rooms play (redux_stock_status), or none when it names none.</summary>
         MCResult<std::optional<std::string>> StockBuild(MCPeer& peer);

@@ -173,6 +173,10 @@ namespace MCFakeMcoService
         std::atomic<int> BusyForSeconds = 0;
         /// <summary>The lobby's and the rooms' polls answered at once with a server error, no retry_after (HTTP 503).</summary>
         std::atomic<bool> PollsFailing = false;
+        /// <summary>The stock build's ask (redux_stock_status) answered with a server error (HTTP 503).</summary>
+        std::atomic<bool> StockFailing = false;
+        /// <summary>A kept sign-in's resume (the account service's session) answered as too busy (HTTP 429).</summary>
+        std::atomic<bool> SessionBusy = false;
         /// <summary>A room another launcher hosts, in the lobby beside ours (its build and content as given).</summary>
         void AddRoom(MCRoom room)
         {
@@ -260,15 +264,24 @@ namespace MCFakeMcoService
         {
             const std::scoped_lock lock(_Lock);
 
-            for (auto& [id, peer] : _Peers)
+            if (const std::optional<std::string> id = Unseat(roomId, username))
             {
-                if (peer.RoomId == roomId && peer.Username == username)
-                {
-                    peer.RoomId.clear();
-                    _Removed[id] = {.Kind = "kicked", .By = std::move(by)};
-                    AppendLine(std::string(roomId), Event("removed", username));
-                    return;
-                }
+                _Removed[*id] = {.Kind = "kicked", .By = std::move(by)};
+                AppendLine(std::string(roomId), Event("removed", username));
+            }
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): <paramref name="username"/> (a player <see cref="AddPlayer"/> made) leaves
+        /// <paramref name="roomId"/> of its own accord: its seat goes, and the room's chat says so.
+        /// </summary>
+        void Leave(std::string_view roomId, std::string_view username)
+        {
+            const std::scoped_lock lock(_Lock);
+
+            if (Unseat(roomId, username).has_value())
+            {
+                AppendLine(std::string(roomId), Event("left", username));
             }
         }
 
@@ -502,6 +515,11 @@ namespace MCFakeMcoService
                 return {HttpOk, SignInJson()};
             }
 
+            if (action == "session" && SessionBusy)
+            {
+                return TooMany(0);
+            }
+
             if (action == "session")
             {
                 if (fields["account_token"] != _AccountToken || _AccountToken.empty())
@@ -610,6 +628,24 @@ namespace MCFakeMcoService
             }
 
             _Rooms.erase(roomId);
+        }
+
+        /// <summary>
+        /// <paramref name="username"/>'s seat in <paramref name="roomId"/> taken from it (under the lock): its MCO id, none
+        /// when it has none there.
+        /// </summary>
+        std::optional<std::string> Unseat(std::string_view roomId, std::string_view username)
+        {
+            for (auto& [id, peer] : _Peers)
+            {
+                if (peer.RoomId == roomId && peer.Username == username)
+                {
+                    peer.RoomId.clear();
+                    return id;
+                }
+            }
+
+            return std::nullopt;
         }
 
         /// <summary>MCO's own line of <paramref name="event"/> about <paramref name="player"/>.</summary>
@@ -780,6 +816,11 @@ namespace MCFakeMcoService
             {
                 _Peers.erase(known);
                 return {HttpOk, Success()};
+            }
+
+            if (action == "redux_stock_status" && StockFailing)
+            {
+                return Error(HttpUnavailable, "server_busy", "The server is busy. Try again.");
             }
 
             if (action == "redux_stock_status")

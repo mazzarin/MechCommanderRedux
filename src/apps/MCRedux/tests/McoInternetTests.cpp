@@ -3,6 +3,7 @@
 #include "MCInternetSpots.h"
 #include "MCMenusPictures.h"
 #include "MCTestGuest.h"
+#include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "fakes/MCFakeMcoRelay.h"
@@ -16,6 +17,9 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRegistrySettings.h"
 #include "logistics/MCRoomScreen.h"
+#include "main/MCGameContext.h"
+#include "mission/MCMission.h"
+#include "mission/MCResultsMenu.h"
 #include "network/MCMcoBridge.h"
 #include "network/MCMcoKeys.h"
 #include "network/MCMcoRooms.h"
@@ -28,6 +32,7 @@
 
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -116,9 +121,16 @@ namespace
         mco.StartMatch(RaidId);
     }
 
+    /// <summary>Whether <see cref="MCStandIns"/> have MCO's relay, for the matches a host's LET IN starts.</summary>
+    enum class MCRelayed : uint8_t
+    {
+        No,
+        Yes,
+    };
+
     /// <summary>
     /// INTERNET's stand-ins for the scope's time: the service's scripted list, its games' stand-in (for a game hosted),
-    /// and MCO's lobby with <see cref="ThreeRooms"/>, its player MCO's guest.
+    /// and MCO's lobby with <see cref="ThreeRooms"/>, its player MCO's guest; MCO's relay when asked for.
     /// </summary>
     struct MCStandIns
     {
@@ -126,13 +138,23 @@ namespace
         MCFakeGames::MCFakeGamesService Games;
         MCInternetSpots::MCServicesScope Scope{List, Games};
         MCFakeMcoService::MCService Mco;
+        std::optional<MCFakeMcoRelay::MCRelay> Relay;
         std::optional<MCMcoScope> McoScope;
 
-        MCStandIns()
+        explicit MCStandIns(MCRelayed relayed = MCRelayed::No)
         {
             ThreeRooms(Mco);
-            McoScope.emplace(MCFakeMcoService::Setup(Mco, std::make_shared<MCFakeMcoService::MCMemoryKeys>(), {},
-                                                     MCFakeMcoService::Content, PollLeast, PollMost));
+            std::function<MCMcoBridge::MCDial(const MCMcoApi::MCMatch&)> dial;
+
+            if (relayed == MCRelayed::Yes)
+            {
+                Relay.emplace();
+                REQUIRE(Relay->Port() != 0);
+                dial = [this](const MCMcoApi::MCMatch&) { return Relay->Dial(); };
+            }
+
+            McoScope.emplace(MCFakeMcoService::Setup(Mco, std::make_shared<MCFakeMcoService::MCMemoryKeys>(),
+                                                     std::move(dial), MCFakeMcoService::Content, PollLeast, PollMost));
         }
 
         MCStandIns(const MCStandIns&) = delete;
@@ -999,6 +1021,55 @@ TEST_CASE_ISOLATED("game: LET IN holds the MechCommander Online players' places 
 }
 
 /// <summary>
+/// Port-only (Redux HD; review WIP 15's MCO 2): a LET IN whose MCO players all leave MCO's room before their games join is
+/// called off then, MCO's match closed and the places let go, and the next MCO player to come waits with LET IN for her
+/// (no failure said: no one it let in is left to name). It was left on, MCO's match too: no card and no LET IN until the
+/// battle's end or the host's leaving.
+/// </summary>
+TEST_CASE_ISOLATED("game: a LET IN whose MechCommander Online players all leave MCO's room before joining is called "
+                   "off, and the next player waits for LET IN")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns(MCRelayed::Yes);
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    HostFrom(screen);
+    const std::string roomId = OwnMcoRoom(standIns.Mco);
+    REQUIRE(!roomId.empty());
+    standIns.Mco.AddPlayer(roomId, "KERENSKY", true);
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    MCRoomModel& room = GlobalLog()->Room;
+    REQUIRE(room.CanLetIn());
+
+    // LET IN: MCO's match on through the relay, KERENSKY's place held while his game comes.
+    room.LetIn();
+    REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Match == MCMcoMatchStage::Playing; }));
+    REQUIRE(room.Admitting());
+    CHECK(MCMcoSeats::Waiting().empty());
+
+    // KERENSKY leaves MCO's room before his game joins: the match is called off then, not ArriveWait later.
+    const size_t closed = standIns.Mco.Closed().size();
+    standIns.Mco.Leave(roomId, "KERENSKY");
+    REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Match == MCMcoMatchStage::None; }));
+    CHECK_EQ(standIns.Mco.Closed().size(), closed + 1);
+    CHECK(!room.Admitting());
+    CHECK(!MCMcoSeats::LetInFailed());
+
+    // VANESSA comes to the room: she waits, LET IN in BEGIN PLANNING's place for her, with no failure said.
+    standIns.Mco.AddPlayer(roomId, "VANESSA", true);
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    CHECK_EQ(MCMcoSeats::Waiting().front().Name, std::string("VANESSA"));
+    CHECK(room.CanLetIn());
+    CHECK(!room.LetInFailed());
+}
+
+/// <summary>
 /// Port-only (Redux HD; SPEC-mco-hosting.md's "The rematch"): an internet game's host's REMATCH keeps the game's MCO room
 /// through the match's session's end, and the room hosted again in its place on the service takes it over: the same MCO
 /// room, neither left nor hosted afresh, and KERENSKY, who waited in it, waits in the rematch's room for LET IN. Left as
@@ -1051,4 +1122,78 @@ TEST_CASE_ISOLATED("game: an internet host's REMATCH keeps its MechCommander Onl
     CHECK(std::ranges::none_of(standIns.Mco.Closed(), [&](const auto& closed) { return closed.first == roomId; }));
     CHECK_EQ(standIns.Mco.Asked("register_peer"), registered);
     Shot("mco internet 13 rematch keeps the room");
+}
+
+/// <summary>
+/// Port-only (Redux HD; review WIP 15's MCO 9): an internet host whose only other players are MCO's is offered REMATCH on
+/// its match's results, clicked as a player does: the room is hosted again, keeping its MCO room, KERENSKY waiting in it
+/// for LET IN. With no Redux HD guest to take a rematch, the results offered none, and the host hosted afresh.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host whose other players are MechCommander Online's is offered REMATCH on its "
+                   "results, which keeps its MCO room")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t BothSidesLost = 3;
+    constexpr int32_t MostFramesToResults = 300;
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    const MCSwitchRestore restore;
+    const MCTestGame::SaveGameCleanup saves;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    HostFrom(screen);
+    const std::string roomId = OwnMcoRoom(standIns.Mco);
+    REQUIRE(!roomId.empty());
+    standIns.Mco.AddPlayer(roomId, "KERENSKY", true);
+    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    const std::shared_ptr<MCMultiPlayer> host = MultiPlayer();
+    REQUIRE(host != nullptr);
+    MCSessionManager& manager = *host->SessionManager;
+    const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
+
+    // The match starts from the room and ends: its remade results, REMATCH offered. The campaign's first mission stands
+    // in for it, started as a campaign's (the multiplayer game set aside meanwhile: with one, the campaign's files are
+    // read as a match's), then the match's.
+    MCRoomEnd::MatchStarts();
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    const bool started = MCTestGame::StartCampaignMission();
+    MCGameContext::Current().SetMultiPlayer(host);
+    REQUIRE(started);
+    host->InMission = true;
+    IsMPlayerGame = true;
+    ScenarioResult = BothSidesLost;
+    Mission()->EndScenarioRequested = 0;
+
+    for (int32_t frame = 0; frame < MostFramesToResults && Mission()->State != MCMissionState::Results; frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    REQUIRE(Mission()->State == MCMissionState::Results);
+    const std::shared_ptr<MCResultsScreen> results =
+        MCRemadeTest::OnTop<MCResultsScreen>(MCRemadeTest::MCLayer::Mission);
+    REQUIRE(results != nullptr);
+    REQUIRE(results->RematchShown());
+    Rml::Element* rematch = MCRemadeTest::Find(*results, "rematch");
+    REQUIRE(rematch != nullptr);
+    MCTestGuest::RealClickOn(*rematch);
+
+    // The room hosted again, its MCO room the same, KERENSKY waiting in it: LET IN in BEGIN PLANNING's place.
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            return InRoom() && manager.CurrentSession() != nullptr && manager.CurrentSession() != matchRoom &&
+                   manager.HostedInternetCode().has_value();
+        }));
+    CHECK(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+    CHECK(GlobalLog()->Room.LetsIn());
+    const std::optional<MCMcoRoomSeen> mcoRoom = MCMcoRooms::Now().Seen().Room;
+    REQUIRE(mcoRoom.has_value());
+    CHECK_EQ(mcoRoom->RoomId, roomId);
+    IsMPlayerGame = false;
 }

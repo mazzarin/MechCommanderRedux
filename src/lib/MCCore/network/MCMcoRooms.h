@@ -305,9 +305,11 @@ public:
     void BothMatchOver();
     /// <summary>
     /// Port-only (Redux HD): the host's LET IN came to nothing, none of MCO's players let in having joined the game
-    /// (MCMcoSeats::ArriveWait): MCO's match called off, the room waiting again, and LET IN said to have failed.
+    /// (MCMcoSeats::ArriveWait, or they all left MCO's room): MCO's match called off, the room waiting again, and LET IN
+    /// said to have failed when <paramref name="failed"/> (one let in still waits in the room); with all gone there's
+    /// no one to name, and the next to come waits as any player.
     /// </summary>
-    void CallOffBoth();
+    void CallOffBoth(bool failed);
     /// <summary>
     /// The internet game's room takes the player <paramref name="clientId"/> out (kick_peer: the host's REMOVE, and again
     /// should they come back while kept out). MCO's refusal is only logged.
@@ -498,6 +500,11 @@ private:
     void Refused(std::string text);
     /// <summary>Signs the player out where MCO says their sign-in is no longer good.</summary>
     bool SignsOut(const MCMcoApi::MCError& error);
+    /// <summary>
+    /// Port-only (Redux HD): a room whose polls have failed for MCMcoSetup::RoomLostAfter given up now, not at the next
+    /// poll MCO asked to wait for (its retry_after).
+    /// </summary>
+    void GiveUpLostRoom();
 
     /// <summary>Changes what the screens see under the lock, bumping its revision.</summary>
     template <typename Change> void Show(Change change)
@@ -520,7 +527,13 @@ private:
     // The model's thread's own (never touched by another).
     MCMcoApi::MCPeer _Peer;
     std::optional<MCMcoApi::MCSignIn> _Waiting;
+    /// <summary>
+    /// The kept sign-in resumed, or there's none to resume. Port-only (Redux HD; review WIP 15, MCO 4): one MCO didn't
+    /// take for a while (unreachable, busy) is tried again from _ResumeAt (RetryGap after _ResumeFailed in a row).
+    /// </summary>
     bool _Resumed = false;
+    std::chrono::steady_clock::time_point _ResumeAt;
+    int _ResumeFailed = 0;
     /// <summary>An account's sign-in was kept: no guest is made in its place.</summary>
     bool _AccountKept = false;
     bool _LobbyWanted = false;
@@ -528,6 +541,12 @@ private:
     std::optional<MCMcoApi::MCSeat> _Seat;
     std::string _Content;
     std::string _Stock;
+    /// <summary>
+    /// Port-only (Redux HD; review WIP 15, MCO 5): when the stock build is asked again after MCO's answer failed or named
+    /// none (RetryGap after _StockFailed in a row, MCO's retry_after the least), never at each lobby poll.
+    /// </summary>
+    std::chrono::steady_clock::time_point _StockAt;
+    int _StockFailed = 0;
     std::chrono::steady_clock::time_point _NextPoll;
     /// <summary>How long MCO asked the last poll's next to wait (retry_after; none after an answer).</summary>
     std::chrono::seconds _PollHeld{0};
@@ -547,6 +566,8 @@ private:
     std::optional<std::chrono::steady_clock::time_point> _RoomFailingSince;
     int _MatchTries = 0;
     std::chrono::steady_clock::time_point _MatchTried;
+    /// <summary>Port-only (Redux HD; review WIP 15, MCO 3): the match (its session) the tries are at; another starts afresh.</summary>
+    std::string _MatchTriesFor;
     /// <summary>Set by the screens' thread when the game couldn't host: the wait for its answer gives up at once.</summary>
     std::atomic<bool> _Cancel = false;
     /// <summary>Port-only (Redux HD): the internet game the room is (the host's), its description and seats told.</summary>

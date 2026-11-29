@@ -14,7 +14,10 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <condition_variable>
 #include <format>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace
@@ -48,14 +51,85 @@ namespace
     }
 
     /// <summary>
-    /// The sooner of <paramref name="deadline"/> and the next look at <paramref name="settings"/>' quit (none: the
-    /// deadline).
+    /// The sooner of <paramref name="deadline"/> and the next look at <paramref name="quit"/> (none: the deadline).
     /// </summary>
+    Clock::time_point NextLook(const std::shared_ptr<const std::atomic<bool>>& quit, Clock::time_point deadline)
+    {
+        return quit != nullptr ? std::min(deadline, Clock::now() + std::chrono::milliseconds(MCTlsLink::QuitLookMs))
+                               : deadline;
+    }
+
     Clock::time_point NextLook(const MCTlsLink::MCSettings& settings, Clock::time_point deadline)
     {
-        return settings.Quit != nullptr
-                   ? std::min(deadline, Clock::now() + std::chrono::milliseconds(MCTlsLink::QuitLookMs))
-                   : deadline;
+        return NextLook(settings.Quit, deadline);
+    }
+
+    /// <summary>A name's lookup on a thread of its own, as the waiting connection reads it.</summary>
+    struct MCLookup
+    {
+        std::mutex Lock;
+        std::condition_variable Done;
+        bool Finished = false;
+        std::optional<uint32_t> Ip;
+    };
+
+    using MCResolve = std::function<std::optional<uint32_t>(std::string_view host)>;
+
+    /// <summary><paramref name="host"/>'s address, by the tests' stand-in <paramref name="resolve"/> or the system's lookup.</summary>
+    std::optional<uint32_t> LookUp(const std::string& host, const MCResolve& resolve)
+    {
+        MCSocketTransport sockets;
+        return resolve ? resolve(host) : sockets.Resolve(host);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; review WIP 15, MCO 7): the server's address, the lookup (getaddrinfo, which no quit reaches)
+    /// on a thread of its own that the wait leaves at the quit or <paramref name="deadline"/>: that thread finishes on its
+    /// own, owning what it uses, so quitting never waits on a name server.
+    /// </summary>
+    std::expected<uint32_t, std::string> Resolved(const MCTlsLink::MCSettings& settings, Clock::time_point deadline)
+    {
+        if (settings.Quit == nullptr)
+        {
+            const std::optional<uint32_t> ip = LookUp(settings.Host, settings.Resolve);
+            return ip.has_value() ? std::expected<uint32_t, std::string>(*ip)
+                                  : std::unexpected(std::format("{} wasn't found", settings.Host));
+        }
+
+        const auto lookup = std::make_shared<MCLookup>();
+        // Deliberately detached (the quit's way out): nothing joins it; it owns its name and its result's place.
+        std::thread(
+            [lookup, host = settings.Host, resolve = settings.Resolve]
+            {
+                const std::optional<uint32_t> ip = LookUp(host, resolve);
+                const std::scoped_lock lock(lookup->Lock);
+                lookup->Ip = ip;
+                lookup->Finished = true;
+                lookup->Done.notify_all();
+            })
+            .detach();
+
+        std::unique_lock lock(lookup->Lock);
+
+        while (!lookup->Finished)
+        {
+            if (Quitting(settings))
+            {
+                SDL_Log("TLS link: the quit came while %s was looked up; the lookup finishes on its own",
+                        settings.Host.c_str());
+                return std::unexpected(std::string(MCTlsLink::QuitText));
+            }
+
+            if (Clock::now() >= deadline)
+            {
+                return std::unexpected(std::format("{} took too long to look up", settings.Host));
+            }
+
+            lookup->Done.wait_until(lock, NextLook(settings, deadline));
+        }
+
+        return lookup->Ip.has_value() ? std::expected<uint32_t, std::string>(*lookup->Ip)
+                                      : std::unexpected(std::format("{} wasn't found", settings.Host));
     }
 }
 
@@ -72,6 +146,8 @@ struct MCTlsLink::MCState
     std::string Alpn;
     std::array<const char*, 2> AlpnList{};
     bool Open = false;
+    /// <summary>Port-only (Redux HD): the game's quit (MCSettings::Quit), which a write waiting for room hears.</summary>
+    std::shared_ptr<const std::atomic<bool>> Quit;
 
     MCState()
     {
@@ -156,11 +232,12 @@ std::expected<std::unique_ptr<MCTlsLink>, std::string> MCTlsLink::Connect(const 
 
     const Clock::time_point deadline = Clock::now() + std::chrono::milliseconds(settings.TimeoutMs);
     auto state = std::make_unique<MCState>();
-    const std::optional<uint32_t> ip = state->Sockets.Resolve(settings.Host);
+    state->Quit = settings.Quit;
+    const std::expected<uint32_t, std::string> ip = Resolved(settings, deadline);
 
     if (!ip.has_value())
     {
-        return std::unexpected(std::format("{} wasn't found", settings.Host));
+        return std::unexpected(ip.error());
     }
 
     if (settings.Quit == nullptr)
@@ -376,6 +453,12 @@ std::expected<void, std::string> MCTlsLink::Write(std::span<const uint8_t> data,
             return std::unexpected(std::string("the connection is closed"));
         }
 
+        // Port-only (Redux HD; review WIP 15, MCO 7): the game's quit is heard before its bridges are joined.
+        if (_State->Quit != nullptr && _State->Quit->load())
+        {
+            return std::unexpected(std::string(QuitText));
+        }
+
         const int code = mbedtls_ssl_write(&_State->Ssl, data.data() + sent, data.size() - sent);
 
         if (code > 0)
@@ -390,11 +473,21 @@ std::expected<void, std::string> MCTlsLink::Write(std::span<const uint8_t> data,
             return std::unexpected(std::format("sending failed: {}", ErrorText(code)));
         }
 
-        // Mbed TLS asks for the same bytes again once there's room.
-        if (!_State->WaitFor(code == MBEDTLS_ERR_SSL_WANT_WRITE, deadline))
+        // Mbed TLS asks for the same bytes again once there's room. Port-only (Redux HD): the wait looks at the quit as
+        // it goes (MCSettings::Quit).
+        while (!_State->WaitFor(code == MBEDTLS_ERR_SSL_WANT_WRITE, NextLook(_State->Quit, deadline)))
         {
-            _State->Open = false;
-            return std::unexpected(std::string("sending took too long"));
+            if (_State->Quit != nullptr && _State->Quit->load())
+            {
+                _State->Open = false;
+                return std::unexpected(std::string(QuitText));
+            }
+
+            if (Clock::now() >= deadline)
+            {
+                _State->Open = false;
+                return std::unexpected(std::string("sending took too long"));
+            }
         }
     }
 

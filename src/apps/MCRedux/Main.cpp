@@ -649,6 +649,9 @@ namespace
     /// </summary>
     void SetupMco(const MCLaunchOptions& options)
     {
+        // Port-only (Redux HD): the switch's kept rooms part read now, never in INTERNET's frame: also when MCO can't
+        // be in the game, as our service's list still says the switch (MCMcoSwitch::Heard asks RoomsOn).
+        MCMcoSwitch::Load();
         auto client = MCMcoThisClient(options.UserFolder);
 
         if (!client)
@@ -657,8 +660,6 @@ namespace
             return;
         }
 
-        // Port-only (Redux HD): the switch's kept rooms part read now, never in INTERNET's frame.
-        MCMcoSwitch::Load();
         const std::shared_ptr<const MCTlsLink::MCTrust> trust = MCMakeSystemTrust();
         // Port-only (Redux HD): the game's quit ends a relay's connection or handshake under way (MCMcoSetup::Quit).
         const auto quit = std::make_shared<std::atomic<bool>>(false);

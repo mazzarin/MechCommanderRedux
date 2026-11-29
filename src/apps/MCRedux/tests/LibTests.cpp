@@ -841,6 +841,29 @@ TEST_CASE("tests: each test's settings folder starts empty, what the test before
 }
 
 /// <summary>
+/// Two runs sharing a temporary folder (two runs of --only started by hand, say) each keep their tests' settings in a
+/// folder of their own: the other run's test, emptying its folder as it starts, leaves this test's alone.
+/// </summary>
+TEST_CASE("tests: a run sharing this one's temporary folder leaves this run's settings alone")
+{
+    const std::filesystem::path folder = MCTest::SettingsFolder();
+    REQUIRE(std::filesystem::is_directory(folder));
+    WriteFile(folder / "prefs.cfg", Bytes("FITini\r\n[MechCommander]\r\nl Difficulty = 2\r\n\r\nFITend\r\n"));
+
+    const auto [passed, output] =
+        MCTest::StartPeer("tests: each test's settings folder starts empty, what the test before saved gone", {},
+                          std::filesystem::temp_directory_path())
+            .get();
+
+    if (!CHECK(passed))
+    {
+        FAIL_CHECK(output);
+    }
+
+    CHECK(std::filesystem::is_regular_file(folder / "prefs.cfg"));
+}
+
+/// <summary>
 /// Saves are the player's files: deleting one removes it wherever it is, the install's save folder included (the
 /// retail game ships saves there), and the user folder's copy with it. Other files of the install stay.
 /// </summary>

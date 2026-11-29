@@ -92,6 +92,8 @@ namespace
 
     /// <summary>The loopback address the game hosts on (not the default port, so a running game is left alone).</summary>
     constexpr std::string_view HostAddress = "127.0.0.1:28877";
+    /// <summary>SDL's ticks in a second, as the menus' clock reads them (MCRmlSystem::GetElapsedTime).</summary>
+    constexpr double NanosecondsPerSecond = 1e9;
     /// <summary>The MATCH OPTIONS test's, so it can run beside the frames test (--jobs).</summary>
     constexpr std::string_view OptionsHostAddress = "127.0.0.1:28879";
     /// <summary>The game data check's test's, so it can run beside the others (--jobs).</summary>
@@ -136,6 +138,13 @@ TEST_CASE_ISOLATED(
     REQUIRE(MultiPlayer() != nullptr);
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
     manager.ConnectTcp(HostAddress);
+    // The chat box has the keys' focus from the room's first frame, its caret blinking by the menus' clock: held still
+    // until the room's frames with it are checked, so they're the same however long the checks before them take (its
+    // blink put "room teams" either side of a change at a second and a half).
+    REQUIRE(MCRmlMenus::Running().has_value());
+    MCRmlMenus& menus = MCRmlMenus::Running()->get();
+    const double stillAt = static_cast<double>(SDL_GetTicksNS()) / NanosecondsPerSecond;
+    menus.SetClock([stillAt] { return stillAt; });
     MCTestGuest::HostOnLan("Bob", "Steel Rain", 6);
     Settle();
     REQUIRE(manager.CurrentSession() != nullptr);
@@ -150,7 +159,7 @@ TEST_CASE_ISOLATED(
     Settle();
     REQUIRE(RoomScreenShown());
     MCRoomScreen& room = *RoomScreen();
-    CheckMenusFrames("room host", {0x7750c44d, 0x72d01dac, 0x76fb0409});
+    CheckMenusFrames("room host", {0x11bccefd, 0x98e194ec, 0x8fefae69});
 
     // The teams picked, points and tech bases set, a line each way in the chat.
     room.PressJoin(hostId, MCRoomModel::Team1);
@@ -168,7 +177,8 @@ TEST_CASE_ISOLATED(
     CHECK(teams.Team2.front() == "Ann");
     CHECK_EQ(teams.Points1, std::string("300,000"));
     CHECK_EQ(teams.Tech2, std::string("Clan"));
-    CheckMenusFrames("room teams", {0x35271144, 0x79fdecce, 0x92749424});
+    CheckMenusFrames("room teams", {0x5605d624, 0x32abbf2e, 0x2725b384});
+    menus.SetClock({});
 
     // CHOOSE MAP: the room packets by name, the first picked; from the keys, the next.
     MCTestGuest::PressInRoom("choose-map");

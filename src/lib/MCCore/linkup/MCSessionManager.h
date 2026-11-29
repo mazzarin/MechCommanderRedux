@@ -14,6 +14,7 @@
 #include "linkup/MCLinkupMessages.h"
 #include "network/MCInternetPlace.h"
 
+enum class MCServiceRefusal;
 class MCDirectPlay;
 class MCInternetGame;
 class MCFidpGroup;
@@ -87,7 +88,45 @@ enum class MCRoomRefusal : uint8_t
     /// (MCSessionManager::RefusalReason names them).
     /// </summary>
     Lacks,
+    /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): the room's host removed this game a while ago, and it is
+    /// kept out a while yet (MCInternetGame::KeptOut).
+    /// </summary>
+    Removed,
+    /// <summary>Port-only (Redux HD), the games service's own: this game must update to play online.</summary>
+    Update,
+    /// <summary>Port-only (Redux HD), the games service's own: this copy is blocked from online games.</summary>
+    Banned,
+    /// <summary>Port-only (Redux HD), the games service's own: too many tries a while.</summary>
+    TooManyTries,
+    /// <summary>Port-only (Redux HD), the games service's own: too many players on the joiner's network are in games.</summary>
+    Crowded,
+    /// <summary>
+    /// Port-only (Redux HD): the service or the room's host not reached (its link away, a dropped place), which trying
+    /// again can clear.
+    /// </summary>
+    Unreached,
 };
+
+/// <summary>
+/// Port-only (Redux HD): the one reading of an internet game's refusal by the games service (none: not reached) that
+/// every way in takes: JOIN (MCGameJoin::RefuseFor), a lobby's join (MCSessionManager) and the automatic rejoin
+/// (MCLobbyUpdate).
+/// </summary>
+MCRoomRefusal MCRoomRefusalOf(std::optional<MCServiceRefusal> refusal);
+
+/// <summary>
+/// Port-only (Redux HD): whether waiting doesn't clear <paramref name="refusal"/> (a match started, a removal's time, an
+/// update, a block, too many tries, a crowded network, options lacking): the automatic rejoin stops at it, where a room
+/// gone, full or not reached may come back within its wait.
+/// </summary>
+bool MCRefusalLasts(MCRoomRefusal refusal);
+
+/// <summary>
+/// Port-only (Redux HD): what every way in says of a refusal of the games service's own (an update, a block, too many
+/// tries, a crowded network); none for the room's.
+/// </summary>
+std::optional<std::string_view> MCServiceOwnText(MCRoomRefusal refusal);
 
 /// <summary>Port: what one try at joining the lobby's room came to (MCSessionManager::TryLobbyJoin).</summary>
 enum class MCLobbyJoin : uint8_t

@@ -27,6 +27,7 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCRejoinNote.h"
 #include "platform/MCDirectPlay.h"
+#include "platform/MCServiceSignaling.h"
 #include "platform/MCSocket.h"
 
 // Port-only (the personal build): updates for players a multiplayer lobby starts (SPEC-install-and-updates.md's
@@ -100,6 +101,38 @@ TEST_CASE("lobby updates: an internet room the menus opened comes back by a host
         MCRejoinNote::InternetRoomCommandLine({.Code = "K7QF", .Public = true, .PlayerName = "Ann"});
     CHECK_EQ(relayed, std::string("-join K7QF -internet -public -player Ann -menus -rejoin"));
     CHECK_EQ(LobbyWords(relayed), relayed);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the games service's refusals read one way on every path (MCRoomRefusalOf): the automatic rejoin
+/// stops at those waiting doesn't clear, and says them as JOIN does; a room gone, full or not reached is tried again.
+/// </summary>
+TEST_CASE("lobby updates: a rejoin reads the games service's refusals as JOIN does, waiting only on what can clear")
+{
+    CHECK(MCRoomRefusalOf(MCServiceRefusal::InBattle) == MCRoomRefusal::Started);
+    CHECK(MCRoomRefusalOf(MCServiceRefusal::Removed) == MCRoomRefusal::Removed);
+    CHECK(MCRoomRefusalOf(MCServiceRefusal::GameOver) == MCRoomRefusal::Gone);
+    CHECK(MCRoomRefusalOf(MCServiceRefusal::HostAway) == MCRoomRefusal::Unreached);
+    CHECK(MCRoomRefusalOf(std::nullopt) == MCRoomRefusal::Unreached);
+
+    for (const MCRoomRefusal lasting : {MCRoomRefusal::Started, MCRoomRefusal::Removed, MCRoomRefusal::Update,
+                                        MCRoomRefusal::Banned, MCRoomRefusal::TooManyTries, MCRoomRefusal::Crowded})
+    {
+        CHECK(MCRefusalLasts(lasting));
+    }
+
+    for (const MCRoomRefusal clearing : {MCRoomRefusal::Gone, MCRoomRefusal::Full, MCRoomRefusal::Unreached})
+    {
+        CHECK(!MCRefusalLasts(clearing));
+    }
+
+    CHECK_EQ(MCLobbyUpdate::RejoinFailedText(MCRoomRefusal::Started),
+             std::string("Couldn't join the room again: its match has started."));
+    CHECK_EQ(MCLobbyUpdate::RejoinFailedText(MCRoomRefusal::Removed, std::chrono::seconds(421)),
+             std::string("You were removed from the room. Try again in 8 minutes."));
+    CHECK_EQ(MCLobbyUpdate::RejoinFailedText(MCRoomRefusal::Update), std::string("Update to play online."));
+    CHECK_EQ(MCLobbyUpdate::RejoinFailedText(MCRoomRefusal::Unreached),
+             std::string("Couldn't join the room again: it has closed."));
 }
 
 /// <summary>

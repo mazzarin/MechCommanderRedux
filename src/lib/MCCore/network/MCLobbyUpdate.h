@@ -150,8 +150,11 @@ namespace MCLobbyUpdate
     /// </summary>
     void PlayerLeft(uint32_t playerId);
 
-    /// <summary>What a rejoin that failed says, for <paramref name="refusal"/>.</summary>
-    std::string RejoinFailedText(MCRoomRefusal refusal);
+    /// <summary>
+    /// What a rejoin that failed says, for <paramref name="refusal"/> (a removed game's for the time it's kept out yet,
+    /// <paramref name="keptOut"/>: none, REMOVE's whole time); the games service's own refusals as JOIN says them.
+    /// </summary>
+    std::string RejoinFailedText(MCRoomRefusal refusal, std::optional<std::chrono::seconds> keptOut = std::nullopt);
 
     /// <summary>
     /// The lobby's join (or a host's room) at the game's start failed: a guest's rejoin (from the note) says why, a

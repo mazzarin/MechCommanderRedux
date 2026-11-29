@@ -16,6 +16,7 @@
 #include "main/MCUpdater.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCInternetGame.h"
+#include "network/MCRemove.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "network/MCRejoinNote.h"
 #include "platform/MCDirectPlay.h"
@@ -36,6 +37,8 @@ namespace
 
     /// <summary>What a rejoin that failed says: no room at the address, a full one, one whose match started.</summary>
     constexpr std::string_view RoomGoneText = "Couldn't join the room again: it has closed.";
+    /// <summary>Port-only (Redux HD): the room a removed guest is kept out of (MCRemove::KeptOutLine).</summary>
+    constexpr std::string_view TheRoom = "the room";
     constexpr std::string_view RoomFullText = "Couldn't join the room again: it is full.";
     constexpr std::string_view RoomStartedText = "Couldn't join the room again: its match has started.";
     /// <summary>What a host's rejoin that failed says: it couldn't host the room on its port again.</summary>
@@ -496,10 +499,22 @@ namespace
             return true;
         }
 
-        // The host still away (the service says so), or no link: tried again afresh.
+        // The host still away (the service says so), or no link: tried again afresh. Port-only (Redux HD): a refusal
+        // waiting doesn't clear (its match started, this game removed) ends the wait now, as JOIN says it
+        // (MCRoomRefusalOf).
         if (stage == MCInternetGame::Stage::Failed)
         {
+            const MCRoomRefusal refusal = MCRoomRefusalOf(manager.Internet->Refusal());
+            const std::optional<std::chrono::seconds> keptOut = manager.Internet->KeptOut();
             manager.EndInternet();
+
+            if (MCRefusalLasts(refusal))
+            {
+                SDL_Log("Lobby updates: the host's game refused this one for good");
+                GiveUpHostWait(MCLobbyUpdate::RejoinFailedText(refusal, keptOut));
+                return false;
+            }
+
             HostWait->NextTry = now + InternetTryEvery;
             return false;
         }
@@ -515,6 +530,12 @@ namespace
 
         if (HostWait->Code.has_value() && !ReachHost(now))
         {
+            // Given up at a refusal that lasts.
+            if (!HostWait.has_value())
+            {
+                return;
+            }
+
             if (now >= HostWait->Until)
             {
                 SDL_Log("Lobby updates: the host's game didn't come back");
@@ -1133,8 +1154,13 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
     PlacesChanged();
 }
 
-auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal) -> std::string
+auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal, std::optional<std::chrono::seconds> keptOut) -> std::string
 {
+    if (const std::optional<std::string_view> own = MCServiceOwnText(refusal); own.has_value())
+    {
+        return std::string(*own);
+    }
+
     switch (refusal)
     {
         case MCRoomRefusal::Full:
@@ -1143,7 +1169,9 @@ auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal) -> std::string
             return std::string(RoomStartedText);
         case MCRoomRefusal::Lacks:
             return MCRefusedText(MultiPlayer()->SessionManager->RefusalReason());
-        case MCRoomRefusal::Gone:
+        case MCRoomRefusal::Removed:
+            return MCRemove::KeptOutLine(TheRoom, keptOut.value_or(MCRemove::KeptOutFor));
+        default:
             break;
     }
 

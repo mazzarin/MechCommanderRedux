@@ -79,10 +79,6 @@ namespace
     constexpr std::string_view ClosedFormat = "{} has closed.";
     constexpr std::string_view UnreachableFormat = "Couldn't connect to {}.";
     constexpr std::string_view NotHostedText = "Couldn't set up your game.";
-    constexpr std::string_view UpdateText = "Update to play online.";
-    constexpr std::string_view TooManyText = "Too many tries. Wait a minute.";
-    constexpr std::string_view CrowdedText = "Too many players on your network are in games.";
-    constexpr std::string_view BannedText = "This copy is blocked from online games.";
     constexpr std::string_view NoInternetText = "This version can't play online.";
     constexpr std::string_view LacksFormat = "Your game doesn't have this match's {}. Update your game to join.";
     /// <summary>What a host's refusal names when it names nothing.</summary>
@@ -660,54 +656,41 @@ void MCGameJoin::Refuse(std::string text, bool canRetry, bool needsUpdate)
 void MCGameJoin::RefuseFor(std::optional<MCServiceRefusal> refusal, std::optional<std::chrono::seconds> keptOut)
 {
     const MCAsk& ask = *_Ask;
+    // Port-only (Redux HD): as every way in reads it (MCRoomRefusalOf).
+    const MCRoomRefusal room = MCRoomRefusalOf(refusal);
 
-    switch (refusal.value_or(MCServiceRefusal::Unreachable))
+    if (const std::optional<std::string_view> own = MCServiceOwnText(room); own.has_value())
     {
-        case MCServiceRefusal::NoGame:
-        case MCServiceRefusal::GameOver:
+        Refuse(std::string(*own), false, room == MCRoomRefusal::Update);
+        return;
+    }
+
+    switch (room)
+    {
+        case MCRoomRefusal::Gone:
         {
             Refuse(ask.Typed ? std::format(NoCodeFormat, ask.Key) : std::format(ClosedFormat, ask.Shown));
             return;
         }
-        case MCServiceRefusal::Full:
+        case MCRoomRefusal::Full:
         {
             Refuse(std::format(FullFormat, ask.Shown));
             return;
         }
-        case MCServiceRefusal::InBattle:
+        case MCRoomRefusal::Started:
         {
             Refuse(std::format(StartedFormat, ask.Shown));
             return;
         }
-        case MCServiceRefusal::Update:
-        {
-            Refuse(std::string(UpdateText), false, true);
-            return;
-        }
-        case MCServiceRefusal::TooManyTries:
-        {
-            Refuse(std::string(TooManyText));
-            return;
-        }
-        case MCServiceRefusal::Banned:
-        {
-            Refuse(std::string(BannedText));
-            return;
-        }
-        case MCServiceRefusal::Crowded:
-        {
-            Refuse(std::string(CrowdedText));
-            return;
-        }
 
         // Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): its host removed this game's player a while ago.
-        case MCServiceRefusal::Removed:
+        case MCRoomRefusal::Removed:
         {
             Refuse(MCRemove::KeptOutLine(ask.Shown, keptOut.value_or(MCRemove::KeptOutFor)));
             return;
         }
 
-        // Anything else the service refused reads as the game not reached or not set up.
+        // Anything else reads as the game not reached or not set up.
         default:
         {
             Refuse(ask.Hosting ? std::string(NotHostedText) : std::format(UnreachableFormat, ask.Shown), true);

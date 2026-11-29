@@ -979,6 +979,55 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS says why each that can't start can't, an
 }
 
 /// <summary>
+/// Port-only (Redux HD, the WIP 15 review's Other 5): SOLO MISSIONS' single missions are read ahead while the main menu
+/// shows, and kept: its press reads none, and a later open reads again only one whose file changed. Each open read every
+/// .sol, its campaign file, mission and briefing in the press (a few ms with the three shipped, more with each fan one).
+/// </summary>
+TEST_CASE_ISOLATED("game: SOLO MISSIONS' missions are read ahead and kept, one read again only once its file changes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    REQUIRE(OnMainMenu());
+    MCSaves& saves = MCSaves::Game();
+
+    // The main menu's reads ahead, a piece a frame: the single missions among them.
+    for (int32_t frame = 0; frame < MostChangeFrames && saves.SoloReads() == 0; frame++)
+    {
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    const uint64_t ahead = saves.SoloReads();
+    REQUIRE(ahead > 0);
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(OnTop(MCMainPanel::Solo));
+    const size_t rows = Panel(MCMainPanel::Solo).Rows().size();
+    CHECK_EQ(rows, static_cast<size_t>(ahead));
+    CHECK_EQ(saves.SoloReads(), ahead);
+    Press(SDL_SCANCODE_ESCAPE);
+    REQUIRE(OnMainMenu());
+
+    // One .sol written again (a later time; the pinned save folder's copy, in the tests' user folder): the next open
+    // reads it alone.
+    REQUIRE(!saves.KeptSolos().empty());
+    constexpr std::string_view SoloFile = ".sol";
+    const std::filesystem::path sol =
+        MCFileSystem::ResolveWrite(GamePath(SavePath, saves.KeptSolos().front().Name, SoloFile));
+    REQUIRE(std::filesystem::is_regular_file(sol));
+    constexpr auto Later = std::chrono::seconds(10);
+    std::filesystem::last_write_time(sol, std::filesystem::last_write_time(sol) + Later);
+    Click(MCMainPanel::Main, "solo");
+    REQUIRE(OnTop(MCMainPanel::Solo));
+    CHECK_EQ(Panel(MCMainPanel::Solo).Rows().size(), rows);
+    CHECK_EQ(saves.SoloReads(), ahead + 1);
+}
+
+/// <summary>
 /// NEW CAMPAIGN's press stores the build's version (registry.cfg's, as each menu action does) without waiting for the
 /// file: the press done and its change begun while the save is held, the version read back at once, the file written
 /// after. Reading the file back as the press wrote it froze the press 1.2-1.3 s on the A10 (Defender scanning it).

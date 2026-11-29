@@ -164,6 +164,11 @@ public:
         int32_t Tons = 0;
         /// <summary>The units it starts with (its force's 'Mechs and vehicles); none for the shipped three.</summary>
         int32_t Units = 0;
+        /// <summary>
+        /// Port-only (Redux HD): the game paths its read opened, in order (its .sol, then its campaign file, mission file
+        /// and briefing as far as it got), so <see cref="MCSaves::KeptSolos"/> tells when it changed.
+        /// </summary>
+        std::vector<std::string> Files;
 
         /// <summary>Whether PLAY can start it: every step read, but perhaps its briefing's title.</summary>
         bool Plays() const { return Stop.Fault == MCSoloFault::None || Stop.Fault == MCSoloFault::NoTitle; }
@@ -188,8 +193,16 @@ public:
     /// </summary>
     static std::optional<MCSettings> ReadSettings(const std::string& gamePath);
 
-    /// <summary>The single missions on disk, read now, by their files' names.</summary>
-    static std::vector<MCSolo> SoloMissions();
+    /// <summary>
+    /// The single missions on disk, by their files' names. Port-only (Redux HD, the WIP 15 review's Other 5): kept, each
+    /// read once and read again only when a file its read opened (<see cref="MCSolo::Files"/>) has changed (its size or
+    /// time, or it came or went): new ones read, gone ones dropped. SOLO MISSIONS' preparation reads them ahead while
+    /// the main menu shows, so its press reads none; each open read them all in the press.
+    /// </summary>
+    const std::vector<MCSolo>& KeptSolos();
+
+    /// <summary>For the tests: the single missions read (their files opened) since the game started.</summary>
+    uint64_t SoloReads() const { return _SoloReads; }
 
     /// <summary>The game's list (read when a screen refreshes it).</summary>
     static MCSaves& Game();
@@ -422,8 +435,30 @@ private:
     /// </summary>
     bool DataChanged();
 
-    /// <summary>The single mission <paramref name="name"/>'s .sol read (<see cref="SoloMissions"/>).</summary>
+    /// <summary>The single mission <paramref name="name"/>'s .sol read (<see cref="KeptSolos"/>).</summary>
     static MCSolo ReadSolo(std::string name);
+
+    /// <summary>A file as the disk holds it now: where its game path leads, whether it's there, its size and time.</summary>
+    struct MCFileStamp
+    {
+        std::filesystem::path File;
+        bool There = false;
+        std::uintmax_t Size = 0;
+        std::filesystem::file_time_type Written;
+
+        bool operator==(const MCFileStamp&) const = default;
+    };
+
+    /// <summary>Game path <paramref name="gamePath"/>'s file's stamp now.</summary>
+    static MCFileStamp StampOf(const std::string& gamePath);
+
+    /// <summary>A single mission as read (<see cref="KeptSolos"/>), its .sol's game path, and its files' stamps then.</summary>
+    struct MCKeptSolo
+    {
+        std::string Path;
+        MCSolo Solo;
+        std::vector<MCFileStamp> Stamps;
+    };
 
     /// <summary>
     /// The scenarios a campaign's master mission file lists; the error opening it gave when it can't be read (MCFile's,
@@ -464,4 +499,8 @@ private:
     std::function<std::uintmax_t()> _Room;
     std::function<bool(std::string_view gamePath)> _Remove;
     std::function<int32_t(const MCMissionLogisticsBridge::MCSaveParts&)> _Commit;
+    /// <summary>The single missions as last read (<see cref="KeptSolos"/>), by their files' names, and their rows.</summary>
+    std::vector<MCKeptSolo> _KeptSolos;
+    std::vector<MCSolo> _Solo;
+    uint64_t _SoloReads = 0;
 };

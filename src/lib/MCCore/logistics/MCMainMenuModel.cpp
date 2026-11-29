@@ -144,7 +144,7 @@ auto MCMainMenuModel::SoloMissions() -> MCSoloList
 {
     MCSoloList list;
 
-    for (const MCSaves::MCSolo& solo : MCSaves::SoloMissions())
+    for (const MCSaves::MCSolo& solo : MCSaves::Game().KeptSolos())
     {
         std::string refusal = SoloRefusal(solo.Stop);
         list.Rows.push_back({.Title = solo.MissionName,

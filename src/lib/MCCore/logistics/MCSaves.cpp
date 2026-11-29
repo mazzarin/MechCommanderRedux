@@ -701,6 +701,7 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
     MCPacketFile packets;
     MCFitIniFile settings;
     const std::string soloPath = GamePath(SavePath, solo.Name, SoloExtension);
+    solo.Files.push_back(soloPath);
 
     if (!OpenSettings(soloPath, packets, settings))
     {
@@ -718,6 +719,7 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
     // Its campaign of one mission, as the game loads it (MCLogistics::ReadCampaignStart's "campaign" and its name).
     const std::string master = std::format("{}{}", SoloMasterPrefix, solo.Name);
     const std::string masterFile = master + std::string(MissionExtension);
+    solo.Files.push_back(GamePath(MissionPath, master, MissionExtension));
     const std::expected<std::vector<MCScenario>, int32_t> scenarios = OpenScenarios(master);
 
     if (!scenarios.has_value())
@@ -739,10 +741,17 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
     solo.Units = ForceCount(settings, "Mechs", "NumMechs") + ForceCount(settings, "AssMechs", "NumAssMechs") +
                  ForceCount(settings, "Vehicles", "NumVehicles") +
                  ForceCount(settings, "AssVehicles", "NumAssVehicles");
-    MCMissionFacts facts = FactsOf((*scenarios)[static_cast<size_t>(*missionNumber)].File);
+    const std::string& scenario = (*scenarios)[static_cast<size_t>(*missionNumber)].File;
+    solo.Files.push_back(GamePath(MissionPath, scenario, MissionExtension));
+    MCMissionFacts facts = FactsOf(scenario);
     solo.Stop = std::move(facts.Stop);
     solo.Briefing = std::move(facts.Briefing);
     solo.Tons = facts.Tons;
+
+    if (!solo.Briefing.empty())
+    {
+        solo.Files.push_back(GamePath(MissionPath, solo.Briefing));
+    }
 
     // With no title in 1998's layout it plays all the same, named by its briefing's first heading, else by its file's.
     if (!facts.Mission.empty())
@@ -757,17 +766,73 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
     return solo;
 }
 
-auto MCSaves::SoloMissions() -> std::vector<MCSolo>
+auto MCSaves::StampOf(const std::string& gamePath) -> MCFileStamp
 {
-    std::vector<MCSolo> missions;
+    MCFileStamp stamp{.File = MCFileSystem::Resolve(gamePath)};
+    std::error_code error;
+    stamp.There = std::filesystem::is_regular_file(stamp.File, error);
+
+    // One in the game's archives (no file of its own) is there as long as they are: it stamps as missing, unchanged.
+    if (stamp.There)
+    {
+        stamp.Size = std::filesystem::file_size(stamp.File, error);
+        stamp.Written = error ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(stamp.File, error);
+    }
+
+    if (error)
+    {
+        SDL_Log("MCSaves: %s's size and time can't be told (%s): read again each time", gamePath.c_str(),
+                error.message().c_str());
+        // Never equal to a stamp taken before: the single mission reads again.
+        stamp.There = false;
+        stamp.Written = std::filesystem::file_time_type::max();
+    }
+
+    return stamp;
+}
+
+auto MCSaves::KeptSolos() -> const std::vector<MCSolo>&
+{
+    // Whether every file a kept one's read opened is as it was then.
+    const auto unchanged = [](const MCKeptSolo& solo)
+    {
+        for (size_t file = 0; file < solo.Stamps.size(); file++)
+        {
+            if (StampOf(solo.Solo.Files[file]) != solo.Stamps[file])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    std::vector<MCKeptSolo> kept;
 
     for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(SavePath, "*", SoloExtension)))
     {
-        missions.push_back(ReadSolo(MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem())));
+        std::string name = MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem());
+        std::string path = GamePath(SavePath, name, SoloExtension);
+        const auto was = std::ranges::find(_KeptSolos, path, &MCKeptSolo::Path);
+
+        if (was != _KeptSolos.end() && unchanged(*was))
+        {
+            kept.push_back(std::move(*was));
+            continue;
+        }
+
+        MCKeptSolo read{.Path = std::move(path), .Solo = ReadSolo(std::move(name))};
+        _SoloReads++;
+        std::ranges::transform(read.Solo.Files, std::back_inserter(read.Stamps), StampOf);
+        kept.push_back(std::move(read));
     }
 
-    std::ranges::sort(missions, [](const MCSolo& a, const MCSolo& b) { return Lowered(a.Name) < Lowered(b.Name); });
-    return missions;
+    std::ranges::sort(kept, [](const MCKeptSolo& a, const MCKeptSolo& b)
+                      { return Lowered(a.Solo.Name) < Lowered(b.Solo.Name); });
+    _KeptSolos = std::move(kept);
+    _Solo.clear();
+    std::ranges::transform(_KeptSolos, std::back_inserter(_Solo), &MCKeptSolo::Solo);
+    return _Solo;
 }
 
 const std::vector<MCSaves::MCSave>& MCSaves::All() const

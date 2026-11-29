@@ -155,11 +155,20 @@ void MCServicePingIfDue(MCWebSocket& ws, std::chrono::steady_clock::time_point& 
 inline constexpr MCRetryDelay MCServiceComebackTries{
     .First = std::chrono::seconds(1), .Most = std::chrono::seconds(30), .FirstSpread = std::chrono::seconds(3)};
 
+/// <summary>
+/// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): how long the service keeps a removed copy out of its game (its
+/// REMOVED_MS, MCRemove::KeptOutFor). The host's REMOVE is said again for that long, each time its socket comes back
+/// to its place, until the service answers it.
+/// </summary>
+inline constexpr std::chrono::minutes MCServiceRemovedFor{10};
+
 /// <summary>How long a dropped socket's place waits (the service's 5 minutes), and the tries at coming back to it.</summary>
 struct MCServiceComeback
 {
     std::chrono::milliseconds PlaceKept = std::chrono::minutes(5);
     MCRetryDelay Tries = MCServiceComebackTries;
+    /// <summary>Port-only (Redux HD): how long the host keeps a REMOVE the service hasn't answered (a test's shorter).</summary>
+    std::chrono::milliseconds RemovalKept = MCServiceRemovedFor;
 };
 
 /// <summary>The service's signals and a link's bytes, over its WebSockets. Thread-safe.</summary>
@@ -206,7 +215,9 @@ public:
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): the hosted game's host removes its guest
     /// <paramref name="guest"/> (as the service names it: MCIceTransport's guest links): the service frees its places and
-    /// keeps its copy out of the game a while. Nothing goes while the host's socket isn't in.
+    /// keeps its copy out of the game a while. Kept until the service answers (guestout), said again each time the
+    /// host's socket is back in its place, and forgotten after MCServiceComeback::RemovalKept whatever happens: one said
+    /// on a socket that drops before the service has it is never lost. Nothing goes while the host's socket isn't in.
     /// </summary>
     void Remove(std::string_view guest);
     /// <summary>Whether the service won't list the room by its name (the host picks another).</summary>
@@ -286,6 +297,13 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
+    /// <summary>Port-only (Redux HD): a guest the host removed, and when, kept until the service answers.</summary>
+    struct Removal
+    {
+        std::string Guest;
+        Clock::time_point At;
+    };
+
     /// <summary>One socket: the host's to its game, or a guest's to a game it reached.</summary>
     struct Socket
     {
@@ -333,10 +351,11 @@ private:
         Clock::time_point NextTry;
         int32_t Tries = 0;
         /// <summary>
-        /// Port-only (Redux HD), the host's: the guests it removed while its socket was away, said once it's back in its
-        /// place (so the service starts each one's time kept out).
+        /// Port-only (Redux HD), the host's: the guests it removed that the service hasn't answered (guestout) in
+        /// RemovalKept, said again each time the socket is back in its place, after its room (so the service starts each
+        /// one's time kept out, though the socket dropped before it had the first).
         /// </summary>
-        std::vector<std::string> Removals;
+        std::vector<Removal> Removals;
     };
 
     Socket& GameSocket(std::string_view game);
@@ -346,8 +365,15 @@ private:
     std::unique_ptr<MCWebSocket> Opened(std::string_view path, std::string_view token = {});
     /// <summary>A closed socket's end told once, and its coming back tried while its place waits.</summary>
     void Tend(Socket& socket, std::string_view game, Clock::time_point now, std::vector<Heard>& heard);
-    /// <summary>Port-only (Redux HD): says the host's removals kept while its socket was away (under the lock).</summary>
+    /// <summary>Port-only (Redux HD): says each of the host's removals the service hasn't answered (under the lock).</summary>
     void SendRemovals();
+    /// <summary>Port-only (Redux HD): says the host's removal of <paramref name="guest"/> (under the lock).</summary>
+    void SendRemoval(std::string_view guest);
+    /// <summary>
+    /// Port-only (Redux HD): forgets the host's removals kept <see cref="MCServiceComeback::RemovalKept"/>, answered or
+    /// not: the service's time kept out is over by then (under the lock).
+    /// </summary>
+    void ForgetRemovals(Clock::time_point now);
     /// <summary>The peers a closed or away socket's links through the service went to: each heard as gone.</summary>
     void TellGone(std::string_view game, std::vector<Heard>& heard);
     /// <summary>The room, when it's due and the pace allows (under the lock).</summary>

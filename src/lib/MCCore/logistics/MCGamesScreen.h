@@ -241,6 +241,8 @@ private:
     void ShowButtons();
     /// <summary>The code typed, upper-cased, when it's a code's length.</summary>
     std::optional<std::string> TypedCode() const;
+    /// <summary>Whether a code is being typed in CODE (INTERNET's; any of one): it wins over the pick.</summary>
+    bool TypingCode() const;
     /// <summary>The picked game, while listed.</summary>
     std::optional<MCListedGame> Picked() const;
     /// <summary>The place's name, what the screen's dialogs belong to ("Internet", "LAN").</summary>

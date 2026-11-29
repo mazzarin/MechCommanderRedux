@@ -2072,7 +2072,11 @@ bool MCCampaignScreen::OnKey(int key, int modifiers)
         case Rml::Input::KI_SPACE:
         {
             // Space picks up the card with the focus, and puts it down where the focus is.
-            if (_Carry.has_value())
+            // The WIP 16 review: whether a carry was handled is noted before PutDown ends it. Asked after, a unit put
+            // down (back in READY AREA) with the focus on BEGIN MISSION let RmlUi press BEGIN with the same Space.
+            const bool carrying = _Carry.has_value();
+
+            if (carrying)
             {
                 HoldOver(FocusedSlot());
                 PutDown();
@@ -2084,7 +2088,7 @@ bool MCCampaignScreen::OnKey(int key, int modifiers)
             }
 
             // Anything else with the focus (BEGIN MISSION, a tab) is RmlUi's to press.
-            return _Carry.has_value() || card.has_value();
+            return carrying || card.has_value();
         }
         case Rml::Input::KI_RETURN:
         case Rml::Input::KI_NUMPADENTER:

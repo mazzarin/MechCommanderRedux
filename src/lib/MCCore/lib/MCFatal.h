@@ -11,6 +11,15 @@
 /// <summary>A fatal error during a mission: the message with the scenario clock.</summary>
 [[noreturn]] void FatalMsg(std::string_view message);
 
+/// <summary>The title of the game's fatal messages.</summary>
+inline constexpr std::string_view MCFatalTitle = "MechCommander";
+
+/// <summary>
+/// Says <paramref name="report"/> as Fatal does (logged, the tests' hook told, a message box titled
+/// <paramref name="title"/>) without ending the process: for a failure the game then quits on normally.
+/// </summary>
+void MCSayFatal(const std::string& report, std::string_view title = MCFatalTitle);
+
 /// <summary>A general error message; in MCX.EXE it is the same as <see cref="FatalMsg"/>.</summary>
 [[noreturn]] void GeneralMsg(std::string_view message);
 

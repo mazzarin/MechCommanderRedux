@@ -2,11 +2,13 @@
 // stand-ins.
 
 #include "update/MCUpdateDisk.h"
+#include "MCPort.h"
 
 #include "platform/MCUtf8Path.h"
 
 #include <SDL3/SDL_log.h>
 #include <atomic>
+#include <charconv>
 #include <format>
 #include <fstream>
 #include <algorithm>
@@ -22,6 +24,7 @@
 #include <windows.h>
 #else
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -721,22 +724,75 @@ bool WriteDurably(MCUpdateDisk& disk, const std::filesystem::path& within, const
            disk.Rename(temporary, path) && disk.FlushFolder(path.parent_path());
 }
 
-bool PutDurably(MCUpdateDisk& disk, const std::filesystem::path& written, const std::filesystem::path& path)
-{
-    return disk.FlushFile(written) && disk.Rename(written, path) && disk.FlushFolder(path.parent_path());
-}
-
 std::filesystem::path BesideName(const std::filesystem::path& path)
 {
     static std::atomic<uint64_t> named = 0;
-#ifdef _WIN32
-    const auto process = static_cast<uint64_t>(GetCurrentProcessId());
-#else
-    const auto process = static_cast<uint64_t>(getpid());
-#endif
     std::filesystem::path beside = path;
-    beside += std::format(".{}-{}{}", process, named.fetch_add(1, std::memory_order_relaxed), BesideSuffix);
+    beside += std::format(".{}-{}{}", MCPort::ProcessId(), named.fetch_add(1, std::memory_order_relaxed), BesideSuffix);
     return beside;
+}
+
+namespace
+{
+    /// <summary>Whether process <paramref name="id"/> runs (one this process may not look at counts as running).</summary>
+    bool ProcessRunning(uint32_t id)
+    {
+#ifdef _WIN32
+        const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+
+        if (process == nullptr)
+        {
+            return GetLastError() == ERROR_ACCESS_DENIED;
+        }
+
+        DWORD code = 0;
+        const bool running = GetExitCodeProcess(process, &code) != 0 && code == STILL_ACTIVE;
+        CloseHandle(process);
+        return running;
+#else
+        return kill(static_cast<pid_t>(id), 0) == 0 || errno == EPERM;
+#endif
+    }
+}
+
+void SweepBeside(const std::filesystem::path& path)
+{
+    const std::string stem = path.filename().string() + ".";
+    std::error_code error;
+    std::filesystem::directory_iterator at(path.parent_path(), error);
+
+    for (; !error && at != std::filesystem::directory_iterator(); at.increment(error))
+    {
+        const std::string name = at->path().filename().string();
+
+        if (!name.starts_with(stem) || !name.ends_with(BesideSuffix) ||
+            name.size() <= stem.size() + BesideSuffix.size())
+        {
+            continue;
+        }
+
+        // <name>.<process>-<n>.tmp: left by a process that runs no more.
+        const std::string_view middle(name.data() + stem.size(), name.size() - stem.size() - BesideSuffix.size());
+        const size_t dash = middle.find('-');
+        uint32_t process = 0;
+
+        if (dash == std::string_view::npos ||
+            std::from_chars(middle.data(), middle.data() + dash, process).ec != std::errc() ||
+            process == MCPort::ProcessId() || ProcessRunning(process))
+        {
+            continue;
+        }
+
+        if (std::error_code removed; std::filesystem::remove(at->path(), removed))
+        {
+            SDL_Log("Update disk: %s, left by a game no longer running, taken away", name.c_str());
+        }
+        else if (removed)
+        {
+            SDL_Log("Update disk: %s, left by a game no longer running, can't be taken away: %s", name.c_str(),
+                    removed.message().c_str());
+        }
+    }
 }
 
 bool PutBytesDurably(MCUpdateDisk& disk, const std::filesystem::path& path, std::string_view bytes)

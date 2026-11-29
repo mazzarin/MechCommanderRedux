@@ -425,6 +425,9 @@ auto MCMenuScreens::ExitToGames() -> void
     }
 
     LeaveMatch();
+    // The WIP 16 review: the match's chat goes with it, as every other way out of a room clears it (the next room's
+    // starts empty, its unsent line gone too).
+    GlobalLog()->ClearChat();
     MCRoomEnd::ShowGames(games, {});
 }
 

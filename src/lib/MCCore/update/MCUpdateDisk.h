@@ -183,19 +183,17 @@ bool WriteDurably(MCUpdateDisk& disk, const std::filesystem::path& within, const
                   std::string_view bytes);
 
 /// <summary>
-/// Puts a file written in full beside its place (<paramref name="written"/>, the game's save or settings written another
-/// way) in that place durably: its bytes flushed, renamed over <paramref name="path"/>, the folder flushed. Whatever stops
-/// the machine, <paramref name="path"/> is then either all the old bytes or all the new.
-/// </summary>
-/// <returns>Whether each step worked (<paramref name="written"/> is left where it is when one fails).</returns>
-bool PutDurably(MCUpdateDisk& disk, const std::filesystem::path& written, const std::filesystem::path& path);
-
-/// <summary>
 /// Port-only (Redux HD): a name beside <paramref name="path"/> for one write of it, its own: the file's name, then this
 /// process's id and its count of such names, then .tmp ("prefs.cfg.4123-7.tmp"). Two copies of the game sharing a folder
 /// (or two writes of one) writing the same file never write into each other's.
 /// </summary>
 std::filesystem::path BesideName(const std::filesystem::path& path);
+
+/// <summary>
+/// Port-only (the WIP 16 review): the names <see cref="BesideName"/> gives <paramref name="path"/> left by a process no
+/// longer running (a crash mid-save) taken away; once a run, before its first save of the file.
+/// </summary>
+void SweepBeside(const std::filesystem::path& path);
 
 /// <summary>
 /// Port-only (Redux HD): writes <paramref name="bytes"/> to <paramref name="path"/> durably (the game's settings and

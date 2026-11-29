@@ -350,10 +350,9 @@ std::optional<std::string> MCMenusFailure::Noted(std::string_view presenter,
         return std::nullopt;
     }
 
-    if (_FailedFrames == 0)
-    {
-        _FailingSince = now;
-    }
+    _Failing =
+        _FailedFrames == 0 ? MCClock::duration{} : _Failing + std::min<MCClock::duration>(now - _LastFailed, MostGap);
+    _LastFailed = now;
 
     // Counted no further than lasting asks.
     _FailedFrames = std::min(_FailedFrames + 1, LastingFrames);
@@ -371,7 +370,8 @@ std::optional<std::string> MCMenusFailure::Noted(std::string_view presenter,
 
 std::optional<std::string> MCMenusFailure::Lasted(MCClock::time_point now) const
 {
-    if (_FailedFrames < LastingFrames || now - _FailingSince < LastingTime)
+    if (_FailedFrames < LastingFrames ||
+        _Failing + std::min<MCClock::duration>(now - _LastFailed, MostGap) < LastingTime)
     {
         return std::nullopt;
     }

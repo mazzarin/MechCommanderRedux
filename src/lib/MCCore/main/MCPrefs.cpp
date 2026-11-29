@@ -15,6 +15,7 @@
 #include "update/MCUpdateDisk.h"
 
 #include <condition_variable>
+#include <set>
 
 int32_t GameDifficulty = 1;
 bool Only45Pixel = false;
@@ -207,6 +208,13 @@ namespace
                 const MCJob job = *std::exchange(_Next, std::nullopt);
                 _Writing = true;
                 lock.unlock();
+
+                // Port-only (the WIP 16 review): what a crash mid-save left beside the file taken away, once a run.
+                if (_Swept.insert(job.Path).second)
+                {
+                    SweepBeside(job.Path);
+                }
+
                 // None made in memory (SettingsBytes logged why): the file is left as it was, never emptied.
                 const bool written = !job.Bytes.empty() && PutBytesDurably(*MakePrefsDisk(), job.Path, job.Bytes);
 
@@ -230,6 +238,8 @@ namespace
         /// <summary>Told when a write ends.</summary>
         std::condition_variable _Idle;
         std::optional<MCJob> _Next;
+        /// <summary>The files whose leftovers (SweepBeside) are taken away this run: the writer's thread's.</summary>
+        std::set<std::filesystem::path> _Swept;
         bool _Writing = false;
         uint64_t _Asked = 0;
         /// <summary>The newest write ended (the snapshots before it too), and whether it was written.</summary>

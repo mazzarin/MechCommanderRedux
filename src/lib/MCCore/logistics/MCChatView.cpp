@@ -506,6 +506,16 @@ void MCChatView::Say(std::string_view text, bool toTeam)
 
 std::string MCChatView::AsChatBytes(std::string_view typed)
 {
+    return ChatBytesOf(typed, false);
+}
+
+std::string MCChatView::AsNameBytes(std::string_view name)
+{
+    return ChatBytesOf(name, true);
+}
+
+std::string MCChatView::ChatBytesOf(std::string_view typed, bool name)
+{
     const std::vector<Uint32> points = CodePointsOf(typed);
     MCChatBytes line;
 
@@ -524,7 +534,14 @@ std::string MCChatView::AsChatBytes(std::string_view typed)
             continue;
         }
 
-        if (IsChatCharacter(points[at]) && !line.AddCharacter(points[at]))
+        if (name && points[at] == ChatCode)
+        {
+            if (!line.AddCharacter(ChatCode) || !line.AddCharacter(ChatCode))
+            {
+                break;
+            }
+        }
+        else if (IsChatCharacter(points[at]) && !line.AddCharacter(points[at]))
         {
             break;
         }

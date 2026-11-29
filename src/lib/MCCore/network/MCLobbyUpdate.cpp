@@ -140,6 +140,11 @@ namespace
         bool RelayOnly = false;
         /// <summary>Where the room is looked for again: the code, or the host's address.</summary>
         std::string Address;
+        /// <summary>
+        /// Port-only (the WIP 16 review): the player this guest was in the room (0: none known), said on each try's card
+        /// (MCJoinCard): the host keeps its places by id, and a card saying 0 was a newcomer's.
+        /// </summary>
+        uint32_t WasId = 0;
     };
 
     /// <summary>RESTART was taken: when the update installs; this game then quits.</summary>
@@ -193,10 +198,7 @@ namespace
     /// <summary><paramref name="text"/> in capitals, as the menus write names.</summary>
     std::string Upper(std::string_view text)
     {
-        std::string upper(text);
-        std::ranges::transform(upper, upper.begin(),
-                               [](char c) { return static_cast<char>(std::toupper(static_cast<unsigned char>(c))); });
-        return upper;
+        return MCUpperText(text);
     }
 
     /// <summary>What the room's other games say of player <paramref name="name"/> restarting into an update.</summary>
@@ -300,11 +302,13 @@ namespace
         return !MultiPlayer()->IsHost && OwnPlaceKept.value_or(LobbyLaunchArgs.Rejoin);
     }
 
-    /// <summary>Whether the room has kept a place for <paramref name="player"/> before, by its id or its name.</summary>
+    /// <summary>
+    /// Whether the room has kept a place for <paramref name="player"/> before, by its id (moved to its new one on a
+    /// recognised return). The WIP 16 review: by its name too, a second player of the name got no place kept.
+    /// </summary>
     bool KeptBefore(const MCFidpPlayer& player)
     {
-        return std::ranges::any_of(KeptOnce, [&](const MCKept& kept)
-                                   { return kept.Id == player.Id || kept.Name == player.Name; });
+        return std::ranges::any_of(KeptOnce, [&](const MCKept& kept) { return kept.Id == player.Id; });
     }
 
     /// <summary>Sends this game's <paramref name="type"/> (Updating or RestartOff, a header alone) to every player.</summary>
@@ -486,7 +490,20 @@ namespace
                               .PlayerName = playerName,
                               .Code = std::move(code),
                               .RelayOnly = relayOnly,
-                              .Address = address};
+                              .Address = address,
+                              .WasId = self != nullptr ? self->Id : 0};
+        manager.PlayerData = MCJoinCard(MCMatchRule::Supported, HostWait->WasId);
+    }
+
+    /// <summary>The guest's wait for its host is over: its joins' card says no player again.</summary>
+    void EndHostWait()
+    {
+        HostWait.reset();
+
+        if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+        {
+            game->SessionManager->PlayerData = MCJoinCard(MCMatchRule::Supported);
+        }
     }
 
     /// <summary>
@@ -511,7 +528,7 @@ namespace
     /// </summary>
     void GiveUpHostWait(std::string_view text)
     {
-        HostWait.reset();
+        EndHostWait();
         MCHdArt::LetGoHold();
         ShowJoinFailed(text);
     }
@@ -624,7 +641,7 @@ namespace
             }
 
             RoomLeft.reset();
-            HostWait.reset();
+            EndHostWait();
 
             // A lobby's game is the lobby's again; port-only (Redux HD): the menus' is theirs, as their JOIN GAME leaves
             // it (the host's setup names its host and server).
@@ -717,7 +734,7 @@ namespace
             // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
             if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
             {
-                chat->AddLine(std::format(NotBackFormat, Upper(MCChatView::AsChatBytes(gone.Name))));
+                chat->AddLine(std::format(NotBackFormat, Upper(MCChatView::AsNameBytes(gone.Name))));
             }
         }
     }
@@ -1125,7 +1142,7 @@ auto MCLobbyUpdate::Updating(uint32_t fromId) -> void
     // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
     if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
     {
-        chat->AddLine(UpdatingText(MCChatView::AsChatBytes(player->Name)));
+        chat->AddLine(UpdatingText(MCChatView::AsNameBytes(player->Name)));
     }
 }
 
@@ -1153,7 +1170,7 @@ auto MCLobbyUpdate::RestartOff(uint32_t fromId) -> void
     // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's.
     if (const std::shared_ptr<MCLogChat> chat = GlobalLog()->Chat; chat != nullptr)
     {
-        chat->AddLine(std::format(UpdateOffFormat, Upper(MCChatView::AsChatBytes(name))));
+        chat->AddLine(std::format(UpdateOffFormat, Upper(MCChatView::AsNameBytes(name))));
     }
 }
 
@@ -1212,6 +1229,15 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId, std::optional<uint32_t> was)
     SDL_Log("Lobby updates: %s is back from its update", player->Name.c_str());
     const MCComing back = *coming;
     Coming.erase(coming);
+
+    // The place kept once is this player's under its new id.
+    for (MCKept& kept : KeptOnce)
+    {
+        if (kept.Id == back.Id)
+        {
+            kept.Id = playerId;
+        }
+    }
 
     // Port-only (Redux HD): its seat, kept under its old id, goes from every game's room, its team slot kept by name
     // (MCRoomModel::PlayerBack). Left, the room held it twice, and every file check after waited on the old id. A

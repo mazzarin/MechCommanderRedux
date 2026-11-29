@@ -14,27 +14,30 @@ namespace
     }
 
     /// <summary>What the original's error reports were titled.</summary>
-    constexpr std::string_view FatalTitle = "MechCommander";
 
     /// <summary>
     /// Logs <paramref name="report"/>, tells the tests' hook (MCFatalHook), shows it titled <paramref name="title"/>
     /// (unless the tests run), and ends the process.
     /// </summary>
-    [[noreturn]] void ShowFatal(const std::string& report, std::string_view title = FatalTitle)
+    [[noreturn]] void ShowFatal(const std::string& report, std::string_view title = MCFatalTitle)
     {
-        SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", report.c_str());
-
-        if (MCFatalHook)
-        {
-            MCFatalHook(report);
-        }
-
-        if (!MCNoMessageBoxes)
-        {
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, std::string(title).c_str(), report.c_str(), nullptr);
-        }
-
+        MCSayFatal(report, title);
         std::exit(1);
+    }
+}
+
+void MCSayFatal(const std::string& report, std::string_view title)
+{
+    SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", report.c_str());
+
+    if (MCFatalHook)
+    {
+        MCFatalHook(report);
+    }
+
+    if (!MCNoMessageBoxes)
+    {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, std::string(title).c_str(), report.c_str(), nullptr);
     }
 }
 

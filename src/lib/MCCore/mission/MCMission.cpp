@@ -611,8 +611,20 @@ auto MCMission::Load(std::string_view missionName) -> int32_t
     return 0;
 }
 
+void MCMission::HandLists(std::string_view missionName, MCMissionLists lists)
+{
+    _Handed.emplace(std::string(missionName), std::move(lists));
+}
+
 auto MCMission::ReloadCampaign(std::string_view missionName) -> int32_t
 {
+    if (std::optional<std::pair<std::string, MCMissionLists>> handed = std::exchange(_Handed, std::nullopt);
+        handed.has_value() && handed->first == missionName)
+    {
+        KeepLists(std::move(handed->second));
+        return 0;
+    }
+
     std::expected<MCMissionLists, int32_t> lists = ReadCampaignLists(missionName);
 
     if (!lists.has_value())

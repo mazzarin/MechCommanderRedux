@@ -459,6 +459,13 @@ private:
     void PollRoom();
     /// <summary>The game's data read and the player registered; <paramref name="quiet"/>: the screens told nothing.</summary>
     bool Prepared(bool quiet = false);
+    /// <summary>
+    /// Asks MCO for the build its Redux rooms play when none is known: at the retry time (the background's), or at once
+    /// (<paramref name="now"/>: a press's).
+    /// </summary>
+    void AskStock(bool now);
+    /// <summary>Whether MCO's build is known, asked at once if not (a press's: HOST GAME, a game hosted there too).</summary>
+    bool StockKnown();
     void DoJoin(const std::string& roomId, std::string password);
     void DoHost(const std::string& name, int32_t maxPlayers, std::string password);
     void DoHostBoth(MCMcoBoth both);

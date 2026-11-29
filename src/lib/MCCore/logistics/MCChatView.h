@@ -71,6 +71,11 @@ public:
     /// from the words beside it and whole or not at all.
     /// </summary>
     static std::string AsChatBytes(std::string_view typed);
+    /// <summary>
+    /// A player's name in the chat's 1998 bytes for the game's notices: as AsChatBytes, and a '%' kept as the chat
+    /// formatter's "%%" (the WIP 16 review: Ace% showed as Ace), not taken for a code.
+    /// </summary>
+    static std::string AsNameBytes(std::string_view name);
 
     /// <summary>A line's bytes as the chat holds them, in UTF-8 for the remade screens (0xbf-0xfd the code points).</summary>
     static std::string AsUtf8(std::string_view bytes);
@@ -88,6 +93,8 @@ public:
     static void SetUnread(bool unread);
 
 private:
+    /// <summary><paramref name="typed"/> in the chat's 1998 bytes; a <paramref name="name"/>'s '%' kept as "%%".</summary>
+    static std::string ChatBytesOf(std::string_view typed, bool name);
     std::string _Name;
     std::vector<MCLine> _Lines;
     /// <summary>The chat's count of lines added when last read.</summary>

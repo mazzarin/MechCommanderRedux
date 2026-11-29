@@ -939,9 +939,16 @@ bool MCMcoRooms::Registered()
         _InLobby = true;
     }
 
+    AskStock(false);
+    return true;
+}
+
+void MCMcoRooms::AskStock(bool now)
+{
     // Port-only (Redux HD; review WIP 15, MCO 5): an answer that failed or named no build is asked again at its own
-    // retry time, never at each lobby poll (about 3,600 more an hour while INTERNET is open).
-    if (_Stock.empty() && Clock::now() >= _StockAt)
+    // retry time, never at each lobby poll (about 3,600 more an hour while INTERNET is open). A press (the WIP 16
+    // review) asks at once, once: HOST GAME was refused without asking while the background asks waited.
+    if (_Stock.empty() && (now || Clock::now() >= _StockAt))
     {
         const auto stock = _Service->StockBuild(_Peer);
 
@@ -960,8 +967,12 @@ bool MCMcoRooms::Registered()
                     stock ? "it names none" : MCMcoApi::Describe(stock.error()).c_str(), MsOf(wait));
         }
     }
+}
 
-    return true;
+bool MCMcoRooms::StockKnown()
+{
+    AskStock(true);
+    return !_Stock.empty();
 }
 
 void MCMcoRooms::PollLobby()
@@ -1173,7 +1184,7 @@ void MCMcoRooms::DoHost(const std::string& name, int32_t maxPlayers, std::string
         return;
     }
 
-    if (_Stock.empty())
+    if (!StockKnown())
     {
         Wipe(password);
         Refused(std::string(NoBuildText));
@@ -1237,7 +1248,7 @@ void MCMcoRooms::DoHostBoth(MCMcoBoth both)
         Identified(both.GuestName, true);
     }
 
-    if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || _Stock.empty())
+    if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || !StockKnown())
     {
         SDL_Log("MechCommander Online: the internet game isn't hosted there: %s",
                 _Seat                     ? "this game is in a room already"
@@ -1522,7 +1533,7 @@ void MCMcoRooms::Sit(std::string roomId, std::string name, int32_t maxPlayers, s
 
 void MCMcoRooms::DoSit(const std::string& roomId, const std::string& name, int32_t maxPlayers, std::string password)
 {
-    if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || _Stock.empty())
+    if (_Seat || _Peer.PeerToken.empty() || !Prepared(true) || !StockKnown())
     {
         SDL_Log("MechCommander Online: no seat in the host's room: %s",
                 _Seat ? "this game is in a room already" : "this game can't take one there now");

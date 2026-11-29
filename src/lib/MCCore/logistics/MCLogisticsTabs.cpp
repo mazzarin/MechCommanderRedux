@@ -2119,6 +2119,11 @@ void MCLogisticsTabs::ChooseKind(MCKind kind)
     _Kind = static_cast<int>(kind);
     _Picked.reset();
     _Hovered.reset();
+    // The WIP 16 review: a hold (a drag begun) is let go of as the list changes under it, as a tab's change does
+    // (Leave): its row was the old list's, and the drop fitted whatever now sat there.
+    _Hold.reset();
+    _Landing.reset();
+    _Lifted.clear();
     Refill();
 }
 

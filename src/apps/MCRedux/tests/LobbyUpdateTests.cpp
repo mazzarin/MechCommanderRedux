@@ -1147,7 +1147,10 @@ TEST_CASE_ISOLATED("game: a lobby's host whose update fails after RESTART keeps 
     CHECK(!GlobalLog()->Message->IsShowing());
 
     Guest annBack("ANN");
-    Guest calBack("CAL");
+    // The WIP 16 review: CAL's card says who it was, as the host wait carries it into each try's card: back, not a
+    // newcomer.
+    Guest calBack("CAL", MCMatchRule::Supported);
+    calBack.SayItWas(cal.Id());
     REQUIRE(annBack.Join(*MultiPlayer()->SessionManager->DirectPlay, "127.0.0.1:28905"));
     REQUIRE(calBack.Join(*MultiPlayer()->SessionManager->DirectPlay, "127.0.0.1:28905"));
     Settle();

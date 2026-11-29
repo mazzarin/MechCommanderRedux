@@ -1120,11 +1120,15 @@ namespace
         const bool recording = display->RecordWindow([](MCWindowFrame&&) {});
         CHECK_EQ(recording, kind == MCRendererKind::Vulkan);
         display->SetOverlaySource(UndrawableMenus());
-        CHECK_EQ(MenusFailuresSaid(*display, UndrawableFrames), 1);
+        // The WIP 16 review: the GPU's one picture it can't make is left blank, the menus drawn (no failure); the
+        // software renderer's draw of it fails the menus.
+        CHECK_EQ(MenusFailuresSaid(*display, UndrawableFrames), kind == MCRendererKind::Vulkan ? 0 : 1);
         display->SetOverlaySource(nullptr);
         CHECK_EQ(MenusFailuresSaid(*display, 1), 0);
         display->SetOverlaySource(UndrawableMenus());
-        CHECK_EQ(MenusFailuresSaid(*display, UndrawableFrames), 1);
+        // The WIP 16 review: the GPU's one picture it can't make is left blank, the menus drawn (no failure); the
+        // software renderer's draw of it fails the menus.
+        CHECK_EQ(MenusFailuresSaid(*display, UndrawableFrames), kind == MCRendererKind::Vulkan ? 0 : 1);
         display->SetOverlaySource(nullptr);
         display->RecordWindow({});
     }
@@ -1146,7 +1150,7 @@ TEST_CASE_ISOLATED("game: menus the software renderer can't draw are its failure
 /// Port-only (the WIP 14 review): menus the GPU can't draw are the Vulkan renderer's failure, said once at the next
 /// present (logged each frame before, and never its failure).
 /// </summary>
-TEST_CASE_ISOLATED("game: menus the GPU can't draw are the Vulkan renderer's failure, said once")
+TEST_CASE_ISOLATED("game: a picture the GPU can't make is left blank, the menus drawn")
 {
     if (MCTestGame::Available())
     {
@@ -1168,18 +1172,18 @@ TEST_CASE("presenter: menus that can't be drawn have lasted after their frames a
         std::chrono::duration_cast<MCClock::duration>(MCMenusFailure::LastingTime) / MCMenusFailure::LastingFrames;
     MCMenusFailure failure;
 
-    // Its frames inside the time: not yet; past the time, the next frame's failure has.
+    // Failing frames half a step apart: lasted once both their count and LastingTime across them have passed.
     MCClock::time_point now = start;
 
-    for (uint32_t frame = 0; frame < MCMenusFailure::LastingFrames; ++frame)
+    while (now - start < MCMenusFailure::LastingTime)
     {
         static_cast<void>(failure.Noted("test", noTexture, now));
         CHECK(!failure.Lasted(now).has_value());
         now += step / 2;
     }
 
-    CHECK(!failure.Lasted(start + MCMenusFailure::LastingTime - step).has_value());
-    const std::optional<std::string> lasted = failure.Lasted(start + MCMenusFailure::LastingTime);
+    static_cast<void>(failure.Noted("test", noTexture, now));
+    const std::optional<std::string> lasted = failure.Lasted(now);
     REQUIRE(lasted.has_value());
     CHECK_EQ(*lasted, std::string("no texture"));
 
@@ -1188,14 +1192,21 @@ TEST_CASE("presenter: menus that can't be drawn have lasted after their frames a
     CHECK(!failure.Lasted(now + MCMenusFailure::LastingTime).has_value());
     static_cast<void>(failure.Noted("test", noTexture, now));
     CHECK(!failure.Lasted(now + MCMenusFailure::LastingTime * 2).has_value());
+
+    // The WIP 16 review: a window minimised (no frames drawn, none failing) stops the clock: the frames' count reached,
+    // seconds later with no draw tried it hasn't lasted, nor at the next failed frame after the gap.
+    for (uint32_t frame = 0; frame < MCMenusFailure::LastingFrames; ++frame)
+    {
+        static_cast<void>(failure.Noted("test", noTexture, now));
+        now += step / 2;
+    }
+
+    const MCClock::time_point restored = now + MCMenusFailure::LastingTime * 3;
+    CHECK(!failure.Lasted(restored).has_value());
+    static_cast<void>(failure.Noted("test", noTexture, restored));
+    CHECK(!failure.Lasted(restored).has_value());
 }
 
-/// <summary>
-/// Port-only (the WIP 15 review): a GPU that can't make the menus' pipeline as the game starts (the tests refuse it)
-/// starts the game on the software renderer, its menus drawn. WIP 15 kept the Vulkan renderer, which drew no menu
-/// while they took clicks and keys, and tried to make the pipeline again each frame. (Where Vulkan can't start at all,
-/// the software renderer is what it gets either way.)
-/// </summary>
 TEST_CASE_ISOLATED("game: a GPU that can't make the menus' pipeline starts on the software renderer")
 {
     if (!MCTestGame::Available())
@@ -1222,12 +1233,6 @@ TEST_CASE_ISOLATED("game: a GPU that can't make the menus' pipeline starts on th
 
 namespace
 {
-    /// <summary>The report the game stopped with, thrown by the fatal hook to end the game in the test, not the process.</summary>
-    struct MCStopped
-    {
-        std::string Report;
-    };
-
     /// <summary>The longest the undrawable menus' test runs frames for (real time) before the game should stop.</summary>
     constexpr std::chrono::seconds MostUndrawnWait{10};
     /// <summary>What the game stops with then.</summary>
@@ -1239,7 +1244,7 @@ namespace
 /// has lasted, saying why, rather than leave it taking clicks and keys on menus no one sees; frames drawing them again
 /// before then go on. On the software renderer, which every machine has.
 /// </summary>
-TEST_CASE_ISOLATED("game: menus no frame can draw for seconds end the game, saying why")
+TEST_CASE_ISOLATED("game: menus no frame can draw for seconds end the game through its quit, saying why")
 {
     if (!MCTestGame::Available())
     {
@@ -1251,24 +1256,19 @@ TEST_CASE_ISOLATED("game: menus no frame can draw for seconds end the game, sayi
     const std::shared_ptr<MCDisplay> display = MCInput::Display();
     REQUIRE(display != nullptr);
     REQUIRE(display->RendererKind() == MCRendererKind::Software);
-    MCFatalHook = [](std::string_view report) { throw MCStopped{std::string(report)}; };
+    // The WIP 16 review: said (the hook told), then the game's normal quit asked, not Fatal's exit.
     std::optional<std::string> stopped;
+    MCFatalHook = [&stopped](std::string_view report) { stopped = std::string(report); };
     display->SetOverlaySource(UndrawableMenus());
     const auto start = std::chrono::steady_clock::now();
 
-    try
+    while (!MCInput::QuitRequested() && std::chrono::steady_clock::now() - start < MostUndrawnWait)
     {
-        while (std::chrono::steady_clock::now() - start < MostUndrawnWait)
-        {
-            MCTestGame::RunFrame(1.0f / 15.0f);
-        }
-    }
-    catch (const MCStopped& stop)
-    {
-        stopped = stop.Report;
+        MCTestGame::RunFrame(1.0f / 15.0f);
     }
 
     MCFatalHook = nullptr;
+    CHECK(MCInput::QuitRequested());
     display->SetOverlaySource(nullptr);
     REQUIRE(stopped.has_value());
     CHECK(stopped->find(UndrawnReport) != std::string::npos);

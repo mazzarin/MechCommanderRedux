@@ -691,6 +691,11 @@ struct MCRmlArt::MCPicturesAhead::MCPart
     /// Taken by whoever runs the reader's step (a reader, or the game's thread finishing it); set to drop it.
     /// </summary>
     std::atomic<bool> Claimed = false;
+    /// <summary>
+    /// The read-ahead batches holding it (the game's thread only): a part one batch is reading is shared by the next
+    /// that wants it, and dropped when the last lets go (the WIP 16 review).
+    /// </summary>
+    int Batches = 0;
 
     std::mutex Lock;
     std::condition_variable Changed;
@@ -1205,6 +1210,10 @@ namespace
 
 MCRmlArt::MCPicturesAhead::MCPicturesAhead(std::vector<std::shared_ptr<MCPart>> parts) : _Parts(std::move(parts))
 {
+    for (const std::shared_ptr<MCPart>& part : _Parts)
+    {
+        ++part->Batches;
+    }
 }
 
 MCRmlArt::MCPicturesAhead::~MCPicturesAhead()
@@ -1213,6 +1222,12 @@ MCRmlArt::MCPicturesAhead::~MCPicturesAhead()
 
     for (const std::shared_ptr<MCPart>& part : _Parts)
     {
+        // Still wanted by a later batch (shared): kept going.
+        if (--part->Batches > 0)
+        {
+            continue;
+        }
+
         // A step no reader has taken yet is dropped; one running ends on its own.
         part->Claimed.store(true);
 
@@ -1347,6 +1362,8 @@ namespace MCRmlArt
         MCAheadState& state = AheadState();
         const std::shared_ptr<MCGameContext> context = MCGameContext::CurrentShared();
         std::vector<std::shared_ptr<MCPart>> parts;
+        // Parts an earlier batch is reading, wanted again: shared, not started again.
+        std::vector<std::shared_ptr<MCPart>> shared;
         bool outlines = false;
 
         // The HD copies' archives opened on HD art's readers from the first screen on, before a picture is looked for
@@ -1371,9 +1388,16 @@ namespace MCRmlArt
                 continue;
             }
 
-            if (const auto found = state.Reading.find(key); found != state.Reading.end() && !found->second.expired())
+            // Port-only (the WIP 16 review): a part being read for an earlier batch is held by this one too. Skipped,
+            // the earlier batch let go of (CHOOSE MAP two maps on, then back one) dropped it unread, and the picture
+            // was read in the frame or not drawn.
+            if (const auto found = state.Reading.find(key); found != state.Reading.end())
             {
-                continue;
+                if (std::shared_ptr<MCPart> held = found->second.lock())
+                {
+                    shared.push_back(std::move(held));
+                    continue;
+                }
             }
 
             auto part = std::make_shared<MCPart>();
@@ -1414,6 +1438,7 @@ namespace MCRmlArt
             }
         }
 
+        parts.insert(parts.end(), std::make_move_iterator(shared.begin()), std::make_move_iterator(shared.end()));
         auto ahead = std::make_shared<MCPicturesAhead>(std::move(parts));
 
         if (AtOnce())

@@ -94,6 +94,15 @@ std::expected<std::unique_ptr<MCUiGpu>, std::string> MCUiGpu::Create(std::shared
     return ui;
 }
 
+void MCUiGpu::LeftBlank(uint64_t key, const std::string& error)
+{
+    if (_LeftBlank.insert(key).second)
+    {
+        SDL_Log("Menus: picture %llu left blank, its texture not made: %s", static_cast<unsigned long long>(key),
+                error.c_str());
+    }
+}
+
 void MCUiGpu::AskLargestSide()
 {
     if (!_LargestSide.has_value())
@@ -503,7 +512,8 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
                     if (auto movie = UploadMovie(*pass, found->second, picture); !movie)
                     {
                         _Textures.erase(found);
-                        return std::unexpected(movie.error());
+                        LeftBlank(key, movie.error());
+                        continue;
                     }
                 }
 
@@ -516,7 +526,8 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
                     {
                         if (auto over = UploadOver(*pass, found->second, picture); !over)
                         {
-                            return std::unexpected(over.error());
+                            LeftBlank(key, over.error());
+                            continue;
                         }
                     }
                     else
@@ -533,7 +544,8 @@ std::expected<void, std::string> MCUiGpu::Pack(SDL_GPUCommandBuffer& commands, u
 
                     if (!made)
                     {
-                        return std::unexpected(made.error());
+                        LeftBlank(key, made.error());
+                        continue;
                     }
 
                     found = _Textures

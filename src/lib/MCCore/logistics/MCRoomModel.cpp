@@ -877,6 +877,11 @@ auto MCRoomModel::ShowRoomAgain() -> void
     SDL_Log("Session screen: showing the room to %zu players again%s",
             MultiPlayer()->SessionManager->GetPlayers(nullptr).size(),
             mission.empty() ? "" : ", its mission asked of everyone again");
+    // Port-only (the WIP 16 review): a guest away updating keeps its seat and its slot, as a rematch's player does:
+    // the room opened afresh seats only those in the session, and its return (PlayerBack) found no seat to move.
+    std::vector<MCSeat> away;
+    std::ranges::copy_if(Seats, std::back_inserter(away),
+                         [](const MCSeat& seat) { return seat.Id != NoPlayer && MCLobbyUpdate::Away(seat.Id); });
     Activate(false);
 
     // The mission first (every player asked for its file again, the newcomer too): its load sets its own points and,
@@ -884,6 +889,14 @@ auto MCRoomModel::ShowRoomAgain() -> void
     if (!mission.empty())
     {
         LoadMission(mission);
+    }
+
+    for (const MCSeat& kept : away)
+    {
+        if (SeatNewcomer(kept.Id))
+        {
+            SeatOf(kept.Id)->get().Name = kept.Name;
+        }
     }
 
     // Each player still here back in its slot, told to everyone.

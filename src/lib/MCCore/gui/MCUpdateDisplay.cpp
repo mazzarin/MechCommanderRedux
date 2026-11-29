@@ -136,10 +136,13 @@ namespace
             // Port-only (the WIP 15 review): menus that no frame has drawn for seconds (each frame's draw of them
             // failing: a GPU that can't make what they need) end the game, saying why, rather than leave it taking
             // clicks and keys on menus no one sees.
+            // The WIP 16 review: through the normal quit, said first, not Fatal's exit: a room is left with its goodbye, and
+            // the settings' last save lands.
             if (const std::optional<std::string> undrawn = display->Presenter().MenusFailure().Lasted();
-                undrawn.has_value())
+                undrawn.has_value() && !MCInput::QuitRequested())
             {
-                Fatal(0, "The menus can't be drawn: ", *undrawn);
+                MCSayFatal(std::format("The menus can't be drawn: {}", *undrawn));
+                MCInput::PostQuitMessage(1);
             }
         }
     }

@@ -272,6 +272,12 @@ public:
     /// </summary>
     static constexpr uint32_t LastingFrames = 30;
     static constexpr std::chrono::seconds LastingTime{3};
+    /// <summary>
+    /// Port-only (the WIP 16 review): the most of a gap between two failed draws that counts towards
+    /// <see cref="LastingTime"/>: the time is the frames', a window minimised (its frames discarded, no draw tried) stops
+    /// the clock.
+    /// </summary>
+    static constexpr std::chrono::milliseconds MostGap{250};
 
     /// <summary>
     /// The menus' draw over a frame of presenter <paramref name="presenter"/> was <paramref name="drawn"/> at
@@ -290,9 +296,13 @@ public:
 private:
     /// <summary>The failure lasting (empty: the menus were drawn last).</summary>
     std::string _Lasting;
-    /// <summary>The frames whose menus' draw failed since the last drawn, and when the first of them was.</summary>
+    /// <summary>
+    /// The frames whose menus' draw failed since the last drawn, the time across them (each gap up to
+    /// <see cref="MostGap"/>), and when the last was.
+    /// </summary>
     uint32_t _FailedFrames = 0;
-    MCClock::time_point _FailingSince;
+    MCClock::duration _Failing{};
+    MCClock::time_point _LastFailed;
 };
 
 /// <summary>

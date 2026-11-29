@@ -3,6 +3,8 @@
 #include "platform/MCSdlHandle.h"
 #include "platform/MCUiDraws.h"
 
+#include <unordered_set>
+
 /// <summary>
 /// Port-only (SPEC-menus.md, "How it's built"): the remade menus' draws (platform/MCUiDraws.h) drawn by the GPU, for the
 /// GPU renderer's presenter (MCVulkanPresenter): over the window's swapchain image once the frame is blitted to it, as
@@ -255,6 +257,12 @@ private:
     /// <summary>A white texel: an untextured draw samples it.</summary>
     MCGpuHandle<SDL_GPUTexture> _White;
     std::unordered_map<uint64_t, MCKept> _Textures;
+    /// <summary>
+    /// Port-only (the WIP 16 review): the pictures whose texture couldn't be made, said once each. One picture's
+    /// failure leaves it blank, the rest of the menus drawn; the menus' failure (MCMenusFailure) is the whole draw's.
+    /// </summary>
+    std::unordered_set<uint64_t> _LeftBlank;
+    void LeftBlank(uint64_t key, const std::string& error);
     /// <summary>The longest side of a texture the device holds, once a picture has needed it.</summary>
     std::optional<int32_t> _LargestSide;
     MCGpuHandle<SDL_GPUBuffer> _Vertices;

@@ -532,7 +532,7 @@ auto MCLogistics::RefusalAhead(std::string_view saveName, bool solo, MCFitIniFil
     // and one that doesn't read refused: left to the load, it emptied the campaign playing, or played the last
     // campaign's mission with the save's force.
     const std::string master = MasterOf(solo, planet, saveName);
-    const std::expected<MCMissionLists, int32_t> lists = MCMission::ReadCampaignLists(master);
+    std::expected<MCMissionLists, int32_t> lists = MCMission::ReadCampaignLists(master);
 
     if (!lists.has_value())
     {
@@ -554,6 +554,9 @@ auto MCLogistics::RefusalAhead(std::string_view saveName, bool solo, MCFitIniFil
         SDL_Log("MCLogistics: %s names the campaign's end, mission %d", name.c_str(), *number);
         return Refused(read, MCLoadRefusal::CampaignEnd, READ_ERR);
     }
+
+    // The WIP 16 review: the lists read here are the load's (its reload takes them, not reading the file again).
+    Mission()->HandLists(master, std::move(*lists));
 
     // Its spare units' copies (ReadCampaignMechs and ReadCampaignVehicles), counted as the load counts them. An entry
     // missing is left to the load.
@@ -735,7 +738,9 @@ auto MCLogistics::ReadCampaignStart(MCCampaignReading& reading) -> int32_t
         // Port-only (the WIP 15 review): a campaign file that doesn't read refuses the save (the load went on with the
         // last campaign's scenarios, playing its mission with this save's force). RefusalAhead refuses it first for a
         // player's load.
-        if (result = Mission()->ReloadCampaign(MissionName); result != 0)
+        // The WIP 16 review: a match reloads the single-player master as 1998 did, but plays none of it: a damaged one
+        // there refuses nothing (every match ended at load, "COULDN'T LOAD THE HOST'S MISSION").
+        if (result = Mission()->ReloadCampaign(MissionName); result != 0 && MultiPlayer() == nullptr)
         {
             return Refused(read, MCLoadRefusal::Other, result);
         }

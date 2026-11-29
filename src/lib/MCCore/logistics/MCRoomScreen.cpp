@@ -325,7 +325,14 @@ void MCRoomScreen::OnShow()
     _Dragged.reset();
     _Chat.Forget();
 
-    if (Rml::Element* to = _ToSwitch.get(); to != nullptr)
+    // The WIP 16 review: a line kept unsent (across UPDATE) keeps its TEAM too, while the player can still team-chat
+    // (the update's check below sets ALL off a team); reset to ALL, Enter sent it to everyone.
+    constexpr const char* BoxValue = "value";
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    const Rml::Element* say = document.has_value() ? document->get().GetElementById(SayId) : nullptr;
+    const bool drafted = say != nullptr && !say->GetAttribute<Rml::String>(BoxValue, "").empty();
+
+    if (Rml::Element* to = _ToSwitch.get(); to != nullptr && !drafted)
     {
         MCRmlKit::SetChoice(*to, AllChoice);
     }

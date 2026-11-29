@@ -874,6 +874,9 @@ int main(int argc, char** argv)
         run();
     }
 
+    // The settings' last save written first (the WIP 16 review: the writer's thread was left running at exit).
+    FinishPrefsWrites();
+
     // This process's settings folder, named by its id, goes with it, so the runs' folders don't pile up.
     {
         std::error_code error;

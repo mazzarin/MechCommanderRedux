@@ -5153,6 +5153,18 @@ TEST_CASE_ISOLATED("game: a match's BEGIN MISSION waits for a unit the keys carr
     CHECK(screen.Carried() == second);
     CHECK(ann.Watched(MCMPMessageType::Chat).empty());
 
+    // The WIP 16 review: Space with the focus on BEGIN MISSION puts the carried unit down (back in READY AREA, no slot
+    // there) and is taken: BEGIN isn't pressed by the same key, so nothing is said.
+    ElementOf(screen, "begin").Focus();
+    MCScreenInput::RealKey(SDL_SCANCODE_SPACE, SDL_KMOD_NONE);
+    MCTestGame::RunFrame(FlowFrame);
+    MCTestGuest::Settle();
+    CHECK(screen.Carried() == nullptr);
+    CHECK(!MCDeploy::Locked());
+    CHECK(ann.Watched(MCMPMessageType::Chat).empty());
+    screen.PickUpReady(0, true);
+    REQUIRE(screen.Carried() == second);
+
     // Put back (Escape's), it goes: ready, said once.
     screen.PutBack();
     REQUIRE(screen.Carried() == nullptr);

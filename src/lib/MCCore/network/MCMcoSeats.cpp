@@ -75,6 +75,12 @@ namespace
         /// <summary>The seats of MCO's players let in (LET IN, or the match started there), by MCO id.</summary>
         std::set<std::string> LetIn;
         /// <summary>
+        /// Port-only (the WIP 16 review): every seat let in this match as MCO last named it, kept after it leaves MCO's
+        /// room or the game: an arrival is matched against them all (MCMcoSeats::ArrivedAs), so two players of one name,
+        /// one gone from the room, aren't taken one for the other (REMOVE banning the one who stayed).
+        /// </summary>
+        std::vector<MCMcoApi::MCRoomPlayer> LetInSeats;
+        /// <summary>
         /// Port-only (Redux HD): the seats of those let in not yet in the game (MCMcoSeats::ArrivingIn), and when they
         /// were let in: their places held at the door, BEGIN PLANNING off (MCMcoSeats::Admitting). The match called off
         /// as none came (MCMcoRooms::CallOffBoth): held until it is.
@@ -157,6 +163,27 @@ namespace
     };
 
     MCHostSide Host;
+
+    /// <summary>
+    /// Every seat let in this match: those kept (MCHostSide::LetInSeats) and those in MCO's room let in since.
+    /// </summary>
+    std::vector<MCMcoApi::MCRoomPlayer> LetInSeatsNow()
+    {
+        std::vector<MCMcoApi::MCRoomPlayer> seats = Host.LetInSeats;
+
+        for (const MCMcoApi::MCRoomPlayer& seat : Host.RoomSeats)
+        {
+            if (!seat.Host && Host.LetIn.contains(seat.ClientId) &&
+                std::ranges::none_of(seats, [&](const MCMcoApi::MCRoomPlayer& kept)
+                                     { return kept.ClientId == seat.ClientId; }))
+            {
+                seats.push_back(seat);
+            }
+        }
+
+        return seats;
+    }
+
     MCGuestSide Guest;
 
     /// <summary>
@@ -303,6 +330,9 @@ namespace
 
             std::erase_if(Host.Heard, [&](const auto& heard) { return !seated.contains(heard.first); });
 
+            // Those let in, as MCO names them, kept (MCHostSide::LetInSeats).
+            Host.LetInSeats = LetInSeatsNow();
+
             for (const MCMcoApi::MCRoomPlayer& seat : Host.RoomSeats)
             {
                 Host.Heard.try_emplace(seat.ClientId, now);
@@ -317,6 +347,16 @@ namespace
                 {
                     Host.LetIn.insert(one.ClientId);
                     Host.Arriving.insert(one.ClientId);
+                }
+
+                // Port-only (the WIP 16 review): MCO launches every READY seat at START, one readied in the second
+                // before it (not yet among those waiting) too: let in as they are, not matched by name or cut off.
+                for (const MCMcoApi::MCRoomPlayer& seat : Host.RoomSeats)
+                {
+                    if (!seat.Host && seat.Ready && Host.LetIn.insert(seat.ClientId).second)
+                    {
+                        Host.Arriving.insert(seat.ClientId);
+                    }
                 }
 
                 Host.LetInAt = now;
@@ -510,8 +550,17 @@ namespace
                 continue;
             }
 
+            // Port-only (the WIP 16 review): against every seat let in this match, gone from MCO's room or not.
+            const std::vector<MCMcoApi::MCRoomPlayer> letInSeats = LetInSeatsNow();
+            std::set<std::string> everLetIn;
+
+            for (const MCMcoApi::MCRoomPlayer& seat : letInSeats)
+            {
+                everLetIn.insert(seat.ClientId);
+            }
+
             const MCMcoSeats::MCArrival arrival =
-                MCMcoSeats::ArrivedAs(Host.RoomSeats, Host.LetIn, known.Seats, player->Name);
+                MCMcoSeats::ArrivedAs(letInSeats, everLetIn, known.Seats, player->Name);
 
             if (arrival.Ambiguous)
             {
@@ -868,6 +917,8 @@ namespace
         if (!Host.Live)
         {
             std::erase_if(Host.LetIn, [&](const std::string& id) { return !inSession.contains(id); });
+            std::erase_if(Host.LetInSeats,
+                          [&](const MCMcoApi::MCRoomPlayer& seat) { return !Host.LetIn.contains(seat.ClientId); });
         }
 
         // A removed player back in the room is taken out again (once a poll), and never waits.

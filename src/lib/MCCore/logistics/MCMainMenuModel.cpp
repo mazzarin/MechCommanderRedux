@@ -326,6 +326,12 @@ auto MCMainMenuModel::ToMainMenu() -> void
 namespace
 {
     /// <summary>
+    /// Port-only (the WIP 16 review): the campaign started has a master file that doesn't read: its start lands on the
+    /// main menu, not a briefing over no campaign.
+    /// </summary>
+    bool StartRefused = false;
+
+    /// <summary>
     /// Campaign <paramref name="campaign"/>'s start (BeginCampaign's) as pieces, for a change's job: the campaign read
     /// again, then its load from start file <paramref name="startFile"/>, a step a piece; <paramref name="firstPlanet"/>
     /// starts it on the first planet (the expansion's keeps the planet it had).
@@ -337,7 +343,24 @@ namespace
                                                         .Run = [campaign = std::move(campaign), firstPlanet]
                                                         {
                                                             MissionName = campaign;
+                                                            // The WIP 16 review: read once, checked (a damaged
+                                                            // master lands on the main menu), and handed to the
+                                                            // start file's reload of it.
+                                                            std::expected<MCMissionLists, int32_t> lists =
+                                                                MCMission::ReadCampaignLists(MissionName);
+                                                            StartRefused = !lists.has_value();
+
+                                                            if (StartRefused)
+                                                            {
+                                                                SDL_Log("Main menu: the campaign file %s doesn't "
+                                                                        "read (%d)",
+                                                                        MissionName.c_str(), lists.error());
+                                                                return;
+                                                            }
+
+                                                            Mission()->HandLists(MissionName, *lists);
                                                             Mission()->ReloadCampaign(MissionName);
+                                                            Mission()->HandLists(MissionName, std::move(*lists));
 
                                                             if (firstPlanet)
                                                             {
@@ -356,6 +379,12 @@ namespace
     /// <summary>The briefing of the campaign started, in place of the main menu (BeginCampaign's end).</summary>
     void ShowCampaignStarted()
     {
+        if (std::exchange(StartRefused, false))
+        {
+            GlobalLog()->SetUpMainScreen();
+            return;
+        }
+
         GlobalLog()->SetUpBriefingScreen();
     }
 

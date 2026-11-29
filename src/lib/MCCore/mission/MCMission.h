@@ -87,6 +87,13 @@ public:
     int32_t ReloadCampaign(std::string_view missionName);
 
     /// <summary>
+    /// Port-only (the WIP 16 review): <paramref name="missionName"/>'s lists, read by a check
+    /// (MCLogistics::RefusalAhead, NEW CAMPAIGN's), handed to the load's next <see cref="ReloadCampaign"/> of that file,
+    /// which takes them rather than read it again; any other reload drops them.
+    /// </summary>
+    void HandLists(std::string_view missionName, MCMissionLists lists);
+
+    /// <summary>
     /// Port-only (the WIP 15 review): campaign master file <paramref name="missionName"/>'s lists as
     /// <see cref="ReloadCampaign"/> reads them, kept nowhere: the one reading of a campaign file, for the load, its check
     /// before the campaign playing is let go (MCLogistics::RefusalAhead) and SOLO MISSIONS' (MCSaves). The error opening
@@ -299,6 +306,8 @@ private:
     int32_t ReadLists(MCFitIniFile& file, bool campaign, bool readInDemo);
     /// <summary>Port-only (the WIP 15 review): <paramref name="lists"/>, read whole, kept as the mission's.</summary>
     void KeepLists(MCMissionLists&& lists);
+    /// <summary>The lists a check handed on (<see cref="HandLists"/>), and their file.</summary>
+    std::optional<std::pair<std::string, MCMissionLists>> _Handed;
 
     /// <summary>The open mission FIT.</summary>
     std::unique_ptr<MCFitIniFile> _MissionFile;

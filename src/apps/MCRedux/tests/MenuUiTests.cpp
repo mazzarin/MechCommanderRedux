@@ -1361,7 +1361,8 @@ TEST_CASE("menus: the app's art reads as RGB, its HD copy in its place at the 19
 /// Port-only (SPEC-menus.md: a screen fades in once its first frame is whole, every picture in, no late read): pictures
 /// read ahead (MCRmlArt::ReadAhead, a screen's as it's prepared) are read and decoded on the menus' readers; their
 /// first draw (Load, RmlUi's) takes them made, reading nothing, the HD copy in its place and a missing one's error
-/// kept. One being read or drawn isn't read ahead again until RmlUi lets go of its pictures (an HD switch).
+/// kept. One drawn isn't read ahead again until RmlUi lets go of its pictures (an HD switch); one being read is shared
+/// by a later batch that wants it, and that batch let go of first doesn't drop it (the WIP 16 review: CHOOSE MAP's).
 /// </summary>
 TEST_CASE("menus: pictures read ahead are made off the game's thread, and their first draw reads nothing")
 {
@@ -1383,7 +1384,8 @@ TEST_CASE("menus: pictures read ahead are made off the game's thread, and their 
 
     const std::shared_ptr<MCRmlArt::MCPicturesAhead> ahead = MCRmlArt::ReadAhead(sources, true, files);
     CHECK_EQ(ahead->Count(), sources.size());
-    CHECK_EQ(MCRmlArt::ReadAhead(sources, true, files)->Count(), 0);
+    // Shared, not read twice: the second batch let go of at once, the first's still come in.
+    CHECK_EQ(MCRmlArt::ReadAhead(sources, true, files)->Count(), sources.size());
     const auto until = std::chrono::steady_clock::now() + MostWait;
 
     while (!ahead->Advance() && std::chrono::steady_clock::now() < until)

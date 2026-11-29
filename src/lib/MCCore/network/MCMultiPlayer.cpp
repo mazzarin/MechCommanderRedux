@@ -904,9 +904,42 @@ std::string MCNamesJoined(std::span<const std::string> names)
 
 std::string MCUpperText(std::string_view text)
 {
+    // Port-only (the WIP 16 review): Latin-1's small letters in capitals too, in UTF-8 (U+00E0-U+00FE: C3 A0-BE) and in
+    // the chat's 1998 bytes (E0-FE), the division sign kept; any other UTF-8 sequence (a lead byte followed by a
+    // continuation) as it is.
+    constexpr unsigned char FirstMultiByte = 0x80;
+    constexpr unsigned char LastContinuation = 0xbf;
+    constexpr unsigned char Latin1Lead = 0xc3;
+    constexpr unsigned char FirstUtf8Small = 0xa0;
+    constexpr unsigned char LastUtf8Small = 0xbe;
+    constexpr unsigned char Utf8Division = 0xb7;
+    constexpr unsigned char FirstSmall = 0xe0;
+    constexpr unsigned char LastSmall = 0xfe;
+    constexpr unsigned char Division = 0xf7;
+    constexpr unsigned char CaseGap = 0x20;
     std::string upper(text);
-    // Through unsigned char: toupper takes only those and EOF.
-    std::ranges::transform(upper, upper.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+
+    for (size_t at = 0; at < upper.size(); ++at)
+    {
+        const auto c = static_cast<unsigned char>(upper[at]);
+        const auto next = at + 1 < upper.size() ? static_cast<unsigned char>(upper[at + 1]) : 0;
+
+        if (c < FirstMultiByte)
+        {
+            // Through unsigned char: toupper takes only those and EOF.
+            upper[at] = static_cast<char>(std::toupper(c));
+        }
+        else if (c == Latin1Lead && next >= FirstUtf8Small && next <= LastUtf8Small && next != Utf8Division)
+        {
+            upper[++at] = static_cast<char>(next - CaseGap);
+        }
+        else if (c >= FirstSmall && c <= LastSmall && c != Division &&
+                 !(next >= FirstMultiByte && next <= LastContinuation))
+        {
+            upper[at] = static_cast<char>(c - CaseGap);
+        }
+    }
+
     return upper;
 }
 
@@ -1108,7 +1141,7 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
     if (GlobalLog() != nullptr && GlobalLog()->Chat != nullptr)
     {
         // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
-        const std::string upper = MCUpperText(MCChatView::AsChatBytes(name));
+        const std::string upper = MCUpperText(MCChatView::AsNameBytes(name));
         GlobalLog()->Chat->AddLine(std::format(CantJoinFormat, upper, upper, *refusal));
     }
 
@@ -1175,7 +1208,7 @@ void MCMultiPlayer::SetServer(uint32_t newServerID)
         const std::shared_ptr<MCFidpPlayer> me = SessionManager->MyPlayer();
         HandleOwnMessages = true;
         // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
-        SendChat(0, MCFormatPrintf(LoadGameString(0x378, 0xfe).c_str(), MCChatView::AsChatBytes(me->Name).c_str()),
+        SendChat(0, MCFormatPrintf(LoadGameString(0x378, 0xfe).c_str(), MCChatView::AsNameBytes(me->Name).c_str()),
                  MCChatKind::Notice);
         HandleOwnMessages = false;
         PlayerCheckedIn.fill(0);
@@ -1228,7 +1261,7 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
             // Port-only (Redux HD): marked the game's notice, as is the new server's line (MCChatKind); the name in the
             // chat's 1998 bytes (the WIP 15 review), as a said line's sender's.
             SendChat(0,
-                     MCFormatPrintf(LoadGameString(0x382, 0xfe).c_str(), MCChatView::AsChatBytes(player->Name).c_str()),
+                     MCFormatPrintf(LoadGameString(0x382, 0xfe).c_str(), MCChatView::AsNameBytes(player->Name).c_str()),
                      MCChatKind::Notice);
 
             // Port-only (Redux HD): the new server says so on a line of its own, the original's for a new server

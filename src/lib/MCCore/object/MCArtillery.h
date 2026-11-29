@@ -26,7 +26,17 @@ inline constexpr int32_t CameraDroneType = 0x205;
 /// </param>
 /// <param name="seconds">Seconds until impact; -1 keeps the type's nominal time, under 3 means -1.</param>
 /// <param name="randomOffset">Stored in the strike (<see cref="MCArtillery::RandomOffset"/>).</param>
+/// <remarks>
+/// A commander with no side here (<see cref="HasArtillerySide"/> false) gets no strike and keeps the one it called.
+/// </remarks>
 void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location, int32_t seconds, int randomOffset);
+
+/// <summary>
+/// Whether commander <paramref name="commanderId"/> is in the game with a team, so a strike it calls has a side.
+/// Port-only: a room mixing releases after a takeover can give a player's commander strikes here without a team
+/// (the releases number the next joiner's seat differently), and its strike would crash this game.
+/// </summary>
+bool HasArtillerySide(int32_t commanderId);
 
 /// <summary>
 /// An artillery strike or sensor probe on its way: shows a countdown at the target, then sets off its explosion

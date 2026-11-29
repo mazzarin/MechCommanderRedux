@@ -260,6 +260,8 @@ public:
     const std::string& LabPenalty() const { return _LabPenalty; }
     /// <summary>Whether the lab shows a stored unit (INTO THE FORCE at its foot).</summary>
     bool LabStored() const { return _LabStored; }
+    /// <summary>How many times the lists have been filled (the tests: once a change).</summary>
+    size_t Fills() const { return _Fills; }
     const MCRepair& ArmorRepair() const { return _Armor; }
     const MCRepair& StructureRepair() const { return _Structure; }
     const MCRepair& EngineRepair() const { return _Engine; }
@@ -338,8 +340,21 @@ private:
     void FillDeal();
     /// <summary>The kinds', the INVENTORY's and the variants' switches marked at what the lists show.</summary>
     void MarkSwitches() const;
-    /// <summary>A fingerprint of everything the lists show (a buy, a sale, a cheat, a teammate's unit).</summary>
-    uint64_t Fingerprint() const;
+    /// <summary>
+    /// Port-only (the WIP 14 review): what the lists are filled from as it stands, in short: the count of the
+    /// logistics' changes marked elsewhere (MCDeploy::Revision: a teammate's unit, a cheat, a refit window's answer),
+    /// and the resource points.
+    /// </summary>
+    struct MCSeen
+    {
+        uint64_t Revision = 0;
+        int32_t Points = 0;
+        bool operator==(const MCSeen&) const = default;
+    };
+
+    static MCSeen Seen();
+    /// <summary>The lists filled now, from what <see cref="Seen"/> says (the tabs' own changes: once).</summary>
+    void Refill();
     /// <summary>The thing a card at <paramref name="place"/> <paramref name="index"/> stands for.</summary>
     std::optional<MCThing> ThingAt(MCPlace place, size_t index) const;
     /// <summary>
@@ -410,7 +425,10 @@ private:
 
     MCCampaignScreen& _Screen;
     MCOptionalRef<MCRmlModel> _Model;
-    uint64_t _Fingerprint = 0;
+    /// <summary>What the lists were filled from last (none: not yet), and whether they're due again (a note's end).</summary>
+    std::optional<MCSeen> _Seen;
+    bool _Due = false;
+    size_t _Fills = 0;
     std::optional<MCThing> _Picked;
     std::optional<MCThing> _Hovered;
     std::optional<MCDeal> _Deal;

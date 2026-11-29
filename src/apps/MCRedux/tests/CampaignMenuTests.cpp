@@ -3754,6 +3754,52 @@ TEST_CASE_ISOLATED("game: PURCHASING sells a part's last copy, then offers no mo
 }
 
 /// <summary>
+/// PURCHASING fills its lists once for a click, once for a change marked elsewhere (MCDeploy::Changed: a teammate's
+/// unit, a cheat, a refit window's answer) and not at all on a frame where nothing changed (WIP 14 filled them again the
+/// frame after each click, from a walk of every unit, MechWarrior and part each frame).
+/// </summary>
+TEST_CASE_ISOLATED("game: PURCHASING fills its lists once a change, not again the next frame")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int SettleFrames = 3;
+    const auto settle = []
+    {
+        for (int frame = 0; frame < SettleFrames; ++frame)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+    };
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+    tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
+    settle();
+    const size_t settled = tabs.Fills();
+    settle();
+    CHECK_EQ(tabs.Fills(), settled);
+
+    // A click: filled once.
+    REQUIRE(!StoreParts().empty());
+    tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
+    settle();
+    CHECK_EQ(tabs.Fills(), settled + 1);
+
+    // A change marked elsewhere, and the points changed: once each.
+    MCDeploy::Changed();
+    settle();
+    CHECK_EQ(tabs.Fills(), settled + 2);
+    ResourcePoints += 1;
+    settle();
+    CHECK_EQ(tabs.Fills(), settled + 3);
+}
+
+/// <summary>
 /// PURCHASING's right button on a unit the player owns opens its sale, as on a store card the purchase (1998's): a
 /// 'Mech bought into the INVENTORY's MECHS, its card's right button opens the sale window and it stays there; ENTER on
 /// the card does the same.
@@ -5417,9 +5463,11 @@ TEST_CASE_ISOLATED("game: REFIT FORCE buys the store's parts at the price it say
     CHECK_EQ(spare->Count, 0);
     CHECK_EQ(ResourcePoints, RepairPoints);
 
-    // The spare used: the store's part, at its price, and the second 'Mech's weapon off.
+    // The spare used: the store's part, at its price, and the second 'Mech's weapon off (changed here as the mission's
+    // end does).
     bought->Stats.front()->Hits = 1;
     dropped->Stats.front()->Hits = 1;
+    MCDeploy::Changed();
     MCTestGame::RunFrame(FlowFrame);
     const std::string priced = MCGroupedPoints(price);
     CHECK_EQ(tabs.RefitForcePrice(), std::format("{} RP", priced));

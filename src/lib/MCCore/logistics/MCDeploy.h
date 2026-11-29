@@ -162,7 +162,11 @@ namespace MCDeploy
     /// </summary>
     uint64_t Revision();
 
-    /// <summary>The count bumped (a change made elsewhere: a network's message, a cheat).</summary>
+    /// <summary>
+    /// The count bumped (a change made elsewhere: a network's message, a cheat, a refit window's answer). Port-only (the
+    /// WIP 14 review): PURCHASING and the 'MECH BAY fill again from it (and the points), never looking for a change
+    /// themselves: a change to the logistics they show made outside them marks it.
+    /// </summary>
     void Changed();
 
     /// <summary>

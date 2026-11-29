@@ -97,6 +97,12 @@ public:
     /// <summary>Writes the footer when creating, forgets the block table and closes the file.</summary>
     void Close() override;
 
+    /// <summary>Port-only (Redux HD): <see cref="Close"/> of a FIT file made in memory, handing over its bytes.</summary>
+    std::vector<uint8_t> CloseToImage() override;
+
+    /// <summary>Port-only (Redux HD): bytes in memory opened as a FIT file, its block table read.</summary>
+    int32_t OpenImage(std::string_view fileName, std::vector<uint8_t> image) override;
+
     using MCFile::Read;
 
     /// <summary>Makes the block named <paramref name="blockId"/> (case matters; the first of that name) current.</summary>

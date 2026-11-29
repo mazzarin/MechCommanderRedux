@@ -392,6 +392,7 @@ TEST_CASE_ISOLATED("game: PREFS keeps the changed keys and reads them back")
     MCKeyBindings::SetPlayer(keys);
     SavePrefs();
     Frames();
+    FinishPrefsWrites();
 
     {
         MCFitIniFile prefs;

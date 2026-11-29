@@ -13,6 +13,9 @@
 #include "sound/MCHdAudio.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
+#include "gui/MCScreenChange.h"
+#include "ui/MCRmlDialog.h"
+#include "ui/MCRmlFlow.h"
 #include "update/MCUpdateWork.h"
 
 namespace
@@ -936,7 +939,7 @@ void MCSettingsModel::Restore(const MCSaved& saved)
     ReportsChanged = false;
 }
 
-void MCSettingsModel::Keep()
+uint64_t MCSettingsModel::Keep()
 {
     // REPORTS changed here is the player's answer: the notice is seen, and no question comes after.
     if (std::exchange(ReportsChanged, false))
@@ -944,7 +947,62 @@ void MCSettingsModel::Keep()
         MCTelemetry::Chosen();
     }
 
-    SavePrefs();
+    return SavePrefs();
+}
+
+namespace
+{
+    /// <summary>ACCEPT's save watched (TellIfNotSaved): its number, and whether it was over the battlefield.</summary>
+    struct MCWatchedSave
+    {
+        uint64_t Write = 0;
+        bool InMission = false;
+    };
+
+    std::optional<MCWatchedSave> WatchedSave;
+
+    /// <summary>What a dialog about the settings belongs to.</summary>
+    constexpr std::string_view SettingsEyebrow = "Preferences";
+}
+
+void MCSettingsModel::TellIfNotSaved(uint64_t write, bool inMission)
+{
+    WatchedSave = MCWatchedSave{.Write = write, .InMission = inMission};
+}
+
+void MCSettingsModel::Tend()
+{
+    // Told once the change of screen ACCEPT began has ended: a dialog shown during it goes with the screen closing.
+    if (!WatchedSave.has_value() || MCScreenChange::Running())
+    {
+        return;
+    }
+
+    const std::optional<bool> written = PrefsWritten(WatchedSave->Write);
+
+    if (!written.has_value())
+    {
+        return;
+    }
+
+    const MCRmlFlow::MCOn on = WatchedSave->InMission ? MCRmlFlow::MCOn::Mission : MCRmlFlow::MCOn::Menus;
+    WatchedSave.reset();
+
+    if (*written)
+    {
+        return;
+    }
+
+    // Its layer gone meanwhile (the mission ended): the log says it (SavePrefs' writer named the file).
+    if (!MCRmlDialogs::Dialog(on))
+    {
+        SDL_Log("Settings: ACCEPT's settings weren't saved, and no dialog can say so");
+        return;
+    }
+
+    MCRmlDialogs::Show(
+        MCRmlDialog::MCSay{.Eyebrow = std::string(SettingsEyebrow), .Text = std::string(MCSettingsModel::NotSavedText)},
+        on);
 }
 
 void MCSettingsModel::UseDefaults(MCSection section, bool inMission)

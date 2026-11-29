@@ -32,6 +32,8 @@
 namespace
 {
     constexpr std::string_view TemporarySuffix = ".writing";
+    /// <summary>What ends a name beside a file for one write of it (BesideName).</summary>
+    constexpr std::string_view BesideSuffix = ".tmp";
 #ifndef _WIN32
     constexpr int64_t NanosecondsPerSecond = 1'000'000'000;
 #endif
@@ -722,4 +724,38 @@ bool WriteDurably(MCUpdateDisk& disk, const std::filesystem::path& within, const
 bool PutDurably(MCUpdateDisk& disk, const std::filesystem::path& written, const std::filesystem::path& path)
 {
     return disk.FlushFile(written) && disk.Rename(written, path) && disk.FlushFolder(path.parent_path());
+}
+
+std::filesystem::path BesideName(const std::filesystem::path& path)
+{
+    static std::atomic<uint64_t> named = 0;
+#ifdef _WIN32
+    const auto process = static_cast<uint64_t>(GetCurrentProcessId());
+#else
+    const auto process = static_cast<uint64_t>(getpid());
+#endif
+    std::filesystem::path beside = path;
+    beside += std::format(".{}-{}{}", process, named.fetch_add(1, std::memory_order_relaxed), BesideSuffix);
+    return beside;
+}
+
+bool PutBytesDurably(MCUpdateDisk& disk, const std::filesystem::path& path, std::string_view bytes)
+{
+    const std::filesystem::path beside = BesideName(path);
+
+    if (disk.WriteFlushed(beside, bytes) && disk.Rename(beside, path) && disk.FlushFolder(path.parent_path()))
+    {
+        return true;
+    }
+
+    SDL_Log("Updates: %s isn't written (%zu bytes); what's there is kept", MCFileSystem::ToUtf8(path).c_str(),
+            bytes.size());
+
+    if (const MCUpdateDisk::MCStat stat = disk.Stat(beside); stat.Exists && !disk.Remove(beside))
+    {
+        SDL_Log("Updates: %s, written beside %s, can't be deleted", MCFileSystem::ToUtf8(beside).c_str(),
+                MCFileSystem::ToUtf8(path).c_str());
+    }
+
+    return false;
 }

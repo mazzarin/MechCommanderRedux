@@ -160,7 +160,22 @@ namespace MCSettingsModel
     /// ACCEPT, and the pause closing: the settings written to PREFS.CFG (SavePrefs), and REPORTS, if it changed, given
     /// as the player's answer (MCTelemetry::Chosen).
     /// </summary>
-    void Keep();
+    /// <returns>The save's number (PrefsWritten): written off the game's thread, it ends later.</returns>
+    uint64_t Keep();
+
+    /// <summary>What Preferences' ACCEPT says when its settings couldn't be saved (<see cref="TellIfNotSaved"/>).</summary>
+    inline constexpr std::string_view NotSavedText = "Couldn't save the settings.";
+
+    /// <summary>
+    /// Port-only (Redux HD, the WIP 15 review's #6): Preferences' ACCEPT's save (<see cref="Keep"/>'s number
+    /// <paramref name="write"/>) watched: once it has ended, one that failed says so (<see cref="NotSavedText"/>) over the
+    /// screens shown, the battlefield's when <paramref name="inMission"/> (<see cref="Tend"/>). The settings stay as
+    /// chosen for the run.
+    /// </summary>
+    void TellIfNotSaved(uint64_t write, bool inMission);
+
+    /// <summary>Each frame (MCRmlFlow::Tend): ACCEPT's save, once it has ended, said if it failed.</summary>
+    void Tend();
     /// <summary>
     /// DEFAULTS: <paramref name="section"/>'s settings put back to this build's defaults, but those a running mission
     /// holds (when <paramref name="inMission"/>). CONTROLS' keys are the screen's.

@@ -26,6 +26,7 @@
 #include "iface/MCKeyBindings.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCCampaignMenu.h"
+#include "main/MCPrefs.h"
 #include "MCPort.h"
 #include "platform/MCAllocator.h"
 #include "platform/MCFileSystem.h"
@@ -548,6 +549,8 @@ namespace
     /// <returns>Why it couldn't be, or nothing.</returns>
     std::optional<std::string> FreshSettings()
     {
+        // The test before's saves of the settings (written off the game's thread) land in its folder, not this one's.
+        FinishPrefsWrites();
         const std::filesystem::path& folder = SettingsPath();
         std::error_code error;
         std::filesystem::remove_all(folder, error);

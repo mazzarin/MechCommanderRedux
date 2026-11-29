@@ -34,11 +34,14 @@
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlScreen.h"
+#include "update/MCUpdateDisk.h"
 
 #include <RmlUi/Core/Box.h>
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
+
+#include <condition_variable>
 
 // Port-only (SPEC-menus.md's stage 6): Preferences remade, opened from the main menu through the screens' flow and from
 // the pause in a mission; its sections at the players' windows, from the keys and the mouse; CONTROLS' boxes; the
@@ -400,6 +403,238 @@ TEST_CASE_ISOLATED("game: Preferences from the keys: sections, rows, Escape puts
     ClickOn(Find(*prefs, "accept"));
     CheckOnMainMenu();
     CHECK_EQ(GScrollSpeed, changed);
+}
+
+namespace
+{
+    /// <summary>The most a test waits for the settings' writer (a write held, then let go, or a dialog to show).</summary>
+    constexpr auto MostPrefsWait = std::chrono::seconds(10);
+
+    /// <summary>What the settings' writes seen by <see cref="MCHeldPrefsDisk"/> share with the test.</summary>
+    struct MCPrefsWrites
+    {
+        std::mutex Lock;
+        std::condition_variable Changed;
+        int32_t Started = 0;
+        std::thread::id Thread;
+        bool Go = false;
+        bool Fail = false;
+    };
+
+    /// <summary>
+    /// The settings' disk (SetPrefsDisk): the game's own, but each write held until let go, then made (or failed, when
+    /// the test says so), counted with the thread it ran on.
+    /// </summary>
+    class MCHeldPrefsDisk final : public MCUpdateDisk
+    {
+    public:
+        explicit MCHeldPrefsDisk(std::shared_ptr<MCPrefsWrites> writes) : _Writes(std::move(writes)) {}
+
+        MCStat Stat(const std::filesystem::path& path) override { return _Disk->Stat(path); }
+        std::expected<bool, std::string> IsLink(const std::filesystem::path& path) override
+        {
+            return _Disk->IsLink(path);
+        }
+
+        std::expected<MCSha256::MCDigest, std::string> Hash(const std::filesystem::path& path) override
+        {
+            return _Disk->Hash(path);
+        }
+
+        std::expected<std::string, std::string> ReadText(const std::filesystem::path& path) override
+        {
+            return _Disk->ReadText(path);
+        }
+
+        std::expected<std::vector<std::string>, std::string> Files(const std::filesystem::path& folder) override
+        {
+            return _Disk->Files(folder);
+        }
+
+        bool MakeFolders(const std::filesystem::path& path) override { return _Disk->MakeFolders(path); }
+        bool Rename(const std::filesystem::path& from, const std::filesystem::path& to) override
+        {
+            return _Disk->Rename(from, to);
+        }
+
+        bool Move(const std::filesystem::path& from, const std::filesystem::path& to) override
+        {
+            return _Disk->Move(from, to);
+        }
+
+        bool Remove(const std::filesystem::path& path) override { return _Disk->Remove(path); }
+        bool RemoveIfEmpty(const std::filesystem::path& path) override { return _Disk->RemoveIfEmpty(path); }
+
+        bool WriteFlushed(const std::filesystem::path& path, std::string_view bytes) override
+        {
+            std::unique_lock held(_Writes->Lock);
+            _Writes->Started++;
+            _Writes->Thread = std::this_thread::get_id();
+            _Writes->Changed.notify_all();
+            _Writes->Changed.wait(held, [this] { return _Writes->Go; });
+            return !_Writes->Fail && _Disk->WriteFlushed(path, bytes);
+        }
+
+        bool FlushFile(const std::filesystem::path& path) override { return _Disk->FlushFile(path); }
+        bool FlushFolder(const std::filesystem::path& path) override { return _Disk->FlushFolder(path); }
+        std::expected<uint64_t, std::string> FreeBytes(const std::filesystem::path& path) override
+        {
+            return _Disk->FreeBytes(path);
+        }
+
+    private:
+        std::shared_ptr<MCPrefsWrites> _Writes;
+        std::unique_ptr<MCUpdateDisk> _Disk = MakeDisk();
+    };
+
+    /// <summary>
+    /// While it lives, the settings are written to a <see cref="MCHeldPrefsDisk"/>; let go as it goes, so a test that
+    /// ends early leaves no write waiting.
+    /// </summary>
+    class MCHeldPrefsWrites
+    {
+    public:
+        MCHeldPrefsWrites()
+        {
+            SetPrefsDisk([writes = _Writes] { return std::make_unique<MCHeldPrefsDisk>(writes); });
+        }
+
+        MCHeldPrefsWrites(const MCHeldPrefsWrites&) = delete;
+        MCHeldPrefsWrites& operator=(const MCHeldPrefsWrites&) = delete;
+
+        ~MCHeldPrefsWrites()
+        {
+            LetGo();
+            SetPrefsDisk({});
+        }
+
+        /// <summary>Waits (at most MostPrefsWait) for the first write to start; the thread it runs on.</summary>
+        std::optional<std::thread::id> Started()
+        {
+            std::unique_lock held(_Writes->Lock);
+
+            if (!_Writes->Changed.wait_for(held, MostPrefsWait, [this] { return _Writes->Started > 0; }))
+            {
+                return std::nullopt;
+            }
+
+            return _Writes->Thread;
+        }
+
+        /// <summary>The writes started so far.</summary>
+        int32_t Writes()
+        {
+            const std::scoped_lock held(_Writes->Lock);
+            return _Writes->Started;
+        }
+
+        /// <summary>The writes from now on fail, as on a full or failing disk.</summary>
+        void Fail()
+        {
+            const std::scoped_lock held(_Writes->Lock);
+            _Writes->Fail = true;
+        }
+
+        void LetGo()
+        {
+            {
+                const std::scoped_lock held(_Writes->Lock);
+                _Writes->Go = true;
+            }
+
+            _Writes->Changed.notify_all();
+        }
+
+    private:
+        std::shared_ptr<MCPrefsWrites> _Writes = std::make_shared<MCPrefsWrites>();
+    };
+
+    /// <summary>PREFS' scroll speed as written (the game's own when it's left out).</summary>
+    int ScrollSpeedInPrefs()
+    {
+        FinishPrefsWrites();
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Open(MCFileSystem::SettingsToWrite(PrefsFile)), 0);
+        REQUIRE_EQ(prefs.SeekBlock(PrefsBlock), 0);
+        return prefs.Read<int32_t>("ScrollSpeed").value_or(int32_t{AutoScrollSpeed});
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD, the WIP 15 review's #6): ACCEPT closes Preferences without waiting on the disk: the settings are
+/// written on a thread of their own, one save at a time, a save asked while one is written replaced by the next (the
+/// latest is what lands); the game's quit waits for the last (FinishPrefsWrites). One that fails says so over the
+/// screen ACCEPT shows. Release 9 wrote and flushed prefs.cfg in ACCEPT's frame (a few ms; far more on a slow disk).
+/// </summary>
+TEST_CASE_ISOLATED("game: ACCEPT's settings are written off the game's thread, the latest save landing, and a save "
+                   "that fails says so")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    std::optional<MCHeldPrefsWrites> held(std::in_place);
+
+    // ACCEPT with the scroll speed changed: the main menu again with the write held, on another thread.
+    {
+        const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
+        prefs->ShowSection(MCSection::Display);
+        RunFrames(SettleFrames);
+        Find(*prefs, "scroll-speed").Focus();
+        MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+        ClickOn(Find(*prefs, "accept"));
+    }
+
+    CheckOnMainMenu();
+    const std::optional<std::thread::id> writer = held->Started();
+    REQUIRE(writer.has_value());
+    CHECK(*writer != std::this_thread::get_id());
+
+    // Two more saves while it's held: the second replaces the first, which is never written; the latest lands.
+    const int SecondSpeed = ScrollSpeeds[ScrollSpeeds.size() - 2];
+    const int LatestSpeed = ScrollSpeeds.back();
+    GScrollSpeed = SecondSpeed;
+    const uint64_t second = SavePrefs();
+    GScrollSpeed = LatestSpeed;
+    const uint64_t latest = SavePrefs();
+    CHECK(!PrefsWritten(latest).has_value());
+    held->LetGo();
+    FinishPrefsWrites();
+    CHECK_EQ(held->Writes(), 2);
+    CHECK(PrefsWritten(second) == std::optional<bool>(true));
+    CHECK(PrefsWritten(latest) == std::optional<bool>(true));
+    CHECK_EQ(ScrollSpeedInPrefs(), LatestSpeed);
+
+    // A disk that takes no write: ACCEPT closes as ever, then says the settings couldn't be saved, over the main menu.
+    held->Fail();
+    {
+        const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
+        ClickOn(Find(*prefs, "accept"));
+    }
+
+    // The main menu again, the dialog over it once ACCEPT's change has ended.
+    RunWhileChanging();
+    CHECK(StackNow() == std::vector{MCMenuScreens::Main()});
+    const auto start = std::chrono::steady_clock::now();
+
+    while (!MCRmlDialogs::Shown() && std::chrono::steady_clock::now() - start < MostPrefsWait)
+    {
+        RunFrames(1);
+    }
+
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK_EQ(MCRmlDialogs::Dialog()->Said().Text, std::string(MCSettingsModel::NotSavedText));
+    CHECK_EQ(ScrollSpeedInPrefs(), LatestSpeed);
+    MCRmlDialogs::Dialog()->PressMain();
+    RunFrames(SettleFrames);
+    CHECK(!MCRmlDialogs::Shown());
+    CheckOnMainMenu();
+    held.reset();
 }
 
 /// <summary>
@@ -843,6 +1078,7 @@ namespace
     /// <summary>PREFS' "TouchpadNoticeSeen" as written.</summary>
     bool NoticeSeenInPrefs()
     {
+        FinishPrefsWrites();
         MCFitIniFile prefs;
         REQUIRE_EQ(prefs.Open(MCFileSystem::SettingsToWrite(PrefsFile)), 0);
         REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);

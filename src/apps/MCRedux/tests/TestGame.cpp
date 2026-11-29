@@ -30,6 +30,7 @@
 #include "sprite/MCHdArt.h"
 #include "sprite/MCShapeFile.h"
 #include "sprite/MCSpriteTree.h"
+#include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogMechList.h"
@@ -263,6 +264,8 @@ namespace MCTestGame
 
     std::filesystem::path PrefsPath()
     {
+        // The game's saves asked before (SavePrefs writes off the game's thread) on the disk first.
+        FinishPrefsWrites();
         return MCTest::SettingsFolder() / PrefsFile;
     }
 
@@ -275,6 +278,9 @@ namespace MCTestGame
 
     KeepPrefs::~KeepPrefs()
     {
+        // A save still being written would land over what's put back.
+        FinishPrefsWrites();
+
         if (_Existed)
         {
             if (!(std::ofstream(_Path, std::ios::binary | std::ios::trunc) << _Contents))

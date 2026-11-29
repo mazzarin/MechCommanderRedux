@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCChatView.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCUnitLimits.h"
@@ -689,8 +690,9 @@ auto MCDeploy::Begin() -> MCBegin
 
     SetLocked(true);
     MultiPlayer()->SendReadyForBattle();
+    // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
     std::string text = MCFormatPrintf(LoadGameString(ReadyString, ReadyStringLength).c_str(),
-                                      MultiPlayer()->SessionManager->MyPlayer()->Name.c_str());
+                                      MCChatView::AsChatBytes(MultiPlayer()->SessionManager->MyPlayer()->Name).c_str());
     // The original's 304-byte buffer.
     text.resize(std::min(text.size(), ReadyChatMost));
     // Port-only (Redux HD): marked the game's notice, so the room's chat shows it as the game's (MCChatKind).

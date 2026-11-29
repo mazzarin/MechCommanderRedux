@@ -526,9 +526,17 @@ bool MCRmlScreen::OnChatLine(const std::string& id, std::function<void(const std
 
                       if (Rml::Element* shown = box.get(); shown != nullptr)
                       {
-                          shown->SetAttribute(ValueAttribute, std::string());
+                          EmptyChatBox(*shown);
                       }
                   });
+}
+
+void MCRmlScreen::EmptyChatBox(Rml::Element& box)
+{
+    if (!box.GetAttribute<Rml::String>(ValueAttribute, "").empty())
+    {
+        box.SetAttribute(ValueAttribute, std::string());
+    }
 }
 
 bool MCRmlScreen::OnChangeIn(const std::string& id, std::function<void(const std::string& control, int value)> act)

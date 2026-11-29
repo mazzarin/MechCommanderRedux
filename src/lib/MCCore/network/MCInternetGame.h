@@ -33,7 +33,10 @@ struct MCInternetSetup
     std::function<std::unique_ptr<MCHttpSource::MCGet>()> Get;
     /// <summary>The build's version, which every socket says (MC_VERSION_SHOWN).</summary>
     std::string Version;
-    /// <summary>The copy's ID every socket says: empty, the one kept in the user folder (MCInternetCopyId).</summary>
+    /// <summary>
+    /// The copy's ID every socket says: empty, the one kept in the user folder (MCInternetCopyId), read once as the games
+    /// are set up (<see cref="MCInternetGame::Setup"/>).
+    /// </summary>
     std::string Copy;
     std::string Service = std::string(MCInternetService);
     /// <summary>How long the service gets to answer a host or a guest by default.</summary>
@@ -68,7 +71,10 @@ public:
         Failed,
     };
 
-    /// <summary>Sets what internet games are made with (the setup with no opener: none can be).</summary>
+    /// <summary>
+    /// Sets what internet games are made with (the setup with no opener: none can be), the copy's ID read now when it
+    /// gives none.
+    /// </summary>
     static void Setup(MCInternetSetup setup);
     /// <summary>Whether internet games can be made (a socket opener is set).</summary>
     static bool Available();

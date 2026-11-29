@@ -26,6 +26,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCQuestionWindow.h"
 #include "logistics/MCRoomScreen.h"
+#include "logistics/MCUpdateScreen.h"
 #include "main/MCWeaponBans.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMenuDialog.h"
@@ -807,13 +808,15 @@ namespace
 }
 
 /// <summary>
-/// Port-only (the WIP 13 review): CHOOSE MAP keeps the picture of the map picked alone. Each map looked at in turn lets
-/// go of the last one's, CANCEL of the last too, never the room's own map's; once the room shows another map chosen,
-/// the one it showed before is let go of as the window next opens. RmlUi kept every map's looked at (7.5 MiB each with the HD pack, on the CPU and the
-/// GPU) until an HD toggle or the game quit. And it reads the maps' files once, again only when they change (a map
-/// added, then taken away): each opening read all 37.
+/// Port-only (the WIP 13 review): CHOOSE MAP keeps the picture of the map picked, and (the WIP 15 review) the one picked
+/// just before it, alone. Each map looked at in turn lets go of the one before the last, CANCEL of the last two too,
+/// never the room's own map's; once the room shows another map chosen, the one it showed before is let go of as the
+/// window next opens. RmlUi kept every map's looked at (7.5 MiB each with the HD pack, on the CPU and the GPU) until an
+/// HD toggle or the game quit. And it reads the maps' files once, again only when they change (a map added, then taken
+/// away): each opening read all 37.
 /// </summary>
-TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture alone, and reads the maps once until they change")
+TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture and the last one's alone, and reads the maps once "
+                   "until they change")
 {
     if (!MCTestGame::Available())
     {
@@ -845,10 +848,11 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture alone, and r
         const MCTest::Scope scope{choose.Maps()[at].File};
         choose.Pick(static_cast<int>(at));
         Settle();
-        CHECK_EQ(menus.TexturesKept(), one);
+        REQUIRE(choose.PictureIn());
+        CHECK_EQ(menus.TexturesKept(), one + 1);
     }
 
-    // CANCEL: the last let go of.
+    // CANCEL: the last two let go of.
     choose.PressCancel();
     Settle();
     CHECK(!ChooseMapWindowShown());
@@ -919,12 +923,15 @@ namespace
 {
     /// <summary>The neighbours' pictures test's host's address, so it can run beside the others (--jobs).</summary>
     constexpr std::string_view NeighboursHostAddress = "127.0.0.1:29241";
+    /// <summary>How far down the list the neighbours' test's far pick is, past every picture read ahead.</summary>
+    constexpr int FarPick = 3;
 }
 
 /// <summary>
 /// Port-only (the WIP 14 review): CHOOSE MAP reads the pictures of the maps beside the one picked ahead, on the menus'
 /// readers, so the keys' next pick (Down, Up) draws its map's picture without reading or decoding it on the game's
-/// thread in that frame.
+/// thread in that frame. Port-only (the WIP 15 review): the pick just left is kept, not read again as the new pick's
+/// neighbour; a pick far off (a click) reads its picture on the readers too, shown once it's in.
 /// </summary>
 TEST_CASE_ISOLATED("game: CHOOSE MAP reads the neighbouring maps' pictures ahead, so the keys' next pick reads none")
 {
@@ -967,9 +974,31 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP reads the neighbouring maps' pictures ahead
         }
 
         CHECK_EQ(pictures, std::string());
+        // The neighbour it came from drawn and kept: only the other read.
+        CHECK_EQ(choose.NeighboursRead(), size_t{1});
         REQUIRE(SettleUntil([&] { return choose.NeighboursIn(); }));
     }
 
+    // A map three on, never read: its picture read on the readers, the one shown kept until it's in.
+    const int far = choose.Picked() + FarPick;
+    REQUIRE(static_cast<size_t>(far) < choose.Maps().size());
+    MCFirstUses::PlayStarted();
+    choose.Pick(far);
+    REQUIRE(SettleUntil([&] { return choose.PictureIn(); }));
+    Settle();
+    const std::vector<MCFirstUse> uses = MCFirstUses::Take();
+    MCFirstUses::PlayEnded();
+    std::string pictures;
+
+    for (const MCFirstUse& use : uses)
+    {
+        if (use.What.find(MCRmlArt::TerrainScheme) != std::string::npos)
+        {
+            pictures += std::format("{} {}; ", MCFirstUses::KindName(use.Kind), use.What);
+        }
+    }
+
+    CHECK_EQ(pictures, std::string());
     choose.PressCancel();
     Settle();
 }
@@ -1420,11 +1449,14 @@ namespace
     constexpr std::string_view NamedHostAddress = "127.0.0.1:29236";
     /// <summary>"José Ł" in UTF-8: an accent the 1998 chat's bytes have, and a letter they haven't.</summary>
     constexpr std::string_view AccentedName = "Jos\xc3\xa9 \xc5\x81";
+    /// <summary>"Ané" in UTF-8: a guest's name with an accent the 1998 chat's bytes have.</summary>
+    constexpr std::string_view AccentedGuest = "An\xc3\xa9";
 }
 
 /// <summary>
 /// Port-only (Redux HD): the name boxes take any letter, so the chat shows its sayer's name as the team cards do,
 /// whatever its letters, never its UTF-8 read as the 1998 chat's bytes ("JosÃ©"); the line's text still the chat's.
+/// Port-only (the WIP 15 review): the game's own notices that name a player hold the name as the chat's bytes too.
 /// </summary>
 TEST_CASE_ISOLATED("game: the room's chat shows an accented name as the team cards do")
 {
@@ -1448,6 +1480,17 @@ TEST_CASE_ISOLATED("game: the room's chat shows an accented name as the team car
     // The line's bytes are the 1998 chat's: the name in them as those bytes hold it (the Ł they haven't left out).
     REQUIRE(!GlobalLog()->Chat->Lines.empty());
     CHECK(GlobalLog()->Chat->Lines.back().Text.contains("Jos\xe9 : "));
+
+    // A guest with an accent in their name leaves: the host's notice names them as they are ("AnÃ©" before).
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(manager.DirectPlay != nullptr);
+    Guest ane(std::string(AccentedGuest), MCMatchRule::Supported);
+    REQUIRE(ane.Join(*manager.DirectPlay, NamedHostAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ane.Id()); }));
+    Settle();
+    ane.Leave();
+    const std::string left = std::format("{} has left the game.", AccentedGuest);
+    CHECK(SettleUntil([&room, &left] { return std::ranges::contains(room.Seen().Chat, left); }));
 }
 
 namespace
@@ -4098,7 +4141,8 @@ namespace
 
 /// <summary>
 /// Port-only (the WIP 14 review): a line typed in the room's chat and not sent stays in that room: left, the next
-/// room's box is empty (as its chat is, its switch on ALL), so Enter there can't send it to other players.
+/// room's box is empty (as its chat is, its switch on ALL), so Enter there can't send it to other players. Port-only
+/// (the WIP 15 review): the room shown again (UPDATE opened over it and closed) keeps it.
 /// </summary>
 TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays behind in that room")
 {
@@ -4126,6 +4170,13 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
     MCTestGuest::RealType("Flank left.");
     Settle();
     REQUIRE_EQ(typed(), std::string("Flank left."));
+
+    // UPDATE over the room, and back: the line still in its box.
+    MCUpdateScreen::Open();
+    REQUIRE(SettleUntil([] { return MCUpdateScreen::Shows() && !MCScreenChange::Running(); }));
+    CHECK(MCScreenFlow::Back());
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    CHECK_EQ(typed(), std::string("Flank left."));
 
     // Left unsent, and another room hosted: its box empty.
     MCTestGuest::PressInRoom("leave");

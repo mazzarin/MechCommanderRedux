@@ -8,6 +8,9 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <optional>
 
 namespace
 {
@@ -18,6 +21,34 @@ namespace
 
     /// <summary>RmlUi's warnings and errors so far (MCRmlSystem::Warnings).</summary>
     std::atomic<size_t> WarningsLogged = 0;
+
+    /// <summary>The tests' clipboard (MCRmlSystem::KeepClipboardHere): none, the system's.</summary>
+    struct MCKeptClipboard
+    {
+        std::mutex Lock;
+        std::optional<std::string> Text;
+    };
+
+    MCKeptClipboard& KeptClipboard()
+    {
+        static MCKeptClipboard kept;
+        return kept;
+    }
+
+    /// <summary>The tests' clipboard handed to <paramref name="use"/> while it's on; whether it is.</summary>
+    bool KeptHere(const std::function<void(std::string& kept)>& use)
+    {
+        MCKeptClipboard& kept = KeptClipboard();
+        const std::scoped_lock lock(kept.Lock);
+
+        if (!kept.Text.has_value())
+        {
+            return false;
+        }
+
+        use(*kept.Text);
+        return true;
+    }
 
     /// <summary>The name RmlUi's messages of <paramref name="type"/> are logged with.</summary>
     std::string_view TypeName(Rml::Log::Type type)
@@ -76,8 +107,27 @@ size_t MCRmlSystem::Warnings()
     return WarningsLogged;
 }
 
+void MCRmlSystem::KeepClipboardHere(bool here)
+{
+    MCKeptClipboard& kept = KeptClipboard();
+    const std::scoped_lock lock(kept.Lock);
+    kept.Text = here ? std::optional(std::string()) : std::nullopt;
+}
+
+std::string MCRmlSystem::ClipboardKeptHere()
+{
+    MCKeptClipboard& kept = KeptClipboard();
+    const std::scoped_lock lock(kept.Lock);
+    return kept.Text.value_or(std::string());
+}
+
 void MCRmlSystem::SetClipboardText(const Rml::String& text)
 {
+    if (KeptHere([&text](std::string& kept) { kept = text; }))
+    {
+        return;
+    }
+
     if (!SDL_SetClipboardText(text.c_str()))
     {
         SDL_Log("Menus: can't put %zu bytes of text on the clipboard: %s", text.size(), SDL_GetError());
@@ -86,6 +136,11 @@ void MCRmlSystem::SetClipboardText(const Rml::String& text)
 
 void MCRmlSystem::GetClipboardText(Rml::String& text)
 {
+    if (KeptHere([&text](const std::string& kept) { text = kept; }))
+    {
+        return;
+    }
+
     char* clipboard = SDL_GetClipboardText();
     text = clipboard != nullptr ? clipboard : "";
     SDL_free(clipboard);

@@ -373,6 +373,23 @@ TEST_CASE_ISOLATED("game: MULTIPLAYER offers INTERNET, with how many are online,
     Settle();
     CHECK(!screen.Seen().CanJoin);
 
+    // Port-only (the WIP 15 review): a code half typed wins over a game picked that JOIN GAME would join: JOIN GAME off,
+    // and Enter in CODE joins nothing (the picked game's join said "Joining Bob's game..." over the list).
+    screen.PickKey("K7QF");
+    Settle();
+    REQUIRE(screen.Seen().CanJoin);
+    RealClickOn(*ElementOf(screen, "code"));
+    RealType("m3v");
+    Settle();
+    CHECK(!screen.Seen().CanJoin);
+    RealKey(SDL_SCANCODE_RETURN);
+    Settle();
+    CHECK(DialogText().empty());
+    CHECK(OnInternet());
+    screen.SetCode("");
+    Settle();
+    CHECK(screen.Seen().CanJoin);
+
     // HOST GAME (a click): its window over the list, the game named for the player, PUBLIC; PRIVATE kept for the next.
     RealClickOn(*ElementOf(screen, "host"));
     REQUIRE(screen.HostWindow());
@@ -855,6 +872,26 @@ TEST_CASE_ISOLATED("game: INTERNET's focus follows the picked game as the list m
     RealKey(SDL_SCANCODE_RETURN);
     REQUIRE(SettleUntil([] { return DialogText() == "Game GAMB has closed."; }));
     CHECK(service.Paths.back().starts_with("/join/GAMB"));
+    PressDialogOk();
+    CHECK(OnInternet());
+
+    // Port-only (the WIP 15 review): down to the last game, and a game comes above it: the row the pick moves to is laid
+    // out only after the next frame's input, so Enter in that very frame, on the row the pick left (the game that came
+    // moved into it), still joins the picked game.
+    for (int32_t keys = 0; keys < MostKeys && screen.Seen().PickName != "Game GAMD"; ++keys)
+    {
+        RealKey(SDL_SCANCODE_DOWN);
+        Settle();
+    }
+
+    REQUIRE_EQ(screen.Seen().PickName, "Game GAMD");
+    REQUIRE(context.GetFocusElement() == RowsOf(screen).back());
+    list.Send(listing({"GAMA", "GAMB", "GAMC", "GAMD"}));
+    REQUIRE(SettleUntil(CountsAre("4 online, 0 in games")));
+    RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(SettleUntil([] { return DialogText().ends_with("has closed."); }));
+    CHECK_EQ(DialogText(), "Game GAMD has closed.");
+    CHECK(service.Paths.back().starts_with("/join/GAMD"));
     PressDialogOk();
     CHECK(OnInternet());
 }

@@ -2817,6 +2817,18 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     CHECK_EQ(MCChatView::Read(*GlobalLog()->Chat).back(),
              (MCChatView::MCLine{.Game = true, .Colour = "grey", .Text = entered}));
     CHECK(MCCampaignMenu::Shown());
+
+    // Port-only (the WIP 15 review): a line typed and not sent stays in the boxes, and goes as the chat does when its
+    // room is left (MCLogistics::ClearChat), as the room's own box's does: the next match's start empty.
+    ElementOf(screen, "say-deploy").Focus();
+    MCTestGuest::RealType("Hold the ridge");
+    MCTestGame::RunFrame(FlowFrame);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE_EQ(ElementOf(screen, "say-deploy").GetAttribute<Rml::String>("value", ""), std::string("Hold the ridge"));
+    GlobalLog()->ClearChat();
+    MCTestGame::RunFrame(FlowFrame);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(ElementOf(screen, "say-deploy").GetAttribute<Rml::String>("value", "unread"), std::string());
 }
 
 /// <summary>

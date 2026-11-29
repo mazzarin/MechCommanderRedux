@@ -14,6 +14,10 @@
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Input.h>
 
+#include <algorithm>
+#include <array>
+#include <span>
+
 namespace
 {
     constexpr const char* WindowDocument = "choose_map.rml";
@@ -73,6 +77,13 @@ namespace
     std::string PreviewOf(const MCMatchMap& map)
     {
         return std::format("{}{}", MCRmlArt::TerrainScheme, map.MapFile);
+    }
+
+    /// <summary>The map file a map's picture's source names (<see cref="PreviewOf"/>); none for none.</summary>
+    std::string_view MapFileOf(std::string_view preview)
+    {
+        return preview.starts_with(MCRmlArt::TerrainScheme) ? preview.substr(MCRmlArt::TerrainScheme.size())
+                                                            : std::string_view();
     }
 
     /// <summary>The points each team starts with as the list writes them: one figure, or each team's.</summary>
@@ -190,6 +201,12 @@ void MCChooseMapWindow::OnFrame()
     {
         FocusPicked();
     }
+
+    // Port-only (the WIP 15 review): the picked map's picture, once read, in the place of the one shown meanwhile.
+    if (_Preview != _PreviewShown)
+    {
+        ShowPreviewIn();
+    }
 }
 
 void MCChooseMapWindow::FocusPicked()
@@ -245,13 +262,8 @@ void MCChooseMapWindow::OpenOver(std::string_view roomsMap)
     TakeMaps();
 
     // Port-only (the WIP 13 review): the room's map's picture (an NA map's too), which the room shows; the one it showed
-    // before the last CHOOSE let go of once it shows another.
-    if (!_RoomsPreviewBefore.empty() && _RoomsPreviewBefore != _RoomsPreview)
-    {
-        ReleasePreview(_RoomsPreviewBefore);
-    }
-
-    _RoomsPreviewBefore.clear();
+    // before the last CHOOSE let go of once it shows another (unless picked now).
+    LetGo(std::exchange(_RoomsPreviewBefore, std::string()));
 
     if (!Document().has_value())
     {
@@ -309,7 +321,6 @@ void MCChooseMapWindow::ShowPick()
 {
     const bool any = _Picked >= 0 && static_cast<size_t>(_Picked) < _Maps.size();
     _PickName.clear();
-    _PickPicture = MCRmlArt::TerrainPicture({});
     _PickFacts.clear();
     _PickLines.clear();
 
@@ -317,7 +328,6 @@ void MCChooseMapWindow::ShowPick()
     {
         const MCMatchMap& map = _Maps[static_cast<size_t>(_Picked)];
         _PickName = map.Name;
-        _PickPicture = MCRmlArt::TerrainPicture(map.MapFile);
         _PickFacts = FactsOf(map);
 
         _PickLines = MCDescriptionLines(MCDescriptionRows(map.Description, false));
@@ -328,7 +338,7 @@ void MCChooseMapWindow::ShowPick()
 
     if (_Model != nullptr)
     {
-        for (const char* name : {"picked", "pick_name", "pick_picture", "pick_facts", "pick_lines"})
+        for (const char* name : {"picked", "pick_name", "pick_facts", "pick_lines"})
         {
             _Model->Changed(name);
         }
@@ -371,19 +381,82 @@ void MCChooseMapWindow::ShowPreview(std::string source)
         return;
     }
 
-    LetPreviewGo();
-    _Preview = std::move(source);
+    // Port-only (the WIP 15 review): the pick just left kept, as its picture is the new pick's neighbour (let go of,
+    // it was read again at once) and a step back draws it as it is; the one left before it let go of. The last pick's
+    // own read, if it was still being read, dropped with it.
+    const std::string before = std::exchange(_PreviewLeft, std::exchange(_Preview, std::move(source)));
+    _PickRead.reset();
+    LetGo(before);
+    ShowPreviewIn();
+}
+
+void MCChooseMapWindow::ShowPreviewIn()
+{
+    if (_Preview == _PreviewShown)
+    {
+        return;
+    }
+
+    // Port-only (the WIP 15 review): the picked map's picture shows once it's in, read and decoded on the menus' readers
+    // (a far click, an arrow held faster than the neighbours are read), never in the frame; the one shown stays until
+    // then. As the window opens, at once (the room's map's is the room's already).
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+
+    if (Shown() && menus.has_value() && !_Preview.empty())
+    {
+        const std::span<const std::string> wanted(&_Preview, 1);
+        const bool hd = menus->get().Hd();
+
+        if (!MCRmlArt::Drawable(wanted, hd))
+        {
+            if (_PickRead == nullptr)
+            {
+                _PickRead = MCRmlArt::ReadAhead(wanted, hd, menus->get().Files());
+            }
+
+            if (!MCRmlArt::Drawable(wanted, hd))
+            {
+                return;
+            }
+        }
+    }
+
+    const std::string was = std::exchange(_PreviewShown, _Preview);
+    _PickPicture = MCRmlArt::TerrainPicture(MapFileOf(_PreviewShown));
+
+    if (_Model != nullptr)
+    {
+        _Model->Changed("pick_picture");
+    }
+
+    LetGo(was);
+}
+
+void MCChooseMapWindow::LetGo(const std::string& source)
+{
+    // Drawn again, it's read again; the frames drawing it keep theirs meanwhile (MCRmlRecorder). Never one the window
+    // still holds, nor the room's.
+    if (!source.empty() && source != _Preview && source != _PreviewShown && source != _PreviewLeft &&
+        source != _RoomsPreview && source != _RoomsPreviewBefore)
+    {
+        ReleasePreview(source);
+    }
 }
 
 void MCChooseMapWindow::LetPreviewGo()
 {
-    // Drawn again, it's read again; the frames drawing it keep theirs meanwhile (MCRmlRecorder).
-    if (!_Preview.empty() && _Preview != _RoomsPreview)
-    {
-        ReleasePreview(_Preview);
-    }
+    std::array<std::string, 3> held = {std::exchange(_Preview, {}), std::exchange(_PreviewShown, {}),
+                                       std::exchange(_PreviewLeft, {})};
+    _PickRead.reset();
 
-    _Preview.clear();
+    // Each once.
+    for (size_t at = 0; at < held.size(); at++)
+    {
+        if (!std::ranges::contains(std::span(held).first(at), held[at]))
+        {
+            LetGo(held[at]);
+        }
+    }
 }
 
 void MCChooseMapWindow::OnHide()
@@ -391,6 +464,11 @@ void MCChooseMapWindow::OnHide()
     LetPreviewGo();
     _Neighbours.reset();
     _NeighboursBefore.reset();
+}
+
+size_t MCChooseMapWindow::NeighboursRead() const
+{
+    return _Neighbours != nullptr ? _Neighbours->Count() : 0;
 }
 
 void MCChooseMapWindow::Pick(int at)

@@ -241,6 +241,8 @@ private:
     void ShowButtons();
     /// <summary>The code typed, upper-cased, when it's a code's length.</summary>
     std::optional<std::string> TypedCode() const;
+    /// <summary>Whether a code is being typed in CODE (INTERNET's; any of one): it wins over the pick.</summary>
+    bool TypingCode() const;
     /// <summary>The picked game, while listed.</summary>
     std::optional<MCListedGame> Picked() const;
     /// <summary>The place's name, what the screen's dialogs belong to ("Internet", "LAN").</summary>
@@ -329,6 +331,8 @@ private:
     MCGuiHandle<MCPasswordWindow> _CodeWindow;
     /// <summary>The locked game picked for the password's or the code's window's JOIN GAME.</summary>
     std::optional<MCListedGame> _Locked;
+    /// <summary>MCO's room the room's chat box was last shown for (its RoomId; none: out of a room).</summary>
+    std::optional<std::string> _SayRoom;
 
     /// <summary>A room of the list in MCO's game.</summary>
     struct MCRoomRow

@@ -1030,13 +1030,18 @@ void MCGamesScreen::ShowPick()
 
 std::optional<std::string> MCGamesScreen::TypedCode() const
 {
-    if (_Where != MCGamesWhere::Internet)
+    if (!TypingCode())
     {
         return std::nullopt;
     }
 
     std::string code = CodeAsTyped(_Code);
     return code.size() == CodeLength ? std::optional(code) : std::nullopt;
+}
+
+bool MCGamesScreen::TypingCode() const
+{
+    return _Where == MCGamesWhere::Internet && !CodeAsTyped(_Code).empty();
 }
 
 std::optional<MCListedGame> MCGamesScreen::Picked() const
@@ -1078,7 +1083,9 @@ void MCGamesScreen::ShowButtons()
     const bool joinable = picked.has_value() && ActionOf(*picked) != MCPickAction::None;
     // INTERNET's HOST GAME and JOIN GAME wait for a name (it starts with none, never the computer's account name).
     const bool named = _Where == MCGamesWhere::Lan || Named(_PlayerName);
-    const bool canJoin = named && !_Join.Pending() && (TypedCode().has_value() || joinable);
+    // Port-only (the WIP 15 review): a code being typed wins over the pick: JOIN GAME waits for the whole code (Enter in
+    // CODE presses it), never the picked game's join under a code half typed.
+    const bool canJoin = named && !_Join.Pending() && (TypingCode() ? TypedCode().has_value() : joinable);
     const bool canHost =
         named && !_Join.Pending() &&
         (_Where == MCGamesWhere::Lan || state == MCGamesState::Listed || state == MCGamesState::Looking);
@@ -1170,6 +1177,14 @@ void MCGamesScreen::PickRow(int32_t row)
         return;
     }
 
+    // Port-only (the WIP 15 review): the row the picked game left while the focus waits to follow it (FollowPick: the
+    // row it's on now laid out at the next update, after this frame's input) is still that game's: Enter there, or a
+    // click, in that one frame meant the picked game, which it showed until the frame before, not the one moved in.
+    if (_FocusFrom.has_value() && row == *_FocusFrom)
+    {
+        return;
+    }
+
     PickKey(games[static_cast<size_t>(row)].Key);
 }
 
@@ -1213,6 +1228,12 @@ void MCGamesScreen::PressJoin()
         // host can't make it private for those who found it there).
         ask.Typed = !listed.has_value();
         ask.Shown = listed.has_value() ? listed->Name : std::format(MCGameJoin::CodeGameFormat, *code);
+    }
+    else if (TypingCode())
+    {
+        // Port-only (the WIP 15 review): a code not yet whole joins nothing (JOIN GAME is off), not the picked game.
+        SDL_Log("%s: the code typed isn't a code's length yet; not joined", Place().c_str());
+        return;
     }
     else if (const std::optional<MCListedGame> picked = Picked(); picked.has_value())
     {
@@ -1759,6 +1780,20 @@ void MCGamesScreen::ShowMcoRoom(const MCMcoSeen& seen)
                                         .Now = std::string(player.Ready ? ReadyText : NotReadyText),
                                         .Ready = player.Ready,
                                         .Host = player.Host});
+        }
+    }
+
+    // Port-only (the WIP 15 review): a line typed in MCO's room and not sent stays in that room: its box (hidden while
+    // out of a room, not emptied) empties as the room changes, so the next room's starts empty.
+    if (std::optional<std::string> room = shown ? std::optional(seen.Room->RoomId) : std::nullopt; room != _SayRoom)
+    {
+        _SayRoom = std::move(room);
+        const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+        if (Rml::Element* say = document.has_value() ? document->get().GetElementById(RoomSayId) : nullptr;
+            say != nullptr)
+        {
+            EmptyChatBox(*say);
         }
     }
 

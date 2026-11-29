@@ -17,6 +17,7 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "logistics/MCLogChat.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCMenuDialog.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameStrings.h"
@@ -1071,7 +1072,8 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
 
     if (GlobalLog() != nullptr && GlobalLog()->Chat != nullptr)
     {
-        const std::string upper = MCUpperText(name);
+        // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
+        const std::string upper = MCUpperText(MCChatView::AsChatBytes(name));
         GlobalLog()->Chat->AddLine(std::format(CantJoinFormat, upper, upper, *refusal));
     }
 
@@ -1137,7 +1139,9 @@ void MCMultiPlayer::SetServer(uint32_t newServerID)
     {
         const std::shared_ptr<MCFidpPlayer> me = SessionManager->MyPlayer();
         HandleOwnMessages = true;
-        SendChat(0, MCFormatPrintf(LoadGameString(0x378, 0xfe).c_str(), me->Name.c_str()), MCChatKind::Notice);
+        // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
+        SendChat(0, MCFormatPrintf(LoadGameString(0x378, 0xfe).c_str(), MCChatView::AsChatBytes(me->Name).c_str()),
+                 MCChatKind::Notice);
         HandleOwnMessages = false;
         PlayerCheckedIn.fill(0);
     }
@@ -1186,8 +1190,11 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
             player != nullptr && !MCLobbyUpdate::LeftToUpdate(playerID))
         {
             HandleOwnMessages = true;
-            // Port-only (Redux HD): marked the game's notice, as is the new server's line (MCChatKind).
-            SendChat(0, MCFormatPrintf(LoadGameString(0x382, 0xfe).c_str(), player->Name.c_str()), MCChatKind::Notice);
+            // Port-only (Redux HD): marked the game's notice, as is the new server's line (MCChatKind); the name in the
+            // chat's 1998 bytes (the WIP 15 review), as a said line's sender's.
+            SendChat(0,
+                     MCFormatPrintf(LoadGameString(0x382, 0xfe).c_str(), MCChatView::AsChatBytes(player->Name).c_str()),
+                     MCChatKind::Notice);
 
             // Port-only (Redux HD): the new server says so on a line of its own, the original's for a new server
             // (SetServer's, as DirectPlay's games said it), where the original ran "I have become the server." on.

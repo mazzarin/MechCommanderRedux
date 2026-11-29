@@ -15,6 +15,7 @@
 #include "linkup/MCLinkupMessages.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCMatchMaps.h"
 #include "logistics/MCMenuScreens.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
@@ -331,7 +332,14 @@ TEST_CASE_ISOLATED("game: the game session holds the game's systems and the stop
 
     CHECK(listed());
 
+    // Port-only (the WIP 15 review): a look at the maps (CHOOSE MAP's, off the game's thread) under way as the game
+    // stops: ended before the files it reads are closed.
+    MCMatchMapCatalogue& maps = MCMatchMapCatalogue::Game();
+    maps.Look();
+    REQUIRE(maps.Looking());
+
     gui.Stop();
+    CHECK(!maps.Looking());
     CHECK(gui.Session == nullptr);
     CHECK(Mission() == nullptr);
     CHECK(GlobalLog() == nullptr);

@@ -65,6 +65,13 @@ public:
     const std::vector<MCDescriptionLine>& PickLines() const { return _PickLines; }
     /// <summary>For the tests: whether the pictures of the maps beside the picked one are read and made (none: true).</summary>
     bool NeighboursIn();
+    /// <summary>
+    /// For the tests: how many of the pictures of the maps beside the picked one are being read (those drawn and kept
+    /// aren't: the pick just left's).
+    /// </summary>
+    size_t NeighboursRead() const;
+    /// <summary>For the tests: whether the picked map's picture shows (not still being read, the one before shown).</summary>
+    bool PictureIn() const { return _Preview == _PreviewShown; }
 
     /// <summary>What a player's presses do (and the tests'): a map picked, CHOOSE, CANCEL.</summary>
     void Pick(int at);
@@ -118,14 +125,24 @@ private:
     void ReadNeighbours();
 
     /// <summary>
-    /// Port-only (the WIP 13 review): the picture <paramref name="source"/> shows as the picked map's from now on
-    /// (none: no map), the one before let go of (<see cref="LetPreviewGo"/>).
+    /// Port-only (the WIP 13 review): the picture <paramref name="source"/> is the picked map's from now on (none: no
+    /// map), shown once it's in (<see cref="ShowPreviewIn"/>); the one picked before kept, the one before that let go of
+    /// (<see cref="LetGo"/>).
     /// </summary>
     void ShowPreview(std::string source);
     /// <summary>
-    /// The picked map's picture let go of (Rml::ReleaseTexture), unless the room shows it: RmlUi kept every map's
-    /// looked at, 7.5 MiB each with the HD pack on the CPU and the GPU, until an HD toggle or the game quit.
+    /// Port-only (the WIP 15 review): the picked map's picture shown in the place of the one shown before, once it draws
+    /// without a read on the game's thread (MCRmlArt::Drawable), its read started on the menus' readers until then; at
+    /// once while the window isn't shown (its opening). Each frame until it's in.
     /// </summary>
+    void ShowPreviewIn();
+    /// <summary>
+    /// A map's picture <paramref name="source"/> let go of (Rml::ReleaseTexture) once the window no longer holds it
+    /// (picked, shown, just left) and the room doesn't show it: RmlUi kept every map's looked at, 7.5 MiB each with the HD
+    /// pack on the CPU and the GPU, until an HD toggle or the game quit.
+    /// </summary>
+    void LetGo(const std::string& source);
+    /// <summary>The window's map pictures let go of (<see cref="LetGo"/>): CANCEL, CHOOSE, the room gone.</summary>
     void LetPreviewGo();
 
     std::unique_ptr<MCRmlModel> _Model;
@@ -155,6 +172,13 @@ private:
     std::string _Preview;
     std::string _RoomsPreview;
     std::string _RoomsPreviewBefore;
+    /// <summary>
+    /// Port-only (the WIP 15 review): the picture shown (the pick's once it's in, <see cref="ShowPreviewIn"/>), the
+    /// pick's just before, kept, and the pick's own read while it isn't in (none: it was drawn or a neighbour read it).
+    /// </summary>
+    std::string _PreviewShown;
+    std::string _PreviewLeft;
+    std::shared_ptr<MCRmlArt::MCPicturesAhead> _PickRead;
 };
 
 /// <summary>

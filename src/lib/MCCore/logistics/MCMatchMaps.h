@@ -87,6 +87,14 @@ public:
     /// thread: what a screen needs at once when no look has ended yet (CHOOSE MAP's first opening).
     /// </summary>
     void Wait();
+    /// <summary>
+    /// Port-only (the WIP 15 review): the look running waited for and taken in, nothing more: the game session's
+    /// teardown, before it closes the release data and the fast files a look reads (a quit during CHOOSE MAP's look
+    /// could crash on the way out).
+    /// </summary>
+    void Finish() { FinishLook(); }
+    /// <summary>For the tests: whether a look runs, or has ended and isn't taken in yet.</summary>
+    bool Looking() const { return _Look != nullptr; }
     /// <summary>Whether the maps are those of the game's save folder and data as they are now (a look taken in).</summary>
     bool Current() const;
     /// <summary>The maps (the NA maps too), by name, then file; none before the first look is taken in.</summary>

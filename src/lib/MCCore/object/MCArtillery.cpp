@@ -118,8 +118,21 @@ namespace
     }
 } // namespace
 
+bool HasArtillerySide(int32_t commanderId)
+{
+    const std::shared_ptr<MCCommander> commander = CommanderById(commanderId);
+    return commander != nullptr && commander->GetTeam() != nullptr;
+}
+
 void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location, int32_t seconds, int randomOffset)
 {
+    // A commander with no side here: the strike is left undone, its count kept.
+    if (!HasArtillerySide(commanderId))
+    {
+        SDL_Log("CallArtillery: commander %d has no team here; strike type %d left undone", commanderId, strikeType);
+        return;
+    }
+
     std::shared_ptr<MCCommander> commander = CommanderById(commanderId);
 
     // Spend one of the commander's strikes of the kind (none left: no strike).
@@ -160,12 +173,12 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
         CreateObjectAs<MCArtillery>(ArtilleryTypeTable[static_cast<size_t>(strikeType)]);
     MCArtillery& strike = *newStrike;
     strike.RandomOffset = randomOffset != 0;
-    strike.SetAlignment(CommanderById(commanderId)->GetTeam()->Alignment);
+    strike.SetAlignment(commander->GetTeam()->Alignment);
     AddToDefaultList(std::move(newStrike));
 
     strike.SetPosition(location);
 
-    if (CommanderById(commanderId) == HomeCommander())
+    if (commander == HomeCommander())
     {
         for (const MCGuiHandle<MCArtilleryButton>& button : TacticalMap()->ArtilleryButtons)
         {

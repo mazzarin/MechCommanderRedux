@@ -15,6 +15,7 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCSensorSystem.h"
+#include "object/MCTeam.h"
 #include "platform/MCRenderer.h"
 #include "sprite/MCWeather.h"
 #include "terrain/MCTerrain.h"
@@ -397,4 +398,55 @@ TEST_CASE_ISOLATED("game: a match without sensors keeps a commander's sensor pro
     commander->SetNumSensorStrikes(1);
     CHECK_EQ(commander->NumSensorStrikes, 0);
     MCSetMatchRulesInForce(0);
+}
+
+/// <summary>
+/// Port-only: a strike called by a commander with no team here (a room mixing releases after a takeover can leave a
+/// player's commander without one on a newcomer's game) is left undone, its count kept, instead of crashing the game
+/// as it set the strike's side.
+/// </summary>
+TEST_CASE_ISOLATED("game: an artillery strike from a commander with no team is left undone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr int32_t PlayerMechPart = 0x200;
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(PlayerMechPart);
+    REQUIRE(mech != nullptr);
+    const std::shared_ptr<MCCommander> commander = HomeCommander();
+    const std::shared_ptr<MCTeam> team = commander->GetTeam();
+    REQUIRE(team != nullptr);
+    CHECK(HasArtillerySide(commander->GetId()));
+    commander->SetNumSmallStrikes(1);
+    REQUIRE_EQ(commander->NumSmallStrikes, 1);
+
+    const auto strikesInWorld = []
+    {
+        int32_t strikes = 0;
+
+        for (const std::shared_ptr<MCBaseObject>& object : ObjectList()->DefaultList())
+        {
+            strikes += object->ObjectClass == MCObjectClass::Artillery ? 1 : 0;
+        }
+
+        return strikes;
+    };
+
+    const int32_t before = strikesInWorld();
+    commander->SetTeam(nullptr);
+    CHECK(!HasArtillerySide(commander->GetId()));
+    constexpr int32_t SmallStrike = 0;
+    constexpr int32_t NominalTime = -1;
+    CallArtillery(commander->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
+    CHECK_EQ(strikesInWorld(), before);
+    CHECK_EQ(commander->NumSmallStrikes, 1);
+
+    // With its team back, the same call is a strike.
+    commander->SetTeam(team);
+    CallArtillery(commander->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
+    CHECK_EQ(strikesInWorld(), before + 1);
+    CHECK_EQ(commander->NumSmallStrikes, 0);
 }

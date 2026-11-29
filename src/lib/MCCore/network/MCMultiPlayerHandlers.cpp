@@ -810,10 +810,11 @@ void HandleAppPlayerArtillery(uint32_t fromID, std::span<const uint8_t> msg)
     location.X = message.TargetX;
     location.Y = message.TargetY;
 
-    // The strike is the sender's own, on the map (its type is three bits, all of them kinds of strike).
-    if (!IsSendersOwn(fromID, chunk.CommanderId) || CommanderById(chunk.CommanderId) == nullptr || !OnMap(location))
+    // The strike is the sender's own, with a side here, on the map (its type is three bits, all of them kinds of
+    // strike).
+    if (!IsSendersOwn(fromID, chunk.CommanderId) || !HasArtillerySide(chunk.CommanderId) || !OnMap(location))
     {
-        Dropped("an artillery call for another player or off the map", fromID);
+        Dropped("an artillery call for another player, with no side here or off the map", fromID);
         return;
     }
 
@@ -1219,11 +1220,11 @@ void HandleAppWorldStateUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 
             default:
             {
-                // A strike off the map, or by a commander not in the game, is dropped.
+                // A strike off the map, or by a commander not in the game or with no side here, is dropped.
                 if (!CellOnMap(chunk.TileRow, chunk.TileCol) ||
-                    CommanderById(chunk.Type - MCWorldStateChunk::Artillery) == nullptr)
+                    !HasArtillerySide(chunk.Type - MCWorldStateChunk::Artillery))
                 {
-                    Dropped("an artillery strike off the map", fromID);
+                    Dropped("an artillery strike off the map or with no side here", fromID);
                     break;
                 }
 

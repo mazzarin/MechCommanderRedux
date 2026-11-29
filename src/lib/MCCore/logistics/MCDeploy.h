@@ -29,6 +29,11 @@ namespace MCDeploy
     /// vehicles not in it (MCBriefingScreen::SetUpDeploy's pane).
     /// </summary>
     std::vector<std::shared_ptr<MCLogPart>> ReadyUnits();
+    /// <summary>
+    /// Port-only (the WIP 14 review): how many units <see cref="ReadyUnits"/> lists, counted without building the list
+    /// (the campaign screen asks each frame).
+    /// </summary>
+    size_t ReadyCount();
 
     /// <summary>
     /// The unit in drop slot <paramref name="slot"/> (0 to 11, group by group): the player's from the deploy slots, else

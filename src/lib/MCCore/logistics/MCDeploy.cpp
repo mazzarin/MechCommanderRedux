@@ -288,28 +288,46 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// <paramref name="each"/> told of the units READY AREA lists, in its order: the force's mechs with a pilot not in
+    /// the drop, then its vehicles not in it.
+    /// </summary>
+    template <typename Each> void ForEachReady(Each each)
+    {
+        const MCLogistics& logistics = Logistics();
+
+        for (const std::shared_ptr<MCLogMech>& mech : logistics.ForceMechList->Mechs)
+        {
+            if (mech->PilotIndex >= 0 && !mech->Deployed)
+            {
+                each(mech);
+            }
+        }
+
+        for (const std::shared_ptr<MCLogVehicle>& vehicle : logistics.ForceVehicleList->Vehicles)
+        {
+            if (vehicle->Deployed == 0)
+            {
+                each(vehicle);
+            }
+        }
+    }
+}
+
 auto MCDeploy::ReadyUnits() -> std::vector<std::shared_ptr<MCLogPart>>
 {
     std::vector<std::shared_ptr<MCLogPart>> units;
-    const MCLogistics& logistics = Logistics();
-
-    for (const std::shared_ptr<MCLogMech>& mech : logistics.ForceMechList->Mechs)
-    {
-        if (mech->PilotIndex >= 0 && !mech->Deployed)
-        {
-            units.push_back(mech);
-        }
-    }
-
-    for (const std::shared_ptr<MCLogVehicle>& vehicle : logistics.ForceVehicleList->Vehicles)
-    {
-        if (vehicle->Deployed == 0)
-        {
-            units.push_back(vehicle);
-        }
-    }
-
+    ForEachReady([&units](const auto& unit) { units.push_back(unit); });
     return units;
+}
+
+auto MCDeploy::ReadyCount() -> size_t
+{
+    size_t count = 0;
+    ForEachReady([&count](const auto& /*unit*/) { ++count; });
+    return count;
 }
 
 auto MCDeploy::SlotUnit(size_t slot) -> std::shared_ptr<MCLogPart>

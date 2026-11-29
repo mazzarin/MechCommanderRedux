@@ -14,6 +14,7 @@
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
 #include "logistics/MCUnitLimits.h"
+#include "main/MCGameContext.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogVehicle.h"
@@ -102,6 +103,10 @@ namespace
     constexpr float FillSeconds = 0.45f;
     /// <summary>A refused send's reason stays under its card this long.</summary>
     constexpr double WhySeconds = 2.0;
+    /// <summary>A FILETIME's 100 ns ticks a second: the bar's clock read to the second it shows.</summary>
+    constexpr uint64_t FileTimeTicksPerSecond = 10'000'000;
+    /// <summary>The bar's points when RP is hidden (ResourceDisplayState), unlike any shown value (never below 0).</summary>
+    constexpr int32_t HiddenPoints = -1;
     /// <summary>A card carried by the keys sits this far (units) over its slot's corner.</summary>
     constexpr float CarriedOffset = 6.0f;
     /// <summary>The pilot's health pips: six, as 1998's six points.</summary>
@@ -757,9 +762,20 @@ void MCCampaignScreen::ToggleMap()
 
 bool MCCampaignScreen::FillBar()
 {
-    const std::string points = ResourceDisplayState == 0
-                                   ? MCSaves::PointsText(static_cast<uint32_t>(std::max(ResourcePoints, 0)))
-                                   : std::string();
+    // Port-only (the WIP 14 review): the RP and the clock formatted only when the points or the clock's second change,
+    // not every frame.
+    const uint64_t second = MCGameContext::Current().Clock().LocalFileTime() / FileTimeTicksPerSecond;
+    const int32_t shown = ResourceDisplayState == 0 ? std::max(ResourcePoints, 0) : HiddenPoints;
+
+    if (second == _BarSecond && shown == _BarPoints)
+    {
+        return false;
+    }
+
+    _BarSecond = second;
+    _BarPoints = shown;
+    const std::string points =
+        shown != HiddenPoints ? MCSaves::PointsText(static_cast<uint32_t>(shown)) : std::string();
     const std::string clock = MCPort::StrTime();
 
     if (points == _Points && clock == _Clock)
@@ -1908,7 +1924,7 @@ void MCCampaignScreen::OnFrame()
                    (MCDeploy::Open(slot) ? 1 : 0);
     }
 
-    revision = revision * 31 + MCDeploy::ReadyUnits().size();
+    revision = revision * 31 + MCDeploy::ReadyCount();
 
     if (revision != _Revision || (_WhyCard.has_value() && now >= _WhyUntil))
     {

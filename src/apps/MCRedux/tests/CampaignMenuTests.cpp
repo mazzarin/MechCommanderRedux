@@ -1919,6 +1919,15 @@ TEST_CASE_ISOLATED("game: RETURN TO GAME, SAVE GAME and LOAD GAME go back to the
     REQUIRE(MCSavesMenu::Screen().has_value());
     MCSavesScreen& saves = MCSavesMenu::Screen()->get();
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    // Its write put on the disk off the game's thread, the message once it's done.
+    constexpr int32_t MostWriteFrames = 600;
+
+    for (int32_t frame = 0; frame < MostWriteFrames && saves.Writing(); ++frame)
+    {
+        MCTestGame::RunFrame(1.0f / 15.0f);
+    }
+
+    REQUIRE(!saves.Writing());
     REQUIRE(saves.Dialog());
     REQUIRE(saves.Dialog()->Shown());
     CHECK_EQ(saves.Dialog()->Saying().Question, std::string(MCSavesMenu::SavedText));

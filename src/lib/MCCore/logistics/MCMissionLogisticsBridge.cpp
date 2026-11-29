@@ -442,15 +442,24 @@ namespace
         return PackFileInto(packFile, source, purchaseName, numProfiles + 1);
     }
 
+    /// <summary>Logs that the save <paramref name="saveName"/> wasn't written (<paramref name="result"/>).</summary>
+    void LogNotWritten(std::string_view saveName, int32_t result)
+    {
+        SDL_Log("MissionLogisticsBridge: the save %.*s wasn't written (%d); the old one, if any, is kept",
+                static_cast<int>(saveName.size()), saveName.data(), result);
+    }
+
     /// <summary>
     /// OB-200 (fixed): packs the save <paramref name="saveName"/> (PackGame's parts) beside it, as
-    /// <paramref name="saveName"/>.tmp, every write checked, flushed to the disk, then renamed over it, so a save that
-    /// fails or is cut short (a crash, a power cut, a full disk) leaves the old one whole. The original created the save
-    /// afresh where it was, so the old one was gone once it began, and called a save cut short made.
+    /// <paramref name="saveName"/>.tmp, every write checked, for CommitSave to flush to the disk and rename over it, so
+    /// a save that fails or is cut short (a crash, a power cut, a full disk) leaves the old one whole. The original
+    /// created the save afresh where it was, so the old one was gone once it began, and called a save cut short made.
     /// </summary>
-    /// <returns>0, or the first error (the temporary file deleted).</returns>
-    int32_t WriteSave(const std::string& saveName, std::string_view fitName, int32_t numProfiles,
-                      std::string_view purchaseName)
+    /// <returns>The save packed, or the first error (the temporary file deleted).</returns>
+    std::expected<MCMissionLogisticsBridge::MCPackedSave, int32_t> PackSave(const std::string& saveName,
+                                                                            std::string_view fitName,
+                                                                            int32_t numProfiles,
+                                                                            std::string_view purchaseName)
     {
         const std::string writing = saveName + std::string(WritingExtension);
         int32_t result = 0;
@@ -470,24 +479,15 @@ namespace
             }
         }
 
-        // Its bytes on the disk before its name is: whatever stops the machine, the save is the old one or the new.
-        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-        const std::filesystem::path written = MCFileSystem::ResolveWrite(writing);
-        const std::filesystem::path save = MCFileSystem::ResolveWrite(saveName);
-
-        if (result == 0 && !PutDurably(*disk, written, save))
-        {
-            result = WRITE_ERR;
-        }
-
         if (result != 0)
         {
-            SDL_Log("MissionLogisticsBridge: the save %s wasn't written (%d); the old one, if any, is kept",
-                    saveName.c_str(), result);
+            LogNotWritten(saveName, result);
             DeleteFile(writing);
+            return std::unexpected(result);
         }
 
-        return result;
+        return MCMissionLogisticsBridge::MCPackedSave{.Written = MCFileSystem::ResolveWrite(writing),
+                                                      .Save = MCFileSystem::ResolveWrite(saveName)};
     }
 
     /// <summary>The scenario's warrior <paramref name="index"/> (1-based; null out of range).</summary>
@@ -1305,7 +1305,7 @@ namespace MCMissionLogisticsBridge
         return CloseWritten(file);
     }
 
-    int32_t LogisticsSaveGame(std::string_view fileName)
+    std::expected<MCPackedSave, int32_t> PackSaveGame(std::string_view fileName)
     {
         MCLogistics& logistics = *Mission()->Logistics;
         const std::string fitName = TempFit(fileName);
@@ -1313,7 +1313,7 @@ namespace MCMissionLogisticsBridge
 
         if (const int32_t result = file.Create(fitName); result != 0)
         {
-            return result;
+            return std::unexpected(result);
         }
 
         file.WriteBlock("Planet");
@@ -1331,7 +1331,7 @@ namespace MCMissionLogisticsBridge
 
         if (const int32_t result = WriteWarriors(file, numWarriors, numAssWarriors); result != 0)
         {
-            return result;
+            return std::unexpected(result);
         }
 
         // Every mech: the unassigned ones, then the force; every vehicle the same.
@@ -1350,7 +1350,7 @@ namespace MCMissionLogisticsBridge
                                               });
             result != 0)
         {
-            return result;
+            return std::unexpected(result);
         }
 
         file.WriteBlock("AssMechs");
@@ -1367,7 +1367,7 @@ namespace MCMissionLogisticsBridge
                                               });
             result != 0)
         {
-            return result;
+            return std::unexpected(result);
         }
 
         file.WriteBlock("Vehicles");
@@ -1384,7 +1384,7 @@ namespace MCMissionLogisticsBridge
                            });
             result != 0)
         {
-            return result;
+            return std::unexpected(result);
         }
 
         file.WriteBlock("AssVehicles");
@@ -1402,36 +1402,64 @@ namespace MCMissionLogisticsBridge
                            });
             result != 0)
         {
-            return result;
+            return std::unexpected(result);
         }
 
         WriteInventoryComponents(file, logistics);
 
         if (const int32_t result = CloseWritten(file); result != 0)
         {
-            return result;
+            return std::unexpected(result);
         }
 
         const std::string purchaseName = GamePath(SavePath, fileName, ".pur");
 
         if (const int32_t result = WritePurchaseFile(purchaseName); result != 0)
         {
-            return result;
+            return std::unexpected(result);
         }
 
         const auto numProfiles =
             static_cast<int32_t>(numVehicles + numWarriors + numAssWarriors + numMechs + numAssMechs + numAssVehicles);
 
-        if (const int32_t result = WriteSave(GamePath(SavePath, fileName, ".sav"), fitName, numProfiles, purchaseName);
-            result != 0)
+        std::expected<MCPackedSave, int32_t> packed =
+            PackSave(GamePath(SavePath, fileName, ".sav"), fitName, numProfiles, purchaseName);
+
+        if (packed.has_value())
         {
-            return result;
+            DeleteFile(fitName);
+            DeleteFile(purchaseName);
+            DeleteProfiles(numProfiles);
         }
 
-        DeleteFile(fitName);
-        DeleteFile(purchaseName);
-        DeleteProfiles(numProfiles);
-        return 0;
+        return packed;
+    }
+
+    int32_t CommitSave(const MCPackedSave& packed)
+    {
+        // Its bytes on the disk before its name is: whatever stops the machine, the save is the old one or the new.
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+
+        if (PutDurably(*disk, packed.Written, packed.Save))
+        {
+            return 0;
+        }
+
+        LogNotWritten(MCFileSystem::ToUtf8(packed.Save), WRITE_ERR);
+
+        if (!disk->Remove(packed.Written))
+        {
+            SDL_Log("MissionLogisticsBridge: the packed save %s couldn't be deleted",
+                    MCFileSystem::ToUtf8(packed.Written).c_str());
+        }
+
+        return WRITE_ERR;
+    }
+
+    int32_t LogisticsSaveGame(std::string_view fileName)
+    {
+        const std::expected<MCPackedSave, int32_t> packed = PackSaveGame(fileName);
+        return packed.has_value() ? CommitSave(*packed) : packed.error();
     }
 
     void SetPacketCheck(std::function<bool(int32_t packet)> check)

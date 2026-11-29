@@ -361,7 +361,7 @@ void MCSavesScreen::OnLoaded(Rml::ElementDocument& /*document*/)
     OnClick("back",
             [this]
             {
-                if (Back)
+                if (Back && !Writing())
                 {
                     Back();
                 }
@@ -616,6 +616,11 @@ void MCSavesScreen::Pick(int row)
 
 void MCSavesScreen::PressMain()
 {
+    if (Writing())
+    {
+        return;
+    }
+
     if (!_Saving)
     {
         if (const std::optional<std::string> name = PickedSave(); name.has_value())
@@ -653,6 +658,11 @@ void MCSavesScreen::PressMain()
 
 void MCSavesScreen::PressDelete()
 {
+    if (Writing())
+    {
+        return;
+    }
+
     const std::optional<std::string> name = PickedSave();
     const MCOptionalRef<const MCSaves::MCSave> save =
         name.has_value() ? MCSaves::Game().Find(*name) : MCOptionalRef<const MCSaves::MCSave>();
@@ -762,7 +772,40 @@ void MCSavesScreen::Load(const std::string& name)
 void MCSavesScreen::Save(const std::string& name)
 {
     SoundSystem()->StopDigitalMusic();
-    const MCSaves::MCWritten written = MCSaves::Game().Write(name);
+
+    // Port-only (Redux HD): the campaign packed now, the disk's work (the flushes, the rename, the folder looked at
+    // again: 10-40 ms on the Mac, more on Windows when another program holds the old file) off the game's thread, its
+    // result said once it's done (OnFrame).
+    if (const std::optional<MCSaves::MCWritten> refused = MCSaves::Game().BeginWrite(name); refused.has_value())
+    {
+        ShowWritten(name, *refused);
+        return;
+    }
+
+    _Writing = name;
+}
+
+void MCSavesScreen::OnFrame()
+{
+    if (!_Writing.has_value())
+    {
+        return;
+    }
+
+    if (const std::optional<MCSaves::MCWritten> written = MCSaves::Game().WriteEnded(); written.has_value())
+    {
+        const std::string name = *std::exchange(_Writing, std::nullopt);
+        ShowWritten(name, *written);
+    }
+}
+
+bool MCSavesScreen::OnRawKey(const SDL_KeyboardEvent& /*key*/)
+{
+    return Writing();
+}
+
+void MCSavesScreen::ShowWritten(const std::string& name, MCSaves::MCWritten written)
+{
     SoundSystem()->PlayDigitalMusic(LogisticsMusic, true);
 
     if (written == MCSaves::MCWritten::Saved)

@@ -3,6 +3,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCMissionNames.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
@@ -471,6 +472,12 @@ void MCSaves::FinishLook()
 
     const std::unique_ptr<MCLookJob> look = std::move(_Look);
     look->Thread.join();
+
+    if (look->Writing.has_value())
+    {
+        _Written = WrittenOf(*look->Writing, look->Committed);
+    }
+
     TakeIn(std::move(look->Looked));
 }
 
@@ -785,10 +792,17 @@ bool MCSaves::Delete(std::string_view name)
     if (!removed)
     {
         SDL_Log("MCSaves: the save %.*s couldn't be deleted", static_cast<int>(name.size()), name.data());
+        return false;
     }
 
-    Refresh();
-    return removed;
+    // Port-only (Redux HD): taken off the list as it goes (a look under way taken in first), the folder not looked at
+    // again in DELETE's press.
+    FinishLook();
+    const std::string deleted = Lowered(name);
+    std::erase_if(_Seen, [&](const MCSeen& seen) { return Lowered(seen.Name) == deleted; });
+    std::erase_if(_Saves, [&](const MCSave& save) { return Lowered(save.Name) == deleted; });
+    _Revision++;
+    return true;
 }
 
 bool MCSaves::HasRoom() const
@@ -815,6 +829,17 @@ bool MCSaves::HasRoom() const
 
 MCSaves::MCWritten MCSaves::Write(std::string_view name)
 {
+    if (const std::optional<MCWritten> refused = BeginWrite(name); refused.has_value())
+    {
+        return *refused;
+    }
+
+    FinishLook();
+    return WriteEnded().value_or(MCWritten::Failed);
+}
+
+std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
+{
     if (!CanName(name))
     {
         SDL_Log("MCSaves: '%.*s' can't name a save's file", static_cast<int>(name.size()), name.data());
@@ -827,14 +852,42 @@ MCSaves::MCWritten MCSaves::Write(std::string_view name)
         return MCWritten::DiskFull;
     }
 
-    const int32_t result = MCLogistics::SaveCampaign(name);
-    // Read again whatever its file's size and time say (a disk whose times are coarse may give the old one's), a look
-    // under way taken in first.
+    // A look under way taken in first; the save then read again whatever its file's size and time say (a disk whose
+    // times are coarse may give the old one's).
     FinishLook();
+    _Written.reset();
+    const std::expected<MCMissionLogisticsBridge::MCPackedSave, int32_t> packed =
+        MCMissionLogisticsBridge::PackSaveGame(name);
     const std::string written = Lowered(name);
     std::erase_if(_Seen, [&](const MCSeen& seen) { return Lowered(seen.Name) == written; });
-    Refresh();
 
+    if (!packed.has_value())
+    {
+        Refresh();
+        return WrittenOf(name, packed.error());
+    }
+
+    _Look = std::make_unique<MCLookJob>();
+    MCLookJob& look = *_Look;
+    look.Writing = std::string(name);
+    look.Thread = std::jthread(
+        [&look, packed = *packed, folder = SavePath, known = _Seen, commit = _Commit]
+        {
+            look.Committed = commit ? commit(packed) : MCMissionLogisticsBridge::CommitSave(packed);
+            look.Looked = LookIn(folder, known);
+            look.Done.store(true, std::memory_order_release);
+        });
+    return std::nullopt;
+}
+
+std::optional<MCSaves::MCWritten> MCSaves::WriteEnded()
+{
+    Update();
+    return std::exchange(_Written, std::nullopt);
+}
+
+MCSaves::MCWritten MCSaves::WrittenOf(std::string_view name, int32_t result) const
+{
     if (result == 0)
     {
         return MCWritten::Saved;

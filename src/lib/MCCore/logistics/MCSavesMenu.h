@@ -124,6 +124,14 @@ public:
 
     bool OnKey(int key, int modifiers) override;
     void OnDestroy() override;
+    void OnFrame() override;
+
+    /// <summary>Port-only (Redux HD): whether SAVE's write runs (its result shows once it's done).</summary>
+    bool Writing() const { return _Writing.has_value(); }
+
+    /// <summary>While SAVE's write runs, every key: none does anything until its result shows.</summary>
+    bool TakesKeys() const override { return Writing(); }
+    bool OnRawKey(const SDL_KeyboardEvent& key) override;
 
 protected:
     void MakeModels(Rml::Context& context) override;
@@ -142,6 +150,8 @@ private:
     void Say(MCSavesDialog::MCSay say);
     void Load(const std::string& name);
     void Save(const std::string& name);
+    /// <summary>SAVE's write of <paramref name="name"/> ended: the music on again, and how it went said.</summary>
+    void ShowWritten(const std::string& name, MCSaves::MCWritten written);
     /// <summary>SAVE GAME's way out once saved: the campaign screen it was left from.</summary>
     static void BackToCampaign();
 
@@ -156,6 +166,11 @@ private:
     std::string _Name;
     std::string _MapSource;
     MCGuiHandle<MCSavesDialog> _Dialog;
+    /// <summary>
+    /// Port-only (Redux HD): the save SAVE writes, while its disk's work runs off the game's thread
+    /// (MCSaves::BeginWrite): the screen takes no press until its result shows.
+    /// </summary>
+    std::optional<std::string> _Writing;
 
     // The model's values.
     std::string _Eyebrow;

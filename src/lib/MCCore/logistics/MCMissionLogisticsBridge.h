@@ -43,9 +43,31 @@ namespace MCMissionLogisticsBridge
 
     /// <summary>
     /// Writes the logistics state (campaign, force, inventory, pilots) to save game <paramref name="fileName"/>. OB-200
-    /// (fixed): written beside it and renamed over it once whole, so one that fails leaves the old save as it was.
+    /// (fixed): written beside it and renamed over it once whole, so one that fails leaves the old save as it was. Its
+    /// two halves, <see cref="PackSaveGame"/> then <see cref="CommitSave"/>.
     /// </summary>
     int32_t LogisticsSaveGame(std::string_view fileName);
+
+    /// <summary>A save packed beside its place (<see cref="Written"/>, its .tmp), to be put in it (<see cref="Save"/>).</summary>
+    struct MCPackedSave
+    {
+        std::filesystem::path Written;
+        std::filesystem::path Save;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="LogisticsSaveGame"/>'s first half, the game's thread's: the logistics state
+    /// written and packed beside save <paramref name="fileName"/>, every write checked, its parts cleared away; the first
+    /// error (the packed file deleted) when one fails.
+    /// </summary>
+    std::expected<MCPackedSave, int32_t> PackSaveGame(std::string_view fileName);
+
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="LogisticsSaveGame"/>'s second half, from any thread (SAVE GAME's own): the packed
+    /// save's bytes flushed, renamed over the old save, its folder flushed; 0, or WRITE_ERR, the packed file deleted and
+    /// the old save kept.
+    /// </summary>
+    int32_t CommitSave(const MCPackedSave& packed);
 
     /// <summary>
     /// Port-only, for the tests: asked before each packet the bridge packs (a save's, a mission's start's) is written,

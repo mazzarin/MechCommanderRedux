@@ -10,6 +10,11 @@
 // the game's thread (Look), showing what's known meanwhile.
 
 #include "gui/MCScreenChange.h"
+
+namespace MCMissionLogisticsBridge
+{
+    struct MCPackedSave;
+}
 #include "lib/MCOptionalRef.h"
 
 #include <SDL3/SDL_time.h>
@@ -205,8 +210,8 @@ public:
     MCWrittenOver WrittenOver(std::string_view name) const;
 
     /// <summary>
-    /// The save named <paramref name="name"/> deleted (both folders' copies) and the list read again; a name with a
-    /// folder's mark in it (\ or /) is refused, as it names another file.
+    /// The save named <paramref name="name"/> deleted (both folders' copies) and taken off the list (the folder not
+    /// looked at again); a name with a folder's mark in it (\ or /) is refused, as it names another file.
     /// </summary>
     /// <returns>Whether it's gone.</returns>
     bool Delete(std::string_view name);
@@ -220,6 +225,23 @@ public:
     /// first (to clear a CD install's read-only flag), so either lost the old one.
     /// </summary>
     MCWritten Write(std::string_view name);
+
+    /// <summary>
+    /// Port-only (Redux HD): SAVE GAME's <see cref="Write"/>, its disk's work off the game's thread: refused at once as
+    /// Write refuses (or when a part doesn't pack); else the campaign packed beside the old save now, then put in its
+    /// place (flushed, renamed, its folder flushed) and the saves looked at again on a thread of its own. None then:
+    /// <see cref="WriteEnded"/> tells how it went.
+    /// </summary>
+    std::optional<MCWritten> BeginWrite(std::string_view name);
+
+    /// <summary>
+    /// Port-only (Redux HD): the write begun (<see cref="BeginWrite"/>) once it has ended, taken in (the list as its look
+    /// found it), from the game's thread each frame: how it went; none while it runs, or with none begun.
+    /// </summary>
+    std::optional<MCWritten> WriteEnded();
+
+    /// <summary>Whether a write begun runs, or has ended and waits for <see cref="WriteEnded"/>.</summary>
+    bool Writes() const { return (_Look != nullptr && _Look->Writing.has_value()) || _Written.has_value(); }
 
     /// <summary>The first default name with no save (the game's "savegame%03i", from 0, as today); none past 999.</summary>
     static std::optional<std::string> FreeName();
@@ -261,6 +283,15 @@ public:
 
     /// <summary>For the tests: how a save's file is deleted, whether it's gone (MCFileSystem::RemoveSave without one).</summary>
     void SetRemove(std::function<bool(std::string_view gamePath)> remove) { _Remove = std::move(remove); }
+
+    /// <summary>
+    /// For the tests: how a write begun (<see cref="BeginWrite"/>) commits its packed save, on the write's own thread
+    /// (MCMissionLogisticsBridge::CommitSave without one).
+    /// </summary>
+    void SetCommit(std::function<int32_t(const MCMissionLogisticsBridge::MCPackedSave&)> commit)
+    {
+        _Commit = std::move(commit);
+    }
 
     /// <summary>For the tests: the saves read (their files opened) since the game started, by refreshes and looks.</summary>
     uint64_t ReadCount() const { return _Reads; }
@@ -314,11 +345,16 @@ private:
         bool Solos = false;
     };
 
-    /// <summary>A look off the game's thread (<see cref="Look"/>): its thread, and what it found once it's done.</summary>
+    /// <summary>
+    /// A look off the game's thread (<see cref="Look"/>): its thread, and what it found once it's done. A write's
+    /// (<see cref="BeginWrite"/>) commits the save first: its name, and the commit's result once done.
+    /// </summary>
     struct MCLookJob
     {
         std::atomic<bool> Done = false;
         MCLooked Looked;
+        std::optional<std::string> Writing;
+        int32_t Committed = 0;
         std::jthread Thread;
     };
 
@@ -354,6 +390,8 @@ private:
     SDL_Time Now() const;
     /// <summary>Whether the saves' disk has room for a save.</summary>
     bool HasRoom() const;
+    /// <summary>How the write of <paramref name="name"/> went, by its result (0, or the bridge's error).</summary>
+    MCWritten WrittenOf(std::string_view name, int32_t result) const;
 
     std::vector<MCSave> _Saves;
     uint64_t _Revision = 0;
@@ -364,6 +402,8 @@ private:
     uint64_t _Reads = 0;
     uint64_t _Looks = 0;
     std::unique_ptr<MCLookJob> _Look;
+    /// <summary>How the write begun went, once its look is taken in, until <see cref="WriteEnded"/> tells it.</summary>
+    std::optional<MCWritten> _Written;
     /// <summary>
     /// The campaigns' scenarios, by campaign, and their names by scenario (lower case), read once from the game's data
     /// folders (the game's, the launcher's).
@@ -374,4 +414,5 @@ private:
     std::function<SDL_Time()> _Clock;
     std::function<std::uintmax_t()> _Room;
     std::function<bool(std::string_view gamePath)> _Remove;
+    std::function<int32_t(const MCMissionLogisticsBridge::MCPackedSave&)> _Commit;
 };

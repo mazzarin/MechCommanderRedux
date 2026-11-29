@@ -11,11 +11,15 @@
         <div class="eyebrow">Main menu</div>
         <div class="heading caps">Solo missions</div>
     </div>
-    <div id="rows">
-        <div class="choice two list-row" data-for="row, i : rows" data-class-picked="i == picked"
-             data-event-click="pick(i)" data-event-focus="pick(i)">{{row.title}}<div class="line">{{row.line}}</div></div>
+    <!-- The list in the panel's room above BACK and PLAY, the kit's scroll rail beside it when longer (a .sol a row:
+         players keep many). -->
+    <div class="scroll-box grow">
+        <div class="scroller" id="rows">
+            <div class="choice two list-row" data-for="row, i : rows" data-class-picked="i == picked"
+                 data-event-click="pick(i)" data-event-focus="pick(i)">{{row.title}}<div class="line">{{row.line}}</div></div>
+        </div>
+        <div class="fade"></div>
     </div>
-    <div class="grow"></div>
     <div class="actions column gap8">
         <div class="row">
             <div class="button" id="back">Back</div>

@@ -2076,6 +2076,12 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     MCMissionRead read{.Title = MCMissionNames::Mission(briefingFile, written.Mission),
                        .Briefing = MCBriefingText::Read(text)};
 
+    // Port-only (Redux HD): a player's briefing with no title in 1998's layout headed as SOLO MISSIONS names it.
+    if (read.Title.empty())
+    {
+        read.Title = MCMissionNames::Heading(text);
+    }
+
     // A few objectives' 1998 words as the menus put them ("Destroy 12 of 12": "Destroy all 12"), as the battle's do.
     for (size_t at = 0; at < read.Briefing.Objectives.size(); ++at)
     {

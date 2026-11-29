@@ -12,11 +12,15 @@
         <div class="eyebrow">Main menu</div>
         <div class="heading caps">Campaigns</div>
     </div>
-    <div id="rows">
-        <div class="choice two list-row" data-for="row, i : rows" data-class-picked="i == picked"
-             data-event-click="pick(i)" data-event-focus="pick(i)">{{row.title}}<div class="line">{{row.line}}</div></div>
+    <!-- The list in the panel's room above the actions, the kit's scroll rail beside it when longer (fan campaigns to
+         come). -->
+    <div class="scroll-box grow">
+        <div class="scroller" id="rows">
+            <div class="choice two list-row" data-for="row, i : rows" data-class-picked="i == picked"
+                 data-event-click="pick(i)" data-event-focus="pick(i)">{{row.title}}<div class="line">{{row.line}}</div></div>
+        </div>
+        <div class="fade"></div>
     </div>
-    <div class="grow"></div>
     <div class="actions column gap8">
         <div class="row gap8" data-if="started">
             <div class="grow"></div>

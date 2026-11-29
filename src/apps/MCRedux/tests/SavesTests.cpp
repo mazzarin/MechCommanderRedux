@@ -157,6 +157,28 @@ TEST_CASE(
     CHECK(nothing.Mission.empty());
 }
 
+TEST_CASE(
+    "saves: a briefing with no title in 1998's layout is headed by its first centred line past the dispatch's head")
+{
+    // A player's: 1998's head and rule, its title centred without stars (so it names no mission).
+    const std::string_view player = "%fm%fc1%c****CLASSIFIED****%n\r\n"
+                                    "%fs%fc4%cFEDCOM:NIGHTFALL/01PRDN01%n\r\n"
+                                    "%fc5%c----------%n\r\n"
+                                    "%fc6%cAMBUSH AT DAWN%n\r\n"
+                                    "%fc21-Destroy the convoy%n\r\n";
+    CHECK(MCMissionNames::FromBriefing(player).Mission.empty());
+    CHECK_EQ(MCMissionNames::Heading(player), std::string("AMBUSH AT DAWN"));
+
+    // A sender's line and a rule of stars passed too; a starred heading's stars taken off.
+    CHECK_EQ(MCMissionNames::Heading("%fm%fc1%c****CLASSIFIED****%n\r\n%fs%fc4%cCOMMAND DESIGNATION:GAMBIT/7PRDN3%n\r\n"
+                                     "%fc5%c**********%n\r\n%fc4Raid the depot.%n\r\n%fc6%c** Night Raid **%n\r\n"),
+             std::string("Night Raid"));
+
+    // None centred (its row is named by its file's name), or none at all.
+    CHECK(MCMissionNames::Heading("Commander,\r\nTake the base.%n\r\n%fc5%c----------%n\r\n").empty());
+    CHECK(MCMissionNames::Heading("").empty());
+}
+
 TEST_CASE("saves: the menus' names come from the data file, case ignored, and one it lacks shows as written")
 {
     const MCScratchFolder folder("mc_saves_tests", "names");

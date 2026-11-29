@@ -37,6 +37,14 @@ namespace MCMissionNames
     MCWritten FromBriefing(std::string_view text, bool marked);
 
     /// <summary>
+    /// Port-only (SOLO MISSIONS): the first heading <paramref name="text"/>, a briefing's text, has, for one with no
+    /// title in 1998's layout (a player's or a mod's): its first centred line with words (1998's briefings centre their
+    /// heads), its formatting codes and stars taken off, past the dispatch's head, the sender's line and the rules;
+    /// empty with none.
+    /// </summary>
+    std::string Heading(std::string_view text);
+
+    /// <summary>
     /// The data file's names read from <paramref name="file"/> (a JSON object with "operations", "missions" and
     /// "maps"), in place of any read before; why not when it can't be read (no names then: every name as written).
     /// </summary>

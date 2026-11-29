@@ -87,7 +87,7 @@ private:
     void ContinueCampaign();
     void LoadCampaign();
     void NewCampaign();
-    /// <summary>SOLO MISSIONS' PLAY: the picked one's briefing.</summary>
+    /// <summary>SOLO MISSIONS' PLAY: the picked one's briefing; one that can't start says why.</summary>
     void PlaySolo();
     /// <summary>MULTIPLAYER: the network looked at again, the count asked for.</summary>
     void LookForNetwork();
@@ -100,13 +100,17 @@ private:
     /// <summary>The submenus' pieces left to prepare while the main menu shows (one a frame, after its first).</summary>
     std::deque<MCScreenChange::MCPiece> _Ahead;
     bool _AheadQueued = false;
-    /// <summary>The save CONTINUE plays, the campaigns' rows' campaigns and latest saves, the single missions' files.</summary>
+    /// <summary>
+    /// The save CONTINUE plays, the campaigns' rows' campaigns and latest saves, the single missions' files and why each
+    /// can't start (empty for one that plays).
+    /// </summary>
     std::string _Latest;
     std::vector<MCSaves::MCCampaign> _Campaigns;
     std::vector<std::string> _CampaignLatest;
     std::vector<std::string> _SoloNames;
     /// <summary>The saves list's revision the panel shows (MCSaves::Revision).</summary>
     uint64_t _SavesRevision = 0;
+    std::vector<std::string> _SoloRefusals;
 
     // The model's values.
     std::vector<MCRow> _Rows;

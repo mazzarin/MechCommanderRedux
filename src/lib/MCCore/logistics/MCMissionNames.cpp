@@ -27,6 +27,10 @@ namespace
     constexpr std::array<std::string_view, 2> OperationMarks = {"FEDCOM:", "STARCOM:"};
     /// <summary>The dispatch's starred head over every briefing ("****CLASSIFIED****"), never its mission's title.</summary>
     constexpr std::string_view ClassifiedHead = "CLASSIFIED";
+    /// <summary>The formatting code that centres a briefing's line (after its %).</summary>
+    constexpr char CentreCode = 'c';
+    /// <summary>What a line of only a rule or stars is made of: no heading's words.</summary>
+    constexpr std::string_view RuleMarks = "*- \t\r";
     /// <summary>The most a data file may hold (it is a few kilobytes): a larger one isn't read.</summary>
     constexpr std::uintmax_t MostFileBytes = 1 << 20;
 
@@ -94,19 +98,27 @@ namespace
         return text.substr(first, text.find_last_not_of(Blanks) - first + 1);
     }
 
+    /// <summary>A briefing's line read: its words without its formatting codes, and whether it's centred.</summary>
+    struct MCLine
+    {
+        std::string Text;
+        /// <summary>Its %c: 1998's briefings centre their heads (the dispatch's, the sender's, the rules, the title).</summary>
+        bool Centred = false;
+    };
+
     /// <summary>
     /// A briefing line's words without its formatting codes (MCSmuti's: %fc and a colour's digit, %f and a font's
-    /// letter, %t and a tab's digits, %c, %n and the like).
+    /// letter, %t and a tab's digits, %c, %n and the like), and whether it's centred.
     /// </summary>
-    std::string Visible(std::string_view line)
+    MCLine ReadLine(std::string_view line)
     {
-        std::string text;
+        MCLine read;
 
         for (size_t at = 0; at < line.size(); ++at)
         {
             if (line[at] != '%' || at + 1 >= line.size())
             {
-                text += line[at];
+                read.Text += line[at];
                 continue;
             }
 
@@ -124,9 +136,28 @@ namespace
                     ++at;
                 }
             }
+            else if (code == CentreCode)
+            {
+                read.Centred = true;
+            }
         }
 
-        return text;
+        return read;
+    }
+
+    /// <summary><paramref name="text"/>'s lines, without their line ends' \n (a \r kept: the lines are trimmed).</summary>
+    std::vector<std::string_view> Lines(std::string_view text)
+    {
+        std::vector<std::string_view> lines;
+
+        for (size_t start = 0; start <= text.size();)
+        {
+            const size_t end = std::min(text.find('\n', start), text.size());
+            lines.push_back(text.substr(start, end - start));
+            start = end + 1;
+        }
+
+        return lines;
     }
 
     /// <summary>A title line's words, between its runs of stars ("***DESTROY CLAN***"); none for another line.</summary>
@@ -257,11 +288,9 @@ auto MCMissionNames::FromBriefing(std::string_view text, bool marked) -> MCWritt
     bool afterMark = !marked;
     std::vector<std::string> title;
 
-    for (size_t start = 0; start <= text.size();)
+    for (const std::string_view line : Lines(text))
     {
-        const size_t end = std::min(text.find('\n', start), text.size());
-        const std::string visible = Visible(text.substr(start, end - start));
-        start = end + 1;
+        const std::string visible = ReadLine(line).Text;
 
         if (const std::optional<std::string_view> rest = afterMark ? std::nullopt : AfterMark(visible);
             rest.has_value())
@@ -308,6 +337,31 @@ auto MCMissionNames::FromBriefing(std::string_view text, bool marked) -> MCWritt
     }
 
     return written;
+}
+
+auto MCMissionNames::Heading(std::string_view text) -> std::string
+{
+    for (const std::string_view raw : Lines(text))
+    {
+        const MCLine line = ReadLine(raw);
+        const std::string_view plain = Trimmed(line.Text);
+
+        // Past the dispatch's head, the sender's line and the rules (or a line of stars).
+        if (!line.Centred || plain.find_first_not_of(RuleMarks) == std::string_view::npos ||
+            AfterMark(plain).has_value() || IsSenderLine(plain))
+        {
+            continue;
+        }
+
+        std::string words = Starred(plain).value_or(std::string(plain));
+
+        if (words != ClassifiedHead)
+        {
+            return words;
+        }
+    }
+
+    return {};
 }
 
 auto MCMissionNames::Load(const std::filesystem::path& file) -> std::expected<void, std::string>

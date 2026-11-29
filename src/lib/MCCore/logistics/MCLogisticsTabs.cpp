@@ -785,6 +785,13 @@ void MCLogisticsTabs::Show(MCTab tab)
 
 std::vector<std::string> MCLogisticsTabs::PicturesAhead() const
 {
+    std::vector<std::string> sources = PicturesOf(MCKind::Components);
+    std::ranges::move(PicturesOf(MCKind::MechWarriors), std::back_inserter(sources));
+    return sources;
+}
+
+std::vector<std::string> MCLogisticsTabs::PicturesOf(MCKind kind) const
+{
     std::vector<std::string> sources;
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
@@ -796,31 +803,37 @@ std::vector<std::string> MCLogisticsTabs::PicturesAhead() const
     }
 
     // COMPONENTS: the store's and the INVENTORY's parts (FillStore's and FillStock's).
-    for (const std::shared_ptr<MCLogInventoryItem>& item : MCStore::ListedParts())
+    if (kind == MCKind::Components)
     {
-        sources.push_back(PartSource(*item));
-    }
-
-    for (const std::shared_ptr<MCLogInventoryItem>& item : logistics->ComponentInventory->Items)
-    {
-        if (item->ListIndex >= 0)
+        for (const std::shared_ptr<MCLogInventoryItem>& item : MCStore::ListedParts())
         {
             sources.push_back(PartSource(*item));
+        }
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : logistics->ComponentInventory->Items)
+        {
+            if (item->ListIndex >= 0)
+            {
+                sources.push_back(PartSource(*item));
+            }
         }
     }
 
     // MECHWARRIORS: those for hire, and those no mech carries (their portraits, the lab's pilot's too).
-    for (const std::shared_ptr<MCPurPilotData>& pilot : logistics->PurPilotList->Pilots)
+    if (kind == MCKind::MechWarriors)
     {
-        if (pilot->Status == MCPurPilotData::ForHire)
+        for (const std::shared_ptr<MCPurPilotData>& pilot : logistics->PurPilotList->Pilots)
         {
-            sources.push_back(PilotForHireSource(pilot->NameIndex));
+            if (pilot->Status == MCPurPilotData::ForHire)
+            {
+                sources.push_back(PilotForHireSource(pilot->NameIndex));
+            }
         }
-    }
 
-    for (const std::shared_ptr<MCLogWarrior>& warrior : logistics->WarriorList->Warriors)
-    {
-        sources.push_back(MCCampaignMenu::PilotSource(warrior->Picture));
+        for (const std::shared_ptr<MCLogWarrior>& warrior : logistics->WarriorList->Warriors)
+        {
+            sources.push_back(MCCampaignMenu::PilotSource(warrior->Picture));
+        }
     }
 
     return sources;
@@ -2109,6 +2122,14 @@ void MCLogisticsTabs::ChooseKind(MCKind kind)
     Refill();
 }
 
+auto MCLogisticsTabs::KindOf(MCStock stock) -> MCKind
+{
+    return stock == MCStock::MechWarriors ? MCKind::MechWarriors
+           : stock == MCStock::Components ? MCKind::Components
+           : stock == MCStock::Vehicles   ? MCKind::Vehicles
+                                          : MCKind::Mechs;
+}
+
 void MCLogisticsTabs::ChooseStock(MCStock stock)
 {
     if (stock == Shelf())
@@ -2118,10 +2139,7 @@ void MCLogisticsTabs::ChooseStock(MCStock stock)
 
     // One choice on both tabs, the store's kind (the user's, 27 Nov). PURCHASING's switch changes what the store
     // shows, so nothing stays picked there; the 'MECH BAY's leaves the lab and the details as they are.
-    const MCKind kind = stock == MCStock::MechWarriors ? MCKind::MechWarriors
-                        : stock == MCStock::Components ? MCKind::Components
-                        : stock == MCStock::Vehicles   ? MCKind::Vehicles
-                                                       : MCKind::Mechs;
+    const MCKind kind = KindOf(stock);
 
     if (Purchasing())
     {

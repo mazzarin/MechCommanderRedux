@@ -12,6 +12,11 @@
 
 class MCRmlModel;
 
+namespace MCRmlArt
+{
+    class MCPicturesAhead;
+}
+
 /// <summary>The saves dialog: a question with CANCEL and its answer, or a message with OK.</summary>
 class MCSavesDialog final : public MCRmlScreen
 {
@@ -112,6 +117,9 @@ public:
     /// <summary>The picked save's map (its picture's source; empty with none).</summary>
     const std::string& MapSource() const { return _MapSource; }
 
+    /// <summary>The map drawn beside the list (its source): the picked save's once it's made, none while it's read.</summary>
+    const std::string& MapShown() const { return _MapShown; }
+
     /// <summary>The screen's window (made on first use).</summary>
     MCGuiHandle<MCSavesDialog> Dialog() const { return _Dialog; }
 
@@ -124,17 +132,28 @@ public:
 
     bool OnKey(int key, int modifiers) override;
     void OnDestroy() override;
+    void OnFrame() override;
+
+    /// <summary>Port-only (Redux HD): whether SAVE's write runs (its result shows once it's done).</summary>
+    bool Writing() const { return _Writing.has_value(); }
+
+    /// <summary>While SAVE's write runs, every key: none does anything until its result shows.</summary>
+    bool TakesKeys() const override { return Writing(); }
+    bool OnRawKey(const SDL_KeyboardEvent& key) override;
 
 protected:
     void MakeModels(Rml::Context& context) override;
     void OnLoaded(Rml::ElementDocument& document) override;
     MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document) override;
+    void OnHide() override;
 
 private:
     /// <summary>The list filled again from the saves list, the save named <paramref name="keep"/> picked if listed.</summary>
     void Fill(std::optional<std::string> keep);
     /// <summary>The picked save's facts (or SAVE GAME's "This save") and its map shown beside the list.</summary>
     void ShowPick();
+    /// <summary>The map beside the list drawn from <paramref name="source"/> (none for an empty one).</summary>
+    void ShowMap(const std::string& source);
     /// <summary>The switch, its words and the buttons set as the list and mode say.</summary>
     void SetControls();
     void Changed();
@@ -142,6 +161,8 @@ private:
     void Say(MCSavesDialog::MCSay say);
     void Load(const std::string& name);
     void Save(const std::string& name);
+    /// <summary>SAVE's write of <paramref name="name"/> ended: the music on again, and how it went said.</summary>
+    void ShowWritten(const std::string& name, MCSaves::MCWritten written);
     /// <summary>SAVE GAME's way out once saved: the campaign screen it was left from.</summary>
     static void BackToCampaign();
 
@@ -155,7 +176,20 @@ private:
     uint64_t _Revision = 0;
     std::string _Name;
     std::string _MapSource;
+    std::string _MapShown;
+    /// <summary>
+    /// Port-only (Redux HD): the picked save's map read on the menus' readers, drawn once made (OnFrame), kept
+    /// <see cref="_MapHeld"/> frames more for its draw to take what it made; dropped when the pick moves on or the
+    /// screen hides.
+    /// </summary>
+    std::shared_ptr<MCRmlArt::MCPicturesAhead> _MapAhead;
+    int32_t _MapHeld = 0;
     MCGuiHandle<MCSavesDialog> _Dialog;
+    /// <summary>
+    /// Port-only (Redux HD): the save SAVE writes, while its disk's work runs off the game's thread
+    /// (MCSaves::BeginWrite): the screen takes no press until its result shows.
+    /// </summary>
+    std::optional<std::string> _Writing;
 
     // The model's values.
     std::string _Eyebrow;

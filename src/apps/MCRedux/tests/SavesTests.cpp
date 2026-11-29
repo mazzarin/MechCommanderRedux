@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCFileSizeLimit.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
@@ -34,7 +35,10 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementDocument.h>
 
+#include <condition_variable>
 #include <fstream>
+#include <mutex>
+#include <thread>
 
 // Port-only (SPEC-menus.md's stage 5, "Models and views"): the saves list LOAD GAME and SAVE GAME view (and CONTINUE
 // will), the missions' names it shows them by, and the dates it tells them by.
@@ -470,6 +474,52 @@ TEST_CASE_ISOLATED("game: a save written over another keeps the old one whole un
     CHECK_EQ(MCSaves::Game().All()[0].Name, before);
 }
 
+#if !defined(_WIN32)
+/// <summary>
+/// OB-200 (fixed): a save whose campaign file and profiles come up short as they're written (here a disk full until
+/// they're packed: no file past a few bytes) is refused before it's packed, the old save as it was. Release 9 packed
+/// what it got, said "Game saved." and the save then listed by its name alone. Mac only (MCFileSizeLimit).
+/// </summary>
+TEST_CASE_ISOLATED("game: a save whose campaign files come up short as they're written is refused, the old one kept")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    Settle();
+    NewCampaign();
+    Settle();
+    const std::string before = MCFormatPrintf(LoadGameString(PortArthurBefore, SaveNameLength).c_str(), 1, 1);
+    const std::string file = GamePath(SavePath, before, ".sav");
+    REQUIRE_EQ(MCLogistics::SaveCampaign(before), 0);
+    const std::vector<uint8_t> first = FileBytes(file);
+    REQUIRE(!first.empty());
+    constexpr int32_t MorePoints = 500;
+    ResourcePoints += MorePoints;
+
+    // Room again once the parts are written: only their writes come up short, the packet's would go in whole.
+    constexpr rlim_t FullAt = 64;
+    std::optional<MCFileSizeLimit> full(std::in_place, FullAt);
+    REQUIRE(full->Set());
+    MCMissionLogisticsBridge::SetPacketCheck(
+        [&full](int32_t)
+        {
+            full.reset();
+            return true;
+        });
+    const int32_t result = MCLogistics::SaveCampaign(before);
+    full.reset();
+    MCMissionLogisticsBridge::SetPacketCheck({});
+    CHECK(result != 0);
+    CHECK(FileBytes(file) == first);
+    CHECK(!FileExists(file + ".tmp"));
+    REQUIRE(MCSaves::ReadSettings(file).has_value());
+}
+#endif
+
 /// <summary>
 /// Port-only (Redux HD): the saves list reads a save again only once its file changes (its size or time), and a look
 /// off the game's thread (MCSaves::Look) leaves the list as it was until it's taken in (MCSaves::Update).
@@ -839,6 +889,24 @@ TEST_CASE_ISOLATED("game: the main menu shows the saves as known, then one put i
 }
 
 /// <summary>
+/// Port-only (Redux HD): the game's first main menu takes in the look at the save folder begun off the game's thread as
+/// it was made (MCMainMenuScreens' "saves.look"), and doesn't look at the folder again on the game's thread for it.
+/// </summary>
+TEST_CASE_ISOLATED("game: the first main menu takes in the saves' look begun as it was made, the folder looked at once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    REQUIRE(MCMainMenuScreens::MainOnTop());
+    CHECK(MCSaves::Game().Revision() > 0);
+    CHECK_EQ(MCSaves::Game().LookCount(), uint64_t{1});
+}
+
+/// <summary>
 /// Port-only (Redux HD): LOAD GAME checks a save before it lets go of the campaign playing (the load empties its lists
 /// as it begins, and a refused one leaves no campaign): a damaged one is refused, saying so, with the campaign as it
 /// was, RETURN TO GAME back to it with what was done since its last save.
@@ -1120,6 +1188,25 @@ namespace
         MCInput::HandleEvent(typed);
         MCTestGame::RunFrame(FlowFrame);
     }
+
+    /// <summary>The longest SAVE's write is waited for (its own thread's, in real time).</summary>
+    constexpr std::chrono::seconds MostWriteWait{10};
+
+    /// <summary>
+    /// Frames run until SAVE's write (begun by the press just made, its disk's work off the game's thread) has ended and
+    /// <paramref name="screen"/> says how it went.
+    /// </summary>
+    void WhileWriting(const MCSavesScreen& screen)
+    {
+        const auto start = std::chrono::steady_clock::now();
+
+        while (screen.Writing() && std::chrono::steady_clock::now() - start < MostWriteWait)
+        {
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        REQUIRE(!screen.Writing());
+    }
 }
 
 /// <summary>
@@ -1156,6 +1243,7 @@ TEST_CASE_ISOLATED("game: SAVE GAME saves under the name typed, asks before writ
     CHECK_EQ(screen.Picked(), -1);
     CHECK_EQ(MCScreenFlow::StackText(), std::string("main > save"));
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    WhileWriting(screen);
     REQUIRE(screen.Dialog());
     CHECK(screen.Dialog()->Shown());
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SavedText));
@@ -1205,6 +1293,7 @@ TEST_CASE_ISOLATED("game: SAVE GAME saves under the name typed, asks before writ
     CHECK(std::llabs(MCSaves::Game().Find(first)->get().Saved - written) < ReadBackSlack);
     screen.PressMain();
     screen.Dialog()->Answer();
+    WhileWriting(screen);
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SavedText));
     CHECK_EQ(screen.Saves().size(), size_t{1});
 
@@ -1464,6 +1553,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME and SAVE GAME work from the mouse")
     ClickOn(ElementOf(screen, "main"));
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::OverwriteQuestion));
     ClickOn(ElementOf(*screen.Dialog(), "answer"));
+    WhileWriting(screen);
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SavedText));
     ClickOn(ElementOf(*screen.Dialog(), "answer"));
     RunWhileChanging();
@@ -1598,4 +1688,244 @@ TEST_CASE_ISOLATED("game: Backspace in SAVE GAME's NAME takes the character off 
     CHECK_EQ(screen.Name(), typed);
     CHECK_EQ(shown(), typed);
     CHECK(MenusDrawn() == drawn);
+}
+
+namespace
+{
+    /// <summary>Puts <paramref name="text"/> in SAVE GAME's NAME in place of what's there, typed as the keyboard does.</summary>
+    void TypeName(MCSavesScreen& screen, const char* text)
+    {
+        ClickOn(ElementOf(screen, "name"));
+        MCScreenInput::RealKey(SDL_SCANCODE_END);
+
+        while (!screen.Name().empty())
+        {
+            const size_t before = screen.Name().size();
+            MCScreenInput::RealKey(SDL_SCANCODE_BACKSPACE);
+            REQUIRE(screen.Name().size() < before);
+        }
+
+        TypeText(text);
+        REQUIRE_EQ(screen.Name(), std::string(text));
+    }
+
+    /// <summary>The whole of the save file <paramref name="name"/>.</summary>
+    std::vector<uint8_t> SaveBytes(std::string_view name)
+    {
+        MCFile file;
+        REQUIRE_EQ(file.Open(GamePath(SavePath, name, ".sav")), 0);
+        std::vector<uint8_t> bytes(file.FileSize());
+        REQUIRE_EQ(file.Read(bytes), static_cast<int32_t>(bytes.size()));
+        return bytes;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): SAVE asks the disk at its press before writing over a save the list doesn't name as typed: one
+/// another copy of the game sharing the save folder saved since SAVE GAME opened (named by its name alone), and one
+/// listed by a name differing past ASCII's case, "Écho" for "écho" (named as its row is), which Windows' and the Mac's
+/// usual disks take for one file. Each is asked about, CANCEL keeping it; they were written over unasked.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: SAVE asks before writing over a save the disk has by the name, another copy's or another case's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr const char* Listed = "Écho";
+    constexpr const char* Typed = "écho";
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCLogistics::SaveCampaign(Listed), 0);
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
+    RunWhileChanging();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+    const size_t listed = screen.Saves().size();
+
+    // Another copy of the game saves under the free name in the box once SAVE GAME is open (bytes of its own).
+    const std::string free = screen.Name();
+    REQUIRE(!free.empty());
+    REQUIRE(!FileExists(GamePath(SavePath, free, ".sav")));
+    const std::vector<uint8_t> otherCopy = {'o', 't', 'h', 'e', 'r'};
+    {
+        MCFile file;
+        REQUIRE_EQ(file.Create(GamePath(SavePath, free, ".sav")), 0);
+        REQUIRE_EQ(file.Write(otherCopy), static_cast<int32_t>(otherCopy.size()));
+    }
+
+    screen.PressMain();
+    REQUIRE(screen.Dialog());
+    CHECK(screen.Dialog()->Shown());
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::OverwriteQuestion));
+    CHECK_EQ(screen.Dialog()->Saying().First, free + ".");
+    CHECK(screen.Dialog()->Saying().Second.empty());
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    CHECK(!screen.Dialog()->Shown());
+    CHECK(SaveBytes(free) == otherCopy);
+
+    // The accented save, typed in lower case: asked about as its row is, if the disk takes the two names for one file.
+    if (!FileExists(GamePath(SavePath, Typed, ".sav")))
+    {
+        SDL_Log("Tests: this disk tells %s from %s; nothing is written over", Listed, Typed);
+        return;
+    }
+
+    const auto row = std::ranges::find(screen.Saves(), std::string(Listed));
+    REQUIRE(row != screen.Saves().end());
+    screen.Pick(static_cast<int>(row - screen.Saves().begin()));
+    screen.PressMain();
+    REQUIRE(screen.Dialog()->Shown());
+    const MCSavesDialog::MCSay asked = screen.Dialog()->Saying();
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    TypeName(screen, Typed);
+    screen.PressMain();
+    REQUIRE(screen.Dialog()->Shown());
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::OverwriteQuestion));
+    CHECK_EQ(screen.Dialog()->Saying().First, asked.First);
+    CHECK_EQ(screen.Dialog()->Saying().Second, asked.Second);
+
+    // OVERWRITE writes over it: still one save of the name.
+    screen.Dialog()->Answer();
+    WhileWriting(screen);
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SavedText));
+    CHECK_EQ(screen.Saves().size(), listed + 1);
+}
+
+namespace
+{
+    /// <summary>
+    /// A write's commit held on its own thread (MCSaves::SetCommit) until let go, then done as the game does it; let go
+    /// as it goes, so a test that ends early leaves no thread waiting.
+    /// </summary>
+    class MCHeldCommit
+    {
+    public:
+        MCHeldCommit()
+        {
+            MCSaves::Game().SetCommit(
+                [this](const MCMissionLogisticsBridge::MCPackedSave& packed)
+                {
+                    {
+                        std::unique_lock held(_Lock);
+                        _Thread = std::this_thread::get_id();
+                        _Started = true;
+                        _Changed.notify_all();
+                        _Changed.wait(held, [this] { return _Go; });
+                    }
+
+                    return MCMissionLogisticsBridge::CommitSave(packed);
+                });
+        }
+
+        MCHeldCommit(const MCHeldCommit&) = delete;
+        MCHeldCommit& operator=(const MCHeldCommit&) = delete;
+
+        ~MCHeldCommit()
+        {
+            LetGo();
+            MCSaves::Game().SetCommit({});
+        }
+
+        /// <summary>Waits (at most MostWriteWait) for the commit to start; the thread it runs on.</summary>
+        std::optional<std::thread::id> Started()
+        {
+            std::unique_lock held(_Lock);
+
+            if (!_Changed.wait_for(held, MostWriteWait, [this] { return _Started; }))
+            {
+                return std::nullopt;
+            }
+
+            return _Thread;
+        }
+
+        void LetGo()
+        {
+            {
+                const std::scoped_lock held(_Lock);
+                _Go = true;
+            }
+
+            _Changed.notify_all();
+        }
+
+    private:
+        std::mutex _Lock;
+        std::condition_variable _Changed;
+        std::thread::id _Thread;
+        bool _Started = false;
+        bool _Go = false;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD): SAVE's disk work runs off the game's thread: the press packs the campaign beside the save and
+/// returns with its commit (the flushes, the rename, the folder looked at again) under way on a thread of its own, the
+/// screen taking no key or button meanwhile; "Game saved." shows once it's done, the save on the disk and listed. The
+/// press did it all in its frame (10-40 ms on the Mac; up to 900 ms on Windows with another program holding the old file).
+/// </summary>
+TEST_CASE_ISOLATED("game: SAVE GAME's write is put on the disk off the game's thread, the screen still until it's done")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Save()));
+    RunWhileChanging();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+    const std::string name = screen.Name();
+    const std::string file = GamePath(SavePath, name, ".sav");
+    REQUIRE(!FileExists(file));
+
+    // SAVE: the press returns with the campaign packed beside the save, its commit held on its own thread.
+    std::optional<MCHeldCommit> held(std::in_place);
+    screen.PressMain();
+    CHECK(screen.Writing());
+    const std::optional<std::thread::id> committer = held->Started();
+    REQUIRE(committer.has_value());
+    CHECK(*committer != std::this_thread::get_id());
+    CHECK(FileExists(file + ".tmp"));
+    CHECK(!FileExists(file));
+
+    // Meanwhile Enter, Delete, Escape and the buttons do nothing: no message, no other screen.
+    for (const SDL_Scancode key : {SDL_SCANCODE_RETURN, SDL_SCANCODE_DELETE, SDL_SCANCODE_ESCAPE})
+    {
+        MCScreenInput::RealKey(key);
+    }
+
+    ClickOn(ElementOf(screen, "back"));
+    screen.PressMain();
+    screen.PressDelete();
+    CHECK(screen.Writing());
+    CHECK(screen.Shown());
+    CHECK((!screen.Dialog() || !screen.Dialog()->Shown()));
+    CHECK_EQ(MCScreenFlow::StackText(), std::string("main > save"));
+
+    // Let go: "Game saved." once it's on the disk, the save listed.
+    held->LetGo();
+    WhileWriting(screen);
+    REQUIRE(screen.Dialog());
+    CHECK(screen.Dialog()->Shown());
+    CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::SavedText));
+    CHECK(FileExists(file));
+    CHECK(!FileExists(file + ".tmp"));
+    CHECK(MCSaves::Game().Find(name).has_value());
+    held.reset();
 }

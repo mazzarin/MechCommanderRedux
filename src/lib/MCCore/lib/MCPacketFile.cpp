@@ -57,7 +57,6 @@ void MCPacketFile::Clear()
     _PacketSize = 0;
     _SeekTable.clear();
     _Held.clear();
-    _WriteFailed = false;
 }
 
 void MCPacketFile::Wrote(bool whole)

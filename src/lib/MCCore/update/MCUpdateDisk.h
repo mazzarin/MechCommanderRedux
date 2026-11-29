@@ -181,3 +181,11 @@ std::expected<bool, std::string> IsThere(MCUpdateDisk& disk, const std::filesyst
 /// </summary>
 bool WriteDurably(MCUpdateDisk& disk, const std::filesystem::path& within, const std::filesystem::path& path,
                   std::string_view bytes);
+
+/// <summary>
+/// Puts a file written in full beside its place (<paramref name="written"/>, the game's save or settings written another
+/// way) in that place durably: its bytes flushed, renamed over <paramref name="path"/>, the folder flushed. Whatever stops
+/// the machine, <paramref name="path"/> is then either all the old bytes or all the new.
+/// </summary>
+/// <returns>Whether each step worked (<paramref name="written"/> is left where it is when one fails).</returns>
+bool PutDurably(MCUpdateDisk& disk, const std::filesystem::path& written, const std::filesystem::path& path);

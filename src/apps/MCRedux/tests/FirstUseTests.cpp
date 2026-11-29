@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "fakes/MCNullAudioDevice.h"
@@ -13,6 +14,8 @@
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPauseScreen.h"
+#include "logistics/MCSavesMenu.h"
+#include "main/MCLogistics.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -929,6 +932,83 @@ TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in kee
 
 namespace
 {
+    /// <summary>The missions LOAD GAME's pick test saves the campaign at, a save each (their maps differ).</summary>
+    constexpr std::array<int32_t, 3> PickedMissions = {0, 1, 2};
+    /// <summary>The longest a picked save's map is waited for (the menus' readers', in real time).</summary>
+    constexpr std::chrono::seconds MostMapWait{10};
+}
+
+/// <summary>
+/// Port-only (SPEC-menus.md: no late read): LOAD GAME's pick moved from save to save, as a player's app shows it (the
+/// player's pack when there, GuardPack), reads and decodes no map on the game's thread: each picked save's map is read
+/// and decoded on the menus' readers, its HD copy asked for from what they decode, and drawn once made. The pick read
+/// and decoded it on the game's thread, and the map's draw read it again there.
+/// </summary>
+TEST_CASE_ISOLATED("menus: LOAD GAME's pick moved from save to save reads and decodes no map on the game's thread")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::filesystem::path pack = GuardPack();
+    MCTestGame::BootOptions.Started = [pack] { UsePlayersHd(pack); };
+    MCTestGame::BootOptions.PicturesAtOnce = false;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+
+    // A save of the campaign at each of three missions, then the main menu.
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+    REQUIRE(MCTestGame::FinishChanges());
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const int32_t mission = logistics->CurrentMission;
+
+    for (const int32_t picked : PickedMissions)
+    {
+        logistics->CurrentMission = picked;
+        REQUIRE_EQ(MCLogistics::SaveCampaign(std::format("Mission {}", picked)), 0);
+    }
+
+    logistics->CurrentMission = mission;
+    MCMenuScreens::LeaveCampaign();
+    REQUIRE(MCTestGame::FinishChanges());
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    REQUIRE(MCTestGame::FinishChanges());
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+    REQUIRE_EQ(screen.Saves().size(), PickedMissions.size());
+
+    // Each row picked in turn (the newest, picked as it opened, last): its map drawn once made, none read here.
+    for (int row = 1; row <= static_cast<int>(PickedMissions.size()); ++row)
+    {
+        const int picked = row % static_cast<int>(PickedMissions.size());
+        MCTest::Scope entry(screen.Saves()[static_cast<size_t>(picked)]);
+        MCFirstUses::PlayStarted();
+        screen.Pick(picked);
+        REQUIRE(!screen.MapSource().empty());
+        const auto start = std::chrono::steady_clock::now();
+
+        while (screen.MapShown() != screen.MapSource() && std::chrono::steady_clock::now() - start < MostMapWait)
+        {
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        CHECK_EQ(screen.MapShown(), screen.MapSource());
+
+        for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+        {
+            MCTestGame::RunFrame(PlayFrameSeconds);
+        }
+
+        std::vector<MCFirstUse> uses = MCFirstUses::Take();
+        MCFirstUses::PlayEnded();
+        RequireNoPictureUses(uses, std::format("after picking {}", screen.Saves()[static_cast<size_t>(picked)]));
+    }
+}
+
+namespace
+{
     /// <summary>The longest a change of screen is watched for, a frame at a time (its fades and its dark).</summary>
     constexpr int32_t MostChangeFrames = 600;
 
@@ -1024,12 +1104,14 @@ TEST_CASE_ISOLATED("menus: Preferences and the campaign's screens read their doc
 }
 
 /// <summary>
-/// Port-only (SPEC-menus.md: no stutter): the pause, read and laid out under the mission's loading bar
-/// (MCPauseScreen::ReadAhead) and kept hidden between its opens, opens in a battle (and again after RESUME) reading,
-/// styling and laying out no document and reading no file or picture on the game's thread (9.0-9.6 ms there on the M4
-/// Pro before, 28 Nov). With the player's pack when there (GuardPack), else the 1998 art.
+/// Port-only (SPEC-menus.md: no stutter): the pause and its ALL PREFERENCES, read and laid out under the mission's
+/// loading bar (MCPauseScreen::ReadAhead) and kept hidden between their opens, open in a battle (and again after CANCEL
+/// and RESUME) reading, styling and laying out no document and reading no file or picture on the game's thread (the
+/// pause 9.0-9.6 ms there on the M4 Pro before, 28 Nov; Preferences, several times its size, was built at each press).
+/// With the player's pack when there (GuardPack), else the 1998 art.
 /// </summary>
-TEST_CASE_ISOLATED("game: the pause key in a battle reads no document, file or picture on the game's thread")
+TEST_CASE_ISOLATED("game: the pause key and its ALL PREFERENCES in a battle read no document, file or picture on the "
+                   "game's thread")
 {
     if (!MCTestGame::Available())
     {
@@ -1044,12 +1126,24 @@ TEST_CASE_ISOLATED("game: the pause key in a battle reads no document, file or p
     {
         MCPauseScreen::OpenOverMission();
         REQUIRE(MCPauseScreen::Shows());
-
-        for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+        const auto runFrames = []
         {
-            MCTestGame::RunFrame(PlayFrameSeconds);
-        }
+            for (int32_t frame = 0; frame < ScreenFrames; ++frame)
+            {
+                MCTestGame::RunFrame(PlayFrameSeconds);
+            }
+        };
 
+        runFrames();
+        const std::shared_ptr<MCPauseScreen> pause = MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(pause != nullptr);
+        REQUIRE(MCRemadeTest::Press(*pause, "all"));
+        REQUIRE(MCRemadeTest::OnTop<MCPrefsScreen>(MCRemadeTest::MCLayer::Mission) != nullptr);
+        runFrames();
+        // CANCEL (Escape): the pause again; RESUME (Escape): the battle.
+        MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+        REQUIRE(MCRemadeTest::OnTop<MCPauseScreen>(MCRemadeTest::MCLayer::Mission) == pause);
+        runFrames();
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         REQUIRE(!MCPauseScreen::Shows());
         MCTestGame::RunFrame(PlayFrameSeconds);
@@ -1064,7 +1158,7 @@ TEST_CASE_ISOLATED("game: the pause key in a battle reads no document, file or p
 
     RequireNoGaps(
         uses, [](const MCFirstUse& use) { return !UseNames(use, PictureMarks) && !UseNames(use, DocumentMarks); },
-        "as the pause opened in the battle");
+        "as the pause and its Preferences opened in the battle");
     MCPauseScreen::MissionEnding();
 }
 

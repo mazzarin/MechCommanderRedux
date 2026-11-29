@@ -35,6 +35,11 @@ namespace
     constexpr const char* RowClass = "list-row";
     constexpr const char* NameId = "name";
     constexpr const char* MapId = "map";
+    /// <summary>
+    /// The frames a picked save's map read ahead is kept once drawn, for the draw to take what it made (its decorator's
+    /// picture loads as the frame renders, after the screen's frame), then let go.
+    /// </summary>
+    constexpr int32_t MapHeldFrames = 2;
     constexpr const char* WhichId = "which";
     /// <summary>The window's buttons: a question's CANCEL, and its answer (a message's OK).</summary>
     constexpr const char* CancelId = "cancel";
@@ -361,7 +366,7 @@ void MCSavesScreen::OnLoaded(Rml::ElementDocument& /*document*/)
     OnClick("back",
             [this]
             {
-                if (Back)
+                if (Back && !Writing())
                 {
                     Back();
                 }
@@ -516,28 +521,54 @@ void MCSavesScreen::ShowPick()
                 : _PickEyebrow.empty() ? MCSaves::Game().DateText(shown->Saved)
                                        : std::string("Now");
     _MapSource = read && !shown->Scenario.empty() ? std::string(MCRmlArt::MapScheme) + shown->Scenario : std::string();
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
 
-    if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
+    // Port-only (SPEC-menus.md: no late read): the screen's first map is read ahead with its other pictures, off the
+    // game's thread, as it's prepared (MCRmlScreen::ReadPictures). A pick's after it is read and decoded on the menus'
+    // readers, its HD copy asked for from what they decode, and drawn once made, if that save is still picked
+    // (OnFrame); the game's thread read and decoded it as it was picked, then again to draw it.
+    if (!Shown() || _MapSource.empty() || !menus.has_value())
     {
-        if (Rml::Element* map = document->get().GetElementById(MapId); map != nullptr)
-        {
-            if (_MapSource.empty())
-            {
-                map->RemoveProperty("decorator");
-            }
-            else
-            {
-                map->SetProperty("decorator", std::format("image({} contain left top)", _MapSource));
-            }
-        }
+        _MapAhead.reset();
+        ShowMap(_MapSource);
+        return;
     }
 
-    // The next map read ahead, so a pick's map draws at once on HD (as the briefing's way back reads its own).
-    // Port-only (SPEC-menus.md: no late read): the screen's first is read ahead with its other pictures, off the game's
-    // thread, as it's prepared (MCRmlScreen::ReadPictures).
-    if (read && !shown->Scenario.empty() && Shown())
+    if (_MapSource == _MapShown)
     {
-        MCLogistics::ReadBriefingMapAhead(shown->Scenario);
+        return;
+    }
+
+    ShowMap({});
+    const std::array sources{_MapSource};
+    _MapAhead = MCRmlArt::ReadAhead(sources, menus->get().Hd(), menus->get().Files());
+
+    // One drawn before is made already.
+    if (_MapAhead->Advance())
+    {
+        ShowMap(_MapSource);
+        _MapHeld = MapHeldFrames;
+    }
+}
+
+void MCSavesScreen::ShowMap(const std::string& source)
+{
+    _MapShown = source;
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    Rml::Element* map = document.has_value() ? document->get().GetElementById(MapId) : nullptr;
+
+    if (map == nullptr)
+    {
+        return;
+    }
+
+    if (source.empty())
+    {
+        map->RemoveProperty("decorator");
+    }
+    else
+    {
+        map->SetProperty("decorator", std::format("image({} contain left top)", source));
     }
 }
 
@@ -616,6 +647,11 @@ void MCSavesScreen::Pick(int row)
 
 void MCSavesScreen::PressMain()
 {
+    if (Writing())
+    {
+        return;
+    }
+
     if (!_Saving)
     {
         if (const std::optional<std::string> name = PickedSave(); name.has_value())
@@ -633,13 +669,14 @@ void MCSavesScreen::PressMain()
         name = MCSaves::FreeName().value_or(std::string());
     }
 
-    if (MCSaves::Game().Find(name).has_value())
+    // Port-only (Redux HD): the disk asked at the press, not just the list: a save listed by a name differing past
+    // ASCII's case, or one another copy of the game saved since, is asked about too (it was written over unasked).
+    if (const MCSaves::MCWrittenOver over = MCSaves::Game().WrittenOver(name); over.Exists)
     {
-        const MCSaves::MCSave& save = MCSaves::Game().Find(name)->get();
         Say(MCSavesDialog::MCSay{
             .Question = std::string(MCSavesMenu::OverwriteQuestion),
-            .First = WhatText(save),
-            .Second = WhenSentence(save),
+            .First = over.Listed.has_value() ? WhatText(over.Listed->get()) : name + ".",
+            .Second = over.Listed.has_value() ? WhenSentence(over.Listed->get()) : std::string(),
             .Answer = "Overwrite",
             .Asks = true,
             .Answered = [this, name] { Save(name); },
@@ -652,6 +689,11 @@ void MCSavesScreen::PressMain()
 
 void MCSavesScreen::PressDelete()
 {
+    if (Writing())
+    {
+        return;
+    }
+
     const std::optional<std::string> name = PickedSave();
     const MCOptionalRef<const MCSaves::MCSave> save =
         name.has_value() ? MCSaves::Game().Find(*name) : MCOptionalRef<const MCSaves::MCSave>();
@@ -761,7 +803,51 @@ void MCSavesScreen::Load(const std::string& name)
 void MCSavesScreen::Save(const std::string& name)
 {
     SoundSystem()->StopDigitalMusic();
-    const MCSaves::MCWritten written = MCSaves::Game().Write(name);
+
+    // Port-only (Redux HD): the campaign packed now, the disk's work (the flushes, the rename, the folder looked at
+    // again: 10-40 ms on the Mac, more on Windows when another program holds the old file) off the game's thread, its
+    // result said once it's done (OnFrame).
+    if (const std::optional<MCSaves::MCWritten> refused = MCSaves::Game().BeginWrite(name); refused.has_value())
+    {
+        ShowWritten(name, *refused);
+        return;
+    }
+
+    _Writing = name;
+}
+
+void MCSavesScreen::OnFrame()
+{
+    // The picked save's map, once made (ShowPick dropped any read for a pick since), let go once its draw has it.
+    if (_MapAhead != nullptr && _MapShown != _MapSource && _MapAhead->Advance())
+    {
+        ShowMap(_MapSource);
+        _MapHeld = MapHeldFrames;
+    }
+    else if (_MapAhead != nullptr && _MapShown == _MapSource && --_MapHeld <= 0)
+    {
+        _MapAhead.reset();
+    }
+
+    if (!_Writing.has_value())
+    {
+        return;
+    }
+
+    if (const std::optional<MCSaves::MCWritten> written = MCSaves::Game().WriteEnded(); written.has_value())
+    {
+        const std::string name = *std::exchange(_Writing, std::nullopt);
+        ShowWritten(name, *written);
+    }
+}
+
+bool MCSavesScreen::OnRawKey(const SDL_KeyboardEvent& /*key*/)
+{
+    return Writing();
+}
+
+void MCSavesScreen::ShowWritten(const std::string& name, MCSaves::MCWritten written)
+{
     SoundSystem()->PlayDigitalMusic(LogisticsMusic, true);
 
     if (written == MCSaves::MCWritten::Saved)
@@ -798,8 +884,15 @@ void MCSavesScreen::BackToCampaign()
         MCCampaignMenu::Ahead());
 }
 
+void MCSavesScreen::OnHide()
+{
+    _MapAhead.reset();
+}
+
 void MCSavesScreen::OnDestroy()
 {
+    _MapAhead.reset();
+
     if (const std::shared_ptr<MCSavesDialog> dialog = _Dialog.Lock(); dialog != nullptr)
     {
         dialog->Close();

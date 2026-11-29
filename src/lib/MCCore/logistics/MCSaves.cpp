@@ -3,6 +3,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCMissionNames.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
@@ -460,6 +461,7 @@ auto MCSaves::LookIn(const std::string& folder, const std::vector<MCSeen>& known
 void MCSaves::TakeIn(MCLooked looked)
 {
     _Reads += looked.Reads;
+    _Looks++;
 
     // A look begun before the save folder changed (the tests' own) tells of the other folder: the next look tells.
     if (looked.Folder != SavePath)
@@ -509,6 +511,12 @@ void MCSaves::FinishLook()
 
     const std::unique_ptr<MCLookJob> look = std::move(_Look);
     look->Thread.join();
+
+    if (look->Writing.has_value())
+    {
+        _Written = WrittenOf(*look->Writing, look->Committed);
+    }
+
     TakeIn(std::move(look->Looked));
 }
 
@@ -516,6 +524,17 @@ void MCSaves::Refresh()
 {
     FinishLook();
     TakeIn(LookIn(SavePath, _Seen));
+}
+
+void MCSaves::TakeLook()
+{
+    if (_Look == nullptr)
+    {
+        Refresh();
+        return;
+    }
+
+    FinishLook();
 }
 
 void MCSaves::Look()
@@ -786,6 +805,39 @@ MCOptionalRef<const MCSaves::MCSave> MCSaves::Find(std::string_view name) const
     return found != _Saves.end() ? MCOptionalRef<const MCSave>(*found) : std::nullopt;
 }
 
+auto MCSaves::WrittenOver(std::string_view name) const -> MCWrittenOver
+{
+    if (const MCOptionalRef<const MCSave> listed = Find(name); listed.has_value())
+    {
+        return {.Exists = true, .Listed = listed};
+    }
+
+    if (!CanName(name) || !FileExists(SaveFile(name)))
+    {
+        return {};
+    }
+
+    const std::filesystem::path file = MCFileSystem::Resolve(SaveFile(name));
+
+    for (const MCSeen& seen : _Seen)
+    {
+        std::error_code error;
+
+        if (std::filesystem::equivalent(seen.File, file, error))
+        {
+            return {.Exists = true, .Listed = Find(seen.Name)};
+        }
+
+        if (error)
+        {
+            SDL_Log("MCSaves: the save %s can't be told from %s (%s)", MCFileSystem::ToUtf8(seen.File).c_str(),
+                    MCFileSystem::ToUtf8(file).c_str(), error.message().c_str());
+        }
+    }
+
+    return {.Exists = true};
+}
+
 bool MCSaves::Delete(std::string_view name)
 {
     // Port-only (Redux HD): a name with a folder's mark in it names another save's file (the list leaves such files
@@ -804,10 +856,17 @@ bool MCSaves::Delete(std::string_view name)
     if (!removed)
     {
         SDL_Log("MCSaves: the save %.*s couldn't be deleted", static_cast<int>(name.size()), name.data());
+        return false;
     }
 
-    Refresh();
-    return removed;
+    // Port-only (Redux HD): taken off the list as it goes (a look under way taken in first), the folder not looked at
+    // again in DELETE's press.
+    FinishLook();
+    const std::string deleted = Lowered(name);
+    std::erase_if(_Seen, [&](const MCSeen& seen) { return Lowered(seen.Name) == deleted; });
+    std::erase_if(_Saves, [&](const MCSave& save) { return Lowered(save.Name) == deleted; });
+    _Revision++;
+    return true;
 }
 
 bool MCSaves::HasRoom() const
@@ -834,6 +893,17 @@ bool MCSaves::HasRoom() const
 
 MCSaves::MCWritten MCSaves::Write(std::string_view name)
 {
+    if (const std::optional<MCWritten> refused = BeginWrite(name); refused.has_value())
+    {
+        return *refused;
+    }
+
+    FinishLook();
+    return WriteEnded().value_or(MCWritten::Failed);
+}
+
+std::optional<MCSaves::MCWritten> MCSaves::BeginWrite(std::string_view name)
+{
     if (!CanName(name))
     {
         SDL_Log("MCSaves: '%.*s' can't name a save's file", static_cast<int>(name.size()), name.data());
@@ -846,14 +916,42 @@ MCSaves::MCWritten MCSaves::Write(std::string_view name)
         return MCWritten::DiskFull;
     }
 
-    const int32_t result = MCLogistics::SaveCampaign(name);
-    // Read again whatever its file's size and time say (a disk whose times are coarse may give the old one's), a look
-    // under way taken in first.
+    // A look under way taken in first; the save then read again whatever its file's size and time say (a disk whose
+    // times are coarse may give the old one's).
     FinishLook();
+    _Written.reset();
+    const std::expected<MCMissionLogisticsBridge::MCPackedSave, int32_t> packed =
+        MCMissionLogisticsBridge::PackSaveGame(name);
     const std::string written = Lowered(name);
     std::erase_if(_Seen, [&](const MCSeen& seen) { return Lowered(seen.Name) == written; });
-    Refresh();
 
+    if (!packed.has_value())
+    {
+        Refresh();
+        return WrittenOf(name, packed.error());
+    }
+
+    _Look = std::make_unique<MCLookJob>();
+    MCLookJob& look = *_Look;
+    look.Writing = std::string(name);
+    look.Thread = std::jthread(
+        [&look, packed = *packed, folder = SavePath, known = _Seen, commit = _Commit]
+        {
+            look.Committed = commit ? commit(packed) : MCMissionLogisticsBridge::CommitSave(packed);
+            look.Looked = LookIn(folder, known);
+            look.Done.store(true, std::memory_order_release);
+        });
+    return std::nullopt;
+}
+
+std::optional<MCSaves::MCWritten> MCSaves::WriteEnded()
+{
+    Update();
+    return std::exchange(_Written, std::nullopt);
+}
+
+MCSaves::MCWritten MCSaves::WrittenOf(std::string_view name, int32_t result) const
+{
     if (result == 0)
     {
         return MCWritten::Saved;
@@ -1027,26 +1125,38 @@ MCSavedGameLoad MCSaves::LoadSavedGameAhead(std::string_view name, bool campaign
 
              // Port-only (Redux HD): the save checked before the campaign playing is let go (the load empties its lists
              // as it begins, and a refused one leaves no campaign): one that doesn't open, whose checksum is wrong or
-             // whose settings don't read is refused with the campaign kept, RETURN TO GAME back to it.
+             // whose settings don't read, or that the load would refuse later (MCLogistics::RefusalAhead: a mission
+             // past its campaign's end, too many copies of a unit, a component entry gone), is refused with the
+             // campaign kept, RETURN TO GAME back to it.
+             MCTelemetry::MCRefusedLoad refused{.Kind = std::string(extension.substr(1)), .Player = true};
+
              if (!OpenSettings(gamePath, packets, settings))
              {
-                 SDL_Log("MCSaves: the save %s isn't loaded; the campaign playing is kept", gamePath.c_str());
-                 *result = RefusedUnread;
-                 MCTelemetry::LoadRefused({.Reason = FileExists(gamePath) ? MCTelemetry::MCLoadRefusal::Unreadable
-                                                                          : MCTelemetry::MCLoadRefusal::Unopened,
-                                           .Kind = std::string(extension.substr(1)),
-                                           .Player = true});
-                 return;
+                 refused.Reason = FileExists(gamePath) ? MCTelemetry::MCLoadRefusal::Unreadable
+                                                       : MCTelemetry::MCLoadRefusal::Unopened;
+             }
+             else
+             {
+                 refused.Bytes = packets.FileSize();
+                 refused.Packets = packets.GetNumPackets();
+
+                 if (MCLogistics::RefusalAhead(name, !campaign, settings, refused) == 0)
+                 {
+                     std::vector<MCScreenChange::MCPiece> pieces{{.Run = [campaign]
+                                                                  {
+                                                                      Solo = !campaign;
+                                                                      LastLogisticsMissionState = 0;
+                                                                  }}};
+                     std::ranges::move(GlobalLog()->LoadCampaignPieces(name, extension, false, true, result),
+                                       std::back_inserter(pieces));
+                     MCScreenChange::RunNext(std::move(pieces));
+                     return;
+                 }
              }
 
-             std::vector<MCScreenChange::MCPiece> pieces{{.Run = [campaign]
-                                                          {
-                                                              Solo = !campaign;
-                                                              LastLogisticsMissionState = 0;
-                                                          }}};
-             std::ranges::move(GlobalLog()->LoadCampaignPieces(name, extension, false, true, result),
-                               std::back_inserter(pieces));
-             MCScreenChange::RunNext(std::move(pieces));
+             SDL_Log("MCSaves: the save %s isn't loaded; the campaign playing is kept", gamePath.c_str());
+             *result = RefusedUnread;
+             MCTelemetry::LoadRefused(refused);
          }});
     return load;
 }

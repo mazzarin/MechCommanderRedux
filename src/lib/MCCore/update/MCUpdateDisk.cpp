@@ -718,3 +718,8 @@ bool WriteDurably(MCUpdateDisk& disk, const std::filesystem::path& within, const
     return clear() && disk.MakeFolders(path.parent_path()) && clear() && disk.WriteFlushed(temporary, bytes) &&
            disk.Rename(temporary, path) && disk.FlushFolder(path.parent_path());
 }
+
+bool PutDurably(MCUpdateDisk& disk, const std::filesystem::path& written, const std::filesystem::path& path)
+{
+    return disk.FlushFile(written) && disk.Rename(written, path) && disk.FlushFolder(path.parent_path());
+}

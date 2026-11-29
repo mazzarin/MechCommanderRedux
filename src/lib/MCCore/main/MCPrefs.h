@@ -1,5 +1,10 @@
 #pragma once
 
+#include <functional>
+#include <string_view>
+
+class MCFitIniFile;
+
 // The player's settings that live nowhere else, and their writing to PREFS.CFG, which MCSystemConfig reads. Port-only
 // (SPEC-menus.md's stage 9, step 2): pulled out of the 1998 preferences screen (logistics/MCPreferencesMenu), which
 // edited them; what PREFS.CFG holds and how it's written are unchanged. Original source: logistics\logmain.cpp.
@@ -27,6 +32,17 @@ extern bool DeployMapShown;
 /// shows again.
 /// </summary>
 extern bool TouchpadNoticeSeen;
+
+/// <summary>
+/// OB-245 (fixed): writes the settings file <paramref name="target"/> (a game path: MCFileSystem::SettingsToWrite's)
+/// with <paramref name="fill"/>: beside it first, every write checked, then put in its place durably (PutDurably), so
+/// whatever stops the write, the file is either all the old settings or all the new.
+/// </summary>
+/// <returns>Whether the new settings are in place (when not, the old are, and why is logged).</returns>
+bool WritePrefsDurably(std::string_view target, const std::function<void(MCFitIniFile&)>& fill);
+
+/// <summary>Writes <paramref name="target"/> as every setting at its default: the format alone (WritePrefsDurably).</summary>
+bool WriteDefaultPrefs(std::string_view target);
 
 /// <summary>
 /// Port-only: writes the settings as they are now to prefs.cfg (the settings' ACCEPT; the in-mission interface size

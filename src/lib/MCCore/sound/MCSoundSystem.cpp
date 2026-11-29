@@ -665,6 +665,17 @@ void MCSoundSystem::UpdateStreamFade(int32_t stream)
     _Renderer.SetChannelVolume(channel, ChannelVolume(static_cast<uint32_t>(static_cast<int32_t>(volume)) & 0xff));
 }
 
+void MCSoundSystem::ApplyMusicLevel()
+{
+    for (size_t stream = 0; stream < Streams.size(); stream++)
+    {
+        if (Streams[stream].Playing && Streams[stream].Fade == 0.0f)
+        {
+            _Renderer.SetChannelVolume(MUSIC_CHANNEL_A + static_cast<int32_t>(stream), ChannelVolume(MusicLevel));
+        }
+    }
+}
+
 void MCSoundSystem::DropEndedStream(int32_t stream)
 {
     const int32_t channel = MUSIC_CHANNEL_A + stream;

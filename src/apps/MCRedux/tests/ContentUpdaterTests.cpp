@@ -1622,6 +1622,28 @@ TEST_CASE("updater: HD OPTIONS shows the HD art's size and both sets' sizes; the
         CHECK(release.Armed());
         // RESTART (HD OPTIONS, Preferences' HD pack) restarts now, its intro note left (not called: it quits).
         CHECK(MCUpdater::CanRestartForHd());
+        const MCOptionalRef<const MCSettingsModel::MCSetting> pack = MCSettingsModel::Find("hd-pack");
+        REQUIRE(pack.has_value());
+        CHECK_EQ(pack->get().Word(), "Restart");
+        CHECK_EQ(pack->get().Line(), "Downloaded. Restart the game to see it.");
+
+        // Under a launcher whose game can't start a copy of itself: no RESTART, which would only quit; the line says the
+        // art comes at the next start.
+        {
+            struct MCInAJob
+            {
+                MCInAJob() { MCUpdater::SetCanStartAgain(false); }
+                MCInAJob(const MCInAJob&) = delete;
+                MCInAJob& operator=(const MCInAJob&) = delete;
+                ~MCInAJob() { MCUpdater::SetCanStartAgain(true); }
+            } job;
+
+            CHECK(!MCUpdater::CanRestartForHd());
+            CHECK_EQ(pack->get().Word(), "");
+            CHECK_EQ(pack->get().Line(), "Downloaded. It shows when the game next starts.");
+        }
+
+        CHECK(MCUpdater::CanRestartForHd());
         const auto choice = MCContentUpdater::Choice(*MakeDisk(), game);
         REQUIRE(choice.has_value());
         CHECK(choice->Picked == MCContentUpdater::MCPicked::Player);
@@ -4226,6 +4248,10 @@ namespace
         "The new HD art is still downloading. Until you restart with it, the game shows the old art.";
     constexpr std::string_view DueArtReadyNotice =
         "The new HD art is ready. Until you restart with it, the game shows the old art.";
+    /// <summary>The notice once that art's download is stopped (STOP), as the main menu's foot says.</summary>
+    constexpr std::string_view DueArtStoppedNotice =
+        "The new HD art's download is stopped. Until it's in and you restart, the game shows the old art.";
+    constexpr std::string_view FootArtStopped = "HD art stopped at {}";
 
     /// <summary>Release 9's full HD art as a download's whole: the widest figures the line writes.</summary>
     constexpr uint64_t ReleaseNineHdBytes = 7'400'000'000;
@@ -4532,6 +4558,45 @@ TEST_CASE_ISOLATED("game: a mission's briefing says once a run, the new HD art a
     ReturnToGame();
     SettleScreen();
     REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    CHECK(!dialog.IsShowing());
+}
+
+/// <summary>
+/// The new HD art's download stopped at the main menu (UPDATE's STOP), a mission's briefing's notice says it's stopped,
+/// as the main menu's foot does, not that it's still downloading (STOP keeps the download's stage).
+/// </summary>
+TEST_CASE_ISOLATED("game: after STOP, a mission's briefing says the new HD art's download is stopped, as the main "
+                   "menu's foot does")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCHostedRelease release("due-stopped");
+    NoteRelease2Due(release);
+    const auto stall = std::make_shared<MCGate>();
+    MCUpdaterScope scope(release, false, StallAt(release, stall));
+    REQUIRE(MCTestGame::StartLogistics());
+    const uint64_t inHand = StalledBytes(release);
+    REQUIRE(GameFramesUntil([&] { return stall->Reached && MCUpdater::Status().Received == inHand; }));
+    REQUIRE(MCUpdater::CanStopDownload());
+    MCUpdater::StopDownload();
+    stall->Open = true;
+    SettleScreen();
+    REQUIRE(MCUpdater::DownloadStopped());
+    CHECK_EQ(FootWords("art"),
+             std::format(FootArtStopped, MCUpdateWork::CountText(MCUpdater::Status().Received, UpdateBytes(release))));
+    MCMenuDialog& dialog = *GlobalLog()->Message;
+    CHECK(!dialog.IsShowing());
+
+    NewCampaign();
+    SettleScreen();
+    REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    REQUIRE(dialog.IsShowing());
+    CHECK_EQ(dialog.Text, std::string(DueArtStoppedNotice));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    SettleScreen();
     CHECK(!dialog.IsShowing());
 }
 

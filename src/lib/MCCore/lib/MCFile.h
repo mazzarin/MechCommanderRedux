@@ -170,6 +170,13 @@ public:
     /// <summary>Whether the file is open (on disk, through its parent's disk file, or in memory).</summary>
     bool IsOpen() const;
 
+    /// <summary>
+    /// Port-only (Redux HD): whether a write since the file was opened or created came up short (a full disk, a failing
+    /// drive), so it doesn't hold all it was given. Kept after <see cref="Close"/>, so a writer checks what closing wrote
+    /// too (a FIT file's footer, a packet file's table).
+    /// </summary>
+    bool WriteFailed() const { return _WriteFailed; }
+
     /// <summary>The path the file was opened with (a child has its parent's).</summary>
     std::string_view GetFilename() const { return Orphaned() ? std::string_view() : std::string_view(_FileName); }
 
@@ -283,6 +290,8 @@ protected:
     bool _InRam = false;
     /// <summary>The file's contents, for a file read whole into memory.</summary>
     std::vector<uint8_t> _FileImage;
+    /// <summary>Port-only: whether a write came up short since the file was opened (<see cref="WriteFailed"/>).</summary>
+    bool _WriteFailed = false;
 };
 
 /// <summary>Whether a loose file exists on disk (FastFiles aren't searched).</summary>

@@ -245,6 +245,18 @@ TEST_CASE_ISOLATED("game: UPDATE opens remade through the flow: INSTALL, the dow
     CHECK(!MCRemadeTest::Visible(*update, "second"));
     CheckAtFrameWindows("downloading");
 
+    // Port-only (Redux HD): with nothing new from the updater, the page isn't redone each frame (a word put in by hand
+    // stays); the download's next progress redoes it.
+    Rml::Element* version = MCRemadeTest::Find(*update, "version");
+    REQUIRE(version != nullptr);
+    version->SetInnerRML("Unchanged");
+    RunFrames(SettleFrames);
+    CHECK_EQ(MCRemadeTest::Words(*update, "version"), "Unchanged");
+    MCUpdater::Downloading(Megabyte * 2, Megabyte * 5);
+    RunFrames(SettleFrames);
+    CHECK_EQ(MCRemadeTest::Words(*update, "version"), "Version 0.2.2");
+    CHECK_EQ(MCRemadeTest::Words(*update, "status"), "Downloading: 2.0 MB of 5.0 MB.");
+
     // In: RESTART.
     updater.Log->GoesIn = MCUpdater::MCGoesIn::NextStart;
     MCUpdater::Ready();

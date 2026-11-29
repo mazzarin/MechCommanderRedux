@@ -11,6 +11,9 @@ class MCFitIniFile;
 /// <summary>PREFS.CFG's name, in the player's settings folder (MCFileSystem::SettingsToRead, SettingsToWrite).</summary>
 inline constexpr std::string_view PrefsFile = "prefs.cfg";
 
+/// <summary>PREFS.CFG's block of settings (ReadPreferences; SavePrefs writes it first).</summary>
+inline constexpr std::string_view PrefsBlock = "MechCommander";
+
 /// <summary>
 /// Port-only (Redux HD): makes the player's PREFS.CFG where the game saves it (MCFileSystem::SettingsToWrite) when none
 /// of the folders the game reads it from (the settings folder, the user folder, the install) holds one. The release
@@ -21,6 +24,13 @@ inline constexpr std::string_view PrefsFile = "prefs.cfg";
 /// </summary>
 /// <returns>Whether a PREFS.CFG is there to read now.</returns>
 bool EnsurePrefs();
+
+/// <summary>
+/// Opens the player's PREFS.CFG (<see cref="EnsurePrefs"/> first) at its settings' block. OB-245 (fixed): one that can't
+/// be read, or has no such block, is replaced by every setting at its default (WriteDefaultPrefs), then opened.
+/// </summary>
+/// <returns>0, or the error when not even the defaults can be written and read.</returns>
+int32_t OpenPrefs(MCFitIniFile& prefs);
 
 /// <summary>The campaign control FIT the game session starts ("campaign", in the mission path).</summary>
 extern std::string CampaignFile;

@@ -377,10 +377,11 @@ void MCMainMenuScreen::Refresh()
             MCSaves& saves = MCSaves::Game();
 
             // The game's first show takes in the look begun as the main menu was made (MCMainMenuScreens::Kind), so
-            // CONTINUE shows from the first frame, the focus on it; every other looks again off the game's thread.
+            // CONTINUE shows from the first frame, the focus on it, without looking at the disk again; every other looks
+            // again off the game's thread.
             if (saves.Revision() == 0)
             {
-                saves.Refresh();
+                saves.TakeLook();
             }
             else
             {

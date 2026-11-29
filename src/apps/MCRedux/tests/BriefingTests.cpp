@@ -1006,6 +1006,30 @@ namespace
             out.WritePacket(static_cast<int32_t>(packet), save.Packets[packet], save.Storages[packet]);
         }
     }
+
+    /// <summary>The most copies a save's unit entry may ask for (MCLogisticsCampaign.cpp's MostCopies).</summary>
+    constexpr int32_t MostCopies = 1000;
+
+    /// <summary>
+    /// A new campaign's save settings with the force's first mech made a spare one (the spares' blocks come first:
+    /// Mech0).
+    /// </summary>
+    void MakeSpareMech(std::string& settings)
+    {
+        ReplaceOnce(settings, "ul NumMechs=0", "ul NumMechs=1");
+        ReplaceOnce(settings, "ul NumAssMechs=3", "ul NumAssMechs=2");
+    }
+
+    /// <summary>Save settings whose spare mech's entry (Mech0) asks for <paramref name="count"/> copies.</summary>
+    void AskCopies(std::string& settings, int32_t count)
+    {
+        const size_t block = settings.find("[Mech0]");
+        REQUIRE(block != std::string::npos);
+        const size_t lineEnd = settings.find('\n', block);
+        REQUIRE(lineEnd != std::string::npos);
+        const std::string_view newline = settings[lineEnd - 1] == '\r' ? "\r\n" : "\n";
+        settings.insert(lineEnd + 1, std::format("l NumAvailable={}{}", count, newline));
+    }
 }
 
 /// <summary>
@@ -1020,8 +1044,6 @@ TEST_CASE_ISOLATED("game: a save asking for more copies of a spare mech than a c
         return;
     }
 
-    // The most copies a save's unit entry may ask for (MCLogisticsCampaign.cpp's MostCopies).
-    constexpr int32_t MostCopies = 1000;
     constexpr std::string_view Save = "p3copies";
     // Its save in a folder of its own, gone with it whatever its result.
     std::optional<MCTestGame::PinnedSaves> pinned;
@@ -1032,31 +1054,15 @@ TEST_CASE_ISOLATED("game: a save asking for more copies of a spare mech than a c
     std::shared_ptr<MCLogistics> logistics = GlobalLog();
     REQUIRE_EQ(logistics->SaveCampaign(Save), 0);
 
-    // The force's first mech saved as a spare one (the spares' blocks come first: Mech0), kept to start each try from.
-    WriteSave(Save, ReadSave(Save),
-              [](std::string& settings)
-              {
-                  ReplaceOnce(settings, "ul NumMechs=0", "ul NumMechs=1");
-                  ReplaceOnce(settings, "ul NumAssMechs=3", "ul NumAssMechs=2");
-              });
+    // The force's first mech saved as a spare one, kept to start each try from.
+    WriteSave(Save, ReadSave(Save), MakeSpareMech);
     const SavePackets spare = ReadSave(Save);
     REQUIRE_EQ(logistics->LoadCampaign(Save, ".sav", false, true), 0);
     CHECK_EQ(logistics->MechList->GetMechCount(), 1);
 
     // The spare mech's entry asking for that many copies.
     const auto askFor = [&](int32_t count)
-    {
-        WriteSave(Save, spare,
-                  [count](std::string& settings)
-                  {
-                      const size_t block = settings.find("[Mech0]");
-                      REQUIRE(block != std::string::npos);
-                      const size_t lineEnd = settings.find('\n', block);
-                      REQUIRE(lineEnd != std::string::npos);
-                      const std::string_view newline = settings[lineEnd - 1] == '\r' ? "\r\n" : "\n";
-                      settings.insert(lineEnd + 1, std::format("l NumAvailable={}{}", count, newline));
-                  });
-    };
+    { WriteSave(Save, spare, [count](std::string& settings) { AskCopies(settings, count); }); };
 
     askFor(MostCopies);
     CHECK_EQ(logistics->LoadCampaign(Save, ".sav", false, true), 0);
@@ -1087,14 +1093,20 @@ namespace
 }
 
 /// <summary>
-/// A save the load refuses has emptied the campaign's lists, so it leaves no campaign: the load screen says the save
-/// couldn't be loaded, and the main menu's RETURN TO GAME and SAVE GAME wait for the next load. A player's crashes on
-/// 0.6.3 came back through RETURN TO GAME: in the mech lab, a mech dragged to the inventory or a portrait clicked read
-/// a pilot gone from the emptied list, and on a new start the store, and the mission start's save, read the shop's
-/// lists that no campaign had made (here they're there, empty, from the start). Refused before the save's mission
-/// number is taken (past the campaign's end) and after it (the end itself, which picks no scenario).
+/// Port-only (Redux HD): a save its load would refuse once begun is refused before the campaign playing is let go
+/// (MCLogistics::RefusalAhead; the load empties the campaign's lists as it begins): one naming a mission past the
+/// campaign's end, its end (which picks no scenario) or none, one whose spare mech asks for more copies than a campaign
+/// could hold, and one with a component entry gone. The load screen says the save couldn't be loaded, and RETURN TO
+/// GAME goes back to the campaign as it was.
+///
+/// A load refused once begun has emptied the lists, so it leaves no campaign: the main menu's RETURN TO GAME and SAVE
+/// GAME wait for the next load. A player's crashes on 0.6.3 came back through RETURN TO GAME: in the mech lab, a mech
+/// dragged to the inventory or a portrait clicked read a pilot gone from the emptied list, and on a new start the store,
+/// and the mission start's save, read the shop's lists that no campaign had made (here they're there, empty, from the
+/// start).
 /// </summary>
-TEST_CASE_ISOLATED("game: a refused save leaves no campaign: RETURN TO GAME and SAVE GAME wait for the next load")
+TEST_CASE_ISOLATED(
+    "game: a save its load would refuse is refused with the campaign kept; one refused in its load leaves none")
 {
     if (!MCTestGame::Available())
     {
@@ -1115,59 +1127,100 @@ TEST_CASE_ISOLATED("game: a refused save leaves no campaign: RETURN TO GAME and 
     CHECK(logistics->PurPilotList->Pilots.empty());
     const auto scenarios = static_cast<int32_t>(Mission()->Scenarios.size());
 
-    for (const int32_t mission : {scenarios + 1, scenarios})
+    // A campaign, with a good save of it and the refused ones made from that.
+    NewCampaign();
+    Settle();
+    const int32_t goodMission = logistics->CurrentMission;
+    REQUIRE(goodMission >= 0);
+    REQUIRE_EQ(logistics->SaveCampaign("p3good"), 0);
+    const SavePackets good = ReadSave("p3good");
+    const size_t mechs = logistics->ForceMechList->Mechs.size();
+    const size_t pilots = logistics->AssignedWarriorList->Warriors.size();
+    REQUIRE(mechs > 0);
+    const std::string mission = std::format("l MissionNumber={}\r\n", goodMission);
+    const auto naming = [&mission](std::string_view becomes)
     {
-        MCTest::Scope entry(std::format("mission {}", mission));
+        return [&mission, becomes = std::string(becomes)](std::string& settings)
+        { ReplaceOnce(settings, mission, becomes); };
+    };
 
-        // In a campaign's mech lab, with a good save of it and one naming the mission.
-        NewCampaign();
-        Settle();
-        const int32_t goodMission = logistics->CurrentMission;
-        REQUIRE(goodMission >= 0);
-        REQUIRE_EQ(logistics->SaveCampaign("p3good"), 0);
-        logistics->CurrentMission = mission;
-        REQUIRE_EQ(logistics->SaveCampaign("p3refused"), 0);
-        logistics->CurrentMission = goodMission;
-        MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::MechBay);
+    const std::array<std::pair<std::string_view, std::function<void(std::string&)>>, 5> refused = {{
+        {"p3past", naming(std::format("l MissionNumber={}\r\n", scenarios + 1))},
+        {"p3end", naming(std::format("l MissionNumber={}\r\n", scenarios))},
+        {"p3none", naming("")},
+        {"p3copies",
+         [](std::string& settings)
+         {
+             MakeSpareMech(settings);
+             AskCopies(settings, MostCopies + 1);
+         }},
+        {"p3component", [](std::string& settings) { ReplaceOnce(settings, "[Componant0]", "[Xomponant]"); }},
+    }};
 
-        // The main menu, and the save refused: the load screen stays up, saying so, with no campaign behind it.
+    for (const auto& [name, change] : refused)
+    {
+        MCTest::Scope entry(name);
+        REQUIRE_EQ(logistics->SaveCampaign(name), 0);
+        WriteSave(name, good, change);
+
+        // The main menu, and the save refused: the load screen stays up, saying so, the campaign as it was.
         logistics->SetUpMainScreen();
         Settle();
         REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
-        LoadFromScreen("p3refused");
+        LoadFromScreen(name);
         REQUIRE(MCSavesMenu::Screen().has_value());
         MCSavesScreen& loadGame = MCSavesMenu::Screen()->get();
         CHECK(loadGame.Shown());
-        CHECK_EQ(logistics->CurrentMission, -1);
         REQUIRE(loadGame.Dialog());
         CHECK(loadGame.Dialog()->Shown());
         CHECK_EQ(loadGame.Dialog()->Saying().Question, std::string(MCSavesMenu::RefusedText));
+        CHECK_EQ(logistics->CurrentMission, goodMission);
+        CHECK_EQ(logistics->ForceMechList->Mechs.size(), mechs);
+        CHECK_EQ(logistics->AssignedWarriorList->Warriors.size(), pilots);
+        CHECK(!logistics->PurMechList->Mechs.empty());
+
+        // OK, then Escape: the main menu's RETURN TO GAME and SAVE GAME, and RETURN TO GAME back to the campaign.
         MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
         Settle();
         CHECK(!loadGame.Dialog()->Shown());
-        CHECK(loadGame.Shown());
-
-        // Back on the main menu, neither shows, and RETURN TO GAME's way goes nowhere.
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
         Settle();
         REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
-        CHECK(!MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "return"));
-        CHECK(!MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "save"));
+        CHECK(MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "return"));
+        CHECK(MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "save"));
         ReturnToGame();
         Settle();
-        CHECK(MCMenuScreens::Top() == MCMenuScreens::Main());
-
-        // The next load fills the lists again and opens the campaign.
-        LoadFromScreen("p3good");
         CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
-        CHECK(!loadGame.Shown());
         CHECK_EQ(logistics->CurrentMission, goodMission);
-        CHECK(!logistics->ForceMechList->Mechs.empty());
-        CHECK(!logistics->AssignedWarriorList->Warriors.empty());
-        CHECK(!logistics->PurMechList->Mechs.empty());
-        logistics->SetUpMainScreen();
-        Settle();
+        CHECK_EQ(logistics->ForceMechList->Mechs.size(), mechs);
     }
+
+    // A load refused once begun (the game's own, as a mission's start reads it): no campaign behind the main menu, where
+    // neither shows, and RETURN TO GAME's way goes nowhere.
+    logistics->SetUpMainScreen();
+    Settle();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Main());
+    CHECK(logistics->LoadCampaign("p3past", ".sav", false, true) != 0);
+    CHECK_EQ(logistics->CurrentMission, -1);
+    MCTestGuest::Panel(MCMainPanel::Main).Refresh();
+    Settle();
+    CHECK(!MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "return"));
+    CHECK(!MCRemadeTest::Visible(MCTestGuest::Panel(MCMainPanel::Main), "save"));
+    ReturnToGame();
+    Settle();
+    CHECK(MCMenuScreens::Top() == MCMenuScreens::Main());
+
+    // The next load fills the lists again and opens the campaign.
+    LoadFromScreen("p3good");
+    CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    CHECK(!MCSavesMenu::Screen()->get().Shown());
+    CHECK_EQ(logistics->CurrentMission, goodMission);
+    CHECK(!logistics->ForceMechList->Mechs.empty());
+    CHECK(!logistics->AssignedWarriorList->Warriors.empty());
+    CHECK(!logistics->PurMechList->Mechs.empty());
+    logistics->SetUpMainScreen();
+    Settle();
 }
 
 namespace

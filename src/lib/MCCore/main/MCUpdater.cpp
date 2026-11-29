@@ -114,6 +114,8 @@ namespace
     std::unique_ptr<MCUpdater::MCBackend> Backend;
     MCUpdater::MCStatus Current;
     std::function<void()> Listener;
+    /// <summary>Port-only (Redux HD): the changes told so far (<see cref="MCUpdater::Revision"/>).</summary>
+    uint64_t Changes = 0;
     /// <summary>The start's check was made: once a run.</summary>
     bool CheckedAtStart = false;
 
@@ -170,6 +172,8 @@ namespace
     /// <summary>Tells the listener <see cref="Current"/> changed.</summary>
     void Changed()
     {
+        Changes++;
+
         if (Listener)
         {
             Listener();
@@ -1445,7 +1449,9 @@ auto MCUpdater::SetGpuSamplesBc7(bool samples) -> void
 
 auto MCUpdater::CanRestartForHd() -> bool
 {
-    return Step == MCStep::SetsArmed;
+    // Port-only (Redux HD): as UPDATE's RESTART, only where what the game starts outlives it (a launcher's job may end
+    // the new copy with this one): elsewhere the change goes in at the next start.
+    return Step == MCStep::SetsArmed && StartsAgain;
 }
 
 auto MCUpdater::RestartForHd() -> void
@@ -1537,6 +1543,11 @@ auto MCUpdater::Answer(MCAnswer answer) -> void
     }
 
     Backend->Answer(answer);
+}
+
+auto MCUpdater::Revision() -> uint64_t
+{
+    return Changes;
 }
 
 auto MCUpdater::SetListener(std::function<void()> listener) -> void

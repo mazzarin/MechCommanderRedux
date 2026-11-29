@@ -318,7 +318,10 @@ namespace MCUpdater
     /// </summary>
     void StopHd();
 
-    /// <summary>Whether <see cref="RestartForHd"/> restarts now: the HD pack's change is ready to put in.</summary>
+    /// <summary>
+    /// Whether <see cref="RestartForHd"/> restarts now: the HD pack's change is ready to put in, and what the game starts
+    /// outlives it (<see cref="CanStartAgain"/>).
+    /// </summary>
     bool CanRestartForHd();
 
     /// <summary>
@@ -371,6 +374,12 @@ namespace MCUpdater
 
     /// <summary>Called after each change of <see cref="Status"/> (the UPDATE button and page); none to stop.</summary>
     void SetListener(std::function<void()> listener);
+
+    /// <summary>
+    /// Port-only (Redux HD): how many changes of <see cref="Status"/> have been told (the listener's): a screen showing
+    /// it is redone only once this moves (UPDATE's page).
+    /// </summary>
+    uint64_t Revision();
 
     /// <summary>The backend's reports: a newer version is out, as shown, with what it brings.</summary>
     void Found(std::string version, std::string notes);

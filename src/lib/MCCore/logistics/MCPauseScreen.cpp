@@ -90,6 +90,7 @@ void MCPauseScreen::ReadFilesAhead()
     if (const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running(); menus.has_value())
     {
         menus->get().Files().ReadAhead(PauseDocument);
+        MCPrefsScreen::ReadFilesAhead();
     }
 }
 
@@ -129,7 +130,63 @@ void MCPauseScreen::ReadAhead()
         SDL_Log("Menus: the pause can't be read ahead: %s", pause->Error().c_str());
         pause->Close();
         ThePause.reset();
+        return;
     }
+
+    pause->ReadPreferencesAhead();
+}
+
+void MCPauseScreen::ReadPreferencesAhead()
+{
+    _Prefs = MakePreferences();
+    const std::shared_ptr<MCPrefsScreen> prefs = _Prefs.Lock();
+
+    if (prefs == nullptr)
+    {
+        SDL_Log("Menus: Preferences over the battlefield couldn't be made ahead");
+        return;
+    }
+
+    for (const MCScreenChange::MCPiece& piece : prefs->Prepare())
+    {
+        piece.Run();
+    }
+
+    // One that can't be read is made again at ALL PREFERENCES, which stops the game (AllPreferences).
+    if (!prefs->Error().empty())
+    {
+        SDL_Log("Menus: Preferences over the battlefield can't be read ahead: %s", prefs->Error().c_str());
+        prefs->Close();
+        _Prefs.reset();
+    }
+}
+
+MCGuiHandle<MCPrefsScreen> MCPauseScreen::MakePreferences()
+{
+    const std::weak_ptr<MCPauseScreen> self = std::static_pointer_cast<MCPauseScreen>(shared_from_this());
+    return Layer().CreateChild<MCPrefsScreen>(
+        [self](MCPrefsScreen& made)
+        {
+            // CANCEL and Escape put back what it opened with; ACCEPT keeps it (PREFS.CFG written): the pause again.
+            made.Back = [self, &made]
+            {
+                made.Leave();
+
+                if (const std::shared_ptr<MCPauseScreen> pause = self.lock(); pause != nullptr)
+                {
+                    pause->PreferencesClosed();
+                }
+            };
+
+            made.Accepted = [self]
+            {
+                if (const std::shared_ptr<MCPauseScreen> pause = self.lock(); pause != nullptr)
+                {
+                    pause->PreferencesClosed();
+                }
+            };
+        },
+        MCPrefsScreen::MCPlace::Mission);
 }
 
 void MCPauseScreen::OpenOverMission()
@@ -309,9 +366,11 @@ void MCPauseScreen::Unpause()
 
 void MCPauseScreen::CloseOver()
 {
+    // Kept, hidden, for the next ALL PREFERENCES (OnDestroy closes it).
     if (const std::shared_ptr<MCPrefsScreen> prefs = _Prefs.Lock(); prefs != nullptr)
     {
-        prefs->Close();
+        prefs->Leave();
+        prefs->Hide();
     }
 
     if (const std::shared_ptr<MCQuestionWindow> question = _Question.Lock(); question != nullptr)
@@ -322,43 +381,34 @@ void MCPauseScreen::CloseOver()
 
 void MCPauseScreen::AllPreferences()
 {
-    if (_Prefs)
+    std::shared_ptr<MCPrefsScreen> prefs = _Prefs.Lock();
+
+    if (prefs != nullptr && prefs->Shown())
     {
         return;
     }
 
-    const std::weak_ptr<MCPauseScreen> self = std::static_pointer_cast<MCPauseScreen>(shared_from_this());
-    const MCGuiHandle<MCPrefsScreen> prefs = Layer().CreateChild<MCPrefsScreen>(
-        [self](MCPrefsScreen& made)
-        {
-            // CANCEL and Escape put back what it opened with; ACCEPT keeps it (PREFS.CFG written): the pause again.
-            made.Back = [self, &made]
-            {
-                made.Leave();
-
-                if (const std::shared_ptr<MCPauseScreen> pause = self.lock(); pause != nullptr)
-                {
-                    pause->PreferencesClosed();
-                }
-            };
-
-            made.Accepted = [self]
-            {
-                if (const std::shared_ptr<MCPauseScreen> pause = self.lock(); pause != nullptr)
-                {
-                    pause->PreferencesClosed();
-                }
-            };
-        },
-        MCPrefsScreen::MCPlace::Mission);
+    // The mission's, read under its loading bar or kept from its last open; made now where there's none (a mission
+    // no load started: the tests').
+    if (prefs == nullptr)
+    {
+        _Prefs = MakePreferences();
+        prefs = _Prefs.Lock();
+    }
 
     // Port-only (stage 9): no 1998 preferences in its place.
+    if (prefs == nullptr)
+    {
+        MCRmlFlow::Broken("Preferences over the battlefield can't be made");
+    }
+
+    prefs->Begin();
+
     if (const std::expected<void, std::string> opened = prefs->Open(); !opened)
     {
         MCRmlFlow::Broken(std::format("Preferences over the battlefield can't open: {}", opened.error()));
     }
 
-    _Prefs = prefs;
     Hide();
 }
 
@@ -366,10 +416,9 @@ void MCPauseScreen::PreferencesClosed()
 {
     if (const std::shared_ptr<MCPrefsScreen> prefs = _Prefs.Lock(); prefs != nullptr)
     {
-        prefs->Close();
+        prefs->Hide();
     }
 
-    _Prefs.reset();
     Show();
     Refresh();
 }
@@ -396,8 +445,15 @@ void MCPauseScreen::LeaveMission()
 
 void MCPauseScreen::OnDestroy()
 {
-    // The mission's end takes it down too: the battle isn't left paused.
+    // The mission's end takes it down too: the battle isn't left paused; Preferences kept for it goes with it.
     CloseOver();
+
+    if (const std::shared_ptr<MCPrefsScreen> prefs = _Prefs.Lock(); prefs != nullptr)
+    {
+        prefs->Close();
+    }
+
+    _Prefs.reset();
     Keep();
     Unpause();
     _Open = false;

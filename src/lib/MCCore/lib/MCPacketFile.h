@@ -131,12 +131,6 @@ public:
     /// <returns>0, or WRITE_ERR when a write to it came up short (<see cref="WriteFailed"/>) or it wasn't written.</returns>
     int32_t Finish();
 
-    /// <summary>
-    /// Port-only (Redux HD): whether a write to the file since it was created came up short (a full disk, a failing
-    /// drive), so it doesn't hold all it was given.
-    /// </summary>
-    bool WriteFailed() const { return _WriteFailed; }
-
     MCFileClass GetFileClass() const override { return MCFileClass::Packet; }
 
     /// <summary>
@@ -276,7 +270,7 @@ protected:
     void AtClose();
     /// <summary>The written file's table, its forward references resolved, and its checksum written.</summary>
     void WriteTable();
-    /// <summary>Port-only: notes whether a write wrote all it was given (<see cref="WriteFailed"/>).</summary>
+    /// <summary>Port-only: notes whether a write wrote all it was given (MCFile::WriteFailed).</summary>
     void Wrote(bool whole);
     /// <summary>Checks the header and reads the packet table.</summary>
     int32_t AfterOpen();
@@ -311,8 +305,6 @@ protected:
     int32_t _MostUnpacked = 0;
     /// <summary>Port-only: the longest file read (SetMostLength; 0: any).</summary>
     uint32_t _MostLength = 0;
-    /// <summary>Port-only: whether a write came up short since the file was created (<see cref="WriteFailed"/>).</summary>
-    bool _WriteFailed = false;
 
     /// <summary>Port-only: a packet held (HoldPackets): where it lies, and what ReadPacket gives for it.</summary>
     struct MCHeldPacket

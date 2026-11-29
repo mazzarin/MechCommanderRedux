@@ -62,8 +62,27 @@ private:
     /// <summary>A button pressed: what it does now.</summary>
     void Press(MCAct act);
 
+    /// <summary>
+    /// What the page last showed was made from: the updater's changes (MCUpdater::Revision) and what its buttons offer,
+    /// which move with the game's state too (a lobby's room, the download's own stop).
+    /// </summary>
+    struct MCSeen
+    {
+        uint64_t Revision = 0;
+        bool Stopped = false;
+        bool CanStop = false;
+        bool Restart = false;
+
+        bool operator==(const MCSeen&) const = default;
+    };
+
+    /// <summary>What the page is made from now.</summary>
+    static MCSeen SeenNow();
+
     MCAct _Main = MCAct::None;
     MCAct _Second = MCAct::None;
+    /// <summary>What the page was last made from (none before its first Refresh).</summary>
+    std::optional<MCSeen> _Seen;
     /// <summary>The notes and status last written (RmlUi lays the document out again for a change).</summary>
     std::string _Notes;
     std::string _Status;

@@ -3139,14 +3139,16 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     const std::array ids = {MCTestGuest::MCNamedId{hostId, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"},
                             MCTestGuest::MCNamedId{cal.Id(), "CAL"}};
     // As the 1998 session screen sent them (recorded from it before the move; the same in every run), but for the
-    // departure notice's mark after its NUL (Port-only, MCChatKind): without it, Ann's digest is 0x51131235166865e5.
-    constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 37,
-                                                   43, 43, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 37,  41, 41,
-                                                   44, 44, 43, 43, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0x7dcd532772f895e2ull;
-    constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 37, 41,
-                                                   41, 44, 44, 43, 43, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0xfa35b473f6ac77a6ull;
+    // departure notice's mark after its NUL (Port-only, MCChatKind: without it, Ann's digest was 0x51131235166865e5),
+    // and the mission's file asked (37) once the host's own hash of it is worked out (port-only, Redux HD: over the
+    // frames after the pick, so after the tech bases sent in the pick's frame; 1998 asked in that frame).
+    constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
+                                                   43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
+                                                   44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
+    constexpr uint64_t AnnDigest = 0xe78ded3dcd9a0507ull;
+    constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
+                                                   44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
+    constexpr uint64_t CalDigest = 0x0edd1cbaad69d026ull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -3627,19 +3629,21 @@ TEST_CASE_ISOLATED(
     // The room's messages (SPEC-menus.md's stage 9, step 2): what CAT's game was sent from ANN's, its chat and then its
     // taking the room over, in the same order and bytes as the 1998 session screen sent them (recorded from it before
     // the room's logic left it). Port-only (Redux HD): each chat line marked after its NUL, here the game's notices
-    // (MCChatKind's "c7 4e").
+    // (MCChatKind's "c7 4e"); the mission's file asked (37) once the host's own hash of it is worked out, after the
+    // tech bases sent in the pick's frame.
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
-    constexpr std::array<uint16_t, 16> CatTypes = {13, 13, 42, 49, 37, 41, 41, 44, 44, 43, 43, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigest = 0xe231d792a7d85284ull;
+    constexpr std::array<uint16_t, 16> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 40};
+    constexpr uint64_t CatDigest = 0x8796541d0b17ddb4ull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
     // is the network's: 2 runs of 6 on one build (24 Nov), both recording this.
-    constexpr std::array<uint16_t, 28> CatTypesShownTwice = {13, 13, 42, 49, 37, 41, 41, 44, 44, 43, 43, 39, 43, 43,
-                                                             42, 49, 37, 41, 41, 44, 44, 43, 43, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigestShownTwice = 0xc86f22c90422208bull;
+    // (Its digest worked out from the once-shown record's lines, the twelve repeated: LinesDigest's FNV-1a.)
+    constexpr std::array<uint16_t, 28> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43,
+                                                             42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 40};
+    constexpr uint64_t CatDigestShownTwice = 0x5825698a105ce69bull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

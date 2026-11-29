@@ -1225,7 +1225,12 @@ TEST_CASE("network: a joiner is refused at the door only for a value the host ch
     longer.insert(longer.end(), {1, 2, 3, 4});
     CHECK(MCJoinCardRules(longer) == std::optional(timeBehind));
     const std::vector<uint8_t> card = MCJoinCard(supported);
-    CHECK(!MCJoinCardRules(std::span(card).first(card.size() - 1)).has_value());
+    // Too short for its rules (an older build's card is the tag and the rules alone: it reads them, and no player it
+    // was).
+    constexpr size_t OlderCard = 2 * sizeof(uint32_t);
+    CHECK(!MCJoinCardRules(std::span(card).first(OlderCard - 1)).has_value());
+    CHECK(MCJoinCardRules(std::span(card).first(OlderCard)) == std::optional(supported));
+    CHECK(!MCJoinCardWas(std::span(card).first(OlderCard)).has_value());
     std::vector<uint8_t> otherTag = card;
     otherTag[0] ^= 1;
     CHECK(!MCJoinCardRules(otherTag).has_value());

@@ -3453,6 +3453,52 @@ TEST_CASE_ISOLATED("game: an effect's HD frame draws its blended pixels and ligh
     std::filesystem::remove_all(scratch);
 }
 
+namespace
+{
+    /// <summary>The threads numbering frames at once, and the numbers each takes (the race's test).</summary>
+    constexpr size_t NumberingThreads = 8;
+    constexpr size_t NumbersEach = 200'000;
+}
+
+/// <summary>
+/// Port-only (the WIP 15 review): frames numbered on several threads at once (the operation video opened on a menus'
+/// reader while the game's thread reads pictures) each get a number no other has. The count was a plain one, its
+/// increments racing.
+/// </summary>
+TEST_CASE("hd art: frames numbered on several threads at once each get a number of their own")
+{
+    std::vector<std::vector<uint64_t>> taken(NumberingThreads);
+
+    {
+        std::vector<std::jthread> threads;
+
+        for (std::vector<uint64_t>& numbers : taken)
+        {
+            threads.emplace_back(
+                [&numbers]
+                {
+                    numbers.reserve(NumbersEach);
+
+                    for (size_t number = 0; number < NumbersEach; ++number)
+                    {
+                        numbers.push_back(MCHdArt::NewFrameId());
+                    }
+                });
+        }
+    }
+
+    std::vector<uint64_t> all;
+
+    for (const std::vector<uint64_t>& numbers : taken)
+    {
+        all.insert(all.end(), numbers.begin(), numbers.end());
+    }
+
+    std::ranges::sort(all);
+    CHECK(std::ranges::adjacent_find(all) == all.end());
+    CHECK_EQ(all.size(), NumberingThreads * NumbersEach);
+}
+
 /// <summary>
 /// An object's baked shadow (MCHdArt::MarkBakedShadows) is its black outside its art's outline, in groups more against
 /// empty pixels than drawn ones: a block of black beside the body is marked, a black pixel inside the body is not, and

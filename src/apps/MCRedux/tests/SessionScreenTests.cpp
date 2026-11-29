@@ -808,13 +808,15 @@ namespace
 }
 
 /// <summary>
-/// Port-only (the WIP 13 review): CHOOSE MAP keeps the picture of the map picked alone. Each map looked at in turn lets
-/// go of the last one's, CANCEL of the last too, never the room's own map's; once the room shows another map chosen,
-/// the one it showed before is let go of as the window next opens. RmlUi kept every map's looked at (7.5 MiB each with the HD pack, on the CPU and the
-/// GPU) until an HD toggle or the game quit. And it reads the maps' files once, again only when they change (a map
-/// added, then taken away): each opening read all 37.
+/// Port-only (the WIP 13 review): CHOOSE MAP keeps the picture of the map picked, and (the WIP 15 review) the one picked
+/// just before it, alone. Each map looked at in turn lets go of the one before the last, CANCEL of the last two too,
+/// never the room's own map's; once the room shows another map chosen, the one it showed before is let go of as the
+/// window next opens. RmlUi kept every map's looked at (7.5 MiB each with the HD pack, on the CPU and the GPU) until an
+/// HD toggle or the game quit. And it reads the maps' files once, again only when they change (a map added, then taken
+/// away): each opening read all 37.
 /// </summary>
-TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture alone, and reads the maps once until they change")
+TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture and the last one's alone, and reads the maps once "
+                   "until they change")
 {
     if (!MCTestGame::Available())
     {
@@ -846,10 +848,11 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP keeps the picked map's picture alone, and r
         const MCTest::Scope scope{choose.Maps()[at].File};
         choose.Pick(static_cast<int>(at));
         Settle();
-        CHECK_EQ(menus.TexturesKept(), one);
+        REQUIRE(choose.PictureIn());
+        CHECK_EQ(menus.TexturesKept(), one + 1);
     }
 
-    // CANCEL: the last let go of.
+    // CANCEL: the last two let go of.
     choose.PressCancel();
     Settle();
     CHECK(!ChooseMapWindowShown());
@@ -920,12 +923,15 @@ namespace
 {
     /// <summary>The neighbours' pictures test's host's address, so it can run beside the others (--jobs).</summary>
     constexpr std::string_view NeighboursHostAddress = "127.0.0.1:29241";
+    /// <summary>How far down the list the neighbours' test's far pick is, past every picture read ahead.</summary>
+    constexpr int FarPick = 3;
 }
 
 /// <summary>
 /// Port-only (the WIP 14 review): CHOOSE MAP reads the pictures of the maps beside the one picked ahead, on the menus'
 /// readers, so the keys' next pick (Down, Up) draws its map's picture without reading or decoding it on the game's
-/// thread in that frame.
+/// thread in that frame. Port-only (the WIP 15 review): the pick just left is kept, not read again as the new pick's
+/// neighbour; a pick far off (a click) reads its picture on the readers too, shown once it's in.
 /// </summary>
 TEST_CASE_ISOLATED("game: CHOOSE MAP reads the neighbouring maps' pictures ahead, so the keys' next pick reads none")
 {
@@ -968,9 +974,31 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP reads the neighbouring maps' pictures ahead
         }
 
         CHECK_EQ(pictures, std::string());
+        // The neighbour it came from drawn and kept: only the other read.
+        CHECK_EQ(choose.NeighboursRead(), size_t{1});
         REQUIRE(SettleUntil([&] { return choose.NeighboursIn(); }));
     }
 
+    // A map three on, never read: its picture read on the readers, the one shown kept until it's in.
+    const int far = choose.Picked() + FarPick;
+    REQUIRE(static_cast<size_t>(far) < choose.Maps().size());
+    MCFirstUses::PlayStarted();
+    choose.Pick(far);
+    REQUIRE(SettleUntil([&] { return choose.PictureIn(); }));
+    Settle();
+    const std::vector<MCFirstUse> uses = MCFirstUses::Take();
+    MCFirstUses::PlayEnded();
+    std::string pictures;
+
+    for (const MCFirstUse& use : uses)
+    {
+        if (use.What.find(MCRmlArt::TerrainScheme) != std::string::npos)
+        {
+            pictures += std::format("{} {}; ", MCFirstUses::KindName(use.Kind), use.What);
+        }
+    }
+
+    CHECK_EQ(pictures, std::string());
     choose.PressCancel();
     Settle();
 }

@@ -185,13 +185,17 @@ MCWeaponHitChunk EmptyWeaponHitChunk()
 void HandleSysCreatePlayer(const DPMSG_CREATEPLAYERORGROUP& msg, std::span<const uint8_t> message)
 {
     MCMultiPlayer& game = Game();
+    // The joiner's join card: its player's data, at dwDataOffset in the message.
+    const size_t offset = msg.dwDataOffset;
+    const size_t size = msg.dwDataSize;
+    const std::span<const uint8_t> card = size != 0 && offset <= message.size() && size <= message.size() - offset
+                                              ? message.subspan(offset, size)
+                                              : std::span<const uint8_t>();
 
-    // Port: the host has a joiner's rules from its join card (its player's data, at dwDataOffset in the message),
-    // before its rules message, and tells everyone.
-    if (const size_t offset = msg.dwDataOffset, size = msg.dwDataSize;
-        game.IsHost != 0 && size != 0 && offset <= message.size() && size <= message.size() - offset)
+    // Port: the host has a joiner's rules from its join card, before its rules message, and tells everyone.
+    if (game.IsHost != 0 && !card.empty())
     {
-        if (const std::optional<uint32_t> rules = MCJoinCardRules(message.subspan(offset, size)); rules.has_value())
+        if (const std::optional<uint32_t> rules = MCJoinCardRules(card); rules.has_value())
         {
             game.LearnRules(msg.dpId, *rules & MCMatchRule::Supported, "its join card",
                             MCDirectPlayMessageName(message, msg.dpnName).ShortName.value_or(""));
@@ -209,8 +213,8 @@ void HandleSysCreatePlayer(const DPMSG_CREATEPLAYERORGROUP& msg, std::span<const
         game.SendPlayerSetup(msg.dpId, game.InnerSphereGroupID, game.ClanGroupID);
     }
 
-    // Port (personal): a guest back from its update (network/MCLobbyUpdate.h).
-    MCLobbyUpdate::PlayerJoined(msg.dpId);
+    // Port (personal): a guest back from its update (network/MCLobbyUpdate.h), by the player its card says it was.
+    MCLobbyUpdate::PlayerJoined(msg.dpId, MCJoinCardWas(card));
 }
 
 void HandleSysAddPlayerToGroup(const DPMSG_ADDPLAYERTOGROUP& msg)

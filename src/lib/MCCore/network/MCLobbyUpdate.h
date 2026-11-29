@@ -49,6 +49,13 @@ namespace MCLobbyUpdate
     inline constexpr std::chrono::milliseconds LeaveWait{5000};
     /// <summary>How often a guest waiting for its host tries to join again.</summary>
     inline constexpr std::chrono::milliseconds TryEvery{500};
+    /// <summary>
+    /// Port-only (Redux HD): how long a rematch's guest (<see cref="WaitForRoom"/>) takes the games service's "in
+    /// battle" for its host's handoff and tries again: the host waits for its guests to leave (MCRoomEnd::LeaveWait),
+    /// closes its results and comes back to its place on the service (MCInternetSetup::DefaultServiceWait at most), its
+    /// room then listed out of battle. Past it, the match has started without this guest.
+    /// </summary>
+    inline constexpr std::chrono::seconds RematchHandoff{22};
 
     /// <summary>A clock the room's waits go by.</summary>
     using MCClock = std::function<std::chrono::steady_clock::time_point()>;
@@ -141,8 +148,20 @@ namespace MCLobbyUpdate
     /// </summary>
     bool LeftToUpdate(uint32_t playerId);
 
-    /// <summary>Player <paramref name="playerId"/> joined: a guest back from its update is shown in the room.</summary>
-    void PlayerJoined(uint32_t playerId);
+    /// <summary>
+    /// Player <paramref name="playerId"/> joined: a guest back from its update is shown in the room. Port-only (Redux
+    /// HD): known by the player its join card says it was (<paramref name="was"/>, MCJoinCardWas), so a newcomer of its
+    /// name isn't taken for it; by its name from a build whose card doesn't say, and for a rematch's guest, whose room
+    /// hosted again numbers its players afresh.
+    /// </summary>
+    void PlayerJoined(uint32_t playerId, std::optional<uint32_t> was = std::nullopt);
+
+    /// <summary>
+    /// Port-only (Redux HD): the words an update with no program restarts the game with (the program's name first, as
+    /// main gets them): <paramref name="arguments"/>, and a lobby's guest restarting into its room says the player it
+    /// was there (MCRejoinNote::WasSwitch), as the rejoin note's words do.
+    /// </summary>
+    std::vector<std::string> RestartArguments(std::span<const std::string> arguments);
 
     /// <summary>
     /// Player <paramref name="playerId"/> left the session: a guest away updating, gone, no longer counts for START

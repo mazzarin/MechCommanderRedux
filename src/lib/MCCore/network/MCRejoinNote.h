@@ -21,6 +21,12 @@ namespace MCRejoinNote
     inline constexpr std::string_view RejoinSwitch = "-rejoin";
 
     /// <summary>
+    /// Port-only (Redux HD): a guest's switch for the player it was in its room (its id there): its join card says so
+    /// (MCJoinCard), and the room takes it back as itself, not by its name (network/MCLobbyUpdate.h).
+    /// </summary>
+    inline constexpr std::string_view WasSwitch = "-was";
+
+    /// <summary>
     /// Port (Redux HD): an internet game's switch for a public game: a host's listed, its links relayed; a guest's links
     /// relayed (gui/MCGuiStartup's -public).
     /// </summary>

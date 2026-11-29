@@ -699,7 +699,7 @@ auto MCRoomModel::Activate(bool refresh) -> void
     // Port-only (Redux HD): the slots kept for guests back from an update, only while the host shows its room again.
     if (!isHost || refresh || players.size() == 1)
     {
-        BackInSlots = {};
+        BackInSlots = NoneBackInSlots();
     }
 
     for (const auto& player : players)
@@ -1512,7 +1512,7 @@ auto MCRoomModel::RemovePlayer(uint32_t playerId) -> void
     }
 }
 
-auto MCRoomModel::PlayerBack(uint32_t keptId) -> void
+auto MCRoomModel::PlayerBack(uint32_t keptId, uint32_t backId) -> void
 {
     const std::optional<size_t> seat = keptId != NoPlayer ? SeatIndexOf(keptId) : std::nullopt;
 
@@ -1527,8 +1527,9 @@ auto MCRoomModel::PlayerBack(uint32_t keptId) -> void
     {
         if (const int32_t slot = FindSlot(team == Team1 ? Team1Players : Team2Players, keptId); slot >= 0)
         {
-            BackInSlots.at(static_cast<size_t>(team - Team1)).at(static_cast<size_t>(slot)) = name;
-            SDL_Log("Session screen: %s is back; team %d's slot %d kept for it", name.c_str(), team, slot);
+            BackInSlots.at(static_cast<size_t>(team - Team1)).at(static_cast<size_t>(slot)) = backId;
+            SDL_Log("Session screen: %s is back as player %u; team %d's slot %d kept for it", name.c_str(), backId,
+                    team, slot);
         }
     }
 
@@ -1537,22 +1538,30 @@ auto MCRoomModel::PlayerBack(uint32_t keptId) -> void
 
 auto MCRoomModel::PlaceBackInSlots() -> void
 {
-    MCRoomPicks back;
-    back.Team1 = BackInSlots[0];
-    back.Team2 = BackInSlots[1];
-    PlaceByName(back);
-
     for (const int8_t team : {Team1, Team2})
     {
         const std::array<uint32_t, TeamSlots>& players = team == Team1 ? Team1Players : Team2Players;
-        std::array<std::string, TeamSlots>& kept = BackInSlots.at(static_cast<size_t>(team - Team1));
+        std::array<uint32_t, TeamSlots>& kept = BackInSlots.at(static_cast<size_t>(team - Team1));
 
         for (size_t slot = 0; slot < TeamSlots; ++slot)
         {
-            if (players[slot] != NoPlayer)
+            const uint32_t back = std::exchange(kept[slot], NoPlayer);
+
+            // A slot filled meanwhile is kept no more; one whose player isn't seated yet waits for it.
+            if (back == NoPlayer || players[slot] != NoPlayer)
             {
-                kept[slot].clear();
+                continue;
             }
+
+            if (!SeatIndexOf(back).has_value() || FindSlot(Team1Players, back) >= 0 ||
+                FindSlot(Team2Players, back) >= 0)
+            {
+                kept[slot] = back;
+                continue;
+            }
+
+            SDL_Log("Session screen: player %u back in team %d's slot %zu", back, team, slot);
+            AssignPlayer(back, team, static_cast<int8_t>(slot), false);
         }
     }
 }

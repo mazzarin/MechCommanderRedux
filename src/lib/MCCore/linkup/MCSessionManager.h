@@ -46,6 +46,11 @@ struct MCLobbyLaunchArgs
     /// </summary>
     bool Rejoin = false;
     /// <summary>
+    /// Port-only (Redux HD): a guest's start again into its room: the player it was there (-was, its id), for its join
+    /// card (MCJoinCard), so the room takes it back as itself; 0 none.
+    /// </summary>
+    uint32_t WasPlayer = 0;
+    /// <summary>
     /// Port-only (the personal build): the command line the lobby started the game with, whole (a restart into an
     /// update starts again with it: network/MCRejoinNote.h).
     /// </summary>
@@ -512,6 +517,11 @@ public:
     bool GameStarted = false;
     /// <summary>Port-only (the personal build): why the last lobby join that failed found no room (SetupLobbyConnection).</summary>
     MCRoomRefusal LastRoomRefusal = MCRoomRefusal::Gone;
+    /// <summary>
+    /// Port-only (Redux HD): with <see cref="LastRoomRefusal"/> Removed, the seconds the games service said this game is
+    /// kept out yet (MCInternetGame::KeptOut), kept past the internet game's end for the rejoin's line.
+    /// </summary>
+    std::optional<std::chrono::seconds> LastKeptOut;
     /// <summary>
     /// Port: what this machine's player carries as it is created (its data): the game's join card
     /// (MCMultiPlayer::Start), which a host checks at the door.

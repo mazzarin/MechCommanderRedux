@@ -2202,21 +2202,29 @@ namespace
     /// The hash a game's file report gives <paramref name="missionFile"/> when its user folder holds a gamesys.fit of
     /// its own (the install's and a line more), worked out in a context of its own over the game's archives.
     /// </summary>
-    uint32_t HashWithOwnGameSystem(std::string_view missionFile)
+    /// <summary>
+    /// Puts a gamesys.fit of the player's own (the game's and a line more) in user folder <paramref name="userFolder"/>;
+    /// its path.
+    /// </summary>
+    std::filesystem::path WriteOwnGameSystem(const std::filesystem::path& userFolder)
     {
         const std::string gameSystem = GamePath(MissionPath, "gamesys", ".fit");
         MCFile original;
         REQUIRE_EQ(original.Open(gameSystem), 0);
         std::vector<uint8_t> contents(original.GetLength());
         original.Read(contents);
-        const std::filesystem::path folder = std::filesystem::temp_directory_path() / "mc_tests_own_gamesys";
-        std::filesystem::create_directories(folder / "data" / "missions");
-        {
-            std::ofstream own(folder / "data" / "missions" / "gamesys.fit", std::ios::binary);
-            own.write(reinterpret_cast<const char*>(contents.data()), static_cast<std::streamsize>(contents.size()));
-            own << "\r\n// the player's own\r\n";
-        }
+        std::filesystem::create_directories(userFolder / "data" / "missions");
+        const std::filesystem::path path = userFolder / "data" / "missions" / "gamesys.fit";
+        std::ofstream own(path, std::ios::binary);
+        own.write(reinterpret_cast<const char*>(contents.data()), static_cast<std::streamsize>(contents.size()));
+        own << "\r\n// the player's own\r\n";
+        return path;
+    }
 
+    uint32_t HashWithOwnGameSystem(std::string_view missionFile)
+    {
+        const std::filesystem::path folder = std::filesystem::temp_directory_path() / "mc_tests_own_gamesys";
+        WriteOwnGameSystem(folder);
         const std::filesystem::path gameRoot = MCFileSystem::GameRoot();
         uint32_t hash = 0;
         {
@@ -2334,6 +2342,64 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
     ClickOk();
     Settle();
     CHECK_EQ(guest.MissionsLoaded(), 2);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the host's map check is worked out over the frames after the pick, its inquiry held until then
+/// (the first of a run read every file in the pick's frame), from the parts kept while their files are the same: the
+/// map picked again after the host's own data changed is asked about with the new data's hash, where the map's name
+/// kept the old one.
+/// </summary>
+TEST_CASE_ISOLATED("game: the host's map check is worked out over frames, and a pick again sees its data changed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Address = "127.0.0.1:29287";
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(Address);
+    MCTestGuest::HostOnLan("Commander", "Data game", 6);
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+
+    Guest guest;
+    REQUIRE(guest.Join(*manager.DirectPlay, Address));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guest.Id()); }));
+    Settle();
+    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
+
+    constexpr std::string_view Mission = "ARENA";
+    const std::string missionFile = GamePath(SavePath, Mission, ".mpk");
+    const uint32_t same = MCMissionDataHash(missionFile);
+    const uint32_t ownGameSystem = HashWithOwnGameSystem(missionFile);
+    REQUIRE(ownGameSystem != same);
+    guest.SendRules(manager.MyPlayer()->Id, MCMatchRule::Supported);
+    guest.AnswerFiles(same);
+    Settle();
+
+    // The run's first check (nothing kept): held over more than a frame, then asked with the data's hash.
+    MCGameContext::Current().KeptDataHashes().reset();
+    GlobalLog()->Room.LoadMission(Mission);
+    CHECK(MultiPlayer()->HeldInquiry.has_value());
+    MCTestGuest::Step();
+    CHECK(MultiPlayer()->HeldInquiry.has_value());
+    CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 1; }));
+    CHECK_EQ(MultiPlayer()->AskedFileHash, same);
+
+    // The host's own gamesys.fit put in since: the same map asked about again with its data's new hash.
+    const std::filesystem::path own = WriteOwnGameSystem(MCFileSystem::UserRoot());
+    guest.AnswerFiles(ownGameSystem);
+    GlobalLog()->Room.LoadMission(Mission);
+    CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 2; }));
+    CHECK_EQ(MultiPlayer()->AskedFileHash, ownGameSystem);
+
+    std::error_code error;
+    std::filesystem::remove(own, error);
 }
 
 /// <summary>
@@ -2657,8 +2723,13 @@ TEST_CASE_ISOLATED(
     REQUIRE(SettleUntil([&] { return dialog.IsShowing(); }));
     Settle();
     dan.ReleaseFileAnswers();
-    CHECK(SettleUntil([&] { return dan.MissionsLoaded() == 1 && ann.MissionsLoaded() == 2 && !dialog.IsShowing(); }));
-    CHECK_EQ(cal.MissionsLoaded(), 2);
+    // The loads go to everyone as the dialog closes: each guest's comes on its own.
+    CHECK(SettleUntil(
+        [&]
+        {
+            return dan.MissionsLoaded() == 1 && ann.MissionsLoaded() == 2 && cal.MissionsLoaded() == 2 &&
+                   !dialog.IsShowing();
+        }));
     CHECK(MCTestGuest::DialogText().empty());
     CHECK(!room.AskingFiles());
     CHECK(ann.Watched(MCMPMessageType::SwitchScreen).empty());

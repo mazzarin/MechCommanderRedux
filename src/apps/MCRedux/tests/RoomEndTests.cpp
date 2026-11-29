@@ -25,6 +25,7 @@
 #include "network/MCGameDataHash.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
 #include "ui/MCRmlDialog.h"
 
@@ -664,17 +665,19 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
 
     // The room's messages (SPEC-menus.md's stage 9, step 2): what ANN's game was sent in the match's room, in the same
     // order and bytes as the 1998 session screen sent them (recorded from it before the room's logic left it; the same
-    // in every run), and (port-only, Redux HD) in the rematch's, where she is seated in place: her team first, told to
-    // everyone, then the room as it stands, to her alone: the mission's file asked of her, and once she has it, the
-    // mission to load and the points.
+    // in every run), but for the mission's file asked once the host's own hash of it is worked out (port-only, Redux HD:
+    // over the frames after the pick, so after the tech bases or the match's options sent in the pick's frame); and
+    // (port-only, Redux HD) in the rematch's, where she is seated in place: her team first, told to everyone, then the
+    // room as it stands, to her alone: the mission's file asked of her, and once she has it, the mission to load and the
+    // points.
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
-                                                     41, 7, 41, 37, 43, 43, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0x30456649f7b68be4ull;
-    constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 37, 49, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0xb175f7fb2c2e3097ull;
+                                                     41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
+    constexpr uint64_t FirstDigest = 0xf321f48773a2a874ull;
+    constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
+    constexpr uint64_t AgainDigest = 0xecc081f9d7177017ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }
@@ -870,4 +873,35 @@ TEST_CASE_ISOLATED("game: a LAN guest whose host has a rematch joins its room ag
     // Its OK, which the waiting message had hidden, closes it with a click.
     PressDialogOk();
     CHECK(DialogText().empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a LAN guest whose host's room, hosted again, turns its computer away at the door (the host
+/// removed it) says how long it's kept out yet, as JOIN does; it said its game lacked the match's "removed 421".
+/// </summary>
+TEST_CASE_ISOLATED("game: a LAN guest rejoining a room whose host's door keeps it out says how long is left")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29281";
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    JoinFromLan(Port, "ANN");
+    bob->Lock();
+    bob->SendRoomEnds(MultiPlayer()->SessionManager->MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    bob->Close();
+    bob.reset();
+
+    Host again;
+    again.RefuseWith(MCRemove::DoorReason(std::chrono::seconds(421)));
+    REQUIRE(again.Open(Port, "BOB", "BOB'S GAME"));
+    REQUIRE(SettleUntil([] { return DialogText() == "You were removed from the room. Try again in 8 minutes."; }));
+    CHECK(OnLan());
+    CHECK(!InSession());
 }

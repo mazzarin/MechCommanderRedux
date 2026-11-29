@@ -788,30 +788,66 @@ int32_t MCMultiPlayer::SendWorldStateUpdate()
 
 int32_t MCMultiPlayer::SendFileInquiry(std::string_view fileName, std::optional<uint32_t> to)
 {
-    // Port-only (Redux HD): the map's hash worked out as it's first asked about, then kept while it's the one asked
-    // about (each newcomer's inquiry, each showing of the room again), where the room hashed the mission and its data
-    // again at every arrival.
-    if (AskedFileHash == 0 || fileName != AskedFile)
+    // Port-only (Redux HD): held while the map's hash is worked out over the frames that follow, from its parts kept while
+    // their files are the same (network/MCGameDataHash.h), where the first of a run was hashed whole in this frame and a
+    // later one went by the map's name, its files unchecked. The same map asked again meanwhile goes to the players of
+    // both; another map takes its place (the room asks about that one now).
+    if (HeldInquiry.has_value() && HeldInquiry->Job.MissionFile() == fileName)
     {
-        AskedFileHash = MCMissionDataHash(fileName);
-        AskedFile = fileName;
-    }
+        if (!to.has_value())
+        {
+            HeldInquiry->To.reset();
+        }
+        else if (HeldInquiry->To.has_value())
+        {
+            HeldInquiry->To->insert(*to);
+        }
 
-    StartGuaranteedMessage(MCMPMessageType::FileInquiry);
-    fileName = fileName.substr(0, MsgBufferSize - sizeof(MCFIGuaranteedMessageHeader) - 1);
-    std::memcpy(MsgBuffer.data() + sizeof(MCFIGuaranteedMessageHeader), fileName.data(), fileName.size());
-    MsgBuffer[sizeof(MCFIGuaranteedMessageHeader) + fileName.size()] = 0;
-    const auto size = static_cast<uint32_t>(fileName.size() + sizeof(MCFIGuaranteedMessageHeader) + 1);
-
-    // Port-only (Redux HD): a newcomer given the room alone is asked alone (MCRoomModel::GiveNewcomerTheRoom).
-    if (to.has_value())
-    {
-        SessionManager->SendMessageToPlayerGuaranteed(*to, Outgoing(size), true);
         return 0;
     }
 
-    SessionManager->SendMessageToGroup(AllPlayerGroupID, Outgoing(size));
+    if (HeldInquiry.has_value())
+    {
+        SDL_Log("Multiplayer: the inquiry about %s goes unsent: the game asks about %.*s now",
+                HeldInquiry->Job.MissionFile().c_str(), static_cast<int>(fileName.size()), fileName.data());
+    }
+
+    HeldInquiry.emplace(MCHeldInquiry{.To = to.has_value() ? std::optional(std::set<uint32_t>{*to}) : std::nullopt,
+                                      .Job = MCDataHashJob(fileName)});
     return 0;
+}
+
+void MCMultiPlayer::SendHeldInquiry(std::string_view fileName, const std::optional<std::set<uint32_t>>& to)
+{
+    // Made again for each send: a send writes its count and flags into the message.
+    const auto inquiry = [this, fileName]
+    {
+        StartGuaranteedMessage(MCMPMessageType::FileInquiry);
+        const std::string_view name = fileName.substr(0, MsgBufferSize - sizeof(MCFIGuaranteedMessageHeader) - 1);
+        std::memcpy(MsgBuffer.data() + sizeof(MCFIGuaranteedMessageHeader), name.data(), name.size());
+        MsgBuffer[sizeof(MCFIGuaranteedMessageHeader) + name.size()] = 0;
+        return Outgoing(static_cast<uint32_t>(name.size() + sizeof(MCFIGuaranteedMessageHeader) + 1));
+    };
+
+    if (!to.has_value())
+    {
+        SessionManager->SendMessageToGroup(AllPlayerGroupID, inquiry());
+        return;
+    }
+
+    // Port-only (Redux HD): a newcomer given the room alone is asked alone (MCRoomModel::GiveNewcomerTheRoom), unless it
+    // has gone meanwhile.
+    for (const uint32_t player : *to)
+    {
+        if (SessionManager->GetPlayer(player) == nullptr)
+        {
+            SDL_Log("Multiplayer: the inquiry about %.*s isn't sent to player %u: it has left",
+                    static_cast<int>(fileName.size()), fileName.data(), player);
+            continue;
+        }
+
+        SessionManager->SendMessageToPlayerGuaranteed(player, inquiry(), true);
+    }
 }
 
 void MCMultiPlayer::OweFileReport(uint32_t to, std::string_view fileName)

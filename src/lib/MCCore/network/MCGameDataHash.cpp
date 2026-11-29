@@ -58,6 +58,14 @@ namespace
     using MCFileStamp = MCKeptDataHashes::MCFileStamp;
     using MCKeptPart = MCKeptDataHashes::MCPart;
 
+    /// <summary>
+    /// Port-only (Redux HD): a sliced hash's share of a frame (MCDataHashSlice), a quarter, and its least and most: a
+    /// 240 Hz frame's share (a fixed slice's millisecond) and a 30 Hz frame's.
+    /// </summary>
+    constexpr int32_t SliceShare = 4;
+    constexpr std::chrono::microseconds LeastSlice{1000};
+    constexpr std::chrono::microseconds MostSlice{8000};
+
     /// <summary>The kind of the editors' backups, which the game never reads.</summary>
     constexpr std::array<std::string_view, 1> BackupKinds = {".BAK"};
     /// <summary>The kinds of a map's pictures (the tactical map's and the briefing's), which only show it.</summary>
@@ -918,4 +926,10 @@ uint64_t MCSharedDataHash()
 uint32_t MCMissionDataHash(std::string_view missionFile)
 {
     return MCDataHashJob(missionFile).Finish();
+}
+
+std::chrono::steady_clock::duration MCDataHashSlice(std::chrono::steady_clock::duration frame)
+{
+    const std::chrono::steady_clock::duration share = frame / SliceShare;
+    return std::clamp<std::chrono::steady_clock::duration>(share, LeastSlice, MostSlice);
 }

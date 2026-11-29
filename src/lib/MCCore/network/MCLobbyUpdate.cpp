@@ -105,11 +105,33 @@ namespace
     /// </summary>
     constexpr std::chrono::milliseconds InternetTryEvery{2000};
 
-    /// <summary>A guest's wait for its host, restarting into an update.</summary>
+    /// <summary>
+    /// What MCLobbyUpdate::RematchHandoff covers beyond its host's waits: the results' close, the room's first listing
+    /// out of battle (the service's pace) and the gap to this guest's next try.
+    /// </summary>
+    constexpr std::chrono::seconds HandoffMargin{5};
+    static_assert(MCLobbyUpdate::RematchHandoff >=
+                      MCRoomEnd::LeaveWait + MCInternetSetup::DefaultServiceWait + HandoffMargin,
+                  "a rematch's guest tries its host's room in battle for as long as the host's handoff can last");
+    static_assert(MCLobbyUpdate::RematchHandoff < MCLobbyUpdate::RejoinWait,
+                  "a match started without the guest is said before its wait is over");
+
+    /// <summary>A guest's wait for its host, restarting into an update (or, port-only, hosting a rematch).</summary>
     struct MCHostWait
     {
         Clock::time_point Until;
         Clock::time_point NextTry;
+        /// <summary>
+        /// Port-only (Redux HD): a rematch's wait: until when the service's "in battle" is the host still handing its
+        /// room over (MCLobbyUpdate::RematchHandoff), tried again rather than said.
+        /// </summary>
+        std::optional<Clock::time_point> HandoffUntil;
+        /// <summary>
+        /// Port-only (Redux HD): what the service said of the last try (Unreached: no word, or none yet), and a removal's
+        /// seconds left: a wait that runs out says them.
+        /// </summary>
+        MCRoomRefusal Refused = MCRoomRefusal::Unreached;
+        std::optional<std::chrono::seconds> KeptOut;
         /// <summary>The name this guest joins with again.</summary>
         std::string PlayerName;
         /// <summary>An internet game's code: the host comes back to it (its place kept on the service).</summary>
@@ -123,6 +145,11 @@ namespace
     /// <summary>RESTART was taken: when the update installs; this game then quits.</summary>
     std::optional<Clock::time_point> RestartAt;
     bool Restarting = false;
+    /// <summary>
+    /// Port-only (Redux HD): the player a guest restarting into its room is there, which its new version says again
+    /// (MCRejoinNote::WasSwitch) so the room takes it back as itself; none for a host's restart, or none under way.
+    /// </summary>
+    std::optional<uint32_t> RestartsAs;
     /// <summary>The players in the room at RESTART, the host's guests: their places are kept if the restart is called off.</summary>
     std::vector<MCComing> RoomAtRestart;
     /// <summary>The rejoin note couldn't be written: RESTART waits for the match's end from then on.</summary>
@@ -380,10 +407,22 @@ namespace
         return !LobbyLaunchArgs.PlayerName.empty() ? LobbyLaunchArgs.PlayerName : MyGetUserName().value_or("Player");
     }
 
-    /// <summary>The address of the room (as SetupLobbyConnection joins it).</summary>
-    std::string RoomAddress()
+    /// <summary>
+    /// The address of the room (as SetupLobbyConnection joins it). Port-only (Redux HD): the host as this guest reached
+    /// it, when it's in its session: a name typed (or a launcher's) is looked up no more, as the rejoin's first search
+    /// did in its frame (each connection's DirectPlay looks a name up afresh).
+    /// </summary>
+    std::string RoomAddress(const MCSessionManager& manager)
     {
         constexpr std::string_view OwnMachine = "127.0.0.1";
+
+        if (const std::optional<std::string> reached =
+                manager.DirectPlay != nullptr ? manager.DirectPlay->JoinedAddress() : std::nullopt;
+            reached.has_value())
+        {
+            return *reached;
+        }
+
         return !LobbyLaunchArgs.Address.empty() ? LobbyLaunchArgs.Address : std::string(OwnMachine);
     }
 
@@ -416,7 +455,7 @@ namespace
         std::optional<std::string> code =
             manager.Internet != nullptr ? std::optional(manager.Internet->Code()) : std::nullopt;
         const bool relayOnly = manager.Internet != nullptr && manager.Internet->Public();
-        const std::string address = code.value_or(RoomAddress());
+        const std::string address = code.value_or(RoomAddress(manager));
         const std::shared_ptr<MCFidpPlayer> self = manager.MyPlayer();
         const std::string playerName = LobbyLaunchArgs.Active || self == nullptr ? PlayerName() : self->Name;
         SDL_Log("Lobby updates: the host %s restarts into an update; joining %s again", name.c_str(), address.c_str());
@@ -502,18 +541,29 @@ namespace
 
         // The host still away (the service says so), or no link: tried again afresh. Port-only (Redux HD): a refusal
         // waiting doesn't clear (its match started, this game removed) ends the wait now, as JOIN says it
-        // (MCRoomRefusalOf).
+        // (MCRoomRefusalOf); the last one kept, for a wait that runs out.
         if (stage == MCInternetGame::Stage::Failed)
         {
             const MCRoomRefusal refusal = MCRoomRefusalOf(manager.Internet->Refusal());
             const std::optional<std::chrono::seconds> keptOut = manager.Internet->KeptOut();
             manager.EndInternet();
+            HostWait->Refused = refusal;
+            HostWait->KeptOut = keptOut;
+            // Port-only (Redux HD): a rematch's room in battle while its host can still be handing it over is its last
+            // match's, tried again.
+            const bool handingOver = refusal == MCRoomRefusal::Started && HostWait->HandoffUntil.has_value() &&
+                                     now < *HostWait->HandoffUntil;
 
-            if (MCRefusalLasts(refusal))
+            if (MCRefusalLasts(refusal) && !handingOver)
             {
                 SDL_Log("Lobby updates: the host's game refused this one for good");
                 GiveUpHostWait(MCLobbyUpdate::RejoinFailedText(refusal, keptOut));
                 return false;
+            }
+
+            if (handingOver)
+            {
+                SDL_Log("Lobby updates: the host's room is still in its last match; trying again");
             }
 
             HostWait->NextTry = now + InternetTryEvery;
@@ -537,11 +587,12 @@ namespace
                 return;
             }
 
+            // Port-only (Redux HD): as the service last said (full, in battle), else the room has closed.
             if (now >= HostWait->Until)
             {
                 SDL_Log("Lobby updates: the host's game didn't come back");
                 manager.EndInternet();
-                GiveUpHostWait(MCLobbyUpdate::RejoinFailedText(MCRoomRefusal::Gone));
+                GiveUpHostWait(MCLobbyUpdate::RejoinFailedText(HostWait->Refused, HostWait->KeptOut));
             }
 
             return;
@@ -681,6 +732,7 @@ namespace
         SDL_Log("Lobby updates: the restart is off: %.*s", static_cast<int>(why.size()), why.data());
         RestartAt.reset();
         Restarting = false;
+        RestartsAs.reset();
         MCRejoinNote::Withdraw(MCFileSystem::UserRoot());
         KeepInternetPlace(false);
 
@@ -902,7 +954,13 @@ auto MCLobbyUpdate::Restart() -> bool
 
     // Known: CanRestart.
     const uint64_t build = *MCUpdater::ExpectedBuild();
-    const std::optional<std::string> roomWords = RoomCommandLine();
+    // Port-only (Redux HD): a guest's new version says the player it was in the room, so the room takes it back as
+    // itself, not by its name.
+    const std::optional<uint32_t> was =
+        MultiPlayer()->IsHost ? std::nullopt : std::optional(MultiPlayer()->SessionManager->MyPlayerID);
+    const std::optional<std::string> roomWords = RoomCommandLine().transform(
+        [was](std::string words)
+        { return was.has_value() ? std::format("{} {} {}", words, MCRejoinNote::WasSwitch, *was) : words; });
     const std::string commandLine = roomWords.value_or(std::string());
 
     if (const auto written =
@@ -921,6 +979,7 @@ auto MCLobbyUpdate::Restart() -> bool
 
     // Port (Redux HD): a host's internet game keeps its place on the service, for the new version to come back to.
     KeepInternetPlace(true);
+    RestartsAs = was;
 
     // Every game in the room: the host's guests wait for it, a guest's place is kept.
     SendToRoom(MCMPMessageType::Updating);
@@ -1121,7 +1180,7 @@ auto MCLobbyUpdate::PlayerLeft(uint32_t playerId) -> void
     AwayLeft = AwayLeft || std::ranges::contains(Coming, playerId, &MCComing::Id);
 }
 
-auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
+auto MCLobbyUpdate::PlayerJoined(uint32_t playerId, std::optional<uint32_t> was) -> void
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     const std::shared_ptr<MCFidpPlayer> player = game != nullptr ? game->SessionManager->GetPlayer(playerId) : nullptr;
@@ -1131,7 +1190,19 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
         return;
     }
 
-    const auto coming = std::ranges::find(Coming, player->Name, &MCComing::Name);
+    // Port-only (Redux HD): the guest back by the player its card says it was, where a newcomer of its name was taken
+    // for it; one whose card says it was no one here is a newcomer; a card that doesn't say (an older build's), and a
+    // rematch's guest (numbered afresh in the room hosted again), by its name.
+    const auto coming = std::ranges::find_if(Coming,
+                                             [&](const MCComing& kept)
+                                             {
+                                                 if (was.has_value() && *was != 0)
+                                                 {
+                                                     return !kept.Rematch && kept.Id == *was;
+                                                 }
+
+                                                 return kept.Name == player->Name && (kept.Rematch || !was.has_value());
+                                             });
 
     if (coming == Coming.end())
     {
@@ -1147,7 +1218,7 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
     // rematch's guest had no seat in the room hosted again, whose session numbers its players afresh.
     if (!back.Rematch && back.Id != playerId && GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
-        GlobalLog()->Room.PlayerBack(back.Id);
+        GlobalLog()->Room.PlayerBack(back.Id, playerId);
     }
 
     // The session screen shows it the room as it shows any player who joins (MCRoomModel::WatchRoom).
@@ -1157,6 +1228,20 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId) -> void
     }
 
     PlacesChanged();
+}
+
+auto MCLobbyUpdate::RestartArguments(std::span<const std::string> arguments) -> std::vector<std::string>
+{
+    std::vector<std::string> words(arguments.begin(), arguments.end());
+
+    // A start with the lobby's words alone takes no note: they say it (one the menus opened takes the note's).
+    if (RestartsAs.has_value() && LobbyLaunchArgs.Active)
+    {
+        words.emplace_back(MCRejoinNote::WasSwitch);
+        words.emplace_back(std::to_string(*RestartsAs));
+    }
+
+    return words;
 }
 
 auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal, std::optional<std::chrono::seconds> keptOut) -> std::string
@@ -1173,7 +1258,13 @@ auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal, std::optional<std::c
         case MCRoomRefusal::Started:
             return std::string(RoomStartedText);
         case MCRoomRefusal::Lacks:
-            return MCRefusedText(MultiPlayer()->SessionManager->RefusalReason());
+        {
+            // Port-only (Redux HD): a LAN host's door keeping this removed computer out says how long, as JOIN does
+            // (MCGamesList's DoorText).
+            const std::string reason = MultiPlayer()->SessionManager->RefusalReason();
+            const std::optional<std::chrono::seconds> left = MCRemove::DoorLeft(reason);
+            return left.has_value() ? MCRemove::KeptOutLine(TheRoom, *left) : MCRefusedText(reason);
+        }
         case MCRoomRefusal::Removed:
             return MCRemove::KeptOutLine(TheRoom, keptOut.value_or(MCRemove::KeptOutFor));
         default:
@@ -1185,12 +1276,14 @@ auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal, std::optional<std::c
 
 auto MCLobbyUpdate::JoinFailed() -> void
 {
-    // Port: a host that refused this game at the door said why.
-    const MCRoomRefusal refusal = MultiPlayer()->SessionManager->LastRoomRefusal;
+    // Port: a host that refused this game at the door said why. Port-only (Redux HD): a removed game's seconds left
+    // too, kept through the internet game's end (MCSessionManager::LastKeptOut).
+    const MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const MCRoomRefusal refusal = manager.LastRoomRefusal;
     const std::string text = refusal == MCRoomRefusal::Lacks ? RejoinFailedText(MCRoomRefusal::Lacks)
                              : !LobbyLaunchArgs.Rejoin       ? LoadGameString(JoinFailedString, StringBuffer)
                              : LobbyLaunchArgs.IsHost        ? std::string(RoomNotReopenedText)
-                                                             : RejoinFailedText(refusal);
+                                                             : RejoinFailedText(refusal, manager.LastKeptOut);
 
     // Port (Redux HD): a room the menus opened that the game couldn't come back to: the INTERNET screen, saying why.
     if (LobbyLaunchArgs.FromMenus)
@@ -1254,6 +1347,7 @@ auto MCLobbyUpdate::WaitForRoom(const MCRoomAgain& room) -> void
     const Clock::time_point now = Now();
     HostWait = MCHostWait{.Until = now + RejoinWait,
                           .NextTry = now,
+                          .HandoffUntil = now + RematchHandoff,
                           .PlayerName = room.PlayerName,
                           .Code = room.Internet ? std::optional(room.Address) : std::nullopt,
                           .RelayOnly = room.Internet && room.RelayOnly,

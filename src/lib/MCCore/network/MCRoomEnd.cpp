@@ -1020,6 +1020,9 @@ auto MCRoomEnd::Frame() -> void
         TendReopening();
     }
 
+    // Port-only (Redux HD): a REMOVE waiting for its player's game to come back after a takeover.
+    MCRemove::Frame();
+
     // A guest's host's REMATCH: its results close, leaving the session first, then it joins the room again
     // (AfterMatch); told in the room, it joins straight away; in battle, its results come first.
     if (const std::shared_ptr<MCMultiPlayer> guest = MultiPlayer(); RejoinHeard && guest != nullptr)

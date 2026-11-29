@@ -11,6 +11,7 @@
 #include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCDirectPlay.h"
+#include "platform/MCSocket.h"
 
 #include <chrono>
 #include <format>
@@ -147,4 +148,69 @@ TEST_CASE_ISOLATED("game: a LAN guest its host removes goes back to the LAN game
     CHECK(!InSession());
     CHECK_EQ(DialogText(), std::string("You were removed from BOB'S GAME. Try again in 8 minutes."));
     bob.Close();
+}
+
+/// <summary>
+/// Port-only (Redux HD): this game takes BOB's room over (his machine gone without a word, this game the earliest
+/// joined), and its REMOVE on Cat comes before Cat's game is back to it: Cat is removed once back, told so, and its
+/// computer kept out at the door for 10 minutes. Its address not known yet, Cat was taken out with no time kept out
+/// started (and its game never told), free to join again at once.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMOVE on a guest not back yet after this game took the room over keeps it out once back")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29285";
+    constexpr uint32_t GameSessionFlags = DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST;
+    const std::string address = std::format("127.0.0.1:{}", Port);
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    JoinFromLan(Port, "ANN");
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    REQUIRE(manager.DirectPlay != nullptr);
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    MCRemove::SetClockForTests([&now] { return now; });
+    Guest cat("Cat");
+    REQUIRE(cat.Join(*manager.DirectPlay, address));
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(cat.Id()) != nullptr; }));
+
+    // The numbers a host's game gives its room (the test's host numbers no one), BOB's the server's.
+    int32_t number = 0;
+
+    for (const uint32_t id : {bob->Id(), manager.MyPlayerID, cat.Id()})
+    {
+        const std::shared_ptr<MCFidpPlayer> player = manager.GetPlayer(id);
+        REQUIRE(player != nullptr);
+        player->HasPlayerNumber = true;
+        player->PlayerNumber = number++;
+    }
+
+    manager.ServerID = bob->Id();
+    MultiPlayer()->ServerID = bob->Id();
+    MultiPlayer()->HostID = bob->Id();
+
+    // BOB's machine gone, Cat's game slow to notice: this game hosts the room, Cat's place kept for it.
+    cat.Hold(true);
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return MultiPlayer()->IsHost && manager.DirectPlay->ComingBack(cat.Id()); }));
+    REQUIRE(MCRemove::Player(cat.Id()));
+    Settle();
+    CHECK(manager.GetPlayer(cat.Id()) != nullptr);
+
+    // Cat's game back: removed, and told.
+    cat.Hold(false);
+    REQUIRE(SettleUntil([&] { return manager.GetPlayer(cat.Id()) == nullptr; }));
+    REQUIRE(SettleUntil([&] { return cat.Lost(); }));
+    CHECK((cat.RoomEnds() == std::vector<int32_t>{RemovedWord}));
+
+    // Its computer (this one's loopback, as the new host took it back) turned away at the door for 10 minutes.
+    const std::optional<std::string> door = MCRemove::AtDoor(MCSocket::LoopbackIp);
+    REQUIRE(door.has_value());
+    CHECK(MCRemove::DoorLeft(*door) == std::optional(std::chrono::seconds(MCRemove::KeptOutFor)));
+    MCRemove::SetClockForTests({});
 }

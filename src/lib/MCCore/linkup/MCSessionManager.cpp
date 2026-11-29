@@ -865,6 +865,8 @@ uint32_t MCSessionManager::StartLobbyInternetGame()
     // The code alone: a port after it is DirectPlay's (the game's port on its host), not the service's.
     const std::string_view address = LobbyLaunchArgs.Address;
 
+    LastKeptOut.reset();
+
     if (!BeginInternet(LobbyLaunchArgs.IsHost, address.substr(0, address.find(':')), LobbyLaunchArgs.Public,
                        LobbyLaunchArgs.Place))
     {
@@ -884,6 +886,7 @@ uint32_t MCSessionManager::StartLobbyInternetGame()
         if (stage == MCInternetGame::Stage::Failed)
         {
             LastRoomRefusal = MCRoomRefusalOf(Internet->Refusal());
+            LastKeptOut = Internet->KeptOut();
             EndInternet();
             return LobbyLaunchArgs.IsHost ? DPERR_CANTCREATESESSION : DPERR_NOSESSIONS;
         }

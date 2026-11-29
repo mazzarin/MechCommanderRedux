@@ -492,6 +492,11 @@ public:
     /// </summary>
     std::optional<uint32_t> PlayerIp(uint32_t playerID) const;
     /// <summary>
+    /// Port-only (Redux HD), a new hub: whether the machine of player <paramref name="playerID"/> is yet to come back
+    /// to it after the rollover (its slot kept, with no connection: <see cref="PlayerIp"/> has no address for it yet).
+    /// </summary>
+    bool ComingBack(uint32_t playerID) const;
+    /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "When the host leaves"), a host: a player of the machine that takes the
     /// session over should this one leave (<see cref="HasSuccessor"/>: the earliest joined that can, as every joiner
     /// picks it); none without one.

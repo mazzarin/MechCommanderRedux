@@ -1094,12 +1094,47 @@ TEST_CASE_ISOLATED("game: a player away from an internet game is asked STILL THE
     MCIdleCheck::SetClock({});
 }
 
+namespace
+{
+    /// <summary>What a rematch's guest says while it waits for its host's room (MCLobbyUpdate::WaitForRoom's text).</summary>
+    constexpr std::string_view RematchWaitText = "Rejoining BOB's game for a rematch...";
+    /// <summary>Past a rejoin's next try at an internet room (the game's tries go 2 s apart).</summary>
+    constexpr auto PastNextTry = std::chrono::seconds(3);
+
+    /// <summary>The joins the stand-in service has had (each try's socket at /join/).</summary>
+    std::ptrdiff_t JoinsTried(const MCFakeGames::MCFakeGamesService& service)
+    {
+        return std::ranges::count_if(service.Paths, [](const std::string& path) { return path.starts_with("/join/"); });
+    }
+
+    /// <summary>The rejoin's try <paramref name="tries"/> refused and its internet game ended, the game settled after it.</summary>
+    bool RefusedTry(const MCFakeGames::MCFakeGamesService& service, std::ptrdiff_t tries)
+    {
+        const bool refused = SettleUntil(
+            [&] { return JoinsTried(service) == tries && MultiPlayer()->SessionManager->Internet == nullptr; });
+        Settle();
+        return refused;
+    }
+
+    /// <summary>This guest's wait for BOB's room again, for a rematch, at the stand-in service's code.</summary>
+    void WaitForBobsRoom()
+    {
+        MCLobbyUpdate::WaitForRoom({.Address = std::string(MCFakeGames::GameCode),
+                                    .Internet = true,
+                                    .PlayerName = "Commander",
+                                    .Text = std::string(RematchWaitText)});
+    }
+}
+
 /// <summary>
-/// Port-only (Redux HD): a guest joining its host's internet room again (a REMATCH's) reads the service's refusal as JOIN
-/// does (MCRoomRefusalOf): a match started there ends the wait at once and says so, where it waited out its half minute
-/// and said the room had closed.
+/// Port-only (Redux HD): a guest joining its host's internet room again for a REMATCH reads the service's refusals as JOIN
+/// does (MCRoomRefusalOf), but the room still in battle while its host can be handing it over
+/// (MCLobbyUpdate::RematchHandoff: its host closing the battle, then back in its place) is tried again: a guest quicker
+/// than its host was turned away as "its match has started". Past the handoff, the match has started without this guest,
+/// which says so then, before its half minute is out.
 /// </summary>
-TEST_CASE_ISOLATED("game: an internet guest joining its host's room again stops at once when its match has started")
+TEST_CASE_ISOLATED("game: an internet guest joining its host's room for a rematch tries again while its host hands the "
+                   "room over, then stops when its match has started")
 {
     if (!MCTestGame::Available())
     {
@@ -1112,15 +1147,82 @@ TEST_CASE_ISOLATED("game: an internet guest joining its host's room again stops 
     REQUIRE(MCTestGame::StartLogistics());
     OpenInternetScreen(list);
     REQUIRE(MultiPlayer() != nullptr);
+    std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    const std::chrono::steady_clock::time_point began = now;
+    MCLobbyUpdate::SetClock([&now] { return now; });
 
+    // In battle, as the host's last match still is: the wait goes on, and tries again.
     service.RefuseJoinsWith = "battle";
-    MCLobbyUpdate::WaitForRoom({.Address = std::string(MCFakeGames::GameCode),
-                                .Internet = true,
-                                .PlayerName = "Commander",
-                                .Text = "Rejoining BOB's game for a rematch..."});
+    WaitForBobsRoom();
+    REQUIRE(RefusedTry(service, 1));
+    CHECK_EQ(DialogText(), std::string(RematchWaitText));
+    now += PastNextTry;
+    REQUIRE(RefusedTry(service, 2));
+    CHECK_EQ(DialogText(), std::string(RematchWaitText));
+
+    // Still in battle past the handoff: its match has started.
+    now += MCLobbyUpdate::RematchHandoff;
     REQUIRE(SettleUntil([] { return DialogText() == "Couldn't join the room again: its match has started."; }));
+    CHECK(now - began < MCLobbyUpdate::RejoinWait);
     CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
     CHECK_EQ(service.OpenLines(), 0u);
+    CHECK(OnInternet());
+    MCLobbyUpdate::SetClock({});
+}
+
+/// <summary>
+/// Port-only (Redux HD): a rejoin whose wait runs out says what the service last said: a room full all along "is full",
+/// where every wait said the room had closed.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet guest's rejoin whose room stays full says so as its wait runs out")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    REQUIRE(MCTestGame::StartLogistics());
+    OpenInternetScreen(list);
+    REQUIRE(MultiPlayer() != nullptr);
+    std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    MCLobbyUpdate::SetClock([&now] { return now; });
+
+    service.RefuseJoinsWith = "full";
+    WaitForBobsRoom();
+    REQUIRE(RefusedTry(service, 1));
+    CHECK_EQ(DialogText(), std::string(RematchWaitText));
+    now += MCLobbyUpdate::RejoinWait;
+    REQUIRE(SettleUntil([] { return DialogText() == "Couldn't join the room again: it is full."; }));
+    CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
+    CHECK(OnInternet());
+    MCLobbyUpdate::SetClock({});
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest's new version, started from the rejoin note, refused as removed says how long it's kept
+/// out yet, as the service said (8 minutes of 10 here): the seconds were lost with the internet game's end, and it said
+/// 10.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest's new version, started from the rejoin note and kept out, says how long is left")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    constexpr uint32_t SecondsLeft = 421;
+    service.RefuseJoinsWith = "removed";
+    service.RefusalSeconds = SecondsLeft;
+    const MCServicesScope scope(list, service);
+    REQUIRE(StartFromNote(MCRejoinNote::InternetRoomCommandLine(
+        {.Code = std::string(MCFakeGames::GameCode), .PlayerName = "Commander"})));
+    REQUIRE(SettleUntil([] { return !DialogText().empty(); }));
+    CHECK_EQ(DialogText(), std::string("You were removed from the room. Try again in 8 minutes."));
     CHECK(OnInternet());
 }
 

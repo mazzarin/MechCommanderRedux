@@ -231,10 +231,10 @@ public:
     /// </summary>
     std::map<uint32_t, std::pair<int8_t, int8_t>> HeldMoves;
     /// <summary>
-    /// Port-only (Redux HD): the team slots kept for guests back from an update (<see cref="PlayerBack"/>), by name: team
-    /// 1's, then team 2's; each until its slot is filled, or the room opens afresh.
+    /// Port-only (Redux HD): the team slots kept for guests back from an update (<see cref="PlayerBack"/>), by the id each
+    /// is back under: team 1's, then team 2's; each until its slot is filled, or the room opens afresh.
     /// </summary>
-    std::array<std::array<std::string, TeamSlots>, 2> BackInSlots;
+    std::array<std::array<uint32_t, TeamSlots>, 2> BackInSlots = NoneBackInSlots();
 
     /// <summary>
     /// Player <paramref name="playerId"/> put in seat <paramref name="seat"/> (<see cref="NoPlayer"/> empties it), with
@@ -460,11 +460,25 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): guest <paramref name="keptId"/>, whose place the room kept while it updated
-    /// (network/MCLobbyUpdate.h), is back under a new id: its seat under the old id goes, here only, as a leaver's does,
-    /// and its team slot is kept by its name (<see cref="BackInSlots"/>). The room seats it as any player who joins, and
-    /// the host puts it back in that slot, told to everyone. Kept, the old id's seat had every file check wait for it.
+    /// (network/MCLobbyUpdate.h), is back as <paramref name="backId"/>: its seat under the old id goes, here only, as a
+    /// leaver's does, and its team slot is kept for the new id (<see cref="BackInSlots"/>), not its name (a namesake on
+    /// no team took it). The room seats it as any player who joins, and the host puts it back in that slot, told to
+    /// everyone. Kept, the old id's seat had every file check wait for it.
     /// </summary>
-    void PlayerBack(uint32_t keptId);
+    void PlayerBack(uint32_t keptId, uint32_t backId);
+
+    /// <summary>Port-only (Redux HD): no team slot kept for a guest back from an update (<see cref="BackInSlots"/>).</summary>
+    static constexpr std::array<std::array<uint32_t, TeamSlots>, 2> NoneBackInSlots()
+    {
+        std::array<std::array<uint32_t, TeamSlots>, 2> none{};
+
+        for (std::array<uint32_t, TeamSlots>& team : none)
+        {
+            team.fill(NoPlayer);
+        }
+
+        return none;
+    }
 
     /// <summary>
     /// Port-only (Redux HD): the room's host has gone and its session rolled over to this game, which hosts the room
@@ -585,7 +599,7 @@ private:
 
     /// <summary>
     /// Port-only (Redux HD): each guest back from an update in the slot it kept (<see cref="BackInSlots"/>), told to
-    /// everyone (<see cref="PlaceByName"/>); a slot filled is kept no more.
+    /// everyone, once the room seats it on no team; a slot filled is kept no more.
     /// </summary>
     void PlaceBackInSlots();
 

@@ -49,12 +49,6 @@ namespace
     constexpr std::string_view ClanGroupName = "ClanGroup";
 
     /// <summary>
-    /// Port-only (Redux HD): how long a frame works on a file report owed (ProcessReceiveList): a whole read of the
-    /// shared data took 70-110 ms (17-26 frames) in one frame; a slice keeps a 240 Hz frame's time.
-    /// </summary>
-    constexpr std::chrono::microseconds FileReportSlice{1000};
-
-    /// <summary>
     /// Reads <paramref name="name"/> as the original's ReadId calls did: the value on success, 0 when the entry is
     /// missing, unchanged otherwise.
     /// </summary>
@@ -298,7 +292,10 @@ int32_t MCMultiPlayer::NumPlayers() const
 
 int32_t MCMultiPlayer::SetupLobbyGame()
 {
+    // Port-only (Redux HD): a guest's start again into its room says the player it was there, for this join alone.
+    SessionManager->PlayerData = MCJoinCard(MCMatchRule::Supported, std::exchange(LobbyLaunchArgs.WasPlayer, 0));
     const uint32_t result = SessionManager->SetupLobbyConnection(ShowConnectStatus, DestroyConnectStatusWindow);
+    SessionManager->PlayerData = MCJoinCard(MCMatchRule::Supported);
 
     if (result == 0)
     {
@@ -637,10 +634,29 @@ int32_t MCMultiPlayer::ProcessReceiveList()
     Assert(SessionManager != nullptr, 0);
     SessionManager->ProcessMessages();
 
-    // Port-only (Redux HD): a slice of the report owed, sent once worked out.
+    // Port-only (Redux HD): this game's hashing, a share of the frame (MCDataHashSlice: a whole read of the shared data
+    // took 60-110 ms in one frame): the inquiry held, sent once its hash is worked out, then the report owed, sent so.
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point now = Clock::now();
+    const Clock::duration frame = LastReceived.has_value() ? now - *LastReceived : Clock::duration::zero();
+    LastReceived = now;
+    const Clock::time_point until = now + MCDataHashSlice(frame);
+    const auto left = [until] { return std::max(Clock::duration::zero(), until - Clock::now()); };
+
+    if (HeldInquiry.has_value())
+    {
+        if (const std::optional<uint32_t> hash = HeldInquiry->Job.Step(left()); hash.has_value())
+        {
+            const MCHeldInquiry held = std::move(*HeldInquiry);
+            HeldInquiry.reset();
+            AskedFileHash = *hash;
+            SendHeldInquiry(held.Job.MissionFile(), held.To);
+        }
+    }
+
     if (OwedReport.has_value())
     {
-        if (const std::optional<uint32_t> value = OwedReport->Job.Step(FileReportSlice); value.has_value())
+        if (const std::optional<uint32_t> value = OwedReport->Job.Step(left()); value.has_value())
         {
             const MCOwedReport owed = std::move(*OwedReport);
             OwedReport.reset();
@@ -898,6 +914,12 @@ namespace
 {
     /// <summary>A join card's tag (MCJoinCard): "MCRJ" in a little-endian word.</summary>
     constexpr uint32_t JoinCardTag = 0x4a52434d;
+    /// <summary>
+    /// Port-only (Redux HD): a join card's words (the tag, the rules, the player it was), and where the last is; an
+    /// older build's has the first two, and reads only those.
+    /// </summary>
+    constexpr size_t JoinCardWords = 3;
+    constexpr size_t JoinCardWasAt = 2 * sizeof(uint32_t);
     /// <summary>The most of a host's refusal a refused game shows (MCRefusedText): what the dialog's lines hold.</summary>
     constexpr size_t MostRefusalText = 96;
     /// <summary>The words round a refusal's options, as the refused game shows them (MCRefusedText).</summary>
@@ -906,12 +928,25 @@ namespace
     constexpr std::string_view CantJoinFormat = "{} CAN'T JOIN: {}'S GAME DOESN'T HAVE THIS MATCH'S {}.";
 }
 
-std::vector<uint8_t> MCJoinCard(uint32_t rules)
+std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was)
 {
-    std::vector<uint8_t> card(2 * sizeof(uint32_t));
+    std::vector<uint8_t> card(JoinCardWords * sizeof(uint32_t));
     std::memcpy(card.data(), &JoinCardTag, sizeof(uint32_t));
     std::memcpy(card.data() + sizeof(uint32_t), &rules, sizeof(uint32_t));
+    std::memcpy(card.data() + JoinCardWasAt, &was, sizeof(uint32_t));
     return card;
+}
+
+std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data)
+{
+    if (!MCJoinCardRules(data).has_value() || data.size() < JoinCardWords * sizeof(uint32_t))
+    {
+        return std::nullopt;
+    }
+
+    uint32_t was = 0;
+    std::memcpy(&was, data.data() + JoinCardWasAt, sizeof(uint32_t));
+    return was;
 }
 
 std::optional<uint32_t> MCJoinCardRules(std::span<const uint8_t> data)
@@ -1286,8 +1321,9 @@ void MCMultiPlayer::LeaveSession()
 {
     SessionManager->LeaveSession();
     InitStartupParameters();
-    // Port-only (Redux HD): no report is owed the host left.
+    // Port-only (Redux HD): no report is owed the host left, nor an inquiry held for its players.
     OwedReport.reset();
+    HeldInquiry.reset();
 }
 
 void MCMultiPlayer::ResetForNewGame()

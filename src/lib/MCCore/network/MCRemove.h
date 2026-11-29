@@ -30,6 +30,12 @@ namespace MCRemove
     bool Player(uint32_t playerId);
 
     /// <summary>
+    /// Port-only (Redux HD), each frame: a player removed (<see cref="Player"/>) while its machine was yet to come back
+    /// to this host after it took the session over is removed as its machine is back, its address known.
+    /// </summary>
+    void Frame();
+
+    /// <summary>
     /// The host removes MCO's waiting player <paramref name="name"/>: out of MCO's room, and kept out. Port-only (Redux
     /// HD): the seat <paramref name="seat"/> (its MCO id, the card's) when given, never another of the name.
     /// </summary>

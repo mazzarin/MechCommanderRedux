@@ -576,7 +576,8 @@ public:
     int32_t JoinSession();
 
     /// <summary>
-    /// Runs the SessionManager's message pump. Port-only (Redux HD): then works on the file report owed the host
+    /// Runs the SessionManager's message pump. Port-only (Redux HD): then works on this game's hashing, a share of the
+    /// frame (MCDataHashSlice): its inquiry held (<see cref="SendFileInquiry"/>), then the file report owed the host
     /// (<see cref="OweFileReport"/>).
     /// </summary>
     int32_t ProcessReceiveList();
@@ -722,9 +723,17 @@ public:
     /// <summary>
     /// Asks every player (port-only, Redux HD: or player <paramref name="to"/> alone, a newcomer given the room) whether it
     /// has mission file <paramref name="fileName"/>. Port: first works out this game's own hash of it
-    /// (<see cref="AskedFileHash"/>), for the answers to be checked against.
+    /// (<see cref="AskedFileHash"/>), for the answers to be checked against. Port-only (Redux HD): the inquiry is held
+    /// meanwhile (<see cref="HeldInquiry"/>), its hash worked out a slice of each frame (<see cref="ProcessReceiveList"/>):
+    /// asked again meanwhile, the same file's goes to the players of both, another file's takes its place.
     /// </summary>
     int32_t SendFileInquiry(std::string_view fileName, std::optional<uint32_t> to = std::nullopt);
+
+    /// <summary>
+    /// Port-only (Redux HD): sends the inquiry about mission file <paramref name="fileName"/>, its hash worked out: to
+    /// every player (<paramref name="to"/> none), else to each of <paramref name="to"/> still in the session.
+    /// </summary>
+    void SendHeldInquiry(std::string_view fileName, const std::optional<std::set<uint32_t>>& to);
 
     /// <summary>
     /// Port-only (Redux HD): owes player <paramref name="to"/> (the host that asked) a report on mission file
@@ -868,12 +877,23 @@ public:
     /// <summary>Port: the rules each player's build plays by (its rules message), by player id.</summary>
     std::map<uint32_t, uint32_t> PlayerRules;
     /// <summary>
-    /// Port: this game's MCMissionDataHash of the mission file it last asked the players about (SendFileInquiry); 0
-    /// before.
+    /// Port: this game's MCMissionDataHash of the mission file it last asked the players about (SendFileInquiry), as the
+    /// inquiry went out; 0 before.
     /// </summary>
     uint32_t AskedFileHash = 0;
-    /// <summary>Port-only (Redux HD): the mission file <see cref="AskedFileHash"/> is of (kept while it's asked about).</summary>
-    std::string AskedFile;
+
+    /// <summary>
+    /// Port-only (Redux HD): an inquiry held while this game works out its own hash of the mission file
+    /// (<see cref="SendFileInquiry"/>): whom it goes to (none: every player; else the newcomers asked alone), and the work.
+    /// </summary>
+    struct MCHeldInquiry
+    {
+        std::optional<std::set<uint32_t>> To;
+        MCDataHashJob Job;
+    };
+
+    /// <summary>Port-only (Redux HD): the inquiry held, if one is.</summary>
+    std::optional<MCHeldInquiry> HeldInquiry;
 
     /// <summary>Port-only (Redux HD): a file report owed (<see cref="OweFileReport"/>): to whom, and its work.</summary>
     struct MCOwedReport
@@ -884,6 +904,11 @@ public:
 
     /// <summary>Port-only (Redux HD): the file report owed the host, if one is.</summary>
     std::optional<MCOwedReport> OwedReport;
+    /// <summary>
+    /// Port-only (Redux HD): when <see cref="ProcessReceiveList"/> last ran (once a frame), for the frame's share its
+    /// hashing takes.
+    /// </summary>
+    std::optional<std::chrono::steady_clock::time_point> LastReceived;
     /// <summary>
     /// Port: the rules the match plays by (MCMatchRule bits; the server's rules message): none, the original's game,
     /// until the server sends them.

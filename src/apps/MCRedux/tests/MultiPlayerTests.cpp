@@ -1888,6 +1888,33 @@ TEST_CASE("network: the game data's hash is kept while its files' sizes and time
 }
 
 /// <summary>
+/// Port-only (Redux HD): a sliced hash (a guest's report, the host's check) works a share of the frame before
+/// (MCDataHashSlice), so it takes about as long at 30 Hz as at 240 Hz, where a millisecond a frame took eight times as
+/// long: a quarter of the frame, a millisecond at least and 8 ms at most (a load's long frame).
+/// </summary>
+TEST_CASE("network: a sliced hash works a quarter of the frame, from a millisecond to 8 ms")
+{
+    using Clock = std::chrono::steady_clock;
+    constexpr int32_t Quarter = 4;
+    constexpr std::chrono::milliseconds Least{1};
+    constexpr std::chrono::milliseconds Most{8};
+    constexpr std::chrono::milliseconds LoadFrame{500};
+    constexpr int32_t Hz500 = 500;
+    constexpr int32_t Hz240 = 240;
+    constexpr int32_t Hz60 = 60;
+    constexpr int32_t Hz30 = 30;
+    const auto frameAt = [](int32_t hertz)
+    { return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / hertz)); };
+
+    CHECK(MCDataHashSlice(Clock::duration::zero()) == Least);
+    CHECK(MCDataHashSlice(frameAt(Hz240)) == frameAt(Hz240) / Quarter);
+    CHECK(MCDataHashSlice(frameAt(Hz60)) == frameAt(Hz60) / Quarter);
+    CHECK(MCDataHashSlice(frameAt(Hz30)) == Most);
+    CHECK(MCDataHashSlice(LoadFrame) == Most);
+    CHECK(MCDataHashSlice(frameAt(Hz500)) == Least);
+}
+
+/// <summary>
 /// Port: the host checks a player's file report against its own hash of the mission it asked about: from a build that
 /// says it hashes its data (MCMatchRule::DataHashV2), the same hash has the same data, another differs; from a build that
 /// doesn't (an older one, or one that said nothing), any report but 0 has the file, unchecked; 0 is no file from any. A

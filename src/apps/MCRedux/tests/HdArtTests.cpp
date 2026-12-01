@@ -13566,7 +13566,7 @@ TEST_CASE_ISOLATED("tool: --sharp-menus pictures the menus with HD art on or off
         shoot(name);
     };
 
-    onTab("deploy", MCTab::Deploy);
+    onTab("deploy", MCTab::Briefing);
     onTab("purchase", MCTab::Purchasing);
     // The store's vehicles, then in stock (a new campaign's store has none: its cards show sold out).
     tabs.ChooseKind(MCKind::Vehicles);
@@ -15434,7 +15434,7 @@ namespace
         REQUIRE(MCTestGame::FinishChanges());
         REQUIRE(MCCampaignMenu::Screen().has_value());
         MCCampaignScreen& campaign = MCCampaignMenu::Screen()->get();
-        campaign.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+        campaign.ChooseTab(MCCampaignScreen::MCTab::Briefing);
         // READY AREA's first card, a mech (MCCampaignScreen::FillCards lists these units, in this order).
         const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
 

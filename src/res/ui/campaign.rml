@@ -5,19 +5,24 @@
     <link type="text/rcss" href="campaign.rcss"/>
     <link type="text/rcss" href="deploy.rcss"/>
     <link type="text/rcss" href="logistics.rcss"/>
+    <link type="text/rcss" href="loadout.rcss"/>
 </head>
-<!-- Port-only (SPEC-menus.md, stage 8): the campaign's screens under one bar (logistics/MCCampaignMenu): BRIEFING to read
-     the mission (the map whole on the left; its title, objectives, fire support, orders and warnings on the right) and
-     DEPLOY to choose the force (READY AREA's cards left, two a row; the drop's three groups right, the weight and BEGIN
-     MISSION along its foot); PURCHASING (the INVENTORY left; the store; the details, BUY or SELL, the buy window) and
-     the 'MECH BAY (the INVENTORY; the force; the lab): logistics/MCLogisticsTabs. -->
-<body class="night" data-model="campaign" data-class-mp="mp" data-class-keyscarry="keysCarry">
+<!-- Port-only (SPEC-menus.md, "The briefing, PURCHASING and the MECH BAY"; the user's round 15 mock-ups, 29 Nov): the
+     campaign's three screens under one bar (logistics/MCCampaignMenu). BRIEFING is 1998's BRIEFING/DEPLOYMENT: the
+     orders at the left over READY AREA, the drop's three groups beside them, the map with the drop's weight and BEGIN
+     MISSION at the right, the picked unit's row along the foot. PURCHASING (the INVENTORY and INVENTORY INFORMATION at
+     the left, the store's rows) and the MECH BAY (the INVENTORY, the force's rows, each 1998's repair block):
+     logistics/MCLogisticsTabs. A match's chat stands in the left column, open or two lines small.
+     A list's own element (the one with data-for) reads its item only behind "i < list.size ?": RmlUi updates a list
+     and its copies' own bindings in either order, so a list grown shorter would have its copies past the end read. -->
+<body class="night" data-model="campaign" data-class-mp="mp" data-class-keyscarry="keysCarry" data-class-tips="tab == 0"
+      data-class-chatB="mp &amp;&amp; chatOpen" data-class-chatBmin="mp &amp;&amp; !chatOpen">
     <div id="topbar" class="bar">
         <div class="stage16">
             <div class="content">
                 <div class="row gap4 tabs-row">
                     <div class="button small" id="mainmenu" data-hint="Main menu">Main menu</div>
-                    <div class="tabs row" id="tabs"><div class="tab now">Briefing</div><div class="tab" data-class-off="locked">Purchasing</div><div class="tab" data-class-off="locked">Mech bay</div><div class="tab">Deploy</div></div>
+                    <div class="tabs row" id="tabs"><div class="tab now">Briefing</div><div class="tab" data-class-off="locked">Purchasing</div><div class="tab" data-class-off="locked">Mech bay</div></div>
                     <div class="grow"></div>
                     <div class="status"><div class="eyebrow" data-if="rp != ''">RP</div><div class="money points figures" data-if="rp != ''"><span data-for="g : rpFigures" data-class-digit="g.digit">{{g.text}}</span></div><div class="vrule" data-if="rp != ''"></div><div class="money figures"><span data-for="g : clockFigures" data-class-digit="g.digit">{{g.text}}</span></div></div>
                 </div>
@@ -33,280 +38,302 @@
 
     <div class="stage16">
         <div id="page" class="content">
-            <div class="row" id="briefing" data-if="tab == 0">
-                <div id="map" class="map picture"><div class="zone-tag" data-for="z : zones" data-style-left="z.left" data-style-top="z.top" data-style-width="z.width" data-style-height="z.height" data-style-decorator="z.picture"></div></div>
-                <div id="orders" data-class-docked="videoDocked">
-                    <div class="eyebrow" data-if="eyebrow != ''">{{eyebrow}}</div>
-                    <div class="title caps">{{title}}</div>
-                    <div class="scroll-box grow">
-                        <div class="scroller reading" id="orders-text">
-                            <div class="split">
-                                <div>
-                                    <div class="row bottom section objectives-head" data-if="objectives.size > 0 || dropWeight != ''"><div class="eyebrow grow"><span data-if="objectives.size > 0">Objectives</span></div><div class="limits"><div class="data grey caps time-limit" id="time-limit" data-if="timeLimit != ''">Mission time limit <span class="white">{{timeLimit}}</span></div><div class="data grey caps drop-weight" id="drop-weight" data-if="dropWeight != ''">Drop weight <span class="white">{{dropWeight}}</span></div></div></div>
-                                    <div class="objective row top" data-for="line : objectives"><div class="num">{{line.num}}</div><div class="grow">{{line.text}}</div><div class="data grey caps time-limit" data-if="line.limit != ''">Time limit <span class="white">{{line.limit}}</span></div></div>
-                                    <div class="row top section" data-if="fire.size > 0">
-                                        <div class="eyebrow fire-label">Fire support</div>
-                                        <div class="fire-lines"><div class="data grey caps" data-for="line : fire">{{line.text}}</div></div>
-                                    </div>
-                                </div>
-                                <div>
-                                    <div class="eyebrow section" data-if="orders.size > 0">Orders</div>
-                                    <p class="text grey para" data-for="line : orders">{{line.text}}</p>
-                                    <div class="eyebrow section" data-if="warnings.size > 0">{{warningsHead}}</div>
-                                    <p class="text grey para" data-for="line : warnings">{{line.text}}</p>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="fade"></div>
-                    </div>
-                    <div id="brief-foot" data-if="mp"><div class="chat foot"><div class="chat-lines"><div class="chat-line" data-for="line : chat" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span class="to" data-if="line.team"> to team</span><span data-if="!line.game">: </span>{{line.text}}</div></div><div class="chat-say"><div class="switch small" id="to-brief" data-hint="Who reads it"><div class="on">Team</div><div>All</div></div><input type="text" class="field" id="say-brief" maxlength="255" data-line="" data-value="say"/></div></div></div>
-                </div>
-                <div class="side-place" data-if="mp"><div class="chat side"><div class="row bottom head"><div class="heading caps grow">Chat</div></div><div class="chat-lines"><div class="chat-line" data-for="line : chat" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span class="to" data-if="line.team"> to team</span><span data-if="!line.game">: </span>{{line.text}}</div></div><div class="chat-say"><div class="switch small" id="to-brief-side" data-hint="Who reads it"><div class="on">Team</div><div>All</div></div><input type="text" class="field" id="say-brief-side" maxlength="255" data-line="" data-value="say"/></div></div></div>
-            </div>
-
-            <div class="row" id="deploy" data-if="tab == 3">
-                <div id="ready">
-                    <div class="row bottom head">
-                        <div class="heading caps grow">Ready area</div>
-                    </div>
-                    <div class="scroll-box grow">
-                        <div class="scroller">
-                            <div class="ready-grid">
-                                <div class="card-cell" data-for="c, i : ready"><div class="card unit" data-attr-id="'ready' + i"
-                                     data-class-off="c.off" data-class-refuse="c.refuse" data-class-vehicle="c.vehicle" data-class-pilotless="c.unpiloted"
-                                     data-hint="Drag into a slot" data-hint-right="Into the first open slot" data-hint-group="Into that group">
-                                    <div class="pics">
-                                        <div class="gauges" data-visible="c.piloted">
-                                            <div class="condition"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div>
-                                            <div class="health"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div>
+            <!-- BRIEFING -->
+            <div id="bf" data-if="tab == 0">
+                <div id="bf-top">
+                    <div id="bf-left" data-class-docked="videoDocked">
+                        <div class="eyebrow" data-if="eyebrow != ''">{{eyebrow}}</div>
+                        <div class="title caps orders-title">{{title}}</div>
+                        <div class="orders">
+                            <div class="scroll-box">
+                                <div class="scroller reading" id="orders-text">
+                                    <div class="split">
+                                        <div>
+                                            <div class="row bottom section objectives-head" data-if="objectives.size > 0 || timeLimit != ''"><div class="eyebrow grow"><span data-if="objectives.size > 0">Objectives</span></div><div class="data grey caps time-limit" id="time-limit" data-if="timeLimit != ''">Time limit <span class="cream">{{timeLimit}}</span></div></div>
+                                            <div class="objective row top" data-for="line : objectives"><div class="num">{{line.num}}</div><div class="grow">{{line.text}}</div><div class="data grey caps time-limit" data-if="line.limit != ''">Time limit <span class="cream">{{line.limit}}</span></div></div>
+                                            <div class="row top section fire-row" data-if="fire.size > 0">
+                                                <div class="eyebrow fire-label">Fire support</div>
+                                                <div class="fire-lines"><div class="data grey caps" data-for="line : fire">{{line.text}}</div></div>
+                                            </div>
                                         </div>
-                                        <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
+                                        <div>
+                                            <div class="eyebrow section" data-if="orders.size > 0">Orders</div>
+                                            <p class="text grey para" data-for="line : orders">{{line.text}}</p>
+                                            <div class="eyebrow section" data-if="warnings.size > 0">{{warningsHead}}</div>
+                                            <p class="text grey para" data-for="line : warnings">{{line.text}}</p>
+                                        </div>
                                     </div>
-                                    <div class="facts"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
-                                </div></div>
+                                </div>
+                                <div class="fade"></div>
                             </div>
                         </div>
-                        <div class="fade"></div>
+                        <div class="notch" data-if="mp &amp;&amp; chatOpen"></div>
                     </div>
-                    <div class="row map-row" data-if="hasMap &amp;&amp; !deployMap"><div class="button small" id="show-map" data-hint="Show briefing map">Show briefing map</div><div class="grow"></div></div>
-                    <div id="mini" class="row" data-if="hasMap &amp;&amp; deployMap">
-                        <div id="mini-map" class="picture"><div class="zone-tag" data-for="z : miniZones" data-style-left="z.left" data-style-top="z.top" data-style-width="z.width" data-style-height="z.height" data-style-decorator="z.picture"></div><div class="zone-ring" data-if="ringShown" data-style-left="ringLeft" data-style-top="ringTop"></div></div>
-                        <div class="column info">
-                            <div class="eyebrow">Briefing map</div>
-                            <div class="grow"></div>
-                            <div class="row map-controls"><div class="grow"></div><div class="button small" id="hide-map" data-hint="Hide briefing map">Hide</div></div>
-                        </div>
-                    </div>
-                </div>
-
-                <div id="drop">
-                    <div class="row bottom head">
-                        <div class="heading caps grow">Drop</div>
-                    </div>
-                    <div class="groups">
+                    <div id="bf-groups">
                         <div class="group" data-for="g : groups">
                             <div class="group-head"><div class="eyebrow" data-class-closed="g.closed">{{g.name}}</div><div class="tons" data-if="g.tons != ''">{{g.tons}}</div></div>
-                            <div class="card" data-for="c : g.cards" data-attr-id="'slot' + c.slot"
-                                 data-class-unit="c.kind == 0" data-class-empty="c.kind == 1" data-class-closed="c.kind == 2" data-class-mate="c.kind == 0 &amp;&amp; c.mate" data-class-off="c.kind == 0 &amp;&amp; c.off"
-                                 data-class-target="c.target" data-class-refuse="c.refuse" data-class-vehicle="c.kind == 0 &amp;&amp; c.vehicle" data-class-pilotless="c.kind == 0 &amp;&amp; c.unpiloted"
-                                 data-attr-data-hint="c.kind == 0 &amp;&amp; !c.mate ? 'Drag into a slot' : ''" data-attr-data-hint-right="c.kind == 0 &amp;&amp; !c.mate ? 'Back to the ready area' : ''">
-                                <div class="pics" data-if="c.kind == 0">
-                                    <div class="gauges" data-visible="c.piloted">
-                                        <div class="condition"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div>
-                                        <div class="health"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div>
+                            <div class="slots">
+                                <div class="mslot" data-for="c : g.cards" data-attr-id="'slot' + c.slot"
+                                     data-class-open="c.kind == 1" data-class-closed="c.kind == 2" data-class-mate="c.kind == 0 &amp;&amp; c.mate"
+                                     data-class-target="c.target" data-class-refuse="c.refuse"
+                                     data-attr-data-hint="c.kind == 0 &amp;&amp; !c.mate ? 'Drag into a slot' : ''" data-attr-data-hint-right="c.kind == 0 &amp;&amp; !c.mate ? 'Back to the ready area' : ''">
+                                    <div class="mcard" data-if="c.kind == 0" data-class-picked="c.picked" data-class-off="c.off || c.mate">
+                                        <div class="ring-over" data-if="c.picked"></div>
+                                        <div class="mc-plate">{{c.who}}</div>
+                                        <div class="mc-gauges"><div class="condition" data-visible="c.piloted || c.unpiloted || c.vehicle"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div><div class="health" data-visible="c.piloted"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div></div>
+                                        <div class="mc-pics"><div class="mc-outline" data-style-decorator="c.outline"></div><div class="mc-half"><div class="mc-face" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="mc-face seat" data-if="c.unpiloted"></div></div></div>
                                     </div>
-                                    <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
                                 </div>
-                                <div class="facts" data-if="c.kind == 0"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t" data-if="!c.mate">{{c.tons}}</div><div class="t owned" data-if="c.mate"><div class="tons">{{c.tons}}</div><div data-if="c.owner != ''" data-attr-class="'owner cut ' + c.ownerColour">{{c.owner}}</div></div></div>
                             </div>
                         </div>
                     </div>
-                    <div class="grow"></div>
-                    <div id="deploy-foot">
-                    <div class="foot-place" data-if="mp"><div class="chat foot"><div class="chat-lines"><div class="chat-line" data-for="line : chat" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span class="to" data-if="line.team"> to team</span><span data-if="!line.game">: </span>{{line.text}}</div></div><div class="chat-say"><div class="switch small" id="to-deploy" data-hint="Who reads it"><div class="on">Team</div><div>All</div></div><input type="text" class="field" id="say-deploy" maxlength="255" data-line="" data-value="say"/></div></div></div>
-                    <div id="weight">
-                        <div class="weight-read">
-                            <div class="weight-now" data-class-more="weightMore" data-class-over="weightOver">{{weightNow}}</div>
-                            <div class="weight-of">{{weightOf}}</div>
-                            <div class="grow"></div>
-                            <div class="weight-free" data-class-over="weightOver">{{weightFree}}</div>
-                        </div>
-                        <div class="weight-row">
-                            <div class="ramp gauge"><div class="seg" data-for="s : ramp" data-style-height="s.height" data-class-on="s.state == 1" data-class-more="s.state == 2" data-class-over="s.state == 3"></div></div>
+                    <div id="bf-mapcol">
+                        <div id="bf-map" class="picture"><div class="sunk-lip"></div><div class="zone-tag" data-for="z : zones" data-style-left="z.left" data-style-top="z.top" data-style-width="z.width" data-style-height="z.height" data-style-decorator="z.picture"></div></div>
+                        <div class="weight98">
+                            <div class="w-read">
+                                <div class="w-line"><div class="label">Drop weight limit</div><div class="grow"></div><div class="v" id="drop-weight">{{dropWeight != '' ? dropWeight : 'None'}}</div></div>
+                                <div class="w-line"><div class="label">Current drop weight</div><div class="grow"></div><div class="v now" data-class-more="weightMore" data-class-over="weightOver">{{weightTons}}</div></div>
+                                <div class="ramp gauge"><div class="seg" data-for="s : ramp" data-style-height="s.height" data-class-on="s.state == 1" data-class-more="s.state == 2" data-class-over="s.state == 3"></div></div>
+                            </div>
                             <div class="button main" id="begin" data-class-dark="!canBegin" data-hint="Begin mission">Begin mission</div>
                         </div>
                     </div>
-                    </div>
-                    <div class="card-cell" data-for="c : carried"><div class="card unit dragged" data-class-refuse="c.refuse" data-class-vehicle="c.vehicle" data-class-pilotless="c.unpiloted"
-                         data-style-left="carriedLeft" data-style-top="carriedTop" data-hint="Drop into the slot">
-                        <div class="pics">
-                            <div class="gauges" data-visible="c.piloted">
-                                <div class="condition"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div>
-                                <div class="health"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div>
-                            </div>
-                            <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
-                        </div>
-                        <div class="facts"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t">{{c.tons}}</div></div>
-                        <div class="why" data-if="c.why != ''">{{c.why}}</div>
-                    </div></div>
                 </div>
-                <div class="side-place" data-if="mp"><div class="chat side"><div class="row bottom head"><div class="heading caps grow">Chat</div></div><div class="chat-lines"><div class="chat-line" data-for="line : chat" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span class="to" data-if="line.team"> to team</span><span data-if="!line.game">: </span>{{line.text}}</div></div><div class="chat-say"><div class="switch small" id="to-deploy-side" data-hint="Who reads it"><div class="on">Team</div><div>All</div></div><input type="text" class="field" id="say-deploy-side" maxlength="255" data-line="" data-value="say"/></div></div></div>
+                <div id="bf-bottom">
+                    <div id="bf-bl">
+                        <div id="bf-ready">
+                            <div class="colhead"><div class="heading caps grow">Ready area</div></div>
+                            <div class="ready-box">
+                                <div class="scroll-box">
+                                    <div class="scroller">
+                                        <div class="ready-grid">
+                                            <div class="mslot" data-for="c, i : ready" data-attr-id="'ready' + i" data-class-refuse="i &lt; ready.size ? c.refuse : false"
+                                                 data-hint="Drag into a slot" data-hint-right="Into the first open slot" data-hint-group="Into that group">
+                                                <div class="mcard" data-class-picked="c.picked" data-class-off="c.off">
+                                                    <div class="ring-over" data-if="c.picked"></div>
+                                                    <div class="mc-plate">{{c.who}}</div>
+                                                    <div class="mc-gauges"><div class="condition" data-visible="c.piloted || c.unpiloted || c.vehicle"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div><div class="health" data-visible="c.piloted"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div></div>
+                                                    <div class="mc-pics"><div class="mc-outline" data-style-decorator="c.outline"></div><div class="mc-half"><div class="mc-face" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="mc-face seat" data-if="c.unpiloted"></div></div></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="fade"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="chat-bar small" data-if="mp &amp;&amp; !chatOpen"><div class="chat-lines"><div data-for="line, i : chat"><div class="chat-line" data-if="i + 2 &gt;= chat.size" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span data-if="!line.game">: </span>{{line.text}}</div></div></div><div class="chat-head"><div class="button small" id="chat-more-brief" data-hint="More chat">More</div></div></div>
+                    </div>
+                    <div id="bf-foot">
+                        <div class="urow plain brief" data-for="r : footRow">
+                            <div class="u-id">
+                                <div class="u-name" data-class-long="r.longName">{{r.name}}</div>
+                                <div class="u-what">{{r.what}}</div>
+                                <div class="u-pilot" data-if="r.mech">
+                                    <div class="pics"><div class="health" data-visible="r.piloted"><div class="pip" data-class-lost="r.health &lt; 1"></div><div class="pip" data-class-lost="r.health &lt; 2"></div><div class="pip" data-class-lost="r.health &lt; 3"></div><div class="pip" data-class-lost="r.health &lt; 4"></div><div class="pip" data-class-lost="r.health &lt; 5"></div><div class="pip" data-class-lost="r.health &lt; 6"></div></div><div class="portrait" data-if="r.piloted" data-style-decorator="r.face"></div><div class="portrait seat" data-if="!r.piloted"></div></div>
+                                    <div class="pbody"><div class="pcall">{{r.piloted ? r.call : 'No pilot'}}</div><div class="prank">{{r.rank}}</div></div>
+                                </div>
+                                <div class="u-skills" data-if="r.piloted"><div class="mb" data-for="s : r.skills"><div class="mb-label">{{s.label}}</div><div class="mb-rail"><div class="mb-fill" data-style-width="s.width"></div></div></div></div>
+                            </div>
+                            <div class="ce-up" data-if="r.mech"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div></div><div class="ce-bolt"></div></div>
+                            <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-diagram" data-style-decorator="r.diagram"></div></div>
+                            <div class="u-repairs" data-if="r.mech" data-class-mp="mp">
+                                <div class="u-bars">
+                                    <div class="rep"><div class="uline"><div class="label">Armor</div><div class="grow"></div></div><div class="slider" data-if="!mp"><div class="slider-fill" data-style-width="r.armorShare"></div><div class="knob" data-style-left="r.armorShare"></div></div><div class="meter" data-if="mp"><div class="meter-fill" data-style-width="r.armorShare"></div></div></div>
+                                    <div class="rep"><div class="uline"><div class="label">Internal</div><div class="grow"></div></div><div class="slider" data-if="!mp"><div class="slider-fill" data-style-width="r.structureShare"></div><div class="knob" data-style-left="r.structureShare"></div></div><div class="meter" data-if="mp"><div class="meter-fill" data-style-width="r.structureShare"></div></div></div>
+                                    <div class="rep"><div class="uline"><div class="label">Engines</div><div class="grow"></div></div><div class="slider" data-if="!mp"><div class="slider-fill" data-style-width="r.engineShare"></div><div class="knob" data-style-left="r.engineShare"></div></div><div class="meter" data-if="mp"><div class="meter-fill" data-style-width="r.engineShare"></div></div></div>
+                                </div>
+                            </div>
+                            <div class="u-payload" data-if="r.mech">
+                                <div class="phead"><div class="label grow">Payload</div><div><span class="cream">{{r.payNow}}</span><span class="of"> of {{r.payOf}}</span></div></div>
+                                <div class="meter"><div class="meter-fill" data-style-width="r.payShare"></div></div>
+                                <div class="plist"><div class="scroll-box"><div class="scroller">
+                                    <div data-for="p, k : r.groups" data-attr-class="k &lt; r.groups.size ? 'pgroup ' + p.range : 'pgroup'"><div class="pline sub"><div>{{p.name}}</div></div><div class="pline" data-for="l : p.lines"><div class="bul"></div><div class="grow">{{l.name}}</div><div class="dmg" data-if="l.state != ''">{{l.state}}</div></div></div>
+                                </div><div class="fade"></div></div></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="chat-b" data-if="mp &amp;&amp; chatOpen"><div class="chat-head"><div class="eyebrow">Chat</div><div class="grow"></div><div class="button small" id="chat-less-brief" data-hint="Less chat">Less</div></div><div class="chat"><div class="chat-lines"><div class="chat-line" data-for="line : chat" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span data-if="!line.game">: </span>{{line.text}}</div></div><div class="chat-say"><div class="switch small" id="to-brief" data-hint="Who reads it"><div class="on">Team</div><div>All</div></div><input type="text" class="field" id="say-brief" maxlength="255" data-line="" data-value="say"/></div></div></div>
+                <div class="mcard dragged" data-for="c, i : carried" data-class-refuse="i &lt; carried.size ? c.refuse : false" data-style-left="carriedLeft" data-style-top="carriedTop" data-hint="Drop into the slot">
+                    <div class="mc-plate">{{c.who}}</div>
+                    <div class="mc-gauges"><div class="condition" data-visible="c.piloted || c.unpiloted || c.vehicle"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div><div class="health" data-visible="c.piloted"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div></div>
+                    <div class="mc-pics"><div class="mc-outline" data-style-decorator="c.outline"></div><div class="mc-half"><div class="mc-face" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="mc-face seat" data-if="c.unpiloted"></div></div></div>
+                    <div class="why" data-if="c.why != ''">{{c.why}}</div>
+                </div>
             </div>
-            <div class="row cols" id="logistics" data-if="tab == 1 || tab == 2">
-                <div id="inventory" class="side">
-                    <div class="row bottom head">
-                        <div class="heading caps grow">Inventory</div>
-                        <div class="data grey caps nowrap">{{stockCount}}</div>
-                    </div>
-                    <div class="kinds" data-class-gone="tab == 1"><div class="switch small many" id="stock-kinds" data-class-subtabs="tab == 2" data-hint="What the inventory shows"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div></div>
+
+            <!-- PURCHASING and the MECH BAY -->
+            <div id="lg" data-if="tab == 1 || tab == 2">
+                <div id="lg-left">
+                    <div class="colhead"><div class="heading caps">Inventory</div><div class="grow"></div><div class="data grey caps nowrap">{{stockCount}}</div></div>
                     <div class="kinds" data-if="tab == 1"><div class="switch small subtabs many" id="kinds" data-hint="What both lists show"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div></div>
-                    <div class="scroll-box grow">
-                        <div class="scroller">
-                            <div class="grid mechs" data-if="stockKind == 0 || stockKind == 3">
-                                <div class="card-cell" data-for="c, i : stored"><div class="card unit" data-attr-id="'stored' + i" data-class-picked="c.picked" data-class-pilotless="c.unpiloted" data-class-vehicle="c.vehicle"
-                                     data-attr-data-hint="tab == 1 ? 'Drag onto the store' : 'Drag onto the force'" data-attr-data-hint-right="tab == 1 ? 'Sell' : 'Into the force'">
-                                    <div class="pics">
-                                        <div class="gauges" data-visible="c.piloted || c.unpiloted">
-                                            <div class="condition"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div>
-                                            <div class="health" data-visible="c.piloted"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div>
+                    <div class="kinds" data-if="tab == 2"><div class="switch small subtabs many" id="stock-kinds" data-hint="What the inventory shows"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div></div>
+                    <div class="listbox" id="inventory">
+                        <div class="scroll-box">
+                            <div class="scroller">
+                                <div class="stack" data-if="stockKind == 0 || stockKind == 3">
+                                    <div class="card-cell" data-for="c, i : stored"><div class="card unit" data-attr-id="'stored' + i" data-class-picked="c.picked" data-class-pilotless="c.unpiloted" data-class-vehicle="c.vehicle"
+                                         data-attr-data-hint="tab == 1 ? 'Drag onto the store' : 'Drag onto the force'" data-attr-data-hint-right="tab == 1 ? 'Sell' : 'Into the force'">
+                                        <div class="pics">
+                                            <div class="gauges" data-visible="c.piloted || c.unpiloted">
+                                                <div class="condition"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div>
+                                                <div class="health" data-visible="c.piloted"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div>
+                                            </div>
+                                            <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
                                         </div>
-                                        <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic" data-if="c.piloted" data-style-decorator="c.pilot"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
-                                    </div>
-                                    <div class="facts"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
-                                </div></div>
-                            </div>
-                            <div class="stack" data-if="stockKind == 1 || stockKind == 2">
-                                <div class="card-cell" data-for="g, i : stock"><div class="card good" data-attr-id="'stock' + i" data-class-picked="g.picked" data-class-off="g.off" data-class-warrior="g.warrior" data-class-skilled="g.skills.size &gt; 0"
-                                     data-attr-data-hint="tab == 1 ? 'Drag onto the store' : (g.warrior ? 'Drag to board' : 'Drag into the payload')" data-attr-data-hint-right="tab == 1 ? 'Sell' : (g.warrior ? 'Board' : 'Fit')">
-                                    <div class="pics" data-if="g.warrior">
-                                        <div class="gauges"><div class="health"><div class="pip" data-class-lost="g.health &lt; 1"></div><div class="pip" data-class-lost="g.health &lt; 2"></div><div class="pip" data-class-lost="g.health &lt; 3"></div><div class="pip" data-class-lost="g.health &lt; 4"></div><div class="pip" data-class-lost="g.health &lt; 5"></div><div class="pip" data-class-lost="g.health &lt; 6"></div></div></div>
-                                        <div class="pic picture" data-style-decorator="g.picture"></div>
-                                    </div>
-                                    <div class="pic picture" data-if="!g.warrior" data-class-part="g.part" data-style-decorator="g.picture"></div>
-                                    <div class="facts"><div class="who" data-class-long="g.long">{{g.who}}</div><div class="what">{{g.what}}</div><div class="row-t" data-if="g.price != ''"><div class="cream">{{g.price}}</div><div class="grey note">{{g.note}}</div><div class="note why-note" data-if="g.why != ''">· {{g.why}}</div></div><div class="row-t" data-if="g.why != '' &amp;&amp; g.price == ''"><div>{{g.why}}</div></div></div>
-                                    <div class="wskills" data-if="g.skills.size &gt; 0"><div class="skill" data-for="s : g.skills"><div class="repair-line"><div class="label">{{s.label}}</div><div class="grow"></div><div>{{s.value}}</div></div><div class="meter"><div class="meter-fill" data-style-width="s.value + '%'"></div></div></div></div>
-                                </div></div>
-                            </div>
-                        </div>
-                        <div class="fade"></div>
-                    </div>
-                </div>
-                <div class="gap"></div>
-                <div class="over-band">
-                <div class="row cols">
-                <div id="units" class="side" data-if="tab == 2">
-                    <div class="row bottom head">
-                        <div class="heading caps grow">Force</div>
-                        <div class="data grey caps nowrap">{{forceCount}}<span class="force-weight">{{forceWeight}}</span></div>
-                    </div>
-                    <div class="scroll-box grow">
-                        <div class="scroller">
-                            <div class="grid">
-                                <div class="card-cell" data-for="c, i : force"><div class="card unit" data-attr-id="'force' + i" data-class-picked="c.picked" data-class-pilotless="c.unpiloted" data-class-vehicle="c.vehicle" data-class-target="c.target"
-                                     data-hint="Pick" data-hint-right="Into the inventory">
-                                    <div class="pics">
-                                        <div class="gauges" data-visible="c.piloted || c.unpiloted">
-                                            <div class="condition"><div data-attr-class="c.shade" data-style-width="c.condition + '%'"></div></div>
-                                            <div class="health" data-visible="c.piloted"><div class="pip" data-class-lost="c.health &lt; 1"></div><div class="pip" data-class-lost="c.health &lt; 2"></div><div class="pip" data-class-lost="c.health &lt; 3"></div><div class="pip" data-class-lost="c.health &lt; 4"></div><div class="pip" data-class-lost="c.health &lt; 5"></div><div class="pip" data-class-lost="c.health &lt; 6"></div></div>
+                                        <div class="facts"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
+                                    </div></div>
+                                </div>
+                                <div class="stack" data-if="stockKind == 1 || stockKind == 2">
+                                    <div class="card-cell" data-for="g, i : stock"><div class="card good" data-attr-id="'stock' + i" data-class-picked="g.picked" data-class-off="g.off" data-class-warrior="g.warrior" data-class-part="g.part"
+                                         data-class-r-short="g.range == 'r-short'" data-class-r-medium="g.range == 'r-medium'" data-class-r-long="g.range == 'r-long'" data-class-r-equipment="g.range == 'r-equipment'"
+                                         data-attr-data-hint="tab == 1 ? 'Drag onto the store' : (g.warrior ? 'Drag to board' : 'Drag into the payload')" data-attr-data-hint-right="tab == 1 ? 'Sell' : (g.warrior ? 'Board' : 'Fit')">
+                                        <div class="pics" data-if="g.warrior">
+                                            <div class="gauges"><div class="health"><div class="pip" data-class-lost="g.health &lt; 1"></div><div class="pip" data-class-lost="g.health &lt; 2"></div><div class="pip" data-class-lost="g.health &lt; 3"></div><div class="pip" data-class-lost="g.health &lt; 4"></div><div class="pip" data-class-lost="g.health &lt; 5"></div><div class="pip" data-class-lost="g.health &lt; 6"></div></div></div>
+                                            <div class="pic picture" data-style-decorator="g.picture"></div>
                                         </div>
-                                        <div class="imgs"><div class="pic" data-style-decorator="c.outline"></div><div class="pic photo" data-if="c.piloted" data-style-decorator="c.pilot" data-hint="Drag the MechWarrior" data-hint-right="Out of the 'Mech"></div><div class="pic seat" data-if="c.unpiloted"></div></div>
-                                    </div>
-                                    <div class="facts"><div class="who" data-class-long="c.long" data-class-longer="c.longer">{{c.who}}<span class="vchip" data-if="c.unpiloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="what" data-class-long="c.piloted &amp;&amp; c.long">{{c.what}}<span class="vchip" data-if="c.piloted &amp;&amp; c.letter != ''">{{c.letter}}</span></div><div class="t" data-if="c.why == ''">{{c.tons}}</div><div class="t why-line" data-if="c.why != ''">{{c.why}}</div></div>
-                                </div></div>
-                            </div>
-                        </div>
-                        <div class="fade"></div>
-                    </div>
-                    <div class="force-foot" data-if="forceRepairs"><div class="grow"></div><div class="button priced" id="repair-force" data-class-dark="!canRepairForce" data-hint="Repair force"><div>Repair force</div><div class="price" data-if="repairForcePrice != ''">{{repairForcePrice}}</div></div><div class="button priced" id="refit-force" data-class-dark="!canRefitForce" data-hint="Refit force"><div>Refit force</div><div class="price" data-if="refitForcePrice != ''">{{refitForcePrice}}</div></div></div>
-                </div>
-                <div id="store" class="side" data-if="tab == 1">
-                    <div class="row bottom head">
-                        <div class="heading caps grow">Store</div>
-                        <div class="data grey caps nowrap">{{storeCount}}</div>
-                    </div>
-                    <div class="scroll-box grow">
-                        <div class="scroller">
-                            <div class="grid">
-                                <div class="card-cell" data-for="g, i : store"><div class="card good" data-attr-id="'store' + i" data-class-picked="g.picked" data-class-off="g.off"
-                                     data-hint="Pick" data-hint-right="Buy">
-                                    <div class="pics chassis" data-if="g.variants.size &gt; 0"><div class="pic picture with-pips" data-style-decorator="g.picture"></div><div class="vpips"><div data-for="v : g.variants"><div class="pip" data-class-out="v.off" data-class-shown="v.on &amp;&amp; !v.off"></div></div></div></div>
-                                    <div class="pic picture" data-if="g.variants.size == 0" data-class-part="g.part" data-style-decorator="g.picture"></div>
-                                    <div class="facts"><div class="who" data-class-long="g.long">{{g.who}}<span class="vchip" data-if="g.letter != ''">{{g.letter}}</span></div><div class="what">{{g.what}}</div><div class="row-t" data-if="g.why == ''"><div class="cream">{{g.price}}</div><div class="grow"></div><div class="grey">{{g.note}}</div></div><div class="row-t" data-if="g.why != ''"><div>{{g.why}}</div></div></div>
-                                </div></div>
-                            </div>
-                        </div>
-                        <div class="fade"></div>
-                    </div>
-                </div>
-                <div class="gap"></div>
-                <div id="info" data-if="tab == 1">
-                    <div class="row bottom head"><div class="heading caps grow">{{infoName}}<span class="vchip" data-if="infoLetter != ''">{{infoLetter}}</span></div><div class="data grey caps nowrap" data-if="infoWhat != ''">{{infoWhat}}</div></div>
-                    <div class="eyebrow" data-if="variantRows.size &gt; 1">Variant</div>
-                    <div class="vrows" data-if="variantRows.size &gt; 1"><div class="vrow" data-for="v, i : variantRows" data-attr-id="'variant' + i" data-class-on="v.on" data-class-off="v.off" data-event-click="variant(v.variant)" data-hint="Pick"><span class="vchip">{{v.letter}}</span><div class="vword">{{v.word}}</div><div class="vsays">{{v.says}}</div><div class="grow"></div><div class="vleft">{{v.left}}</div></div></div>
-                    <div class="spec" data-if="infoShown">
-                        <div class="schematic picture" data-style-decorator="infoPicture"></div>
-                        <div class="stats"><div class="stat" data-for="s : stats"><div class="label">{{s.label}}</div><div class="value">{{s.value}}</div></div></div>
-                    </div>
-                    <div class="rating" data-if="rated">
-                        <div class="eyebrow">Combat effectiveness</div>
-                        <div class="meter"><div class="meter-fill" data-style-width="rating + '%'"></div></div>
-                    </div>
-                    <div class="eyebrow section" data-if="kit.size > 0">Payload</div>
-                    <div class="kit-row" data-for="k : kit"><span class="state" data-if="k.state != ''">{{k.state}}</span><span class="n">{{k.count}}</span>{{k.name}}</div>
-                    <p class="desc" data-if="description != ''">{{description}}</p>
-                    <div class="grow"></div>
-                    <div class="deal" data-if="infoShown">
-                        <div class="cost">{{infoCost}}</div><div class="eyebrow" style="margin-left: 4dp; line-height: 16dp;">RP</div><div class="data grey caps nowrap in-store">{{infoNote}}</div><div class="grow"></div><div class="button main" id="deal" data-class-dark="!canDeal" data-attr-data-hint="dealWord">{{dealWord}}</div>
-                    </div>
-                </div>
-                <div id="lab" class="lab" data-if="tab == 2">
-                    <div class="row bottom head"><div class="heading caps grow">{{labName}}<span class="vchip" data-if="labLetter != ''">{{labLetter}}</span></div><div class="data grey caps nowrap">{{labWhat}}</div></div>
-                    <div class="lab-body" data-if="labKind &gt; 0">
-                        <div>
-                            <div class="lab-top">
-                                <div class="schematic picture" data-style-decorator="labPicture"></div>
-                                <div class="repairs" data-if="labKind != 2">
-                                    <div class="repair"><div class="repair-line"><div class="label">Armor</div><div>{{armorNow}}</div><div class="grow"></div><div class="cost">{{armorCost}}</div></div>
-                                        <input type="range" class="slider" id="armor" min="234" max="295" step="1" data-value="armorKnob" data-hint="Repair" data-if="repairs"/>
-                                        <div class="meter" data-if="!repairs"><div class="meter-fill" data-style-width="((armorKnob - 234) * 100 / 61) + '%'"></div></div></div>
-                                    <div class="repair"><div class="repair-line"><div class="label">Structure</div><div>{{structureNow}}</div><div class="grow"></div><div class="cost">{{structureCost}}</div></div>
-                                        <input type="range" class="slider" id="structure" min="234" max="295" step="1" data-value="structureKnob" data-hint="Repair" data-if="repairs"/>
-                                        <div class="meter" data-if="!repairs"><div class="meter-fill" data-style-width="((structureKnob - 234) * 100 / 61) + '%'"></div></div></div>
-                                    <div class="repair"><div class="repair-line"><div class="label">Engine</div><div>{{engineNow}}</div><div class="grow"></div><div class="cost">{{engineCost}}</div></div>
-                                        <input type="range" class="slider" id="engine" min="0" max="3" step="1" data-value="engineKnob" data-hint="Repair" data-if="repairs"/>
-                                        <div class="meter" data-if="!repairs"><div class="meter-fill" data-style-width="(engineKnob * 100 / 3) + '%'"></div></div></div>
-                                    <div class="repair speed"><div class="repair-line"><div class="label">Speed</div><div>{{labSpeed}}</div></div></div>
+                                        <div class="pic picture" data-if="!g.warrior" data-class-part="g.part" data-style-decorator="g.picture"></div>
+                                        <div class="facts"><div class="who" data-class-long="g.long">{{g.who}}</div><div class="what">{{g.what}}</div><div class="row-t" data-if="g.price != ''"><div class="cream">{{g.price}}</div><div class="grey note">{{g.note}}</div><div class="note why-note" data-if="g.why != ''">· {{g.why}}</div></div><div class="row-t" data-if="g.why != '' &amp;&amp; g.price == ''"><div>{{g.why}}</div></div></div>
+                                    </div></div>
                                 </div>
                             </div>
-                            <div class="pilot" id="pilot" data-if="hasPilot" data-hint="Drag the MechWarrior" data-hint-right="Out of the 'Mech">
-                                <div class="pics"><div class="health"><div class="pip" data-class-lost="pilotHealth &lt; 1"></div><div class="pip" data-class-lost="pilotHealth &lt; 2"></div><div class="pip" data-class-lost="pilotHealth &lt; 3"></div><div class="pip" data-class-lost="pilotHealth &lt; 4"></div><div class="pip" data-class-lost="pilotHealth &lt; 5"></div><div class="pip" data-class-lost="pilotHealth &lt; 6"></div></div><div class="portrait picture" data-style-decorator="pilotPicture"></div></div>
-                                <div class="pbody">
-                                    <div class="pname"><div class="text caps pilot-name">{{pilotName}}</div><div class="data grey caps">{{pilotRank}}</div></div>
-                                    <div class="skills"><div class="skill" data-for="s : skills"><div class="repair-line"><div class="label">{{s.label}}</div><div class="grow"></div><div>{{s.value}}</div></div><div class="meter"><div class="meter-fill" data-style-width="s.value + '%'"></div></div></div></div>
-                                </div>
-                            </div>
-                            <div class="pilot seat-row" id="seat" data-if="seat"><div class="seat"></div><div class="name"><div class="data grey caps">No pilot</div></div></div>
-                        </div>
-                        <div class="payload" data-if="labKind != 2">
-                            <div class="ce"><div class="row bottom"><div class="eyebrow grow">Combat effectiveness</div></div><div class="meter"><div class="meter-fill" data-style-width="labRating"></div><div class="meter-pen" data-style-left="labRating" data-style-width="labPenalty"></div></div></div>
-                            <div class="row bottom payload-head"><div class="eyebrow grow">Payload</div><div class="data caps nowrap"><span class="cream">{{payloadNow}}</span><span class="grey"> {{payloadOf}}</span></div></div>
-                            <div class="fit-cell" data-for="f, i : fits"><div class="fit-row" data-attr-id="'fit' + i" data-hint="Pick" data-hint-right="Take out"><div class="range" data-class-damaged="f.state != ''">{{f.state != '' ? f.state : f.range}}</div><div class="grow">{{f.name}}</div><div class="t">{{f.tons}}</div></div></div>
-                            <div class="fit-row open" data-if="labKind == 1"><div class="range"></div><div class="grow free">{{free}}</div></div>
+                            <div class="fade"></div>
                         </div>
                     </div>
-                    <div class="grow"></div>
-                    <div class="lab-foot" data-if="repairs || labStored"><div class="grow"></div><div class="button priced" id="repair-all" data-if="repairs" data-class-dark="!canRepairAll" data-hint="Repair all"><div>Repair all</div><div class="price" data-if="repairAllPrice != ''">{{repairAllPrice}}</div></div><div class="button priced" id="refit-all" data-if="repairs" data-class-dark="!canRefit" data-hint="Refit all"><div>Refit all</div><div class="price" data-if="refitAllPrice != ''">{{refitAllPrice}}</div></div><div class="button" id="into-force" data-if="labStored" data-hint="Into the force">Into the force</div></div>
+                    <div class="invinfo" id="invinfo" data-if="!mp || !chatOpen">
+                        <div class="ii-head" data-if="invShown">{{invName}}<span class="vchip" data-if="invLetter != ''">{{invLetter}}</span></div>
+                        <div class="data grey caps nowrap" data-if="invShown">{{invWhat}}</div>
+                        <div class="ii-body" data-if="invShown">
+                            <div class="ii-pic" data-attr-class="'ii-pic ' + invPicClass" data-style-decorator="invPicture"></div>
+                            <div class="ii-stats" data-if="invBars.size == 0"><div class="st" data-for="s : invStats"><div class="label">{{s.label}}</div><div class="value">{{s.value}}</div></div></div>
+                            <div class="ii-stats bars" data-if="invBars.size &gt; 0"><div class="mb" data-for="s : invBars"><div class="mb-label">{{s.label}}</div><div class="mb-rail"><div class="mb-fill" data-style-width="s.width"></div></div><div class="mb-value">{{s.value}}</div></div></div>
+                        </div>
+                        <div class="grow"></div>
+                        <div class="ii-foot" data-if="tab == 1 &amp;&amp; invShown"><div class="grow"></div><div class="data grey caps nowrap ii-note" data-if="invNote != ''">{{invNote}}</div><div class="button priced" id="sell" data-class-dark="!canSell" data-hint="Sell"><div>Sell</div><div class="price" data-if="sellPrice != ''">{{sellPrice}}</div></div></div>
+                    </div>
+                    <div class="chat-bar small" data-if="mp &amp;&amp; !chatOpen"><div class="chat-lines"><div data-for="line, i : chat"><div class="chat-line" data-if="i + 2 &gt;= chat.size" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span data-if="!line.game">: </span>{{line.text}}</div></div></div><div class="chat-head"><div class="button small" id="chat-more-lg" data-hint="More chat">More</div></div></div>
+                    <div class="chat-b" data-if="mp &amp;&amp; chatOpen"><div class="chat-head"><div class="eyebrow">Chat</div><div class="grow"></div><div class="button small" id="chat-less-lg" data-hint="Less chat">Less</div></div><div class="chat"><div class="chat-lines"><div class="chat-line" data-for="line : chat" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span data-if="!line.game">: </span>{{line.text}}</div></div><div class="chat-say"><div class="switch small" id="to-lg" data-hint="Who reads it"><div class="on">Team</div><div>All</div></div><input type="text" class="field" id="say-lg" maxlength="255" data-line="" data-value="say"/></div></div></div>
                 </div>
+
+                <!-- PURCHASING: the store, a row each (1998's purchase block), the picked row's BUY. -->
+                <div class="lg-right" id="lg-right" data-if="tab == 1">
+                    <div class="colhead"><div class="heading caps">Store</div><div class="grow"></div><div class="data grey caps nowrap">{{storeCount}}</div></div>
+                    <div class="listbox" id="store">
+                        <div class="scroll-box">
+                            <div class="scroller">
+                                <div class="rows">
+                                    <div class="srow" data-for="g, i : store" data-attr-id="'store' + i"
+                                         data-class-picked="i &lt; store.size ? g.picked : false" data-class-off="i &lt; store.size ? g.off : false"
+                                         data-class-part="i &lt; store.size ? g.part : false" data-class-warrior="i &lt; store.size ? g.warrior : false"
+                                         data-class-r-short="i &lt; store.size ? g.range == 'r-short' : false" data-class-r-medium="i &lt; store.size ? g.range == 'r-medium' : false"
+                                         data-class-r-long="i &lt; store.size ? g.range == 'r-long' : false" data-class-r-equipment="i &lt; store.size ? g.range == 'r-equipment' : false"
+                                         data-hint="Pick" data-hint-right="Buy">
+                                        <div class="s-left">
+                                            <div class="s-top">
+                                                <div class="s-name" data-class-part-name="g.part">{{g.who}}</div>
+                                                <div class="s-sub" data-if="g.warrior">{{g.what}}</div>
+                                                <div class="switch small" data-if="g.variants.size &gt; 1" data-attr-id="'variants' + i" data-hint="Variant"><div data-for="v, j : g.variants" data-class-on="j &lt; g.variants.size ? v.on : false" data-class-off="j &lt; g.variants.size ? v.off : false">{{v.letter}}</div></div>
+                                                <div class="grow"></div>
+                                                <div class="note why-note" data-if="g.why != ''">{{g.why}}</div>
+                                                <div class="button main buy" data-if="g.picked" data-class-dark="!g.canBuy" data-hint="Buy">Buy</div>
+                                            </div>
+                                            <div class="s-deal">
+                                                <div class="st avail" data-if="g.avail != ''"><div class="label">Avail</div><div class="value">{{g.avail}}</div></div>
+                                                <div class="st cost"><div class="label">Cost</div><div class="value">{{g.price}}</div></div>
+                                            </div>
+                                            <div class="s-body">
+                                                <div class="s-pic" data-if="!g.part &amp;&amp; !g.warrior" data-style-decorator="g.picture"></div>
+                                                <div class="s-facecol" data-if="g.warrior"><div class="health"><div class="pip" data-class-lost="g.health &lt; 1"></div><div class="pip" data-class-lost="g.health &lt; 2"></div><div class="pip" data-class-lost="g.health &lt; 3"></div><div class="pip" data-class-lost="g.health &lt; 4"></div><div class="pip" data-class-lost="g.health &lt; 5"></div><div class="pip" data-class-lost="g.health &lt; 6"></div></div><div class="s-face" data-style-decorator="g.picture"></div></div>
+                                                <div class="s-partpic" data-if="g.part" data-style-decorator="g.picture"></div>
+                                                <div class="s-stats" data-if="!g.part &amp;&amp; !g.warrior"><div class="st" data-for="s : g.stats"><div class="label">{{s.label}}</div><div class="value">{{s.value}}</div></div></div>
+                                                <div class="s-fields" data-if="g.part"><div class="st" data-for="s : g.stats"><div class="label">{{s.label}}</div><div class="value">{{s.value}}</div></div></div>
+                                                <div class="s-bars" data-if="g.warrior"><div class="mb" data-for="s : g.skills"><div class="mb-label">{{s.label}}</div><div class="mb-rail"><div class="mb-fill" data-style-width="s.value + '%'"></div></div><div class="mb-value">{{s.value}}</div></div></div>
+                                            </div>
+                                            <div class="s-desc" data-if="!g.warrior">{{g.description}}</div>
+                                        </div>
+                                        <div class="s-descol" data-if="g.warrior"><div class="s-desc">{{g.description}}</div></div>
+                                        <div class="ce-up" data-if="g.rated"><div class="ce-rail"><div class="ce-fill" data-style-height="g.rating + '%'"></div></div><div class="ce-bolt"></div></div>
+                                        <div class="s-well" data-if="!g.part &amp;&amp; !g.warrior">
+                                            <div class="s-diagram" data-style-decorator="g.diagram"></div>
+                                            <div class="s-kit"><div data-for="k, n : g.kit" data-attr-class="n &lt; g.kit.size ? 'kit ' + k.range : 'kit'"><div class="bul"></div><div class="n">{{k.count}}</div><div>{{k.name}}</div></div></div>
+                                        </div>
+                                        <div class="s-well blueprint" data-if="g.part" data-style-decorator="g.blueprint"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="fade"></div>
+                        </div>
+                    </div>
                 </div>
-                <div class="chat band" data-if="mp"><div class="chat-lines"><div class="chat-line" data-for="line : chat" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span class="to" data-if="line.team"> to team</span><span data-if="!line.game">: </span>{{line.text}}</div></div><div class="chat-say"><div class="switch small" id="to-logistics" data-hint="Who reads it"><div class="on">Team</div><div>All</div></div><input type="text" class="field" id="say-logistics" maxlength="255" data-line="" data-value="say"/></div></div>
+
+                <!-- The MECH BAY: the force, a row each (1998's repair block); the picked row the one worked on. -->
+                <div class="lg-right" id="lg-force" data-if="tab == 2">
+                    <div class="colhead"><div class="heading caps">Force</div></div>
+                    <div class="listbox" id="units">
+                        <div class="scroll-box">
+                            <div class="scroller">
+                                <div class="rows">
+                                    <div class="urow" data-for="r, i : rows" data-attr-id="'force' + i" data-class-picked="i &lt; rows.size ? r.picked : false" data-class-target="i &lt; rows.size ? r.target : false"
+                                         data-hint="Pick" data-hint-right="Into the inventory">
+                                        <div class="u-id">
+                                            <div class="u-name" data-class-long="r.longName">{{r.name}}</div>
+                                            <div class="u-what">{{r.what}}</div>
+                                            <div class="u-pilot" data-if="r.mech">
+                                                <div class="pics"><div class="health" data-visible="r.piloted"><div class="pip" data-class-lost="r.health &lt; 1"></div><div class="pip" data-class-lost="r.health &lt; 2"></div><div class="pip" data-class-lost="r.health &lt; 3"></div><div class="pip" data-class-lost="r.health &lt; 4"></div><div class="pip" data-class-lost="r.health &lt; 5"></div><div class="pip" data-class-lost="r.health &lt; 6"></div></div><div class="portrait photo" data-if="r.piloted" data-style-decorator="r.face" data-hint="Drag the MechWarrior" data-hint-right="Out of the 'Mech"></div><div class="portrait seat" data-if="!r.piloted"></div></div>
+                                                <div class="pbody"><div class="pcall">{{r.piloted ? r.call : 'No pilot'}}</div><div class="prank">{{r.rank}}</div></div>
+                                            </div>
+                                            <div class="u-skills" data-if="r.piloted"><div class="mb" data-for="s : r.skills"><div class="mb-label">{{s.label}}</div><div class="mb-rail"><div class="mb-fill" data-style-width="s.width"></div></div><div class="mb-value">{{s.value}}</div></div></div>
+                                        </div>
+                                        <div class="ce-up" data-if="r.mech"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div></div><div class="ce-bolt"></div></div>
+                                        <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-diagram" data-style-decorator="r.diagram"></div></div>
+                                        <div class="u-repairs" data-if="r.mech" data-class-mp="mp">
+                                            <div class="u-buttons" data-if="r.buttons">
+                                                <div class="button priced refit" data-class-dark="!r.canRefit" data-hint="Refit all"><div>Refit all</div><div class="price" data-if="r.refitPrice != ''">{{r.refitPrice}}</div></div>
+                                                <div class="button priced repair" data-class-dark="!r.canRepair" data-hint="Repair all"><div>Repair all</div><div class="price" data-if="r.repairPrice != ''">{{r.repairPrice}}</div></div>
+                                            </div>
+                                            <div class="u-bars">
+                                                <div class="rep"><div class="uline"><div class="label">Armor</div><div>{{r.armorNow}}</div><div class="grow"></div><div class="cost">{{r.armorCost}}</div></div>
+                                                    <input type="range" class="slider" data-attr-id="r.live ? 'armor' : ''" min="234" max="295" step="1" data-attr-value="r.armorKnob" data-if="r.live" data-hint="Repair"/>
+                                                    <div class="slider" data-if="!r.live &amp;&amp; !mp"><div class="slider-fill" data-style-width="r.armorShare"></div><div class="knob" data-style-left="r.armorShare"></div></div>
+                                                    <div class="meter" data-if="!r.live &amp;&amp; mp"><div class="meter-fill" data-style-width="r.armorShare"></div></div></div>
+                                                <div class="rep"><div class="uline"><div class="label">Internal</div><div>{{r.structureNow}}</div><div class="grow"></div><div class="cost">{{r.structureCost}}</div></div>
+                                                    <input type="range" class="slider" data-attr-id="r.live ? 'structure' : ''" min="234" max="295" step="1" data-attr-value="r.structureKnob" data-if="r.live" data-hint="Repair"/>
+                                                    <div class="slider" data-if="!r.live &amp;&amp; !mp"><div class="slider-fill" data-style-width="r.structureShare"></div><div class="knob" data-style-left="r.structureShare"></div></div>
+                                                    <div class="meter" data-if="!r.live &amp;&amp; mp"><div class="meter-fill" data-style-width="r.structureShare"></div></div></div>
+                                                <div class="rep"><div class="uline"><div class="label">Engines</div><div>{{r.engineNow}}</div><div class="grow"></div><div class="cost">{{r.engineCost}}</div></div>
+                                                    <input type="range" class="slider" data-attr-id="r.live ? 'engine' : ''" min="0" max="3" step="1" data-attr-value="r.engineKnob" data-if="r.live" data-hint="Repair"/>
+                                                    <div class="slider" data-if="!r.live &amp;&amp; !mp"><div class="slider-fill" data-style-width="r.engineShare"></div><div class="knob" data-style-left="r.engineShare"></div></div>
+                                                    <div class="meter" data-if="!r.live &amp;&amp; mp"><div class="meter-fill" data-style-width="r.engineShare"></div></div></div>
+                                            </div>
+                                        </div>
+                                        <div class="u-payload" data-if="r.mech">
+                                            <div class="phead"><div class="label grow">Payload</div><div><span class="cream">{{r.payNow}}</span><span class="of"> of {{r.payOf}}</span></div></div>
+                                            <div class="meter"><div class="meter-fill" data-style-width="r.payShare"></div></div>
+                                            <div class="plist"><div class="scroll-box"><div class="scroller">
+                                                <div data-for="p, k : r.groups" data-attr-class="k &lt; r.groups.size ? 'pgroup ' + p.range : 'pgroup'"><div class="pline sub"><div>{{p.name}}</div></div><div class="pline" data-for="l, n : p.lines" data-attr-id="n &lt; p.lines.size &amp;&amp; r.picked ? (l.fit &gt;= 0 ? 'fit' + l.fit : '') : ''" data-class-fit="n &lt; p.lines.size ? r.picked &amp;&amp; l.fit &gt;= 0 : false" data-class-picked="n &lt; p.lines.size ? l.picked : false" data-attr-data-hint="r.picked ? 'Pick' : ''" data-attr-data-hint-right="r.picked ? 'Take out' : ''"><div class="bul"></div><div class="grow">{{l.name}}</div><div class="dmg" data-if="l.state != ''">{{l.state}}</div><div class="t" data-if="l.state == ''">{{l.tons}}</div></div></div>
+                                                <div class="pgroup" data-if="r.free != ''"><div class="pline open" data-class-target="r.target"><div class="grow free">{{r.free}}</div></div></div>
+                                            </div><div class="fade"></div></div></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="fade"></div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
-    <div id="hintbar">
+    <div id="hintbar" data-if="tab != 0">
         <div class="stage16">
             <div class="content">
-                <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>
+                <div class="hints row"><div class="mouse-hints grow"></div>
+                    <div class="bar-actions" data-if="tab == 2 &amp;&amp; forceRepairs">
+                        <div class="button small" id="refit-force" data-class-dark="!canRefitForce" data-hint="Refit force">Refit force<span class="price" data-if="refitForcePrice != ''">{{refitForcePrice}}</span></div>
+                        <div class="button small" id="repair-force" data-class-dark="!canRepairForce" data-hint="Repair force">Repair force<span class="price" data-if="repairForcePrice != ''">{{repairForcePrice}}</span></div>
+                    </div>
+                    <div class="keys"></div></div>
             </div>
         </div>
     </div>

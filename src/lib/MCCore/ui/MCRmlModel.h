@@ -61,6 +61,16 @@ public:
     template <typename Row, typename... Fields>
     bool List(const std::string& name, std::vector<Row>& rows, std::pair<const char*, Fields Row::*>... fields)
     {
+        return Declare<Row>(fields...) && _Constructor.Bind(name, &rows);
+    }
+
+    /// <summary>
+    /// A row type and a list of it declared without binding one (<paramref name="fields"/> named as <see cref="List"/>
+    /// names them): a row's own list's rows (a unit row's payload groups, their parts), declared before the type that
+    /// holds them, as RmlUi registers a member's type before its owner's.
+    /// </summary>
+    template <typename Row, typename... Fields> bool Declare(std::pair<const char*, Fields Row::*>... fields)
+    {
         if (!_Constructor)
         {
             return false;
@@ -86,7 +96,7 @@ public:
 
         types.RegisterDefinition(Rml::Family<std::vector<Row>>::Id(),
                                  Rml::MakeUnique<Rml::ArrayDefinition<std::vector<Row>>>(rowType));
-        return _Constructor.Bind(name, &rows);
+        return true;
     }
 
     /// <summary>The action <paramref name="name"/>, called with the document's arguments (a row's index, say).</summary>

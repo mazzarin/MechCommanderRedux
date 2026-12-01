@@ -564,11 +564,12 @@ namespace
 
     /// <summary>
     /// The first mech of READY AREA that fits the drop, sent to its first open slot (the right button's send, as a player
-    /// puts one in: its briefing shows, its art read from then, MCHdArt::HoldMechAhead); DEPLOY shown first.
+    /// puts one in: its briefing shows, its art read from then, MCHdArt::HoldMechAhead); BRIEFING (DEPLOY's drop since
+    /// round 15) shown first.
     /// </summary>
     std::string AddMech(MCBriefingRun& run, MCCampaignScreen& screen)
     {
-        screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
         // READY AREA's cards are these units, in this order (MCCampaignScreen::FillCards; nothing is carried).
         const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
 
@@ -654,13 +655,14 @@ namespace
 
     /// <summary>
     /// The tour, as a player goes through mission 1's logistics on the campaign's screen (MCCampaignMenu): BRIEFING
-    /// (shown by the new campaign), DEPLOY, a mech put in the drop and taken out, the 'MECH BAY and another mech in its
+    /// (shown by the new campaign), DEPLOY (BRIEFING again since round 15, which holds the drop: the step kept so the
+    /// tour's steps line up with earlier runs'), a mech put in the drop and taken out, the 'MECH BAY and another mech in its
     /// lab, its MechWarriors, PURCHASING and its kinds, BRIEFING again, a mech put in for Launch. Each is the screen's
     /// own action, as its button or card calls it.
     /// </summary>
     constexpr std::array<MCTourStep, 13> TourSteps{{
         {"briefing", [](MCBriefingRun&, MCCampaignScreen&) { return std::string(); }},
-        {"deploy", ShowTab<MCCampaignScreen::MCTab::Deploy>},
+        {"deploy", ShowTab<MCCampaignScreen::MCTab::Briefing>},
         {"a mech put in", AddMech},
         {"the mech taken out", RemoveMech},
         {"mech bay", ShowTab<MCCampaignScreen::MCTab::MechBay>},

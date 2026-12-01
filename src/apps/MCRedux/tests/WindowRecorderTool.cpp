@@ -1156,11 +1156,11 @@ namespace
         const auto onTab = [&screen, shown](MCTab tab)
         { return [&screen, shown, tab] { return shown() && screen.Tab() == tab; }; };
         const auto choose = [&screen](MCTab tab) { return [&screen, tab] { screen.ChooseTab(tab); }; };
-        TimeStep(time, "deploy-tab", choose(MCTab::Deploy), onTab(MCTab::Deploy));
+        TimeStep(time, "deploy-tab", choose(MCTab::Briefing), onTab(MCTab::Briefing));
         TimeStep(time, "briefing-tab", choose(MCTab::Briefing), onTab(MCTab::Briefing));
         TimeStep(time, "purchasing", choose(MCTab::Purchasing), onTab(MCTab::Purchasing));
         TimeStep(time, "purchasing-back", choose(MCTab::Briefing), onTab(MCTab::Briefing));
-        screen.ChooseTab(MCTab::Deploy);
+        screen.ChooseTab(MCTab::Briefing);
         screen.SendReady(0, std::nullopt);
         REQUIRE(MCDeploy::CanBegin());
         RunPacedFor(time, SecondsBefore);

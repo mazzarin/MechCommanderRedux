@@ -102,7 +102,23 @@ public:
         bool Off = false;
     };
 
-    /// <summary>A thing as a card (the store's goods, the INVENTORY's parts and MechWarriors).</summary>
+    /// <summary>
+    /// A row of a payload's list: how many, the part, and DAMAGED for an owned 'Mech's damaged copies; its range's class
+    /// (r-short, r-medium, r-long, r-equipment: its dot's colour).
+    /// </summary>
+    struct MCKitRow
+    {
+        int Count = 0;
+        std::string Name;
+        std::string State;
+        std::string Range;
+    };
+
+    /// <summary>
+    /// A thing as a card (the INVENTORY's parts and MechWarriors) or a store's row (round 15: 1998's purchase block, its
+    /// details in the row: AVAIL and COST, the stats, the description, COMBAT EFFECTIVENESS, the diagram and kit or a
+    /// part's blueprint).
+    /// </summary>
     struct MCGood
     {
         std::string Picture{MCCampaignScreen::NoPicture};
@@ -128,14 +144,21 @@ public:
         bool Part = false;
         /// <summary>A name longer than the frames' (LongName): set smaller to fit its card.</summary>
         bool Long = false;
-    };
-
-    /// <summary>A row of the details' payload: how many, the part, and DAMAGED for an owned 'Mech's damaged copies.</summary>
-    struct MCKitRow
-    {
-        int Count = 0;
-        std::string Name;
-        std::string State;
+        /// <summary>A part's range's class (its card's band, its row's dots); none for the rest.</summary>
+        std::string Range;
+        /// <summary>A store row's AVAIL (none: unlimited, a match's store) and its fields (a 'Mech's or a part's).</summary>
+        std::string Avail;
+        std::vector<MCStat> Stats;
+        std::string Description;
+        /// <summary>A store 'Mech's COMBAT EFFECTIVENESS (its fill, a percentage).</summary>
+        bool Rated = false;
+        int Rating = 0;
+        /// <summary>A store unit's diagram and kit; a part's blueprint (1998's 175x100).</summary>
+        std::string Diagram{MCCampaignScreen::NoPicture};
+        std::vector<MCKitRow> Kit;
+        std::string Blueprint{MCCampaignScreen::NoPicture};
+        /// <summary>The picked store row's BUY can buy it (points, room, one left).</summary>
+        bool CanBuy = false;
     };
 
     struct MCFitRow
@@ -161,6 +184,16 @@ public:
 
     /// <summary>The values bound into the campaign's model, kept until <see cref="Unbind"/>.</summary>
     void Bind(MCRmlModel& model);
+    /// <summary>
+    /// A unit row's type and its own lists' (the skills' bars, the payload's ranges and parts) declared in
+    /// <paramref name="model"/>: BRIEFING's foot row binds it before the 'MECH BAY's force rows.
+    /// </summary>
+    static void DeclareUnitRow(MCRmlModel& model);
+    /// <summary>
+    /// <paramref name="unit"/>'s row (MCCampaignScreen::MCUnitRow): BRIEFING's foot row's, and the 'MECH BAY's force's
+    /// (there the lab's row is picked, its sliders live and its payload's parts the lab's).
+    /// </summary>
+    MCCampaignScreen::MCUnitRow UnitRow(const MCLogPart& unit) const;
     /// <summary>The model let go of: the campaign's goes as its screen is destroyed, before these tabs.</summary>
     void Unbind() { _Model.reset(); }
 
@@ -199,20 +232,33 @@ public:
     // The controls' actions (the tests press them).
     void ChooseKind(MCKind kind);
     void ChooseStock(MCStock stock);
+    /// <summary>The picked store 'Mech's variant <paramref name="variant"/> shown (1998's A W J); store row
+    /// <paramref name="row"/>'s with <see cref="ChooseVariantOf"/>.</summary>
     void ChooseVariant(int variant);
-    /// <summary>The left button's click on a card: shown in the details or the lab.</summary>
+    void ChooseVariantOf(size_t row, int variant);
+    /// <summary>
+    /// The left button's click on a card or row: an INVENTORY card into INVENTORY INFORMATION, a store row picked (its
+    /// BUY), a force row into the lab (the 'MECH BAY's one worked on).
+    /// </summary>
     void Pick(MCPlace place, size_t index);
     /// <summary>The right button (ENTER) on a card: its one move (buy, sell, in or out of the force, fit, take out).</summary>
     void Send(MCPlace place, size_t index);
-    /// <summary>The lab's INTO THE FORCE: the stored unit it shows joins the force, still picked.</summary>
-    void IntoTheForce();
     /// <summary>
     /// A card dragged from <paramref name="from"/> and let go over <paramref name="onto"/> (over its card
     /// <paramref name="card"/>, if over one: a FORCE card a MechWarrior boards).
     /// </summary>
     void Drop(MCPlace from, size_t index, std::optional<MCPlace> onto, std::optional<size_t> card = std::nullopt);
-    /// <summary>The details' BUY or SELL.</summary>
+    /// <summary>The picked store row's BUY, else INVENTORY INFORMATION's SELL.</summary>
     void PressDeal();
+    /// <summary>INVENTORY INFORMATION's SELL (PURCHASING): the INVENTORY's picked thing's sale.</summary>
+    void Sell();
+    /// <summary>
+    /// A control in a row changed (OnChangeIn): a store row's A W J (<c>variants3</c>), the picked force row's sliders
+    /// (<c>armor</c>, <c>structure</c>, <c>engine</c>).
+    /// </summary>
+    void RowChange(const std::string& control, int choice);
+    /// <summary>A click in the rows: the picked store row's BUY, a force row's REFIT ALL or REPAIR ALL (its 'Mech's).</summary>
+    void RowClick(Rml::Event& event);
     /// <summary>The deal window's HOW MANY (from one).</summary>
     void DealCount(int count);
     void DealConfirm();
@@ -235,6 +281,14 @@ public:
 
     /// <summary>What shows (the tests read it).</summary>
     MCKind Kind() const { return static_cast<MCKind>(_Kind); }
+    /// <summary>The 'MECH BAY's force rows, in the force's order.</summary>
+    const std::vector<MCCampaignScreen::MCUnitRow>& Rows() const { return _Rows; }
+    /// <summary>INVENTORY INFORMATION: whether it shows, its name, its fields, SELL's price and whether it sells.</summary>
+    bool InvShown() const { return _InvShown; }
+    const std::string& InvName() const { return _InvName; }
+    const std::vector<MCStat>& InvStats() const { return _InvStats; }
+    const std::string& SellPrice() const { return _SellPrice; }
+    bool CanSell() const { return _CanSell; }
     /// <summary>What the INVENTORY shows (PURCHASING: its store's kind's).</summary>
     MCStock Stock() const { return Shelf(); }
     const std::vector<MCCampaignScreen::MCCard>& ForceCards() const { return _Force; }
@@ -343,6 +397,8 @@ private:
     void FillStore();
     void FillStock();
     void FillDetails();
+    /// <summary>INVENTORY INFORMATION: the INVENTORY's picked thing (a stored unit, a MechWarrior, a part).</summary>
+    void FillInvInfo();
     void FillLab();
     void FillDeal();
     /// <summary>The kinds', the INVENTORY's and the variants' switches marked at what the lists show.</summary>
@@ -391,7 +447,7 @@ private:
     std::optional<MCSpot> SpotAt(float x, float y) const;
     /// <summary>
     /// The FORCE card a held MechWarrior (an INVENTORY card's, the lab's, a FORCE card's photo) would board at a point
-    /// (pixels): its edge cyan while held there, as DEPLOY's open slot.
+    /// (pixels): its edge cyan while held there, as BRIEFING's open slot.
     /// </summary>
     std::optional<size_t> LandingAt(float x, float y) const;
     /// <summary>
@@ -438,8 +494,12 @@ private:
     std::optional<MCSeen> _Seen;
     bool _Due = false;
     size_t _Fills = 0;
+    /// <summary>
+    /// The picks (round 15: one each side): the store's row on PURCHASING (the 'MECH BAY's payload's part), and the
+    /// INVENTORY's card on both (INVENTORY INFORMATION's).
+    /// </summary>
     std::optional<MCThing> _Picked;
-    std::optional<MCThing> _Hovered;
+    std::optional<MCThing> _InvPicked;
     std::optional<MCDeal> _Deal;
     std::optional<MCHold> _Hold;
     /// <summary>The FORCE card a held MechWarrior would board (edged cyan).</summary>
@@ -467,6 +527,20 @@ private:
     std::string _StoreCount;
     std::vector<MCCampaignScreen::MCCard> _Force;
     std::vector<MCCampaignScreen::MCCard> _Stored;
+    std::vector<MCCampaignScreen::MCUnitRow> _Rows;
+    // INVENTORY INFORMATION.
+    bool _InvShown = false;
+    std::string _InvName;
+    std::string _InvLetter;
+    std::string _InvWhat;
+    std::string _InvPicture{MCCampaignScreen::NoPicture};
+    /// <summary>Its picture's shape: "mech", "face", "part".</summary>
+    std::string _InvPicClass;
+    std::vector<MCStat> _InvStats;
+    std::vector<MCCampaignScreen::MCBar> _InvBars;
+    std::string _InvNote;
+    std::string _SellPrice;
+    bool _CanSell = false;
     std::vector<MCGood> _Store;
     std::vector<MCGood> _StockGoods;
     /// <summary>The card a drag holds (one or none), and where it is (pixels).</summary>

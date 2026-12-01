@@ -3955,7 +3955,8 @@ namespace
 /// <summary>
 /// A line to the team reads apart from a line to all, as 1998's did (MCLogChatInput, MCLogChat::ProcessChatString):
 /// the sayer's name in their colour on both, the team's text in 1998's team colour (blue.fnt's, the look's cyan) and
-/// all's white, the team's marked TEAM; the player's own lines and a guest's alike.
+/// all's white, the colour alone marking the team's (the user's, 1 Dec: "the color indicates enough"); the player's own
+/// lines and a guest's alike.
 /// </summary>
 TEST_CASE_ISOLATED("game: the room's chat shows a line to the team in 1998's team colour, apart from a line to all")
 {
@@ -4001,12 +4002,9 @@ TEST_CASE_ISOLATED("game: the room's chat shows a line to the team in 1998's tea
         Rml::ElementList names;
         line.GetElementsByClassName(names, "name");
         REQUIRE(names.size() == 1);
-        Rml::ElementList marks;
-        line.GetElementsByClassName(marks, "to");
-        REQUIRE(marks.size() == 1);
         CHECK_EQ(line.IsClassSet("team"), toTeam[at]);
         CHECK_EQ(InkOf(line), toTeam[at] ? TeamLineInk : AllLineInk);
-        CHECK_EQ(marks.front()->IsVisible(), toTeam[at]);
+        CHECK(!line.GetInnerRML().contains("Team"));
         // The name in the sayer's colour either way: the host's first, then Ann's.
         constexpr size_t HostLines = 2;
         CHECK(names.front()->IsClassSet(MCChatView::ColourOf(at < HostLines ? host->PlayerNumber : AnnNumber)));

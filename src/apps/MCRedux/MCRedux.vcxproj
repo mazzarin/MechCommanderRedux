@@ -72,6 +72,27 @@
     <CopyFileToFolders Include="..\..\res\ui\art\main_menu.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\loadout\bolt.png">
+      <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\loadout\button.png">
+      <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\loadout\closed.png">
+      <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\loadout\ground.png">
+      <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\loadout\raised.png">
+      <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\loadout\ringed.png">
+      <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\loadout\sunk.png">
+      <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\choose_map.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
@@ -106,6 +127,9 @@
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\launcher.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\loadout.rcss">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\look.rcss">

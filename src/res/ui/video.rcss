@@ -1,7 +1,8 @@
 /* Port-only (SPEC-menus.md, BRIEFING): the operation's video docked at the foot of BRIEFING's orders (the
-   user's, 26 Nov: "a really small pop-out that downplays", B of the two mocked): a strip across the orders'
-   column over a rule, as a match's chat sits there; the picture 1998's own size (176x128 units) at its left, beside it
-   the operation, the time, how far along, PAUSE and CLOSE; the orders end above it (campaign.rcss, #orders.docked);
+   user's, 26 Nov: "a really small pop-out that downplays", B of the two mocked; round 15's left column, the screen
+   placing the strip there, MCOperationVideoWindow::DockAt): a strip across the orders' column over a rule; the
+   picture 1998's own size (176x128 units) at its left, beside it the operation, the time, how far along, PAUSE and
+   CLOSE; the orders end above it (loadout.rcss, #bf-left.docked);
    nothing dimmed. The window passes the mouse through to the briefing everywhere but the strip and the hint line. */
 .video { pointer-events: none; }
 .video #player, .video #hintbar { pointer-events: auto; }
@@ -22,10 +23,14 @@
 #player .controls > * { flex: 0 0 auto; }
 #player .controls > .grow { flex: 1 1 0; }
 .video #hintbar { background-color: #0b1116; }
-/* 4:3 and 5:4: the orders' column (188 units) just holds the picture: the rest under it, the operation's line left out. */
+/* 16:10: the operation's line left out (the orders' column 300 units: its words beside the picture past their room). */
+@media (max-aspect-ratio: 17/10) {
+    #player .label { display: none; }
+}
+/* 4:3 and 5:4: the orders' column (175 units) holds the picture, a unit narrower: the rest under it. */
 @media (max-aspect-ratio: 3/2) {
     #player { flex-direction: column; }
+    #player > .movie { width: 100%; }
     #player > .info { flex: 0 0 auto; margin-left: 0; margin-top: 8dp; }
-    #player .label { display: none; }
     #player .info > .grow { display: none; }
 }

@@ -200,10 +200,10 @@ namespace
     /// <summary>A unit's part type: a mech's.</summary>
     constexpr int32_t MechPartType = 1;
 
-    /// <summary>The remade campaign screen on DEPLOY.</summary>
+    /// <summary>The remade campaign screen on BRIEFING.</summary>
     MCCampaignScreen& ShowDeploy()
     {
-        return MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Deploy);
+        return MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
     }
 
     /// <summary>READY AREA's card of <paramref name="part"/>; none when it's in the drop.</summary>
@@ -214,7 +214,7 @@ namespace
         return found != ready.end() ? std::optional(static_cast<size_t>(found - ready.begin())) : std::nullopt;
     }
 
-    /// <summary>DEPLOY's left drag of <paramref name="part"/>'s card from READY AREA onto drop slot <paramref name="slot"/>.</summary>
+    /// <summary>BRIEFING's left drag of <paramref name="part"/>'s card from READY AREA onto drop slot <paramref name="slot"/>.</summary>
     void CarryInto(MCCampaignScreen& screen, const MCLogPart& part, size_t slot)
     {
         const std::optional<size_t> card = ReadyCardOf(part);
@@ -226,7 +226,7 @@ namespace
         MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
     }
 
-    /// <summary>DEPLOY's left drag of drop slot <paramref name="slot"/>'s card back onto READY AREA.</summary>
+    /// <summary>BRIEFING's left drag of drop slot <paramref name="slot"/>'s card back onto READY AREA.</summary>
     void CarryOut(MCCampaignScreen& screen, size_t slot)
     {
         screen.PickUpSlot(slot, false);
@@ -237,7 +237,7 @@ namespace
     }
 
     /// <summary>
-    /// On DEPLOY, READY AREA's first unit (a mech) carried into the first drop slot, the drop's limit made its tons more.
+    /// On BRIEFING, READY AREA's first unit (a mech) carried into the first drop slot, the drop's limit made its tons more.
     /// </summary>
     std::shared_ptr<MCLogMech> DeployFirstReady(MCCampaignScreen& screen)
     {
@@ -251,7 +251,7 @@ namespace
         return mech;
     }
 
-    /// <summary>DEPLOY's BEGIN MISSION, then frames until the scenario is up; whether it is.</summary>
+    /// <summary>BRIEFING's BEGIN MISSION, then frames until the scenario is up; whether it is.</summary>
     bool BeginMission(MCCampaignScreen& screen)
     {
         constexpr int32_t mostFrames = 300;
@@ -296,7 +296,7 @@ namespace
 }
 
 /// <summary>
-/// Port-only (SPEC-memory.md's "From the briefing"): a mech put in the lance on DEPLOY, in an empty slot or dropped on
+/// Port-only (SPEC-memory.md's "From the briefing"): a mech put in the lance on BRIEFING, in an empty slot or dropped on
 /// another's, has its HD art read from then on, behind the screen, and held for the mission
 /// (MCHdArt::HoldMechAhead); taken out before those reads are made, they're still made, and it stays held.
 /// </summary>
@@ -660,8 +660,8 @@ TEST_CASE_ISOLATED("game: a deployed unit sold on another screen leaves its drop
     REQUIRE(!owned(*GlobalLog()->ForceMechList));
     REQUIRE(!owned(*GlobalLog()->MechList));
 
-    // Back to DEPLOY: shown with the slot empty.
-    screen.ChooseTab(MCCampaignScreen::MCTab::Deploy);
+    // Back to BRIEFING: shown with the slot empty.
+    screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
     MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
     CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
     CHECK(MCDeploy::SlotUnit(0) == nullptr);
@@ -1539,7 +1539,7 @@ namespace
     }
 
     /// <summary>
-    /// DEPLOY's BEGIN MISSION, refused with <paramref name="units"/> owned over the limit of <paramref name="most"/>: no
+    /// BRIEFING's BEGIN MISSION, refused with <paramref name="units"/> owned over the limit of <paramref name="most"/>: no
     /// mission, and the message saying how many units to sell first.
     /// </summary>
     void BeginRefused(MCCampaignScreen& screen, int32_t units, int32_t most)
@@ -1569,7 +1569,7 @@ namespace
 
 /// <summary>
 /// Port-only (MoreUnits): with MoreUnits a save holding more than the original's 50 units loads whole, the shop has
-/// room for more, and DEPLOY's BEGIN MISSION starts the mission; past 200 (a mission's salvage can take it there) BEGIN
+/// room for more, and BRIEFING's BEGIN MISSION starts the mission; past 200 (a mission's salvage can take it there) BEGIN
 /// MISSION asks to sell down to 200 first.
 /// </summary>
 TEST_CASE_ISOLATED("game: with MoreUnits a save holding more than 50 units is bought into and launched")
@@ -1600,7 +1600,7 @@ TEST_CASE_ISOLATED("game: with MoreUnits a save holding more than 50 units is bo
 /// <summary>
 /// A save holding more units than the original's 50 (60: one made with MoreUnits, loaded without it or by an older
 /// build) loads whole, as the original's did a save taken past its limit by salvage: the shop sells nothing more, and
-/// DEPLOY's BEGIN MISSION asks to sell down to 50 first, then starts the mission.
+/// BRIEFING's BEGIN MISSION asks to sell down to 50 first, then starts the mission.
 /// </summary>
 TEST_CASE_ISOLATED("game: without MoreUnits a save holding more than 50 units launches once sold down to 50")
 {

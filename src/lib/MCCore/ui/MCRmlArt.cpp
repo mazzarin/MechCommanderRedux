@@ -23,7 +23,9 @@
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Property.h>
 #include <RmlUi/Core/PropertyDictionary.h>
+#include <RmlUi/Core/Spritesheet.h>
 #include <RmlUi/Core/StringUtilities.h>
+#include <RmlUi/Core/StyleSheet.h>
 #include <RmlUi/Core/StyleSheetTypes.h>
 #include <RmlUi/Core/SystemInterface.h>
 #include <RmlUi/Core/URL.h>
@@ -1517,6 +1519,7 @@ namespace
         // As RmlUi names them: an img's joined to its document's folder (ElementImage), a decorator's to the path of
         // the sheet or document naming it (ElementEffects), through the system's JoinPath (RenderManager::LoadTexture).
         const Rml::ElementDocument* const document = root.GetOwnerDocument();
+        const Rml::StyleSheet* const sheet = document != nullptr ? document->GetStyleSheet() : nullptr;
         const Rml::String url = document != nullptr ? document->GetSourceURL() : Rml::String();
         const Rml::String folder = Rml::URL(url).GetPath();
         const auto add = [&](const Rml::String& from, const Rml::String& name)
@@ -1585,13 +1588,28 @@ namespace
                     const Rml::String& from = decorator->source != nullptr ? decorator->source->path : url;
 
                     // An image decorator's picture is its one string (image-src; its fit and alignment are keywords).
+                    // A string naming a sprite (a ninepatch's two) is its @spritesheet's picture, joined to the path
+                    // of the sheet declaring it (Spritesheet's TextureSource).
                     for (const Rml::DecoratorDeclaration& declaration : declared->list)
                     {
                         for (const auto& [id, property] : declaration.properties.GetProperties())
                         {
-                            if (property.unit == Rml::Unit::STRING)
+                            if (property.unit != Rml::Unit::STRING)
                             {
-                                add(from, property.Get<Rml::String>());
+                                continue;
+                            }
+
+                            const Rml::String& name = property.Get<Rml::String>();
+
+                            if (const Rml::Sprite* const sprite = sheet != nullptr ? sheet->GetSprite(name) : nullptr;
+                                sprite != nullptr && sprite->sprite_sheet != nullptr)
+                            {
+                                const Rml::TextureSource& texture = sprite->sprite_sheet->texture_source;
+                                add(texture.GetDefinitionSource(), texture.GetSource());
+                            }
+                            else
+                            {
+                                add(from, name);
                             }
                         }
                     }

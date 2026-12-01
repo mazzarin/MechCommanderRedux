@@ -18,6 +18,7 @@
 #include "ui/MCRmlModel.h"
 #include "ui/MCRmlRecorder.h"
 
+#include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Input.h>
 
 #include <cmath>
@@ -29,6 +30,8 @@ namespace
     constexpr const char* WindowModel = "video";
     constexpr const char* PauseId = "pause";
     constexpr const char* CloseId = "close";
+    constexpr const char* PlayerId = "player";
+    constexpr const char* PixelsFormat = "{:.2f}px";
     constexpr const char* NoHeight = "0dp";
     /// <summary>SmackOpen's flags and extra buffers: the port's player needs neither.</summary>
     constexpr uint32_t NoFlags = 0;
@@ -436,6 +439,28 @@ void MCOperationVideoWindow::Play(std::unique_ptr<MCOperationVideo> video, std::
         _Video->Width() > 0 ? MCVideoMenu::VideoUnits * static_cast<float>(_Video->Height()) / _Video->Width() : 0.0f;
     _Height = std::format("{:.1f}dp", height);
     Fill(true);
+}
+
+void MCOperationVideoWindow::DockAt(float left, float width, float bottom)
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    Rml::Element* player = document.has_value() ? document->get().GetElementById(PlayerId) : nullptr;
+    Rml::Element* place = player != nullptr ? player->GetParentNode() : nullptr;
+    const std::array<float, 3> docked = {left, width, bottom};
+
+    if (place == nullptr || docked == _Docked)
+    {
+        return;
+    }
+
+    // Placed in its place's box (the player is absolute in it), its own height kept.
+    _Docked = docked;
+    const Rml::Vector2f corner = place->GetAbsoluteOffset(Rml::BoxArea::Padding);
+    const Rml::Vector2f size = place->GetBox().GetSize(Rml::BoxArea::Padding);
+    player->SetProperty("left", std::format(PixelsFormat, left - corner.x));
+    player->SetProperty("right", "auto");
+    player->SetProperty("width", std::format(PixelsFormat, width));
+    player->SetProperty("bottom", std::format(PixelsFormat, corner.y + size.y - bottom));
 }
 
 MCOptionalRef<MCOperationVideo> MCOperationVideoWindow::Video() const

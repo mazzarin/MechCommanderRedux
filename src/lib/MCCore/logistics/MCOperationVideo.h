@@ -10,6 +10,7 @@
 #include "platform/MCUiDraws.h"
 #include "ui/MCRmlScreen.h"
 
+#include <array>
 #include <span>
 
 class MCHdMovie;
@@ -109,6 +110,13 @@ public:
     /// </summary>
     void Play(std::unique_ptr<MCOperationVideo> video, std::string eyebrow, std::string still);
 
+    /// <summary>
+    /// Round 15: the strip docked at the foot of BRIEFING's orders, the box from <paramref name="left"/>, as wide as
+    /// <paramref name="width"/>, ending at <paramref name="bottom"/> (the context's pixels), wherever the window's shape
+    /// puts their column.
+    /// </summary>
+    void DockAt(float left, float width, float bottom);
+
     /// <summary>PAUSE (Space), and CLOSE (Escape): the window gone, the video with it.</summary>
     void TogglePause();
     void Close();
@@ -143,6 +151,8 @@ private:
     bool _Paused = false;
     int _Percent = 0;
     std::string _Time;
+    /// <summary>The strip's place as last set (left, width, bottom), so it lays out again only when it moves.</summary>
+    std::array<float, 3> _Docked{};
 };
 
 namespace MCVideoMenu

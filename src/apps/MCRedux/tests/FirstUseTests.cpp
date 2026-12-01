@@ -772,10 +772,8 @@ TEST_CASE_ISOLATED("menus: each remade screen's press reads and decodes no pictu
     REQUIRE(campaign.has_value());
     MCCampaignScreen& screen = campaign->get();
     WaitForHiddenPictures(screen);
-    PressReadsNoPicture("DEPLOY", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Deploy); });
-    // Shown at the press, its pictures in (a tab waits only for those not in yet).
-    CHECK(screen.Tab() == MCCampaignScreen::MCTab::Deploy);
     PressReadsNoPicture("PURCHASING", [&screen] { screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing); });
+    // Shown at the press, its pictures in (a tab waits only for those not in yet).
     CHECK(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
 
     // PURCHASING's other kinds, whose rows are made as each is chosen: their pictures read ahead with the screen's
@@ -902,7 +900,7 @@ TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in kee
     MCRmlArt::Forget();
     MCFirstUses::PlayStarted();
     const size_t lists = screen.PictureLists();
-    screen.ChooseTab(MCTab::Deploy);
+    screen.ChooseTab(MCTab::MechBay);
 
     for (int32_t frame = 0; frame < HeldFrames; ++frame)
     {
@@ -910,17 +908,17 @@ TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in kee
     }
 
     CHECK(screen.Tab() == MCTab::Briefing);
-    CHECK(screen.WantedTab() == MCTab::Deploy);
+    CHECK(screen.WantedTab() == MCTab::MechBay);
     CHECK_EQ(screen.PictureLists(), lists + 1);
     held.Open();
     const auto start = std::chrono::steady_clock::now();
 
-    while (screen.Tab() != MCTab::Deploy && std::chrono::steady_clock::now() - start < MostHiddenWait)
+    while (screen.Tab() != MCTab::MechBay && std::chrono::steady_clock::now() - start < MostHiddenWait)
     {
         MCTestGame::RunFrame(PlayFrameSeconds);
     }
 
-    REQUIRE(screen.Tab() == MCTab::Deploy);
+    REQUIRE(screen.Tab() == MCTab::MechBay);
     CHECK(!screen.WantedTab().has_value());
 
     for (int32_t frame = 0; frame < ScreenFrames; ++frame)
@@ -930,7 +928,7 @@ TEST_CASE_ISOLATED("menus: a campaign tab pressed before its pictures are in kee
 
     std::vector<MCFirstUse> uses = MCFirstUses::Take();
     MCFirstUses::PlayEnded();
-    RequireNoPictureUses(uses, "after DEPLOY's early press");
+    RequireNoPictureUses(uses, "after MECH BAY's early press");
     WaitForReaders();
 }
 

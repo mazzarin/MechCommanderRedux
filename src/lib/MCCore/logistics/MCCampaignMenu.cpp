@@ -48,35 +48,34 @@ namespace
     constexpr const char* ScreenDocument = "campaign.rml";
     constexpr const char* ScreenModel = "campaign";
     /// <summary>
-    /// A match's chat's places (BRIEFING's under the orders, DEPLOY's under the groups, each tab's column at 21:9, and
-    /// PURCHASING's and the 'MECH BAY's band under their middle and right columns): its line's boxes and TEAM/ALL
-    /// switches, kept as one.
+    /// A match's chat's places (round 15's Chat B: BRIEFING's over the foot band's left, PURCHASING's and the 'MECH BAY's
+    /// in the left column): its line's boxes and TEAM/ALL switches, kept as one; LESS and MORE in each.
     /// </summary>
-    constexpr std::array<const char*, 5> SayIds = {"say-brief", "say-brief-side", "say-deploy", "say-deploy-side",
-                                                   "say-logistics"};
-    constexpr std::array<const char*, 5> ToIds = {"to-brief", "to-brief-side", "to-deploy", "to-deploy-side",
-                                                  "to-logistics"};
+    constexpr std::array<const char*, 2> SayIds = {"say-brief", "say-lg"};
+    constexpr std::array<const char*, 2> ToIds = {"to-brief", "to-lg"};
+    constexpr std::array<const char*, 4> ChatToggleIds = {"chat-less-brief", "chat-more-brief", "chat-less-lg",
+                                                          "chat-more-lg"};
     /// <summary>The chat's switch: TEAM, then ALL (the room's order).</summary>
     constexpr int TeamChoice = 0;
     constexpr int AllChoice = 1;
     /// <summary>A player's light once they've pressed BEGIN MISSION (MCMPPlayerLights' status 2, 1998's blinking green).</summary>
     constexpr int32_t ReadyLight = 2;
     constexpr const char* TabsId = "tabs";
-    constexpr const char* MapId = "map";
-    /// <summary>DEPLOY's briefing map, at READY AREA's foot.</summary>
-    constexpr const char* MiniMapId = "mini-map";
+    constexpr const char* MapId = "bf-map";
     /// <summary>A briefing map's picture drawn to fit its box with its own shape, at its left and top.</summary>
     constexpr std::string_view MapPictureFormat = "image({} contain left top)";
-    /// <summary>DEPLOY's key for its briefing map, and what the hint line says it does.</summary>
-    constexpr std::string_view MapKey = "M";
-    constexpr std::string_view ShowMapWords = "Show map";
-    constexpr std::string_view HideMapWords = "Hide map";
-    /// <summary>The modifiers that make a letter a shortcut (Cmd+M minimizes), never DEPLOY's map key.</summary>
+    /// <summary>BRIEFING's key for the operation's video (Space carries a unit there), and what it does.</summary>
+    constexpr std::string_view VideoKey = "V";
+    constexpr std::string_view VideoKeyDoes = "Play operation briefing video";
+    /// <summary>The modifiers that make a letter a shortcut (Cmd+V pastes), never BRIEFING's video key.</summary>
     constexpr int ShortcutModifiers = Rml::Input::KM_CTRL | Rml::Input::KM_ALT | Rml::Input::KM_META;
     /// <summary>The keys' focus ring (the kit's pseudo-class): it shows while the keys are in use, not the mouse.</summary>
     constexpr const char* FocusVisible = "focus-visible";
-    constexpr const char* DropId = "drop";
+    /// <summary>BRIEFING's whole (the carried card's place is from its corner).</summary>
+    constexpr const char* DropId = "bf";
     constexpr std::string_view ReadyPrefix = "ready";
+    /// <summary>BRIEFING's orders' column, the operation's video docked at its foot.</summary>
+    constexpr const char* OrdersSelector = "#bf-left > .orders";
     constexpr std::string_view SlotPrefix = "slot";
     /// <summary>What a vehicle's card says it is, under its name (a 'Mech without a MechWarrior's says NO PILOT).</summary>
     constexpr std::string_view VehicleWord = "Vehicle";
@@ -97,7 +96,7 @@ namespace
     constexpr float LowestSegment = 1.0f / 3.0f;
     constexpr float WholePercent = 100.0f;
     /// <summary>
-    /// The ramp's motion (SPEC-menus.md's DEPLOY): a unit's tons grow in cyan over a fifth of a second; dropped, they turn
+    /// The ramp's motion (SPEC-menus.md's BRIEFING): a unit's tons grow in cyan over a fifth of a second; dropped, they turn
     /// cream left to right in under half a second; taken out, its share empties right to left.
     /// </summary>
     constexpr float GrowSeconds = 0.2f;
@@ -133,10 +132,9 @@ namespace
     /// <summary>
     /// Port-only (the WIP 14 review): each tab's parts of the document (campaign.rml's ids), whose pictures it draws.
     /// </summary>
-    constexpr std::array<const char*, 1> BriefingParts = {"briefing"};
-    constexpr std::array<const char*, 3> PurchasingParts = {"inventory", "store", "info"};
-    constexpr std::array<const char*, 3> MechBayParts = {"inventory", "units", "lab"};
-    constexpr std::array<const char*, 1> DeployParts = {"deploy"};
+    constexpr std::array<const char*, 1> BriefingParts = {"bf"};
+    constexpr std::array<const char*, 3> PurchasingParts = {"inventory", "store", "invinfo"};
+    constexpr std::array<const char*, 3> MechBayParts = {"inventory", "units", "invinfo"};
 
     std::span<const char* const> TabParts(MCCampaignScreen::MCTab tab)
     {
@@ -148,8 +146,6 @@ namespace
                 return PurchasingParts;
             case MCCampaignScreen::MCTab::MechBay:
                 return MechBayParts;
-            case MCCampaignScreen::MCTab::Deploy:
-                return DeployParts;
         }
 
         return {};
@@ -216,7 +212,7 @@ namespace
         {MCCampaignMenu::MCTail::TopRight, "tr", 39.0f, 19.0f, 37.25f, 0.25f},
         {MCCampaignMenu::MCTail::TopLeft, "tl", 39.0f, 19.0f, 0.5f, 0.25f},
     }};
-    /// <summary>A team's drop zones: one a group (DEPLOY's three), F1 to F3.</summary>
+    /// <summary>A team's drop zones: one a group (BRIEFING's three), F1 to F3.</summary>
     constexpr int ZoneGroups = 3;
     constexpr std::string_view ZoneTagFormat = "art/zone_tag_F{}_{}.png";
     constexpr std::string_view ZoneTagPicture = "image({})";
@@ -338,7 +334,7 @@ namespace
     }
 }
 
-/// <summary>The document's mouse: presses, releases and moves over DEPLOY's cards.</summary>
+/// <summary>The document's mouse: presses, releases and moves over BRIEFING's cards and the lists.</summary>
 class MCCampaignScreen::MCEvents final : public Rml::EventListener
 {
 public:
@@ -377,10 +373,6 @@ MCCampaignScreen::MCCampaignScreen()
         const float height = LowestSegment + (1.0f - LowestSegment) * static_cast<float>(segment) / (Segments - 1);
         _Ramp.push_back(MCSegment{.Height = std::format("{:.1f}%", height * WholePercent)});
     }
-
-    // DEPLOY's ring hidden at the map's corner until a group is in view (its style read all the same).
-    _RingLeft = std::format(PixelsFormat, 0.0f);
-    _RingTop = _RingLeft;
 }
 
 MCCampaignScreen::~MCCampaignScreen() = default;
@@ -414,10 +406,8 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("locked", _Locked);
     model.Value("keysCarry", _KeysCarry);
     model.Value("hasMap", _HasMap);
-    model.Value("deployMap", _DeployMap);
-    model.Value("ringShown", _RingShown);
-    model.Value("ringLeft", _RingLeft);
-    model.Value("ringTop", _RingTop);
+    model.Value("weightTons", _WeightTons);
+    model.Value("chatOpen", _ChatOpen);
     model.List("objectives", _Objectives, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
                std::pair{"limit", &MCLine::Limit});
     model.List("fire", _Fire, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
@@ -427,9 +417,6 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.List("warnings", _Warnings, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
                std::pair{"limit", &MCLine::Limit});
     model.List("zones", _Zones, std::pair{"left", &MCZoneShown::Left}, std::pair{"top", &MCZoneShown::Top},
-               std::pair{"width", &MCZoneShown::Width}, std::pair{"height", &MCZoneShown::Height},
-               std::pair{"picture", &MCZoneShown::Picture});
-    model.List("miniZones", _MiniZones, std::pair{"left", &MCZoneShown::Left}, std::pair{"top", &MCZoneShown::Top},
                std::pair{"width", &MCZoneShown::Width}, std::pair{"height", &MCZoneShown::Height},
                std::pair{"picture", &MCZoneShown::Picture});
     // The cards' list first: the groups' rows hold their cards (RmlUi's register then knows a list of cards).
@@ -447,6 +434,9 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.List("carried", _Carried, std::pair{"kind", &MCCard::Kind});
     model.List("groups", _Groups, std::pair{"name", &MCGroup::Name}, std::pair{"tons", &MCGroup::Tons},
                std::pair{"closed", &MCGroup::Closed}, std::pair{"cards", &MCGroup::Cards});
+    // The foot row's type is the 'MECH BAY's force rows' (MCLogisticsTabs declares it and its rows' own lists).
+    MCLogisticsTabs::DeclareUnitRow(model);
+    model.List("footRow", _FootRow, std::pair{"name", &MCUnitRow::Name});
     model.List("ramp", _Ramp, std::pair{"height", &MCSegment::Height}, std::pair{"state", &MCSegment::State});
     model.List("ours", _Ours, std::pair{"name", &MCBarPlayer::Name}, std::pair{"colour", &MCBarPlayer::Colour},
                std::pair{"ready", &MCBarPlayer::Ready});
@@ -463,24 +453,27 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
 {
     OnClick("mainmenu", [] { MCMenuScreens::LeaveCampaign(); });
     OnClick("begin", [this] { PressBegin(); });
-    OnClick("show-map", [this] { ToggleMap(); });
-    OnClick("hide-map", [this] { ToggleMap(); });
     OnChange(TabsId, [this](int tab) { ChooseTab(static_cast<MCTab>(tab)); });
     // PURCHASING's and the 'MECH BAY's controls.
     OnChange("kinds", [this](int kind) { ChooseKind({.Stock = false, .Choice = kind}); });
     OnChange("stock-kinds", [this](int stock) { ChooseKind({.Stock = true, .Choice = stock}); });
     OnChange("deal-count", [this](int choice) { _Logistics->DealCount(choice + 1); });
-    OnChange("armor", [this](int place) { _Logistics->MoveSlider(MCMechBay::MCKnob::Armor, place); });
-    OnChange("structure", [this](int place) { _Logistics->MoveSlider(MCMechBay::MCKnob::Internal, place); });
-    OnChange("engine", [this](int level) { _Logistics->MoveSlider(MCMechBay::MCKnob::Engine, level); });
-    OnClick("deal", [this] { _Logistics->PressDeal(); });
+    OnClick("sell", [this] { _Logistics->Sell(); });
+    // The rows' own controls (made with the rows): the store's A W J and BUY, the force's sliders, REFIT ALL and REPAIR
+    // ALL.
+    OnChangeIn("store", [this](const std::string& control, int choice) { _Logistics->RowChange(control, choice); });
+    OnChangeIn("units", [this](const std::string& control, int choice) { _Logistics->RowChange(control, choice); });
+    Listen("store", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
+    Listen("units", Rml::EventId::Click, [this](Rml::Event& event) { _Logistics->RowClick(event); });
     OnClick("deal-cancel", [this] { _Logistics->DealCancel(); });
     OnClick("deal-confirm", [this] { _Logistics->DealConfirm(); });
-    OnClick("repair-all", [this] { _Logistics->RepairAll(); });
-    OnClick("refit-all", [this] { _Logistics->RefitAll(); });
     OnClick("repair-force", [this] { _Logistics->RepairForce(); });
     OnClick("refit-force", [this] { _Logistics->RefitForce(); });
-    OnClick("into-force", [this] { _Logistics->IntoTheForce(); });
+
+    for (const char* id : ChatToggleIds)
+    {
+        OnClick(id, [this] { ToggleChat(); });
+    }
 
     // A match's chat: each place's line sent on Enter, the box emptied, as the room's (OnChatLine); its switch followed
     // by the others.
@@ -495,7 +488,7 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     }
 
     _Events = std::make_unique<MCEvents>(*this);
-    // DEPLOY's keys on a card before RmlUi's (Enter and Space click what has the focus); BRIEFING's Space plays the video.
+    // BRIEFING's keys on a card before RmlUi's (Enter and Space click what has the focus); its V plays the video.
     TakeKeysFirst();
 
     for (const Rml::EventId event : ListenedEvents)
@@ -562,8 +555,8 @@ void MCCampaignScreen::OnHide()
 
 MCOptionalRef<Rml::Element> MCCampaignScreen::FirstFocus(Rml::ElementDocument& document)
 {
-    // DEPLOY: READY AREA's first card, to send or carry.
-    if (Tab() == MCTab::Deploy)
+    // BRIEFING: READY AREA's first card, to send or carry.
+    if (Tab() == MCTab::Briefing)
     {
         if (Rml::Element* first = document.GetElementById(std::format("{}0", ReadyPrefix)); first != nullptr)
         {
@@ -582,19 +575,19 @@ void MCCampaignScreen::SetUp(MCTab tab)
     _WantedKind.reset();
     _SetUpWaits = false;
 
-    // Back to a tab held since (a ready player's PURCHASING or 'MECH BAY): DEPLOY, where they pressed BEGIN MISSION.
+    // Back to a tab held since (a ready player's PURCHASING or 'MECH BAY): BRIEFING, where they pressed BEGIN MISSION.
     if (Held(tab))
     {
-        tab = MCTab::Deploy;
+        tab = MCTab::Briefing;
     }
 
     _Tab = static_cast<int>(tab);
     _Multiplayer = MultiPlayer() != nullptr;
-    _DeployMap = DeployMapShown;
     ReadBriefing();
     FillBar();
     FillPlayers();
     ChooseWhoReads(true);
+    _PickedUnit.reset();
     FillCards();
     FillWeight();
     _ShownOn = SegmentsOf(Weighed().Base);
@@ -684,16 +677,8 @@ void MCCampaignScreen::ReadBriefing()
     _HasMap = !_MapSource.empty();
     const std::string picture = _HasMap ? std::format(MapPictureFormat, _MapSource) : std::string();
 
-    // BRIEFING's map and DEPLOY's, the same picture.
-    for (const char* id : {MapId, MiniMapId})
+    if (const MCOptionalRef<Rml::Element> map = ElementById(MapId); map.has_value())
     {
-        const MCOptionalRef<Rml::Element> map = ElementById(id);
-
-        if (!map.has_value())
-        {
-            continue;
-        }
-
         if (picture.empty())
         {
             map->get().RemoveProperty("decorator");
@@ -704,19 +689,11 @@ void MCCampaignScreen::ReadBriefing()
         }
     }
 
-    // A match's map has no flags painted in: the team's drop zones are tagged over it (a campaign's has its own), on
-    // BRIEFING's map and DEPLOY's.
+    // A match's map has no flags painted in: the team's drop zones are tagged over it (a campaign's has its own).
     _ZoneMap = _Multiplayer ? MCCampaignMenu::ZoneTags() : MCCampaignMenu::MCZoneMap{};
-    _DropZones = MCCampaignMenu::DropZones();
     _Zones.clear();
     _ZoneBox = {};
-    _MiniZones.clear();
-    _MiniBox = {};
-    _RingShown = false;
-    _RingLeft = std::format(PixelsFormat, 0.0f);
-    _RingTop = _RingLeft;
     PlaceZoneTags(MapId, _ZoneBox, _Zones);
-    PlaceZoneTags(MiniMapId, _MiniBox, _MiniZones);
 }
 
 bool MCCampaignScreen::PlaceZoneTags(const char* id, SDL_FPoint& placed, std::vector<MCZoneShown>& shown) const
@@ -725,7 +702,7 @@ bool MCCampaignScreen::PlaceZoneTags(const char* id, SDL_FPoint& placed, std::ve
     const Rml::Vector2f box =
         map.has_value() ? map->get().GetBox().GetSize(Rml::BoxArea::Content) : Rml::Vector2f(0, 0);
 
-    // The map not laid out (another tab shows, DEPLOY's hidden): the tags stay as they were placed; nor moved, they stay.
+    // The map not laid out (another tab shows): the tags stay as they were placed; nor moved, they stay.
     if (box.x <= 0 || box.y <= 0 || (box.x == placed.x && box.y == placed.y))
     {
         return false;
@@ -763,68 +740,9 @@ bool MCCampaignScreen::PlaceZoneTags(const char* id, SDL_FPoint& placed, std::ve
     return true;
 }
 
-std::optional<size_t> MCCampaignScreen::GroupInView() const
+void MCCampaignScreen::ToggleChat()
 {
-    if (_Carry.has_value())
-    {
-        return _Carry->Over.has_value() ? std::optional(*_Carry->Over / MCDeploy::GroupSlots) : std::nullopt;
-    }
-
-    const std::optional<size_t> slot = FocusedSlot();
-    return slot.has_value() ? std::optional(*slot / MCDeploy::GroupSlots) : std::nullopt;
-}
-
-bool MCCampaignScreen::PlaceRing()
-{
-    // Hidden, at the map's corner (its style read all the same).
-    bool shown = false;
-    std::string left = std::format(PixelsFormat, 0.0f);
-    std::string top = left;
-    const MCOptionalRef<Rml::Element> map = ElementById(MiniMapId);
-    const Rml::Vector2f box =
-        map.has_value() ? map->get().GetBox().GetSize(Rml::BoxArea::Content) : Rml::Vector2f(0, 0);
-    const std::optional<size_t> group = GroupInView();
-
-    // The zone of the group in view, at the map's scale as its picture is drawn (contain, at its left and top).
-    if (MapShown() && group.has_value() && box.x > 0 && box.y > 0 && _DropZones.Width > 0 && _DropZones.Height > 0)
-    {
-        const float scale = std::min(box.x / _DropZones.Width, box.y / _DropZones.Height);
-
-        for (const MCCampaignMenu::MCZoneTag& zone : _DropZones.Tags)
-        {
-            if (static_cast<size_t>(zone.Group - 1) == *group)
-            {
-                shown = true;
-                left = std::format(PixelsFormat, std::round(zone.X * scale));
-                top = std::format(PixelsFormat, std::round(zone.Y * scale));
-            }
-        }
-    }
-
-    if (shown == _RingShown && left == _RingLeft && top == _RingTop)
-    {
-        return false;
-    }
-
-    _RingShown = shown;
-    _RingLeft = std::move(left);
-    _RingTop = std::move(top);
-    return true;
-}
-
-void MCCampaignScreen::ToggleMap()
-{
-    if (!_HasMap)
-    {
-        return;
-    }
-
-    _DeployMap = !_DeployMap;
-    DeployMapShown = _DeployMap;
-    SavePrefs();
-    // Laid out afresh as it shows (the window may have changed while it was hidden).
-    _MiniBox = {};
-    SetKeys();
+    _ChatOpen = !_ChatOpen;
     Changed();
 }
 
@@ -1025,6 +943,31 @@ void MCCampaignScreen::FillCards()
     }
 
     const bool whyShows = _WhyCard.has_value() && RmlNow() < _WhyUntil;
+    // The unit the foot row shows: the one picked while it is about, else the drop's first, else READY AREA's.
+    std::shared_ptr<MCLogPart> picked = _PickedUnit.lock();
+    const auto inDrop = [](const std::shared_ptr<MCLogPart>& unit)
+    {
+        return std::ranges::any_of(std::views::iota(size_t{0}, MCDeploy::Slots),
+                                   [&unit](size_t slot) { return MCDeploy::SlotUnit(slot) == unit; });
+    };
+
+    if (picked == nullptr || (std::ranges::find(units, picked) == units.end() && !inDrop(picked)))
+    {
+        picked = nullptr;
+
+        for (size_t slot = 0; slot < MCDeploy::Slots && picked == nullptr; ++slot)
+        {
+            picked = MCDeploy::Open(slot) ? MCDeploy::SlotUnit(slot) : nullptr;
+        }
+
+        if (picked == nullptr && !units.empty())
+        {
+            picked = units.front();
+        }
+
+        _PickedUnit = picked;
+    }
+
     _ReadyUnits.clear();
     _Ready.clear();
 
@@ -1032,6 +975,7 @@ void MCCampaignScreen::FillCards()
     {
         MCCard card = UnitCard(*units[at], -1);
         card.Off = units[at] == carried;
+        card.Picked = units[at] == picked;
 
         if (whyShows && *_WhyCard == at)
         {
@@ -1064,6 +1008,7 @@ void MCCampaignScreen::FillCards()
                 card = unit != nullptr
                            ? UnitCard(*unit, static_cast<int>(slot))
                            : MCCard{.Kind = static_cast<int>(MCCardKind::Empty), .Slot = static_cast<int>(slot)};
+                card.Picked = unit != nullptr && unit == picked;
                 card.Target = over == slot;
                 card.Refuse = over == slot && weight.Refused;
             }
@@ -1095,6 +1040,31 @@ void MCCampaignScreen::FillCards()
                               MCCampaignMenu::TonsText(Tons(weight.Total - static_cast<float>(MaxDeployTonnage))))
                 : std::string();
         _Carried.push_back(std::move(card));
+    }
+
+    FillFoot();
+}
+
+bool MCCampaignScreen::PickUnit(const std::shared_ptr<MCLogPart>& unit)
+{
+    if (unit == nullptr || unit == _PickedUnit.lock())
+    {
+        return false;
+    }
+
+    _PickedUnit = unit;
+    FillCards();
+    return true;
+}
+
+void MCCampaignScreen::FillFoot()
+{
+    const std::shared_ptr<MCLogPart> picked = _PickedUnit.lock();
+    _FootRow.clear();
+
+    if (picked != nullptr && GlobalLog() != nullptr)
+    {
+        _FootRow.push_back(_Logistics->UnitRow(*picked));
     }
 }
 
@@ -1133,8 +1103,9 @@ void MCCampaignScreen::FillWeight()
     const auto limit = static_cast<float>(MaxDeployTonnage);
     const float over = weight.Total - limit;
     _WeightNow = std::to_string(Tons(weight.Total));
+    _WeightTons = MCCampaignMenu::TonsText(Tons(weight.Total));
     _WeightOf = std::format(MCCampaignMenu::OfFormat, MCCampaignMenu::TonsText(MaxDeployTonnage));
-    // BRIEFING's line of it: the limit DEPLOY weighs against (a match's player's share of the team's), none without one.
+    // BRIEFING's line of it: the limit BRIEFING weighs against (a match's player's share of the team's), none without one.
     _DropWeight = MaxDeployTonnage > 0 ? MCCampaignMenu::TonsText(MaxDeployTonnage) : std::string();
     _WeightFree = over > 0 ? std::format(MCCampaignMenu::OverFormat, MCCampaignMenu::TonsText(Tons(over)))
                            : std::format(MCCampaignMenu::FreeFormat, MCCampaignMenu::TonsText(Tons(-over)));
@@ -1193,28 +1164,20 @@ void MCCampaignScreen::SetKeys()
     {
         Keys = {{"← → ↑ ↓", "Move to a slot"}, {"Space", "Put down"}, {"Esc", "Put back"}, {"Q E", "Change tab"}};
     }
-    else if (Tab() == MCTab::Deploy && _HasMap)
-    {
-        Keys = {{"Enter", "Into the first open slot"},
-                {"Space", "Carry"},
-                {std::string(MapKey), std::string(_DeployMap ? HideMapWords : ShowMapWords)},
-                {"Q E", "Change tab"}};
-    }
-    else if (Tab() == MCTab::Deploy)
-    {
-        Keys = {{"Enter", "Into the first open slot"}, {"Space", "Carry"}, {"Q E", "Change tab"}};
-    }
     else if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
     {
         Keys = _Logistics->Keys();
     }
     else if (_Video)
     {
-        Keys = {{"Space", "Play operation briefing video"}, {"Q E", "Change tab"}};
+        Keys = {{"Enter", "Into the first open slot"},
+                {"Space", "Carry"},
+                {std::string(VideoKey), std::string(VideoKeyDoes)},
+                {"Q E", "Change tab"}};
     }
     else
     {
-        Keys = {{"Q E", "Change tab"}};
+        Keys = {{"Enter", "Into the first open slot"}, {"Space", "Carry"}, {"Q E", "Change tab"}};
     }
 
     ShowKeys();
@@ -1454,11 +1417,11 @@ void MCCampaignScreen::ShowTab(MCTab tab)
     {
         _Logistics->Show(tab);
     }
-    else if (tab == MCTab::Deploy)
+    else
     {
-        // DEPLOY's cards made from the units as they stand: a repair or a refit on the 'MECH BAY changes how a unit looks,
-        // not the deploy data the frame watches. The drop's tons counted from its slots, as 1998's briefing counted
-        // them each time it showed (CalcTonnages), whatever the other tabs took out of it.
+        // BRIEFING's cards made from the units as they stand: a repair or a refit on the 'MECH BAY changes how a unit
+        // looks, not the deploy data the frame watches. The drop's tons counted from its slots, as 1998's briefing
+        // counted them each time it showed (CalcTonnages), whatever the other tabs took out of it.
         MCDeploy::CountTons();
         FillCards();
     }
@@ -1577,10 +1540,13 @@ void MCCampaignScreen::PickUpReady(size_t ready, bool byKeys)
     }
 
     Sound(PickedUpSound);
+    _PickedUnit = part;
 
     if (lifted != MCDeploy::MCRefusal::None)
     {
         Answer(lifted, *part, ready);
+        FillCards();
+        Changed();
         return;
     }
 
@@ -1607,6 +1573,7 @@ void MCCampaignScreen::PickUpSlot(size_t slot, bool byKeys)
     }
 
     Sound(PickedUpSound);
+    _PickedUnit = part;
     _Carry =
         MCCarry{.Part = part, .FromSlot = slot, .ByKeys = byKeys, .Over = byKeys ? std::optional(slot) : std::nullopt};
     SetKeys();
@@ -1765,6 +1732,22 @@ void MCCampaignScreen::PressBegin()
         case MCDeploy::MCBegin::Refused:
             break;
     }
+}
+
+void MCCampaignScreen::DockVideo() const
+{
+    const MCOptionalRef<MCOperationVideoWindow> window = MCVideoMenu::Window();
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+    Rml::Element* orders = document.has_value() ? document->get().QuerySelector(OrdersSelector) : nullptr;
+
+    if (!window.has_value() || orders == nullptr)
+    {
+        return;
+    }
+
+    const Rml::Vector2f corner = orders->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f size = orders->GetBox().GetSize(Rml::BoxArea::Border);
+    window->get().DockAt(corner.x, size.x, corner.y + size.y);
 }
 
 std::optional<std::pair<bool, size_t>> MCCampaignScreen::CardOf(MCOptionalRef<const Rml::Element> element)
@@ -1929,7 +1912,7 @@ void MCCampaignScreen::OnMouse(Rml::Event& event)
         return;
     }
 
-    if (Tab() != MCTab::Deploy)
+    if (Tab() != MCTab::Briefing)
     {
         return;
     }
@@ -2032,41 +2015,24 @@ void MCCampaignScreen::PlayVideo()
 
 bool MCCampaignScreen::OnKey(int key, int modifiers)
 {
-    // BRIEFING: Space plays the operation's video, wherever the focus is.
-    if (Tab() == MCTab::Briefing)
-    {
-        if (key == Rml::Input::KI_SPACE && _Video)
-        {
-            PlayVideo();
-            return true;
-        }
-
-        return false;
-    }
-
     if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
     {
         return _Logistics->OnKey(key, MCOptionalOf(Layer().Context().GetFocusElement()));
-    }
-
-    if (Tab() != MCTab::Deploy)
-    {
-        return false;
     }
 
     const std::optional<std::pair<bool, size_t>> card = CardOf(MCOptionalOf(Layer().Context().GetFocusElement()));
 
     switch (key)
     {
-        case Rml::Input::KI_M:
+        case Rml::Input::KI_V:
         {
-            // M shows or hides the briefing map, as its buttons do: not a letter typed in a match's chat, nor a shortcut.
-            if (Layer().Typing() || (modifiers & ShortcutModifiers) != 0 || !_HasMap)
+            // V plays the operation's video, wherever the focus is: not a letter typed in a match's chat, nor a shortcut.
+            if (Layer().Typing() || (modifiers & ShortcutModifiers) != 0 || !_Video)
             {
                 return false;
             }
 
-            ToggleMap();
+            PlayVideo();
             return true;
         }
         case Rml::Input::KI_SPACE:
@@ -2193,12 +2159,16 @@ void MCCampaignScreen::OnFrame()
         }
     }
 
+    if (_VideoDocked)
+    {
+        DockVideo();
+    }
+
     if (_Multiplayer)
     {
         changed = FillPlayers() || changed;
-        // The maps' drop zone tags follow their boxes (a window resized, BRIEFING shown again, DEPLOY's map shown).
+        // The map's drop zone tags follow its box (a window resized, BRIEFING shown again).
         changed = PlaceZoneTags(MapId, _ZoneBox, _Zones) || changed;
-        changed = PlaceZoneTags(MiniMapId, _MiniBox, _MiniZones) || changed;
 
         if (_Model != nullptr)
         {
@@ -2247,9 +2217,18 @@ void MCCampaignScreen::OnFrame()
         PlaceCarried();
     }
 
-    if (Tab() == MCTab::Deploy)
+    // The foot row follows the keys' focus over the cards (the mouse's press picks: the carry's).
+    if (Tab() == MCTab::Briefing && !_Carry.has_value())
     {
-        changed = PlaceRing() || changed;
+        if (const std::optional<std::pair<bool, size_t>> card =
+                CardOf(MCOptionalOf(Layer().Context().GetFocusElement()));
+            card.has_value())
+        {
+            const std::shared_ptr<MCLogPart> unit =
+                card->first ? (card->second < _ReadyUnits.size() ? _ReadyUnits[card->second].lock() : nullptr)
+                            : MCDeploy::SlotUnit(card->second);
+            changed = (unit != nullptr && PickUnit(unit)) || changed;
+        }
     }
 
     changed = StepRamp(now) || changed;

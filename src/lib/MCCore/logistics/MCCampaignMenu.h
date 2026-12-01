@@ -1,10 +1,10 @@
 #pragma once
 
-// Port-only (SPEC-menus.md's stage 8, step 1): the campaign's screens remade, BRIEFING and DEPLOY, one RmlUi screen
-// (ui/campaign.rml) under the bar every campaign screen shares (MAIN MENU, the four tabs, RP, the clock): BRIEFING reads
-// the mission (its map, title, objectives, fire support, orders and warnings: logistics/MCBriefingText), DEPLOY chooses
-// the force (READY AREA's cards, the drop's three groups, the weight and BEGIN MISSION: logistics/MCDeploy's rules, the
-// 1998 briefing's own). MCLogistics::SetUpBriefingScreen shows it; PURCHASING and the 'MECH BAY are its tabs too
+// Port-only (SPEC-menus.md's stage 8, step 1): the campaign's screens remade, one RmlUi screen (ui/campaign.rml) under
+// the bar every campaign screen shares (MAIN MENU, the three tabs, RP, the clock): BRIEFING reads the mission (its map,
+// title, objectives, fire support, orders and warnings: logistics/MCBriefingText) and, 1998's DEPLOYMENT folded in
+// (round 15), chooses the drop (READY AREA's cards, the three groups, the weight and BEGIN MISSION: logistics/MCDeploy's
+// rules, the 1998 briefing's own). MCLogistics::SetUpBriefingScreen shows it; PURCHASING and the 'MECH BAY are its tabs too
 // (logistics/MCLogisticsTabs). The flow's "campaign" kind (logistics/MCMenuScreens) shows while this does.
 
 #include "logistics/MCBriefingText.h"
@@ -35,7 +35,7 @@ namespace MCCampaignMenu
 
     /// <summary>
     /// Port-only (SPEC-menus.md's stage 8): a team's drop zone's tag on a match's BRIEFING map, as the HD briefing maps
-    /// tag 1998's painted flags: its group (1 to 3, DEPLOY's; F1 to F3), the corner its tail leaves from, the zone (its
+    /// tag 1998's painted flags: its group (1 to 3, BRIEFING's; F1 to F3), the corner its tail leaves from, the zone (its
     /// tail's tip) and its box, in the map picture's own pixels (the 1998 picture's).
     /// </summary>
     struct MCZoneTag
@@ -61,7 +61,7 @@ namespace MCCampaignMenu
     };
 }
 
-/// <summary>BRIEFING and DEPLOY.</summary>
+/// <summary>BRIEFING, PURCHASING and the 'MECH BAY.</summary>
 class MCCampaignScreen final : public MCRmlScreen
 {
 public:
@@ -77,13 +77,12 @@ public:
         bool operator==(const MCBarPlayer&) const = default;
     };
 
-    /// <summary>The bar's tabs, in their order.</summary>
+    /// <summary>The bar's tabs, in their order: BRIEFING is 1998's BRIEFING/DEPLOYMENT (the orders and the drop together).</summary>
     enum class MCTab : uint8_t
     {
         Briefing,
         Purchasing,
         MechBay,
-        Deploy,
     };
 
     /// <summary>
@@ -117,6 +116,8 @@ public:
 
     /// <summary>No picture, as a decorator (a card's bound decorators are set even where its pictures don't show).</summary>
     static constexpr std::string_view NoPicture = "none";
+    /// <summary>An empty bar's fill (a vehicle's row binds a 'Mech's bars too, hidden, so each needs a width).</summary>
+    static constexpr std::string_view NoShare = "0%";
     /// <summary>
     /// The most letters of a unit's name (a vehicle's, a 'Mech's without a MechWarrior) a card's first line holds at the
     /// cards' size on 16:9 (1998's longest of these, "Commando W", fills it): a longer one is set at the details' size,
@@ -182,6 +183,89 @@ public:
         /// </summary>
         std::string Owner;
         std::string OwnerColour;
+    };
+
+    /// <summary>A mini bar of a unit's row (a skill's, 1998's skill line): its name, its fill ("55%"), its value.</summary>
+    struct MCBar
+    {
+        std::string Label;
+        std::string Width;
+        std::string Value;
+    };
+
+    /// <summary>
+    /// A part in a unit's row's payload: its name, its tons as fitted ("16.5"), DAMAGED; on the 'MECH BAY's picked row
+    /// its place in the lab's payload (MCLogisticsTabs' fit index; -1 elsewhere), and whether it is picked.
+    /// </summary>
+    struct MCPayLine
+    {
+        std::string Name;
+        std::string Tons;
+        std::string State;
+        int Fit = -1;
+        bool Picked = false;
+    };
+
+    /// <summary>A payload's range: its class (r-short, r-medium, r-long, r-equipment) and head, its parts.</summary>
+    struct MCPayGroup
+    {
+        std::string Range;
+        std::string Name;
+        std::vector<MCPayLine> Lines;
+    };
+
+    /// <summary>
+    /// A unit's row (the user's round 15, 29 Nov: 1998's 'MECH BAY block remade): the 'MECH BAY's force, a row each, and
+    /// BRIEFING's foot, the picked unit's. Its name and tons; its MechWarrior (or the empty seat) and their skills;
+    /// COMBAT EFFECTIVENESS upright (its fill's height); its damage diagram in its well under the condition bar; the
+    /// repairs (each what is left, the mending's price, the bar's fill; a slider on the picked row while it can be
+    /// mended) with REFIT ALL and REPAIR ALL; the payload by range, the tons free.
+    /// </summary>
+    struct MCUnitRow
+    {
+        std::string Name;
+        bool LongName = false;
+        std::string What;
+        /// <summary>A 'Mech (a vehicle shows its name, what it is and its diagram alone).</summary>
+        bool Mech = false;
+        bool Piloted = false;
+        std::string Call;
+        std::string Rank;
+        std::string Face{NoPicture};
+        int Health = 0;
+        std::vector<MCBar> Skills;
+        std::string Rating{NoShare};
+        std::string Diagram{NoPicture};
+        int Condition = 0;
+        std::string Shade;
+        std::string ArmorNow;
+        std::string ArmorCost;
+        std::string ArmorShare{NoShare};
+        int ArmorKnob = 0;
+        std::string StructureNow;
+        std::string StructureCost;
+        std::string StructureShare{NoShare};
+        int StructureKnob = 0;
+        std::string EngineNow;
+        std::string EngineCost;
+        std::string EngineShare{NoShare};
+        int EngineKnob = 0;
+        /// <summary>The sliders take the mouse and keys (the 'MECH BAY's picked row, out of a match).</summary>
+        bool Live = false;
+        /// <summary>REFIT ALL and REPAIR ALL stand on the row (something to mend, out of a match), each its price.</summary>
+        bool Buttons = false;
+        bool CanRefit = false;
+        std::string RefitPrice;
+        bool CanRepair = false;
+        std::string RepairPrice;
+        std::string PayNow;
+        std::string PayOf;
+        std::string PayShare{NoShare};
+        std::vector<MCPayGroup> Groups;
+        std::string Free;
+        bool Picked = false;
+        /// <summary>The row a MechWarrior or a part held would go into, edged cyan.</summary>
+        bool Target = false;
     };
 
     /// <summary>A drop group: its head, and its four slots.</summary>
@@ -265,8 +349,8 @@ public:
     /// <summary>The mission's time limit ("15:00"; empty: none), at the right of OBJECTIVES.</summary>
     const std::string& TimeLimit() const { return _TimeLimit; }
     /// <summary>
-    /// The drop's limit ("290 tons", DEPLOY's; a match's player's share; empty: none), under the time limit, so the tons
-    /// are known before DEPLOY.
+    /// The drop's limit ("290 tons"; a match's player's share; empty: none), under the map as 1998's DEPLOYMENT read
+    /// it.
     /// </summary>
     const std::string& DropWeight() const { return _DropWeight; }
     const std::vector<MCLine>& FireSupport() const { return _Fire; }
@@ -280,6 +364,12 @@ public:
     const std::vector<MCGroup>& Groups() const { return _Groups; }
     const std::vector<MCSegment>& Ramp() const { return _Ramp; }
     const std::string& WeightNow() const { return _WeightNow; }
+    /// <summary>The unit BRIEFING's foot row shows (the card last pressed, or with the keys' focus); its row.</summary>
+    std::shared_ptr<MCLogPart> PickedUnit() const { return _PickedUnit.lock(); }
+    const std::vector<MCUnitRow>& FootRow() const { return _FootRow; }
+    /// <summary>A match's chat open (Chat B, LESS) or two lines small (MORE).</summary>
+    bool ChatOpen() const { return _ChatOpen; }
+    void ToggleChat();
     const std::string& WeightFree() const { return _WeightFree; }
     bool CanBegin() const { return _CanBegin; }
     /// <summary>A match's players in the bar: this game's team, the other team, how many are ready of how many.</summary>
@@ -315,25 +405,12 @@ public:
     void PressBegin();
 
     /// <summary>
-    /// BRIEFING's Space (and its AutoPlay): the operation's video in its window over the briefing. No button plays it
-    /// (the user's, 27 Nov: "just the keyboard command is fine"); the keys' line names Space.
+    /// BRIEFING's V (and its AutoPlay): the operation's video in its window over the briefing. No button plays it
+    /// (the user's, 27 Nov: "just the keyboard command is fine"). Space carries a unit there now (1998's DEPLOYMENT).
     /// </summary>
     void PlayVideo();
     /// <summary>Whether BRIEFING has the operation's video to play (a campaign mission naming one).</summary>
     bool HasVideo() const { return _Video; }
-
-    /// <summary>
-    /// DEPLOY's briefing map (the user's, 27 Nov), at READY AREA's foot: shown or hidden by its buttons or M, the choice
-    /// kept between launches (PREFS "DeployMap"); whether it shows (a mission with a map), its drop zone tags (a
-    /// match's) and the ring round the zone of the group a unit is carried over, or the slot with the focus is in.
-    /// </summary>
-    void ToggleMap();
-    bool MapShown() const { return _HasMap && _DeployMap; }
-    const std::vector<MCZoneShown>& MiniZonesShown() const { return _MiniZones; }
-    /// <summary>The ring's centre in pixels from the map's corner ("57px"), while one shows.</summary>
-    bool RingShown() const { return _RingShown; }
-    const std::string& RingLeft() const { return _RingLeft; }
-    const std::string& RingTop() const { return _RingTop; }
 
     bool OnKey(int key, int modifiers) override;
     void OnFrame() override;
@@ -412,6 +489,8 @@ private:
     void FillWeight();
     /// <summary>The bar's RP and clock as they are now; whether they changed.</summary>
     bool FillBar();
+    /// <summary>The operation's video's strip placed at the foot of BRIEFING's orders, as their column lies now.</summary>
+    void DockVideo() const;
     MCWeight Weighed() const;
     /// <summary>The bar's tabs marked at the tab shown (or left on), however it was chosen: Q and E step from it.</summary>
     void MarkTab();
@@ -439,10 +518,12 @@ private:
     /// they were placed in; whether they moved.
     /// </summary>
     bool PlaceZoneTags(const char* id, SDL_FPoint& placed, std::vector<MCZoneShown>& shown) const;
-    /// <summary>The ring on DEPLOY's map placed round the zone of the group in view; whether it moved.</summary>
-    bool PlaceRing();
-    /// <summary>The drop group a unit carried is over, or the slot with the keys' focus is in; none for neither.</summary>
-    std::optional<size_t> GroupInView() const;
+    /// <summary>
+    /// The unit the foot row shows: <paramref name="unit"/> (a card pressed or focused), or with none the drop's first,
+    /// else READY AREA's; its row made again (MCLogisticsTabs::UnitRow). Whether it changed.
+    /// </summary>
+    bool PickUnit(const std::shared_ptr<MCLogPart>& unit);
+    void FillFoot();
     /// <summary>The ramp's lit and cyan lengths moved along to the weight's (its timings); whether a segment changed.</summary>
     bool StepRamp(double now);
     /// <summary>A match's players in the bar, read again; whether they changed.</summary>
@@ -533,18 +614,8 @@ private:
     std::vector<MCZoneShown> _Zones;
     /// <summary>The map's box (pixels) the tags were last placed in.</summary>
     SDL_FPoint _ZoneBox{};
-    /// <summary>
-    /// DEPLOY's briefing map: whether the mission has one, whether it shows, its tags and box as BRIEFING's, the
-    /// player's drop zones on it (a campaign's too) and the ring round one.
-    /// </summary>
+    /// <summary>Whether the mission has a briefing map.</summary>
     bool _HasMap = false;
-    bool _DeployMap = true;
-    std::vector<MCZoneShown> _MiniZones;
-    SDL_FPoint _MiniBox{};
-    MCCampaignMenu::MCZoneMap _DropZones;
-    bool _RingShown = false;
-    std::string _RingLeft;
-    std::string _RingTop;
     bool _Video = false;
     /// <summary>Whether the operation's video is docked at BRIEFING's orders' foot (they end above it).</summary>
     bool _VideoDocked = false;
@@ -553,10 +624,16 @@ private:
     std::vector<MCCard> _Ready;
     std::vector<MCGroup> _Groups;
     std::vector<MCCard> _Carried;
+    std::weak_ptr<MCLogPart> _PickedUnit;
+    /// <summary>The foot row: the picked unit's (none without one).</summary>
+    std::vector<MCUnitRow> _FootRow;
+    bool _ChatOpen = true;
     std::string _CarriedLeft;
     std::string _CarriedTop;
     std::vector<MCSegment> _Ramp;
     std::string _WeightNow;
+    /// <summary>CURRENT DROP WEIGHT's tons ("50 tons").</summary>
+    std::string _WeightTons;
     std::string _WeightOf;
     std::string _WeightFree;
     bool _WeightMore = false;

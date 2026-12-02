@@ -31,6 +31,7 @@
 #include "platform/MCAllocator.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCUtf8Path.h"
+#include "sprite/MCHdArt.h"
 
 namespace
 {
@@ -874,6 +875,9 @@ int main(int argc, char** argv)
         run();
     }
 
+    // The HD art's readers end before the statics they use go: one still reading as the process ended locked the held
+    // streams' freed mutex and aborted (1 Dec, 3 of 20 runs of LOAD GAME's pick tests).
+    MCHdArt::StopReaders();
     // The settings' last save written first (the WIP 16 review: the writer's thread was left running at exit).
     FinishPrefsWrites();
 

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCBriefingText.h"
+#include "logistics/MCFanMaps.h"
 #include "platform/MCUtf8Path.h"
 
 #include <nlohmann/json.hpp>
@@ -387,8 +388,19 @@ auto MCMissionNames::Map(std::string_view file, std::string_view written) -> std
         key += MapExtension;
     }
 
-    const auto found = Names().Maps.find(key);
-    return found != Names().Maps.end() ? found->second : std::string(written);
+    if (const auto found = Names().Maps.find(key); found != Names().Maps.end())
+    {
+        return found->second;
+    }
+
+    // Port-only (Redux HD): a fan map by the fan maps' table's name for it.
+    if (const MCOptionalRef<const MCFanMaps::MCFanMap> fan = MCFanMaps::Find(file);
+        fan.has_value() && !fan->get().Name.empty())
+    {
+        return fan->get().Name;
+    }
+
+    return std::string(written);
 }
 
 auto MCMissionNames::Objective(std::string_view briefingFile, int32_t number, std::string_view written) -> std::string

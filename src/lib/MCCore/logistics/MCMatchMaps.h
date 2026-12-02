@@ -41,6 +41,18 @@ struct MCMatchMap
     /// description says (<see cref="NoArtilleryLine"/>): the match options' ARTILLERY OFF and PROBES OFF stand in.
     /// </summary>
     bool NoArtillery = false;
+    /// <summary>
+    /// Port-only (Redux HD, the fan maps): whether it isn't one of 1998's room packets (a fan map, or a player's own),
+    /// listed after them.
+    /// </summary>
+    bool Fan = false;
+    /// <summary>Port-only (Redux HD): a fan map's authors (MCFanMaps); empty for 1998's or none named.</summary>
+    std::string By;
+    /// <summary>
+    /// Port-only (Redux HD): whether CHOOSE MAP lists it; a fan map the game's table leaves out (a copy of another, one
+    /// that can't load, an NA twin) isn't. A room whose host picked it (another build's) still loads it.
+    /// </summary>
+    bool Listed = true;
 };
 
 /// <summary>The line an NA map's description has (CPTBASNA's, FORTNA's and the six others').</summary>
@@ -201,6 +213,14 @@ struct MCDescriptionRow
 
     bool operator==(const MCDescriptionRow&) const = default;
 };
+
+/// <summary>
+/// Port-only (Redux HD): <paramref name="lines"/>, a map's description, without its first line when that only repeats
+/// the map's name, as the menus show it (<paramref name="shown"/>) or as written (<paramref name="written"/>), letters
+/// and digits alone compared, case aside: the menus show the name above it. 1998's Swamp Rat, Random and five others
+/// open with it, as ten fan maps' headers did.
+/// </summary>
+void MCDropNameLine(std::vector<std::string>& lines, std::string_view shown, std::string_view written);
 
 /// <summary>The row <paramref name="line"/> of a description makes alone: a banner's, or its words.</summary>
 MCDescriptionRow MCDescriptionRowOf(std::string_view line);

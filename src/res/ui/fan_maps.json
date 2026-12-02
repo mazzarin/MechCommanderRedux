@@ -1,0 +1,3319 @@
+{
+ "about": "Port-only (Redux HD, the fan maps): the fan-made match maps as the menus show them, by their room packet's file (data/savegame/*.mpk): a name, the authors' credit line, whether CHOOSE MAP lists it (not a copy of another, one that can't load or an NA twin), the points the room starts each team with where its file's are a slip, and its description's fixes; the briefings' fixes by their file. Each fix is a quote of the file's own words and what shows in its place: the maps' files stay as their authors made them (the room's data check hashes the room packet). 'original' lists 1998's room packets, which CHOOSE MAP shows first. Made by the workspace's tools/fan-maps/make_table.py from fan_maps.tsv and fixes.tsv; logistics/MCFanMaps.h reads it.",
+ "original": [
+  "arena.mpk",
+  "bakwoods.mpk",
+  "bloodgrw.mpk",
+  "brchline.mpk",
+  "brclinna.mpk",
+  "cachkill.mpk",
+  "caldera.mpk",
+  "captisld.mpk",
+  "cptbasna.mpk",
+  "cptbsdea.mpk",
+  "cptrbase.mpk",
+  "cptrlock.mpk",
+  "dvalley.mpk",
+  "fort.mpk",
+  "fortna.mpk",
+  "gunbunk.mpk",
+  "hvrdmmt.mpk",
+  "indstkna.mpk",
+  "indystrk.mpk",
+  "kinghill.mpk",
+  "kingisle.mpk",
+  "kinglock.mpk",
+  "manybase.mpk",
+  "manylock.mpk",
+  "mnybsena.mpk",
+  "mousetrp.mpk",
+  "powrlock.mpk",
+  "powrsrg2.mpk",
+  "powrsurg.mpk",
+  "pwrsrgna.mpk",
+  "random.mpk",
+  "swampna.mpk",
+  "swamprat.mpk",
+  "three.mpk",
+  "threena.mpk",
+  "urbana.mpk",
+  "wetnwild.mpk"
+ ],
+ "maps": {
+  "arena2.mpk": {
+   "name": "Arena 2",
+   "by": "By Onionbag"
+  },
+  "argepla.mpk": {
+   "name": "Argepla",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "turrets sensors and bridges are",
+     "shown": "turrets, sensors and bridges is"
+    },
+    {
+     "quote": "!!!! JUMP CAPABLE MECHS ARE A MUST !!!!",
+     "shown": "Jump-capable 'Mechs are a must."
+    },
+    {
+     "quote": "Integrated mixed tech by RizZ (2019)",
+     "shown": ""
+    }
+   ]
+  },
+  "artyland.mpk": {
+   "name": "Arty Land",
+   "by": "By Erratic Cheese",
+   "description": [
+    {
+     "quote": "PRODUCTION.",
+     "shown": ""
+    },
+    {
+     "quote": "MECH COMMANDER GOLD MAP",
+     "shown": "MechCommander Gold map"
+    },
+    {
+     "quote": "100 ARTILLERY CRATES.",
+     "shown": "100 artillery crates."
+    },
+    {
+     "quote": "still !!!!!! ",
+     "shown": "still."
+    },
+    {
+     "quote": "ARTY LAND -    An ERRATIC_CHEESE MAP ",
+     "shown": ""
+    }
+   ]
+  },
+  "bandits.mpk": {
+   "name": "Bandits",
+   "description": [
+    {
+     "quote": "the Syrian border has it's last",
+     "shown": "the Syrian border has its last"
+    },
+    {
+     "quote": "Rumour has it one of them could even be ",
+     "shown": ""
+    },
+    {
+     "quote": "black! ",
+     "shown": ""
+    },
+    {
+     "quote": "Your must wipe out",
+     "shown": "You must wipe out"
+    },
+    {
+     "quote": "Elite.",
+     "shown": "elite."
+    },
+    {
+     "quote": "They call themselves 'The J Bandits'",
+     "shown": "They call themselves 'The J Bandits'."
+    },
+    {
+     "quote": "circumstances, this is",
+     "shown": "circumstances: this is"
+    },
+    {
+     "quote": "No Warmin No Cry!",
+     "shown": "No warmin', no cry!"
+    }
+   ]
+  },
+  "baseassa.mpk": {
+   "name": "Base Assault",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "Each base is equipped with: 15",
+     "shown": "Each base is equipped with 15"
+    },
+    {
+     "quote": "Genorators, 2 Gates",
+     "shown": "Generators, 2 Gates"
+    },
+    {
+     "quote": "Overhauled & implemented by RizZen (2019)",
+     "shown": ""
+    },
+    {
+     "quote": "2 Mech",
+     "shown": "2 'Mech"
+    }
+   ]
+  },
+  "baseassault.mpk": {
+   "listed": false
+  },
+  "basecapt.mpk": {
+   "name": "Capture the Base",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "1- Capture enemy Headquarters , Command",
+     "shown": "Capture the enemy's Headquarters, Command"
+    },
+    {
+     "quote": "Center & The HyperPulse.",
+     "shown": "Center and HyperPulse."
+    },
+    {
+     "quote": "2- Destroy 3 Elemental Barraks",
+     "shown": "Destroy 3 Elemental Barracks,"
+    },
+    {
+     "quote": "3- Destroy 3 Hangers",
+     "shown": "3 Hangars and"
+    },
+    {
+     "quote": "This is a MP coop test mission, implemented",
+     "shown": "This is a co-op mission."
+    },
+    {
+     "quote": "Resistance is Futile................ ",
+     "shown": "Resistance is futile."
+    },
+    {
+     "quote": "with mixed-tech by RizZen (2019)",
+     "shown": ""
+    },
+    {
+     "quote": "4- Destroy all Enemy Mechs",
+     "shown": "all enemy 'Mechs."
+    }
+   ]
+  },
+  "baseskna.mpk": {
+   "by": "Overhauled by RizZen",
+   "listed": false
+  },
+  "basestrk.mpk": {
+   "name": "Base Strike",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "Hit em Hard Hit em fast and dont look Back!!!",
+     "shown": "Hit 'em hard, hit 'em fast and don't look back."
+    },
+    {
+     "quote": "Implemented with mixed-tech by RizZen (2019)",
+     "shown": ""
+    }
+   ]
+  },
+  "bcnrsh.mpk": {
+   "name": "Beacon Rush",
+   "description": [
+    {
+     "quote": "Capture enemy HQ",
+     "shown": "Capture the enemy HQ."
+    },
+    {
+     "quote": "Defend your own HQ",
+     "shown": "Defend your own HQ."
+    },
+    {
+     "quote": "You have 15 Minutes.",
+     "shown": "You have 15 minutes."
+    },
+    {
+     "quote": "Good Luck commanders.",
+     "shown": "Good luck, commanders."
+    },
+    {
+     "quote": "Beacon Rush. v.1",
+     "shown": ""
+    }
+   ]
+  },
+  "bearhunt.mpk": {
+   "name": "Bear Hunt",
+   "by": "By Crazybolt",
+   "description": [
+    {
+     "quote": "Capture the enemies HQ",
+     "shown": "Capture the enemy's HQ"
+    },
+    {
+     "quote": "Map made by yours truly, Crazybolt.",
+     "shown": ""
+    },
+    {
+     "quote": "Have fun. ",
+     "shown": ""
+    },
+    {
+     "quote": "*kisses*",
+     "shown": ""
+    }
+   ]
+  },
+  "brchnt4g.mpk": {
+   "name": "Breach NT",
+   "by": "By LnWolf666, overhauled by RizZen",
+   "description": [
+    {
+     "quote": "This is just the same old breachnt...  I ",
+     "shown": ""
+    },
+    {
+     "quote": "it up for gold after noticing there was no breachnt ",
+     "shown": ""
+    },
+    {
+     "quote": "on gold.  Everything is the same (although the ",
+     "shown": ""
+    },
+    {
+     "quote": "drop zones may be off a little) I hope you enjoy it.",
+     "shown": ""
+    },
+    {
+     "quote": "BreachNT  ver 1.3",
+     "shown": "This mission has no time limit."
+    },
+    {
+     "quote": "downloaded it from mechcommander.com and set ",
+     "shown": ""
+    },
+    {
+     "quote": "LnWolf666",
+     "shown": ""
+    },
+    {
+     "quote": "Overhauled and added mixed-tech by RizZen (2019)",
+     "shown": ""
+    }
+   ]
+  },
+  "breachnt.mpk": {
+   "name": "Breach NT Cermak",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "Since there was no BreachNT included with gold here is ",
+     "shown": ""
+    },
+    {
+     "quote": "in roughly the same place",
+     "shown": "in roughly the same places"
+    },
+    {
+     "quote": "as Breach.",
+     "shown": "as in Breach."
+    },
+    {
+     "quote": "my version on Cermak.",
+     "shown": ""
+    },
+    {
+     "quote": "Implemented with mixed-tech by RizZen (2019)",
+     "shown": ""
+    }
+   ]
+  },
+  "breechvalleytl.mpk": {
+   "name": "Breach Valley",
+   "description": [
+    {
+     "quote": "Is it breech or",
+     "shown": "Is it Breach or"
+    },
+    {
+     "quote": "Dvalley.......",
+     "shown": "Death Valley?"
+    }
+   ]
+  },
+  "brodside.mpk": {
+   "name": "Broadside",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "This mission is basicly about",
+     "shown": "This mission is basically about"
+    },
+    {
+     "quote": "two good sized bases",
+     "shown": "two good-sized bases"
+    },
+    {
+     "quote": "1 sensor pre team",
+     "shown": "1 sensor per team"
+    },
+    {
+     "quote": "Overhauled with mixed-tech by RizZen (2019)",
+     "shown": ""
+    },
+    {
+     "quote": "3 mech",
+     "shown": "3 'Mech"
+    },
+    {
+     "quote": "===============BROADSIDE==============",
+     "shown": ""
+    }
+   ]
+  },
+  "c_m_trigger_v1.mpk": {
+   "listed": false
+  },
+  "capbase2.mpk": {
+   "name": "Capture Base II",
+   "by": "By Raven The Monk",
+   "description": [
+    {
+     "quote": "clear, capture the opponents HQ",
+     "shown": "clear: capture the opponent's HQ"
+    },
+    {
+     "quote": "THINK ",
+     "shown": "Think "
+    },
+    {
+     "quote": "AGAIN!",
+     "shown": "again."
+    },
+    {
+     "quote": "Map by Raven The Monk",
+     "shown": ""
+    }
+   ]
+  },
+  "capbase3.mpk": {
+   "name": "Capture Base III"
+  },
+  "capisld2.mpk": {
+   "name": "Capture Island II"
+  },
+  "cheesedm.mpk": {
+   "name": "Cheese Death Match",
+   "by": "By Erratic Cheese",
+   "description": [
+    {
+     "quote": "MASSIVE MAP.",
+     "shown": ""
+    },
+    {
+     "quote": "TWO LARGE BASES HEAVILY GUARDED BY",
+     "shown": "Two large bases heavily guarded by"
+    },
+    {
+     "quote": "TURRETS AND MINE FIELDS.",
+     "shown": "turrets and mine fields."
+    },
+    {
+     "quote": "CHEESE DEATH MATCH ",
+     "shown": ""
+    }
+   ]
+  },
+  "cheesedv.mpk": {
+   "name": "Cheese Death Valley",
+   "by": "By Erratic Cheese",
+   "description": [
+    {
+     "quote": "A RECREATION OF DA DEATH VALLEY MAP,",
+     "shown": "A recreation of the Death Valley map,"
+    },
+    {
+     "quote": "BUT WITH SLIGHTLY MORE COMPLEX",
+     "shown": "but with slightly more complex"
+    },
+    {
+     "quote": "OBJECTIVES AND TERRAIN.",
+     "shown": "objectives and terrain."
+    },
+    {
+     "quote": "CHEESE DEATH VALLEY",
+     "shown": ""
+    }
+   ]
+  },
+  "chezemap.mpk": {
+   "name": "Cheese River",
+   "by": "By Erratic Cheese",
+   "description": [
+    {
+     "quote": "entirely.This will",
+     "shown": "entirely. This will"
+    },
+    {
+     "quote": "CHEEZEMAP- ",
+     "shown": ""
+    }
+   ]
+  },
+  "cityaslt.mpk": {
+   "name": "City Assault",
+   "by": "By JEST3R, overhauled by RizZen",
+   "description": [
+    {
+     "quote": "Your Mission is to seize",
+     "shown": "Your mission is to seize"
+    },
+    {
+     "quote": "(in city ceneter)  and Main Base",
+     "shown": "(in city center) and Main Base"
+    },
+    {
+     "quote": "Headquaters. City streets",
+     "shown": "Headquarters. City streets"
+    },
+    {
+     "quote": "OVerhauled with mixed-tech by RizZen (2019)",
+     "shown": ""
+    },
+    {
+     "quote": "CITY ASSAULT:",
+     "shown": ""
+    },
+    {
+     "quote": "- created by JEST3R",
+     "shown": ""
+    }
+   ]
+  },
+  "darkcity.mpk": {
+   "name": "Dark City",
+   "description": [
+    {
+     "quote": "orders here are too",
+     "shown": "orders here are to"
+    },
+    {
+     "quote": "in the south",
+     "shown": "in the south."
+    }
+   ]
+  },
+  "dejavu.mpk": {
+   "name": "Deja Vu",
+   "by": "By RoniN",
+   "description": [
+    {
+     "quote": "Everytime you play the 2 HQs are different",
+     "shown": "Every time you play, the 2 HQs are different."
+    },
+    {
+     "quote": "Designed and Programmed By RoniN",
+     "shown": ""
+    },
+    {
+     "quote": "Deja Vu inspired by 1st cermak Mission",
+     "shown": "Inspired by the first Cermak mission."
+    },
+    {
+     "quote": "Capture and Hold 2",
+     "shown": "capture and hold 2"
+    },
+    {
+     "quote": "Specific HQs.",
+     "shown": "specific HQs."
+    }
+   ]
+  },
+  "doomisle.mpk": {
+   "name": "Torture in the Islands",
+   "points": [
+    100000,
+    100000
+   ],
+   "description": [
+    {
+     "quote": "death is comming and hes in the",
+     "shown": "death is coming and he's in the"
+    },
+    {
+     "quote": "(Dont be retarded, bring J's)",
+     "shown": "(Bring jump jets.)"
+    },
+    {
+     "quote": "Captisld....",
+     "shown": "Capture Island..."
+    }
+   ]
+  },
+  "eclipse.mpk": {
+   "name": "Eclipse",
+   "description": [
+    {
+     "quote": "-FEATURING OBJECT3.PAK",
+     "shown": ""
+    },
+    {
+     "quote": "ECLIPSE V1.0",
+     "shown": ""
+    },
+    {
+     "quote": "Capture and hold objective, gain positional",
+     "shown": "Capture and hold the objective to gain the positional"
+    },
+    {
+     "quote": "advantage",
+     "shown": "advantage."
+    }
+   ]
+  },
+  "fivestar.mpk": {
+   "name": "Five Star",
+   "by": "By RoniN",
+   "description": [
+    {
+     "quote": "(Designed and Programmed By RoniN)",
+     "shown": ""
+    },
+    {
+     "quote": "FiveStar gives",
+     "shown": "Five Star gives"
+    },
+    {
+     "quote": "Capture all 5 HQs, However losing a HQ to the",
+     "shown": "Capture all 5 HQs. However, losing an HQ to the"
+    },
+    {
+     "quote": "enemy will change the count to -1, have all of",
+     "shown": "enemy takes one off your count. Hold all of"
+    },
+    {
+     "quote": "them by your side at once.",
+     "shown": "them at once."
+    }
+   ]
+  },
+  "foothold.mpk": {
+   "name": "Operation Foothold",
+   "by": "By Belt Pirates Planetary",
+   "description": [
+    {
+     "quote": "Comliments Of Belt Pirates Planetary (BPP) ",
+     "shown": ""
+    },
+    {
+     "quote": "http://www.get.to/bpp",
+     "shown": ""
+    },
+    {
+     "quote": "Operation Foothold... Secure the Starleague",
+     "shown": "Secure the Star League"
+    }
+   ]
+  },
+  "frontier.mpk": {
+   "name": "Frontier",
+   "by": "By Ronin-Prime",
+   "description": [
+    {
+     "quote": "Both teams have same 2 objective",
+     "shown": "both teams have the same 2 objectives."
+    },
+    {
+     "quote": "Designed and Programmed by Ronin-Prime",
+     "shown": ""
+    },
+    {
+     "quote": "version 1",
+     "shown": ""
+    },
+    {
+     "quote": "but i'll still tell you",
+     "shown": "but I'll still tell you:"
+    },
+    {
+     "quote": "Capture and Hold the 2 HQs and don't let enemy",
+     "shown": "Capture and hold the 2 HQs and don't let the enemy"
+    },
+    {
+     "quote": "capture back.",
+     "shown": "capture them back."
+    },
+    {
+     "quote": "you win by holding both at end of timer",
+     "shown": "You win by holding both at the end of the timer."
+    }
+   ]
+  },
+  "gadaffii.mpk": {
+   "name": "Gaddafi's Compound",
+   "description": [
+    {
+     "quote": "continue to bring death to it's people",
+     "shown": "continues to bring death to its people"
+    },
+    {
+     "quote": "Gadaffi and his Compound.",
+     "shown": "Gaddafi and his compound."
+    },
+    {
+     "quote": "must attack Gadaffis compound",
+     "shown": "must attack Gaddafi's compound."
+    },
+    {
+     "quote": "must protect Gadaffis compound",
+     "shown": "must protect Gaddafi's compound."
+    },
+    {
+     "quote": "-Gadaffi's Compound-",
+     "shown": ""
+    },
+    {
+     "quote": "the War in Libya",
+     "shown": "the war in Libya"
+    },
+    {
+     "quote": "Forces from around",
+     "shown": "forces from around"
+    }
+   ]
+  },
+  "gauntlet.mpk": {
+   "name": "Gauntlet",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "assault  Clan Silver",
+     "shown": "assault Clan Silver"
+    },
+    {
+     "quote": "Overhauled with mixed-tech by RizZen (2019)",
+     "shown": ""
+    }
+   ]
+  },
+  "grandcanyonbrawl.mpk": {
+   "name": "Grand Canyon Brawl",
+   "by": "By Big-T",
+   "description": [
+    {
+     "quote": "WARNING The Grandcanyon in the U.S. is being over",
+     "shown": "Warning: the Grand Canyon in the U.S. is being overrun"
+    },
+    {
+     "quote": "run by unknown invaders,  your mission",
+     "shown": "by unknown invaders. Your mission"
+    },
+    {
+     "quote": "area eleminate all hostiles",
+     "shown": "area and eliminate all hostiles"
+    },
+    {
+     "quote": "Map by: Big-T",
+     "shown": ""
+    },
+    {
+     "quote": "Good luck Commanders.",
+     "shown": "Good luck, Commanders."
+    }
+   ]
+  },
+  "gskothdm.mpk": {
+   "name": "King of the Hill Deathmatch",
+   "by": "By Belt Pirates Planetary",
+   "points": [
+    600000,
+    600000
+   ],
+   "description": [
+    {
+     "quote": "encounter. ÍÍÍ",
+     "shown": "encounter."
+    },
+    {
+     "quote": "Welcome to the Gamespy Arcade King of the Hill ",
+     "shown": ""
+    },
+    {
+     "quote": "tournament.",
+     "shown": ""
+    }
+   ]
+  },
+  "hanover.mpk": {
+   "name": "Hanover",
+   "by": "By Belt Pirates Planetary",
+   "description": [
+    {
+     "quote": "Take No Prisoners!!",
+     "shown": "Take no prisoners."
+    }
+   ]
+  },
+  "harvcap.mpk": {
+   "name": "Harv's Capture Base",
+   "by": "By Harv of Belt Pirates Planetary",
+   "description": [
+    {
+     "quote": "CAMERA DRONES",
+     "shown": "camera drones."
+    }
+   ]
+  },
+  "harvmap.mpk": {
+   "name": "Harv's First Map",
+   "by": "By Harv of Belt Pirates Planetary",
+   "description": [
+    {
+     "quote": " Suck on this Microsoft 8===o",
+     "shown": ""
+    },
+    {
+     "quote": "BPP ",
+     "shown": ""
+    }
+   ]
+  },
+  "hitnrun.mpk": {
+   "by": "Overhauled by RizZen",
+   "listed": false
+  },
+  "holdout.mpk": {
+   "name": "Hold Out",
+   "by": "By Belt Pirates Planetary",
+   "description": [
+    {
+     "quote": "the end of a long campain",
+     "shown": "the end of a long campaign"
+    },
+    {
+     "quote": "re-enforcements to wipe out",
+     "shown": "reinforcements to wipe out"
+    }
+   ]
+  },
+  "islanchn.mpk": {
+   "name": "Island Chain",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "command.Capture",
+     "shown": "command. Capture"
+    },
+    {
+     "quote": "Overhauled with mixed-tech by RizZen (2019)",
+     "shown": ""
+    }
+   ]
+  },
+  "knghilna.mpk": {
+   "listed": false
+  },
+  "lakeofazura.mpk": {
+   "name": "Lake of Azura",
+   "points": [
+    100000,
+    100000
+   ],
+   "description": [
+    {
+     "quote": "Kill them mutha fuckas",
+     "shown": "Destroy all enemy forces."
+    }
+   ]
+  },
+  "lebowski.mpk": {
+   "name": "Lebowski",
+   "by": "By Erratic Cheese",
+   "description": [
+    {
+     "quote": "(defenders).                   RATED PG-13",
+     "shown": "(attackers). Rated PG-13"
+    },
+    {
+     "quote": "LEBOWSKI   -    AN ERRATIC_CHEESE MAP ",
+     "shown": ""
+    },
+    {
+     "quote": "PRODUCTION. - 2003.",
+     "shown": ""
+    },
+    {
+     "quote": "battle of LEBOWSKI,",
+     "shown": "battle of Lebowski,"
+    },
+    {
+     "quote": "GENERAL JIGGY LEBOWSKI",
+     "shown": "General Jiggy Lebowski"
+    },
+    {
+     "quote": "the island of LESBANIA",
+     "shown": "his island"
+    }
+   ]
+  },
+  "mercisle.mpk": {
+   "name": "Merc Isle",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "3 with a twist,",
+     "shown": "3 with a twist:"
+    },
+    {
+     "quote": "You must Guard your base",
+     "shown": "You must guard your base"
+    },
+    {
+     "quote": "Overhauled with mixed-tech by RizZen (2019)",
+     "shown": ""
+    }
+   ]
+  },
+  "momboislandbrawl.mpk": {
+   "name": "Mombo Island Brawl",
+   "by": "By Big-T",
+   "description": [
+    {
+     "quote": "On the island of mombo",
+     "shown": "On the island of Mombo,"
+    },
+    {
+     "quote": "is for you familys survival,  do not",
+     "shown": "is for your family's survival. Do not"
+    },
+    {
+     "quote": "by: Big-T",
+     "shown": ""
+    },
+    {
+     "quote": "to the northwest the city",
+     "shown": "to the northwest. The city"
+    }
+   ]
+  },
+  "movefwrd.mpk": {
+   "name": "Moving Forward",
+   "by": "By Vereth, overhauled by RizZen",
+   "description": [
+    {
+     "quote": "The Starleauge fortifyed this area",
+     "shown": "The Star League fortified this area"
+    },
+    {
+     "quote": "Sensor controll is also",
+     "shown": "Sensor control is also"
+    },
+    {
+     "quote": "will be droped",
+     "shown": "will be dropped"
+    },
+    {
+     "quote": "Good luck Commander.",
+     "shown": "Good luck, Commander."
+    },
+    {
+     "quote": "Author:",
+     "shown": ""
+    },
+    {
+     "quote": "Vereth / Avalon@onramp.net",
+     "shown": ""
+    },
+    {
+     "quote": "Mission:",
+     "shown": ""
+    },
+    {
+     "quote": "Description:",
+     "shown": ""
+    },
+    {
+     "quote": "Mission Type: Multiplayer",
+     "shown": ""
+    },
+    {
+     "quote": "------",
+     "shown": ""
+    },
+    {
+     "quote": "Overhauled with integrated mixed-tech by RizZen (2019)",
+     "shown": ""
+    },
+    {
+     "quote": "Capture 6 command buildings capture one sensor control",
+     "shown": "Capture the 6 command buildings and one sensor control."
+    },
+    {
+     "quote": "Capture 6 command buildings capture one sensor control",
+     "shown": "Capture the 6 command buildings and one sensor control."
+    },
+    {
+     "quote": "Rp: 575000",
+     "shown": ""
+    },
+    {
+     "quote": "Drop Limit: 990",
+     "shown": "Drop limit: 990."
+    },
+    {
+     "quote": "Moving Forward",
+     "shown": ""
+    }
+   ]
+  },
+  "multimap.mpk": {
+   "name": "Multimap",
+   "by": "By Erratic Cheese",
+   "description": [
+    {
+     "quote": "fought to SHAVE RYANS PRIVATE",
+     "shown": "fought to Shave Ryan's Private"
+    },
+    {
+     "quote": "CLAN ERRATIC FEATHERED CACTUS",
+     "shown": "Clan Erratic Feathered Cactus"
+    },
+    {
+     "quote": "OPERATION",
+     "shown": "Operation"
+    },
+    {
+     "quote": "GOLDFISH.",
+     "shown": "Goldfish."
+    },
+    {
+     "quote": "the ERRATICS",
+     "shown": "the Erratics"
+    }
+   ]
+  },
+  "nomnland.mpk": {
+   "name": "No Man's Land",
+   "description": [
+    {
+     "quote": "Kill all Enemy Mechs.",
+     "shown": "Kill all Enemy 'Mechs"
+    },
+    {
+     "quote": "             and ",
+     "shown": "and"
+    },
+    {
+     "quote": "Capture the Enemy's Base.",
+     "shown": "capture the Enemy's Base."
+    }
+   ]
+  },
+  "ntbreach.mpk": {
+   "name": "Breach NT RizZen",
+   "by": "By RizZen",
+   "description": [
+    {
+     "quote": "No Mission Description available.",
+     "shown": "The same map as Breach, with no time limit."
+    },
+    {
+     "quote": "briefing txt for this mission your",
+     "shown": ""
+    },
+    {
+     "quote": "free to leave ideas to me & i will",
+     "shown": ""
+    },
+    {
+     "quote": "introduce briefing file then.",
+     "shown": ""
+    },
+    {
+     "quote": "Have fun playing, that´s an order!",
+     "shown": ""
+    },
+    {
+     "quote": "RizZen Report:",
+     "shown": ""
+    },
+    {
+     "quote": "If you would like to see a special",
+     "shown": ""
+    }
+   ]
+  },
+  "oniondv.mpk": {
+   "name": "Onion DV"
+  },
+  "puncture.mpk": {
+   "name": "Puncture the Line",
+   "by": "By Erratic Cheese",
+   "description": [
+    {
+     "quote": "PUNCTURE - The CHEESE sequel to Breechline.",
+     "shown": "The Cheese sequel to Breach the Line."
+    },
+    {
+     "quote": "Breeching da line",
+     "shown": "Breaching the line"
+    },
+    {
+     "quote": "Identical layout to BREECH.",
+     "shown": "Identical layout to Breach."
+    },
+    {
+     "quote": "PUNCTURE DA LINE",
+     "shown": "PUNCTURE the line."
+    },
+    {
+     "quote": "Added extra objective - Destroy Airbase.",
+     "shown": "Added an extra objective: destroy the airbase."
+    },
+    {
+     "quote": "Greater Detail.",
+     "shown": "Greater detail."
+    }
+   ]
+  },
+  "rdvalley.mpk": {
+   "name": "RD Valley",
+   "by": "By RoadDogg",
+   "description": [
+    {
+     "quote": "Dvalley on Port Arthur, orgasmic yet gental",
+     "shown": "Death Valley on Port Arthur's ground."
+    }
+   ]
+  },
+  "sbcrates.mpk": {
+   "name": "Shadow Crates",
+   "by": "Redesigned by Safire",
+   "description": [
+    {
+     "quote": "New Briges",
+     "shown": "New bridges."
+    },
+    {
+     "quote": "Team 1 Destroy all Enemie Forces and all Crates",
+     "shown": "Team 1: destroy all enemy forces and all the crates."
+    },
+    {
+     "quote": "Team 2 Destroy all Enemie Forces and Defand Crates",
+     "shown": "Team 2: destroy all enemy forces and defend the crates."
+    },
+    {
+     "quote": "Map Redesigned by Safire",
+     "shown": ""
+    },
+    {
+     "quote": "Old Map now without Time Limit",
+     "shown": "The old map, now without a time limit."
+    },
+    {
+     "quote": "Shadow Crates",
+     "shown": ""
+    }
+   ]
+  },
+  "shangs.mpk": {
+   "name": "Shang's Nightmare",
+   "by": "By GS-ShanghaiWolf",
+   "description": [
+    {
+     "quote": "Shang's Nightmare v.5.2      released 9-15-99",
+     "shown": ""
+    },
+    {
+     "quote": "by GS-ShanghaiWolf     sammyammy@aol.com",
+     "shown": ""
+    },
+    {
+     "quote": "http://www.starlance.com StarLance ",
+     "shown": ""
+    },
+    {
+     "quote": "Mechcommander League",
+     "shown": ""
+    },
+    {
+     "quote": "luck mech commanders.",
+     "shown": "luck, MechCommanders."
+    },
+    {
+     "quote": "for  the planet",
+     "shown": "for the planet"
+    },
+    {
+     "quote": "along w/ the turrets",
+     "shown": "along with the turrets"
+    }
+   ]
+  },
+  "shoogun1.mpk": {
+   "name": "Kentaris Death Map",
+   "by": "Modified by Safire",
+   "description": [
+    {
+     "quote": "KIll all Enemies and Destroy there Command Center",
+     "shown": "Kill all enemies and destroy their Command Center."
+    },
+    {
+     "quote": "Map modified by Safire",
+     "shown": ""
+    },
+    {
+     "quote": "20 Miles away",
+     "shown": "20 miles away"
+    },
+    {
+     "quote": "2 Bases 2 Teams 2 HQs",
+     "shown": "2 bases, 2 teams, 2 HQs."
+    }
+   ]
+  },
+  "shoogun2.mpk": {
+   "name": "Kentaris South Outpost",
+   "description": [
+    {
+     "quote": "War at South Outpost of Kentaris CITY",
+     "shown": "War at the South Outpost of Kentaris City."
+    }
+   ]
+  },
+  "shoogun3.mpk": {
+   "name": "Kentaris Gates",
+   "by": "By Safire",
+   "description": [
+    {
+     "quote": "Is this the begin of a City War??",
+     "shown": "Is this the beginning of a City War?"
+    },
+    {
+     "quote": "Gates of Kentaris CITY",
+     "shown": "The gates of Kentaris City."
+    },
+    {
+     "quote": "Map created by Safire",
+     "shown": ""
+    }
+   ]
+  },
+  "stratosv.mpk": {
+   "name": "Stratos V",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "Another test mission with A.I. enemy forces - coop mission",
+     "shown": "A co-op mission against A.I. enemy forces."
+    },
+    {
+     "quote": "for Multi-Player games.",
+     "shown": ""
+    },
+    {
+     "quote": "------",
+     "shown": ""
+    },
+    {
+     "quote": "Overhauled with integrated mixed-tech by RizZen (2019)",
+     "shown": ""
+    },
+    {
+     "quote": "enemy mechs",
+     "shown": "enemy 'Mechs"
+    },
+    {
+     "quote": "Stratos V",
+     "shown": ""
+    }
+   ]
+  },
+  "strhold2.mpk": {
+   "name": "Stronghold II",
+   "by": "By RizZen",
+   "description": [
+    {
+     "quote": "No Mission Description available.",
+     "shown": "Capture the headquarters. Watch out for the Long Toms: if you rush this mission, you'll die."
+    },
+    {
+     "quote": "briefing txt for this mission your",
+     "shown": ""
+    },
+    {
+     "quote": "free to leave ideas to me & i will",
+     "shown": ""
+    },
+    {
+     "quote": "introduce briefing file then.",
+     "shown": ""
+    },
+    {
+     "quote": "Have fun playing, that´s an order!",
+     "shown": ""
+    },
+    {
+     "quote": "RizZen Report:",
+     "shown": ""
+    },
+    {
+     "quote": "If you would like to see a special",
+     "shown": ""
+    }
+   ]
+  },
+  "swamps.mpk": {
+   "name": "Hair Trigger",
+   "by": "Overhauled by RizZen",
+   "description": [
+    {
+     "quote": "a 25 minute time limit",
+     "shown": "a 25-minute time limit"
+    },
+    {
+     "quote": "------",
+     "shown": ""
+    },
+    {
+     "quote": "Overhauled with integrated mixed-tech by RizZen (2019)",
+     "shown": ""
+    }
+   ]
+  },
+  "threedm.mpk": {
+   "name": "Three Death Match"
+  },
+  "trialv1.1.mpk": {
+   "name": "Trial",
+   "description": [
+    {
+     "quote": "A abandoned training ground, it is the grounds",
+     "shown": "This battle is fought on an abandoned training"
+    },
+    {
+     "quote": "** J",
+     "shown": "J"
+    },
+    {
+     "quote": "**  ",
+     "shown": ""
+    },
+    {
+     "quote": "of this battle.",
+     "shown": "ground."
+    }
+   ]
+  },
+  "uk2.mpk": {
+   "name": "Dover"
+  },
+  "winter.mpk": {
+   "name": "Winter Wonderland",
+   "description": [
+    {
+     "quote": "researched the local gysers",
+     "shown": "researched the local geysers"
+    },
+    {
+     "quote": "SUDDENLY!!!  A whole",
+     "shown": "SUDDENLY! A whole"
+    },
+    {
+     "quote": "wilderness!!!",
+     "shown": "wilderness!"
+    },
+    {
+     "quote": "mechs came",
+     "shown": "'Mechs came"
+    }
+   ]
+  },
+  "winterna.mpk": {
+   "listed": false
+  }
+ },
+ "briefings": {
+  "c001d0920_3d83_11d4_bf2f_84a7849d7a7e.txt": [
+   {
+    "quote": "the opposing teams HQ",
+    "shown": "the opposing team's HQ"
+   },
+   {
+    "quote": "Jet Mechs",
+    "shown": "Jet 'Mechs"
+   }
+  ],
+  "c01a30ce0_6cd3_1240_be78_444553540000.txt": [
+   {
+    "quote": "to be the Vitcors of this map",
+    "shown": "to be the Victors of this map"
+   },
+   {
+    "quote": "**None for this Map*",
+    "shown": "*None for this Map"
+   },
+   {
+    "quote": "***Lack Of turrets**",
+    "shown": "*Lack of turrets"
+   },
+   {
+    "quote": "variant mechs",
+    "shown": "variant 'Mechs"
+   }
+  ],
+  "c02822e60_1f36_11d7_8da7_0010b54bba60.txt": [
+   {
+    "quote": "1. CAPTURE THE ENEMY HEAD QUARTER BUILDING.",
+    "shown": "1. Capture the enemy headquarters building."
+   },
+   {
+    "quote": "2. DESTROY THE SECOND ENEMY HEAD QUARTER BUILDING",
+    "shown": "2. Destroy the second enemy headquarters building"
+   },
+   {
+    "quote": "A almost identical recreastion",
+    "shown": "An almost identical recreation"
+   },
+   {
+    "quote": "no defences what so ever",
+    "shown": "no defences whatsoever"
+   },
+   {
+    "quote": "3. MOVE TO EXTRACTION POINT.",
+    "shown": "3. Move to extraction point."
+   },
+   {
+    "quote": "4. IT IS NOT NECESSARY TO ELIMINATE ALL ENEMY FORCES. THE OBJECTIVES MAY BE ACCOMPLISHED, REGARDLESS.",
+    "shown": "4. It is not necessary to eliminate all enemy forces. The objectives may be accomplished, regardless."
+   },
+   {
+    "quote": "SIXTY FOUR TURRETS present.",
+    "shown": "Sixty-four turrets present."
+   }
+  ],
+  "c142db3a0_1840_11d4_86e6_ffadffff672a.txt": [
+   {
+    "quote": "Capture enemy Mech repair building",
+    "shown": "Capture enemy 'Mech repair building"
+   },
+   {
+    "quote": "Welcome mech commander.",
+    "shown": "Welcome, MechCommander."
+   },
+   {
+    "quote": "Good Luck",
+    "shown": "Good luck."
+   },
+   {
+    "quote": "enemy mechs",
+    "shown": "enemy 'Mechs"
+   },
+   {
+    "quote": "their mechs",
+    "shown": "their 'Mechs"
+   }
+  ],
+  "c183417a0_8bcd_11d3_bd2c_444553546170.txt": [
+   {
+    "quote": "Get the enmy's base",
+    "shown": "Get the enemy's base"
+   }
+  ],
+  "c1ba39dd9_2bdf_4cbb_aac5_e36f6a46b759.txt": [
+   {
+    "quote": "the Syrian border has it's last",
+    "shown": "the Syrian border has its last"
+   },
+   {
+    "quote": "Rumour has it one of them could even be black! ",
+    "shown": ""
+   },
+   {
+    "quote": "Your must wipe out",
+    "shown": "You must wipe out"
+   },
+   {
+    "quote": "Long tommed to fuck",
+    "shown": ""
+   }
+  ],
+  "c28431129_47b4_4bbc_a5be_fbd38b3e60b5.txt": [
+   {
+    "quote": "Capture Head quarters.",
+    "shown": "Capture Headquarters."
+   }
+  ],
+  "c2f416e40_82f3_11d7_8da9_0010b54bba60.txt": [
+   {
+    "quote": "2. DESTROY EENMY HYPERPULSE RELAY STATION.",
+    "shown": "2. Destroy enemy Hyperpulse relay station."
+   },
+   {
+    "quote": "1. CAPTURE ENEMY HQ BUILDING",
+    "shown": "1. Capture enemy HQ building"
+   },
+   {
+    "quote": "3. DESTROY ENEMY MOBILE ORBITAL GUN.",
+    "shown": "3. Destroy enemy Mobile Orbital Gun."
+   },
+   {
+    "quote": "4. DESTROY SECOND ENEMY MOBILE ORBITAL GUN.",
+    "shown": "4. Destroy second enemy Mobile Orbital Gun."
+   },
+   {
+    "quote": "5. LOCATE THE ENEMY AIRBASE AND DESTROY THEIR AIR CONTROL TOWER.",
+    "shown": "5. Locate the enemy airbase and destroy their Air Control Tower."
+   }
+  ],
+  "c3000a859_e905_429b_a245_28db1e960068.txt": [
+   {
+    "quote": "Kill ethe Enemie.",
+    "shown": "Kill the Enemy."
+   },
+   {
+    "quote": "its a smal Base to look what could come neer Kenataris CITY",
+    "shown": "it's a small Base to look what could come near Kentaris City"
+   },
+   {
+    "quote": "get in Position as Defander",
+    "shown": "get in Position as Defender"
+   },
+   {
+    "quote": "Kentaris CITY",
+    "shown": "Kentaris City"
+   },
+   {
+    "quote": "-none-",
+    "shown": "None"
+   },
+   {
+    "quote": " ;)",
+    "shown": ""
+   }
+  ],
+  "c35e293e0_784e_11d3_9fe9_0040056c5cc5.txt": [
+   {
+    "quote": "***breachNT***",
+    "shown": "***BreachNT***"
+   },
+   {
+    "quote": "command center, hyperpulse and, orbital gun",
+    "shown": "command center, hyperpulse, and orbital gun"
+   },
+   {
+    "quote": "in no mans land",
+    "shown": "in no man's land"
+   }
+  ],
+  "c3e8ba620_6d5a_11d3_af71_006008a02d34.txt": [
+   {
+    "quote": "***No Mans Land***",
+    "shown": "***No Man's Land***"
+   },
+   {
+    "quote": "Turret Control Towers are powerd by two seperate Power Generators",
+    "shown": "Turret Control Towers are powered by two separate Power Generators"
+   }
+  ],
+  "c46f02e00_14e9_11d7_9866_444553540000.txt": [
+   {
+    "quote": "#1 eleminate all hostile threats",
+    "shown": "#1 eliminate all hostile threats"
+   },
+   {
+    "quote": "in the precentity of the grand canyon in the united states",
+    "shown": "in the vicinity of the Grand Canyon in the United States"
+   },
+   {
+    "quote": "go there and eleminate all enemy threats",
+    "shown": "go there and eliminate all enemy threats"
+   },
+   {
+    "quote": "Jump veriaty mechs would be a good idea for this terain",
+    "shown": "Jump variety 'Mechs would be a good idea for this terrain"
+   },
+   {
+    "quote": "Warning.......Hostile",
+    "shown": "Warning: hostile"
+   }
+  ],
+  "c471381a0_6841_11d3_af71_006008a02d34.txt": [
+   {
+    "quote": "Support Base, That is of course  if you can",
+    "shown": "Support Base. That is, of course, if you can"
+   },
+   {
+    "quote": "* always 2 ways in",
+    "shown": "* Always 2 ways in"
+   },
+   {
+    "quote": "Enemy Mechs",
+    "shown": "Enemy 'Mechs"
+   }
+  ],
+  "c4aa93621_0dc9_4cfd_9a35_e6b7834eba5d.txt": [
+   {
+    "quote": "be sure they arent captured back",
+    "shown": "be sure they aren't captured back"
+   }
+  ],
+  "c4ac11480_7a01_11d3_8433_444553540000.txt": [
+   {
+    "quote": "we have recieved reports of the 112th Assault Wing 'mechs",
+    "shown": "we have received reports of the 112th Assault Wing's 'Mechs"
+   },
+   {
+    "quote": "mining rights back, well tough shit!",
+    "shown": "mining rights back."
+   },
+   {
+    "quote": "Your Squad is being activated",
+    "shown": "Your squad is being activated"
+   },
+   {
+    "quote": "Destroy all their 'mechs and piss on their cockpits!",
+    "shown": "Destroy all their 'Mechs!"
+   },
+   {
+    "quote": "The I.S. scum has succeeded in erecting their forward base ops and have access to sensors on their Southern half",
+    "shown": "The I.S. scum have succeeded in erecting their forward base ops and have access to sensors on their southern half"
+   },
+   {
+    "quote": "will be HUGE so get ready",
+    "shown": "will be HUGE, so get ready"
+   },
+   {
+    "quote": "an operational Repair bay on a small island to the West of the base.",
+    "shown": "an operational repair bay on a small island to the west of the base."
+   },
+   {
+    "quote": "Their 'mechs",
+    "shown": "Their 'Mechs"
+   }
+  ],
+  "c4e19f360_3941_11d7_8da7_0010b54bba60.txt": [
+   {
+    "quote": "1. CAPTURE THE MAIN ENEMY HEAD QUARTER BUILDING.",
+    "shown": "1. Capture the main enemy headquarters building."
+   },
+   {
+    "quote": "3. PENETRATE DEFENCES AND MOVE TO EXTRACTION POINT.    OUR DROP SHIP CANNONT EVAC. YOU IF ENEMY FORCES ARE WITHIN PROXIMITY TO THE DUST OFF SITE.",
+    "shown": "3. Penetrate defences and move to extraction point. Our drop ship cannot evac you if enemy forces are within proximity to the dust off site."
+   },
+   {
+    "quote": "If you chose to attack from here",
+    "shown": "If you choose to attack from here"
+   },
+   {
+    "quote": "This however proves an opportunity",
+    "shown": "This however presents an opportunity"
+   },
+   {
+    "quote": "is seperated via a moat",
+    "shown": "is separated via a moat"
+   },
+   {
+    "quote": "their area of weekness",
+    "shown": "their area of weakness"
+   },
+   {
+    "quote": "advised to excercise caution",
+    "shown": "advised to exercise caution"
+   },
+   {
+    "quote": "THE MAP HAS BEEN HACKED TO DROP RANDOMISED ARTILLERY STRIKES. EACH STRIKE IS SEPERATED BY TWENTY SECONDS AND CAN OCCUR ANY WHERE ON THE MAP. IT IS ENTIRELY RANDOM!!",
+    "shown": "The map has been hacked to drop randomised artillery strikes. Each strike is separated by twenty seconds and can occur anywhere on the map. It is ENTIRELY random."
+   },
+   {
+    "quote": "COMPUTER CONTROLED AI MECHS ARE POWERED DOWN IN THE NORTHERN FOREST. THEY WILL POWER UP AND ATTACK ANY TEAM THAT COMES WITHING SIX MAP TILES OF THEM.",
+    "shown": "Computer-controlled AI 'Mechs are powered down in the northern forest. They will power up and attack any team that comes within six map tiles of them."
+   },
+   {
+    "quote": "Heavy mechs",
+    "shown": "Heavy 'Mechs"
+   },
+   {
+    "quote": "scout mechs",
+    "shown": "scout 'Mechs"
+   },
+   {
+    "quote": "2. DESTROY THE ENEMY JOY-JOY HOUSE.",
+    "shown": "2. Destroy the enemy joy-joy house."
+   },
+   {
+    "quote": "<<<< SPACE FOR RENT>>>>>",
+    "shown": "**SPACE FOR RENT**"
+   },
+   {
+    "quote": " call 1800-ERRATIC",
+    "shown": " Call 1800-ERRATIC"
+   },
+   {
+    "quote": " - ERRATIC_CHEESE - 2003.",
+    "shown": ""
+   },
+   {
+    "quote": "THE BASE HAS FOUR ENTRY POINTS.",
+    "shown": "The base has four entry points."
+   },
+   {
+    "quote": "TURRET CONTROLS and POWER GENERATORS and provides easy escape to the EXTRACTION SITE.",
+    "shown": "turret controls and power generators and provides easy escape to the extraction site."
+   },
+   {
+    "quote": "TAKE THEM DOWN.",
+    "shown": "Take them down."
+   },
+   {
+    "quote": "DO NOT COVER YOURSELF WITH HONEY AND RUN NAKED AMONGST THE BEE HIVES. THIS IS STUPID. I REPEAT. THIS IS STUPID.",
+    "shown": "Do NOT cover yourself with honey and run naked amongst the bee hives. This is stupid. I repeat. This is stupid."
+   },
+   {
+    "quote": "DAMN YOU, YOU MONGOLIAN KILLER BEES! IS THERE NO END TO YOUR SENSELESS VIOLENCE AND PAIN. YOU CAUSE SUFFERING AND HURT. I SPIT ON YOU! DAMN YOU!",
+    "shown": "Damn you, you Mongolian Killer Bees! Is there no end to your senseless violence and pain? You cause suffering and hurt. I spit on you! Damn you!"
+   },
+   {
+    "quote": "*RANDOMISED ARTILLERY STRIKES.",
+    "shown": "*Randomised artillery strikes."
+   }
+  ],
+  "c54be8620_6b7e_11d3_8314_e0e159c10000.txt": [
+   {
+    "quote": "the enemy contorls the one",
+    "shown": "the enemy controls the one"
+   },
+   {
+    "quote": "J mechs",
+    "shown": "J 'Mechs"
+   }
+  ],
+  "c58f28c20_1776_11d8_8da9_0010b54bba60.txt": [
+   {
+    "quote": "DESTROY THE ENEMY",
+    "shown": "Destroy the enemy"
+   },
+   {
+    "quote": "%fc4OVER 200 ARTILLERY CRATES",
+    "shown": "%fc4Over 200 artillery crates."
+   },
+   {
+    "quote": "%fs*OVER 200 ARTILLERY CRATES",
+    "shown": "%fs*Over 200 artillery crates."
+   },
+   {
+    "quote": "%fc2*OVER 200 ARTILLERY CRATES",
+    "shown": "%fc2*Over 200 artillery crates."
+   },
+   {
+    "quote": "ERRATIC CHEESE OWNS YOU ALL.",
+    "shown": ""
+   }
+  ],
+  "c613f9060_7a7e_11d3_ae4c_28370dc10000.txt": [
+   {
+    "quote": "destroyed all hope for us to leave this wretched planet",
+    "shown": "destroyed all hope of us leaving this wretched planet"
+   },
+   {
+    "quote": "destroy the nuclear ordinance",
+    "shown": "destroy the nuclear ordnance"
+   },
+   {
+    "quote": "take the nuclear ordinance",
+    "shown": "take the nuclear ordnance"
+   }
+  ],
+  "c64c1c6d1_e6ce_4a0b_adac_1b7f50908ac4.txt": [
+   {
+    "quote": "Defand all Crates",
+    "shown": "Defend all Crates"
+   },
+   {
+    "quote": "Destroy all Enemie Forces",
+    "shown": "Destroy all Enemy Forces"
+   },
+   {
+    "quote": "old Map with out Time Limit now",
+    "shown": "old map without Time Limit now"
+   },
+   {
+    "quote": "Map redisigned by Safire",
+    "shown": ""
+   },
+   {
+    "quote": "-watch the Briges-",
+    "shown": "Watch the Bridges"
+   },
+   {
+    "quote": "-none-",
+    "shown": "None"
+   }
+  ],
+  "c6cc50b0d_39e2_4902_aea1_9f5879707124.txt": [
+   {
+    "quote": "Capture the enemies HQ",
+    "shown": "Capture the enemy's HQ"
+   },
+   {
+    "quote": "Mechbays, Arty, Turrents",
+    "shown": "'Mech bays, Arty, Turrets"
+   }
+  ],
+  "c762b59fb_eb96_4bf1_a8e2_b11d0dc2d880.txt": [
+   {
+    "quote": "This is piramarily a wilderness area",
+    "shown": "This is primarily a wilderness area"
+   },
+   {
+    "quote": "exept for the bunnys this land is compleatly unspoiled",
+    "shown": "Except for the bunnies this land is completely unspoiled"
+   },
+   {
+    "quote": "If you dont defeat the defending forces you wont be able",
+    "shown": "If you don't defeat the defending forces you won't be able"
+   },
+   {
+    "quote": "thus you cant catch any salmon",
+    "shown": "thus you can't catch any salmon"
+   }
+  ],
+  "c767e5ffb_274e_4ab0_9b11_360d6eba4ff7.txt": [
+   {
+    "quote": "remake of Breech",
+    "shown": "remake of Breach"
+   },
+   {
+    "quote": "both of enemies data centers",
+    "shown": "both of the enemy's data centers"
+   },
+   {
+    "quote": "luv luv Head Quaters",
+    "shown": "luv luv Headquarters"
+   }
+  ],
+  "c82937961_7994_11d3_9506_f476fac00000.txt": [
+   {
+    "quote": "Capture Air Control Towe",
+    "shown": "Capture Air Control Tower"
+   },
+   {
+    "quote": "we arent the only",
+    "shown": "we aren't the only"
+   },
+   {
+    "quote": "ones here; Just across lake Asie there",
+    "shown": "ones here: just across Lake Asie there"
+   },
+   {
+    "quote": "and were both armed",
+    "shown": "and we're both armed"
+   },
+   {
+    "quote": "maximum defence & mechs.",
+    "shown": "maximum defence and 'Mechs."
+   },
+   {
+    "quote": "the lake who's power went out",
+    "shown": "the lake whose power went out"
+   },
+   {
+    "quote": "go jump start it's power",
+    "shown": "go jump-start its power"
+   },
+   {
+    "quote": "are everywhere, watch out.",
+    "shown": "are everywhere. Watch out."
+   },
+   {
+    "quote": "We reccomend",
+    "shown": "We recommend"
+   },
+   {
+    "quote": "Did i mention",
+    "shown": "Did I mention"
+   },
+   {
+    "quote": "enemy Mechs",
+    "shown": "enemy 'Mechs"
+   },
+   {
+    "quote": "a mech",
+    "shown": "a 'Mech"
+   },
+   {
+    "quote": " (hehehe) =)",
+    "shown": ""
+   }
+  ],
+  "c9afc55bb_ecbc_4aea_90ee_2ae6d54e53df.txt": [
+   {
+    "quote": "KILL THEM ALL.",
+    "shown": "Kill them all."
+   },
+   {
+    "quote": "CAPTURE HEAD QUARTERS IN EDINBURGH.",
+    "shown": "Capture headquarters in Edinburgh."
+   }
+  ],
+  "c9b68f28d_a650_4e3e_8047_c6a94271ac1f.txt": [
+   {
+    "quote": "The same as in Breach, But this time",
+    "shown": "The same as in Breach, but this time"
+   },
+   {
+    "quote": "The exact same map as breach, the only difference  with this map",
+    "shown": "The exact same map as Breach; the only difference with this map"
+   },
+   {
+    "quote": "ONIONMAP",
+    "shown": ""
+   },
+   {
+    "quote": "NO TIME LIMIT",
+    "shown": "NO time limit"
+   },
+   {
+    "quote": "NOT TIMED",
+    "shown": "NOT timed"
+   }
+  ],
+  "ca23a2f20_6a26_11d3_b854_00105a9a7c02.txt": [
+   {
+    "quote": "Headquarters , Command Center & The HyperPulse.",
+    "shown": "Headquarters, Command Center & the HyperPulse."
+   },
+   {
+    "quote": "Destroy 3 Elemental Barraks",
+    "shown": "Destroy 3 Elemental Barracks"
+   },
+   {
+    "quote": "Destroy 3 Hangers",
+    "shown": "Destroy 3 Hangars"
+   },
+   {
+    "quote": "enemy resistance..",
+    "shown": "enemy resistance."
+   },
+   {
+    "quote": "At the same time you will need to Defend your base",
+    "shown": "At the same time, you will need to defend your base"
+   },
+   {
+    "quote": "If you fail to do so..the mission will end",
+    "shown": "If you fail to do so, the mission will end"
+   },
+   {
+    "quote": "Recommend leaving a Squad behind to help defend the base from enemy attack",
+    "shown": "Recommend leaving a squad behind to help defend the base from enemy attack."
+   },
+   {
+    "quote": "Heavly guarded with  turrets ..Use caution when Assaulting the enemy base.",
+    "shown": "heavily guarded with turrets. Use caution when assaulting the enemy base."
+   },
+   {
+    "quote": "all over the wilderness ..use caution",
+    "shown": "all over the wilderness. Use caution."
+   },
+   {
+    "quote": "Enemy has layed mines around the parimater of the base..Be on the look out",
+    "shown": "Enemy has laid mines around the perimeter of the base. Be on the lookout."
+   },
+   {
+    "quote": "Capturing Artilery Storage Containers will give extra Air Stikes",
+    "shown": "Capturing Artillery Storage Containers will give extra Air Strikes."
+   },
+   {
+    "quote": "Enemy Mechs",
+    "shown": "Enemy 'Mechs"
+   },
+   {
+    "quote": "objectives!!",
+    "shown": "objectives."
+   }
+  ],
+  "ca5085861_d805_11d3_a856_0010b507b5ee.txt": [
+   {
+    "quote": "in which you will fighting",
+    "shown": "in which you will be fighting"
+   },
+   {
+    "quote": "continue our war efforts!",
+    "shown": "continue our war effort!"
+   },
+   {
+    "quote": "Good Luck!",
+    "shown": "Good luck!"
+   },
+   {
+    "quote": "Mech Repair",
+    "shown": "'Mech Repair"
+   }
+  ],
+  "ca57b5b37_fdb7_4a0a_a610_8bdbb0dc281c.txt": [
+   {
+    "quote": "***Gadaffi's Compound***",
+    "shown": "***Gaddafi's Compound***"
+   },
+   {
+    "quote": "Protect Gadaffis Clan Administation Building",
+    "shown": "Protect Gaddafi's Clan Administration Building"
+   },
+   {
+    "quote": "Protect Gadaffis Mobile Orbital Guns",
+    "shown": "Protect Gaddafi's Mobile Orbital Guns"
+   },
+   {
+    "quote": "Protect Gadaffis Command Center",
+    "shown": "Protect Gaddafi's Command Center"
+   },
+   {
+    "quote": "Protect Gadaffis Compound Headquarters",
+    "shown": "Protect Gaddafi's Compound Headquarters"
+   },
+   {
+    "quote": "Protect Gadaffi and his Compound",
+    "shown": "Protect Gaddafi and his Compound"
+   },
+   {
+    "quote": "for your leader dont let the enemy",
+    "shown": "for your leader don't let the enemy"
+   },
+   {
+    "quote": "to keep perpetraitors off site",
+    "shown": "to keep perpetrators off site"
+   }
+  ],
+  "cac0cf82c_56c8_4610_8cc5_7a650b0acd95.txt": [
+   {
+    "quote": "Capture Head Quarters in",
+    "shown": "Capture Headquarters in"
+   },
+   {
+    "quote": "Tree bases have a experimental",
+    "shown": "Three bases have an experimental"
+   },
+   {
+    "quote": " Onionbag map.",
+    "shown": ""
+   }
+  ],
+  "cb5a3a3c0_926c_11d3_89d9_444553540000.txt": [
+   {
+    "quote": "3 enemy industrial Complexes",
+    "shown": "3 enemy industrial complexes"
+   },
+   {
+    "quote": "This is just the same old breachnt...  I downloaded it from mechcommander.com and set it up for gold after noticing there was no breachnt on gold.  Everything is the same (although the drop zones may be off a little) I hope you enjoy it.",
+    "shown": ""
+   },
+   {
+    "quote": "LnWolf666",
+    "shown": ""
+   }
+  ],
+  "cbcnrsh.txt": [
+   {
+    "quote": "before your is captured",
+    "shown": "before yours is captured"
+   }
+  ],
+  "cc32dcce1_75b7_11d3_8ac5_d807544fa009.txt": [
+   {
+    "quote": "Capture all THREE Headquaters",
+    "shown": "Capture all THREE Headquarters"
+   },
+   {
+    "quote": "secured the Citys base. Capture it's Headquaters and then procced to the Headquarters at the heart",
+    "shown": "secured the city's base. Capture its headquarters and then proceed to the headquarters at the heart"
+   },
+   {
+    "quote": "Finally you must force the enemy out of his own base",
+    "shown": "Finally, you must force the enemy out of their own base"
+   },
+   {
+    "quote": "take thier headquarters",
+    "shown": "take their headquarters"
+   },
+   {
+    "quote": "tight City streets",
+    "shown": "tight city streets"
+   },
+   {
+    "quote": "an urban enviroment try to  minimize civilian casualties.",
+    "shown": "an urban environment, try to minimize civilian casualties."
+   }
+  ],
+  "cd1ca127a_28d5_4bdf_8e3a_dc09c691f4e0.txt": [
+   {
+    "quote": "the same as in Captlsld",
+    "shown": "the same as in CaptIsld"
+   },
+   {
+    "quote": "A mech",
+    "shown": "A 'Mech"
+   }
+  ],
+  "cd2637d71_6847_4340_b197_7e0704e85933.txt": [
+   {
+    "quote": "***BACK OFF PENIS BOY***",
+    "shown": "***Lake of Azura***"
+   },
+   {
+    "quote": "1. KILL EM ALL",
+    "shown": "1. Kill 'em all"
+   }
+  ],
+  "cdc954600_0c7b_11d7_9866_444553540000.txt": [
+   {
+    "quote": "depending on your mechcommanders,  there lives are in your hands",
+    "shown": "depending on you, MechCommanders; their lives are in your hands"
+   },
+   {
+    "quote": "an excelent place for urban combat,  so take a urban weapon comfiguration",
+    "shown": "an excellent place for urban combat,  so take an urban weapon configuration"
+   }
+  ],
+  "cdd075c05_cd27_446e_9ee7_7944d0de2ddc.txt": [
+   {
+    "quote": "***StringHold.***",
+    "shown": "***StrongHold***"
+   },
+   {
+    "quote": "%fc2Capture Head Quarters.",
+    "shown": "%fc2Capture the headquarters."
+   },
+   {
+    "quote": "You'r mission is to  Capture Head Quarters.",
+    "shown": "Your mission is to capture the headquarters."
+   },
+   {
+    "quote": "watch out for the Long Toms, If you rush",
+    "shown": "watch out for the Long Toms. If you rush"
+   },
+   {
+    "quote": "YOU'LL DIE.",
+    "shown": "you'll DIE."
+   }
+  ],
+  "ce3806ba8_30d7_41bc_b221_c9c2d03d2a66.txt": [
+   {
+    "quote": "they didnt bring lubrication",
+    "shown": "they didn't bring lubrication"
+   },
+   {
+    "quote": "are alot of",
+    "shown": "are a lot of"
+   }
+  ],
+  "ce62a7423_a9a3_42ab_b42c_a20f87da47fc.txt": [
+   {
+    "quote": "Kill all Enemie Forces",
+    "shown": "Kill all Enemy Forces"
+   },
+   {
+    "quote": "2 Mech Troops foghting to there blood end.",
+    "shown": "2 'Mech Troops fighting to their blood end."
+   },
+   {
+    "quote": "feel the deathsmoke arround",
+    "shown": "feel the deathsmoke around"
+   },
+   {
+    "quote": "KT´s protect the Bases.",
+    "shown": "KT's protect the Bases."
+   },
+   {
+    "quote": "To Storm the Enemie Base could be a good way to win but not with out a loss",
+    "shown": "To Storm the Enemy Base could be a good way to win but not without a loss"
+   },
+   {
+    "quote": "Kentaris CITY.",
+    "shown": "Kentaris City."
+   },
+   {
+    "quote": "KILL ALL AND Move forward to Kentaris CITY",
+    "shown": "Kill all and move forward to Kentaris City"
+   },
+   {
+    "quote": " ;)",
+    "shown": ""
+   }
+  ],
+  "ce96bdd63_8ca1_438c_9ba5_7c0b0d5bd2bc.txt": [
+   {
+    "quote": "This is a remake of Dvalley on Port Arthur by RoadDogg so expect some molestual placings of rapotic stuff.",
+    "shown": "This is a remake of DValley on Port Arthur."
+   },
+   {
+    "quote": "luv luv Head Quaters",
+    "shown": "luv luv Headquarters"
+   },
+   {
+    "quote": "in da OG",
+    "shown": "in the OG"
+   }
+  ],
+  "cf08e9660_ab31_11d3_9832_444553540000.txt": [
+   {
+    "quote": "lurks every where on these Islands there are many assest to aid you but make",
+    "shown": "lurks everywhere on these islands. There are many assets to aid you, but make"
+   },
+   {
+    "quote": "between Islands, take them out to denigh an island to the enmy but dont box your self in. (jump capable mechs HIGHLY recomended)",
+    "shown": "between islands. Take them out to deny an island to the enemy, but don't box yourself in. (Jump-capable 'Mechs HIGHLY recommended.)"
+   },
+   {
+    "quote": "Artilary is present but location unknown. There are generators in the south east wich power all turret function.",
+    "shown": "Artillery is present, but its location is unknown. There are generators in the southeast which power all turret functions."
+   },
+   {
+    "quote": "denigh turrets to all",
+    "shown": "deny turrets to all"
+   },
+   {
+    "quote": "is inplace for acurate",
+    "shown": "is in place for accurate"
+   },
+   {
+    "quote": "Multiple mech",
+    "shown": "Multiple 'Mech"
+   },
+   {
+    "quote": "your mechs",
+    "shown": "your 'Mechs"
+   }
+  ],
+  "cfc7b71c1_7105_11d3_9832_444553540000.txt": [
+   {
+    "quote": "Deffend turret controlls (4)",
+    "shown": "Defend turret controls (4)"
+   },
+   {
+    "quote": "Deffend HQ",
+    "shown": "Defend HQ"
+   },
+   {
+    "quote": "Deffend sensor controll",
+    "shown": "Defend sensor control"
+   },
+   {
+    "quote": "Deffend Hyper plus generator",
+    "shown": "Defend Hyperpulse generator"
+   },
+   {
+    "quote": "Deffend the base critical buildings",
+    "shown": "Defend the base's critical buildings"
+   },
+   {
+    "quote": "An incomeing offensive",
+    "shown": "An incoming offensive"
+   },
+   {
+    "quote": "threatens our base take it out.",
+    "shown": "threatens our base. Take it out."
+   }
+  ],
+  "cfc7b71c3_7105_11d3_9832_444553540000.txt": [
+   {
+    "quote": "***Moveing Forward***",
+    "shown": "***Moving Forward***"
+   },
+   {
+    "quote": "Capture the 6 Command buildings in this reigon",
+    "shown": "Capture the 6 command buildings in this region"
+   },
+   {
+    "quote": "The sensor controll is also a primary target, capture it. Takeing out the enemy force is a secondary but",
+    "shown": "The sensor control is also a primary target; capture it. Taking out the enemy force is a secondary objective but"
+   },
+   {
+    "quote": "The Starleauge fortifyed this area with 7 bases we want to capture",
+    "shown": "The Star League fortified this area with 7 bases. We want to capture"
+   },
+   {
+    "quote": "take controll of this reagion",
+    "shown": "take control of this region"
+   },
+   {
+    "quote": "Be warned the enemy also wants this reigon so stay frosty.",
+    "shown": "Be warned: the enemy also wants this region, so stay frosty."
+   },
+   {
+    "quote": "Takeing out the enemy force will prvent them from obtaining there goal first but if your quick and take all six engagement is not necesary",
+    "shown": "Taking out the enemy force will prevent them from obtaining their goal first, but if you're quick and take all six, engagement is not necessary"
+   },
+   {
+    "quote": "Artilary turrets sighted",
+    "shown": "Artillery turrets sighted"
+   },
+   {
+    "quote": "Missle turrets are present",
+    "shown": "Missile turrets are present"
+   },
+   {
+    "quote": "One of the bases deffense grid is down",
+    "shown": "One of the bases' defense grids is down"
+   },
+   {
+    "quote": "Mech repair",
+    "shown": "'Mech repair"
+   }
+  ],
+  "cfddd428f_a707_4806_a5a3_2d4b8a3f7055.txt": [
+   {
+    "quote": "Kill all Enemie Forces",
+    "shown": "Kill all Enemy Forces"
+   },
+   {
+    "quote": "Destroy both Mission Controles",
+    "shown": "Destroy both Mission Controls"
+   },
+   {
+    "quote": "support your self",
+    "shown": "support yourself"
+   },
+   {
+    "quote": "Gates of Kentaris CITY",
+    "shown": "Gates of Kentaris City"
+   },
+   {
+    "quote": "-Mines-",
+    "shown": "Mines"
+   },
+   {
+    "quote": "-Turrets-",
+    "shown": "Turrets"
+   },
+   {
+    "quote": " ;)",
+    "shown": ""
+   },
+   {
+    "quote": "-use the road and die .....or?",
+    "shown": "Use the road and die... or?"
+   },
+   {
+    "quote": "%fc4.....",
+    "shown": "%fc4..."
+   },
+   {
+    "quote": "Turrets.....",
+    "shown": "Turrets..."
+   }
+  ],
+  "cfoothold.txt": [
+   {
+    "quote": "Secure the Starleague oupost",
+    "shown": "Secure the Starleague outpost"
+   },
+   {
+    "quote": "Sattellite images",
+    "shown": "Satellite images"
+   }
+  ],
+  "cfrontier.txt": [
+   {
+    "quote": "Everytime its 2 different HQ's out of 5",
+    "shown": "Every time it's 2 different HQs out of 5"
+   },
+   {
+    "quote": "  Designed and Programmed by Ronin_Prime",
+    "shown": ""
+   }
+  ],
+  "charvmap.txt": [
+   {
+    "quote": "***BPP Harvs First Map***",
+    "shown": "***Harv's First Map***"
+   },
+   {
+    "quote": " WOOHOO Finally A NEW!! Map For MC Original",
+    "shown": ""
+   }
+  ],
+  "choldout.txt": [
+   {
+    "quote": "Cut off the enemies planet defenses",
+    "shown": "Cut off the enemy's planetary defenses"
+   },
+   {
+    "quote": "Capture thier HQ to prevent them calling in re-enforcements",
+    "shown": "Capture their HQ to prevent them calling in reinforcements"
+   }
+  ],
+  "is001d0920_3d83_11d4_bf2f_84a7849d7a7e.txt": [
+   {
+    "quote": "the opposing teams HQ",
+    "shown": "the opposing team's HQ"
+   },
+   {
+    "quote": "Jet Mechs",
+    "shown": "Jet 'Mechs"
+   }
+  ],
+  "is01a30ce0_6cd3_1240_be78_444553540000.txt": [
+   {
+    "quote": "**None for this Map*",
+    "shown": "*None for this Map"
+   },
+   {
+    "quote": "***Lack of turrets**",
+    "shown": "*Lack of turrets"
+   },
+   {
+    "quote": "variant mechs",
+    "shown": "variant 'Mechs"
+   }
+  ],
+  "is02822e60_1f36_11d7_8da7_0010b54bba60.txt": [
+   {
+    "quote": "1. CAPTURE THE ENEMY HEAD QUARTER BUILDING.",
+    "shown": "1. Capture the enemy headquarters building."
+   },
+   {
+    "quote": "2. DESTROY THE SECOND ENEMY HEAD QUARTER BUILDING",
+    "shown": "2. Destroy the second enemy headquarters building"
+   },
+   {
+    "quote": "A almost identical recreastion",
+    "shown": "An almost identical recreation"
+   },
+   {
+    "quote": "no defences what so ever",
+    "shown": "no defences whatsoever"
+   },
+   {
+    "quote": "3. MOVE TO EXTRACTION POINT.",
+    "shown": "3. Move to extraction point."
+   },
+   {
+    "quote": "4. IT IS NOT NECESSARY TO ELIMINATE ALL ENEMY FORCES. THE OBJECTIVES MAY BE ACCOMPLISHED, REGARDLESS.",
+    "shown": "4. It is not necessary to eliminate all enemy forces. The objectives may be accomplished, regardless."
+   },
+   {
+    "quote": "SIXTY FOUR TURRETS present.",
+    "shown": "Sixty-four turrets present."
+   }
+  ],
+  "is142db3a0_1840_11d4_86e6_ffadffff672a.txt": [
+   {
+    "quote": "Welcome to Stratos V commander. It apears the clan has been setting up a base as well here with out our knowledge.",
+    "shown": "Welcome to Stratos V, Commander. It appears the Clan has been setting up a base here as well without our knowledge."
+   },
+   {
+    "quote": "You mission is to eliminate the clan mechs",
+    "shown": "Your mission is to eliminate the Clan 'Mechs"
+   },
+   {
+    "quote": "enemy mechs",
+    "shown": "enemy 'Mechs"
+   },
+   {
+    "quote": "Capture enemy mech",
+    "shown": "Capture enemy 'Mech"
+   }
+  ],
+  "is183417a0_8bcd_11d3_bd2c_444553546170.txt": [
+   {
+    "quote": "Get the enmy's base",
+    "shown": "Get the enemy's base"
+   }
+  ],
+  "is1ba39dd9_2bdf_4cbb_aac5_e36f6a46b759.txt": [
+   {
+    "quote": "the Syrian border has it's last",
+    "shown": "the Syrian border has its last"
+   },
+   {
+    "quote": "Rumour has it one of them could even be black! ",
+    "shown": ""
+   },
+   {
+    "quote": "Your must wipe out",
+    "shown": "You must wipe out"
+   },
+   {
+    "quote": "Long tommed to fuck",
+    "shown": ""
+   }
+  ],
+  "is28431129_47b4_4bbc_a5be_fbd38b3e60b5.txt": [
+   {
+    "quote": "Capture Head quarters.",
+    "shown": "Capture Headquarters."
+   }
+  ],
+  "is2f416e40_82f3_11d7_8da9_0010b54bba60.txt": [
+   {
+    "quote": "1. CAPTURE ENEMY HQ BUILDING",
+    "shown": "1. Capture enemy HQ building"
+   },
+   {
+    "quote": "2. DESTROY ENEMY HYPERPULSE GENERATOR",
+    "shown": "2. Destroy enemy Hyperpulse generator"
+   },
+   {
+    "quote": "3. DESTROY ENEMY MOBILE ORBITAL GUN.",
+    "shown": "3. Destroy enemy Mobile Orbital Gun."
+   },
+   {
+    "quote": "4. DESTROY SECOND ENEMY MOBILE ORBITAL GUN.",
+    "shown": "4. Destroy second enemy Mobile Orbital Gun."
+   },
+   {
+    "quote": "5. LOCATE AND DESTROY HIDDEN ENEMY AIRBASE AND DESTROY AIR CONTROL TOWER.",
+    "shown": "5. Locate and destroy hidden enemy airbase and destroy Air Control Tower."
+   }
+  ],
+  "is3000a859_e905_429b_a245_28db1e960068.txt": [
+   {
+    "quote": "Kill ethe Enemie.",
+    "shown": "Kill the Enemy."
+   },
+   {
+    "quote": "its a smal Base to look what could come neer Kenataris CITY",
+    "shown": "it's a small Base to look what could come near Kentaris City"
+   },
+   {
+    "quote": "get in Position as Defander",
+    "shown": "get in Position as Defender"
+   },
+   {
+    "quote": "Kentaris CITY",
+    "shown": "Kentaris City"
+   },
+   {
+    "quote": "-none-",
+    "shown": "None"
+   },
+   {
+    "quote": " ;)",
+    "shown": ""
+   }
+  ],
+  "is35e293e0_784e_11d3_9fe9_0040056c5cc5.txt": [
+   {
+    "quote": "command center, hyperpulse and, orbital gun",
+    "shown": "command center, hyperpulse, and orbital gun"
+   },
+   {
+    "quote": "in no mans land",
+    "shown": "in no man's land"
+   },
+   {
+    "quote": "cap enemie HQ",
+    "shown": "Cap enemy HQ"
+   },
+   {
+    "quote": "distroy enemie comand center , hyperpulse and, orbitalgun",
+    "shown": "Destroy enemy command center, hyperpulse, and orbital gun."
+   },
+   {
+    "quote": "on both the outer land bridge and on the islands",
+    "shown": "on both the outer land bridge and the islands"
+   }
+  ],
+  "is3e8ba620_6d5a_11d3_af71_006008a02d34.txt": [
+   {
+    "quote": "***No Mans Land***",
+    "shown": "***No Man's Land***"
+   },
+   {
+    "quote": "Turret Control Towers are powerd by two seperate Power Generators",
+    "shown": "Turret Control Towers are powered by two separate Power Generators"
+   }
+  ],
+  "is46f02e00_14e9_11d7_9866_444553540000.txt": [
+   {
+    "quote": "in the precentity of the grand canyon in the united states",
+    "shown": "in the vicinity of the Grand Canyon in the United States"
+   },
+   {
+    "quote": "go there and eleminate all enemy threats",
+    "shown": "go there and eliminate all enemy threats"
+   },
+   {
+    "quote": "Jump veriaty mechs would be a good idea for this terain",
+    "shown": "Jump variety 'Mechs would be a good idea for this terrain"
+   },
+   {
+    "quote": "Warning.......Hostile",
+    "shown": "Warning: hostile"
+   }
+  ],
+  "is471381a0_6841_11d3_af71_006008a02d34.txt": [
+   {
+    "quote": "the other 2  bases",
+    "shown": "the other 2 bases"
+   },
+   {
+    "quote": "Support Base, That is of course  if you can",
+    "shown": "Support Base. That is, of course, if you can"
+   },
+   {
+    "quote": "* always 2 ways in",
+    "shown": "* Always 2 ways in"
+   },
+   {
+    "quote": "Enemy Mechs",
+    "shown": "Enemy 'Mechs"
+   }
+  ],
+  "is4aa93621_0dc9_4cfd_9a35_e6b7834eba5d.txt": [
+   {
+    "quote": "be sure they arent captured back",
+    "shown": "be sure they aren't captured back"
+   }
+  ],
+  "is4ac11480_7a01_11d3_8433_444553540000.txt": [
+   {
+    "quote": "Clan Silver Shrike Hedquarters, the Silver Shrikes have suceeded in disrupting our mineral explorations in this sector and we believe that they themselves have set up their own Industrial operation",
+    "shown": "Clan Silver Shrike Headquarters. The Silver Shrikes have succeeded in disrupting our mineral explorations in this sector, and we believe that they themselves have set up their own industrial operation"
+   },
+   {
+    "quote": "I hope i do not need",
+    "shown": "I hope I do not need"
+   },
+   {
+    "quote": "OPERATIONAL! and finally,",
+    "shown": "OPERATIONAL! And finally,"
+   },
+   {
+    "quote": "have had alot of time",
+    "shown": "have had a lot of time"
+   },
+   {
+    "quote": "Use Artillery wisely!",
+    "shown": "Use artillery wisely!"
+   },
+   {
+    "quote": "Three Sensor towers have been activated in the North, East, and West for",
+    "shown": "Three sensor towers have been activated in the north, east, and west for"
+   },
+   {
+    "quote": "the extreme Northeast of your drop point",
+    "shown": "the extreme northeast of your drop point"
+   },
+   {
+    "quote": "You are given Carte Blanche with regards to purchasing Mechs,  Equiptment and recruiting Personell.",
+    "shown": "You are given carte blanche with regard to purchasing 'Mechs and equipment, and recruiting personnel."
+   },
+   {
+    "quote": "Shrike Mechs",
+    "shown": "Shrike 'Mechs"
+   }
+  ],
+  "is4e19f360_3941_11d7_8da7_0010b54bba60.txt": [
+   {
+    "quote": "is seperated via a moat",
+    "shown": "is separated via a moat"
+   },
+   {
+    "quote": "our area of weekness",
+    "shown": "our area of weakness"
+   },
+   {
+    "quote": "advised to excercise caution",
+    "shown": "advised to exercise caution"
+   },
+   {
+    "quote": "THE MAP HAS BEEN HACKED TO DROP RANDOMISED ARTILLERY STRIKES. EACH STRIKE IS SEPERATED BY TWENTY SECONDS AND CAN OCCUR ANY WHERE ON THE MAP. IT IS ENTIRELY RANDOM!!",
+    "shown": "The map has been hacked to drop randomised artillery strikes. Each strike is separated by twenty seconds and can occur anywhere on the map. It is ENTIRELY random."
+   },
+   {
+    "quote": "COMPUTER CONTROLED AI MECHS ARE POWERED DOWN IN THE NORTHERN FOREST. THEY WILL POWER UP AND ATTACK ANY TEAM THAT COMES WITHING SIX MAP TILES OF THEM.",
+    "shown": "Computer-controlled AI 'Mechs are powered down in the northern forest. They will power up and attack any team that comes within six map tiles of them."
+   },
+   {
+    "quote": "FG1 MUST HUSTLE TO DESTROY THE NORTHERN BRIDGE AND DEFEND OUr REAR FLANK!!",
+    "shown": "FG1 must hustle to destroy the northern bridge and defend our rear flank."
+   },
+   {
+    "quote": "alert you to any breech in this area",
+    "shown": "alert you to any breach in this area"
+   },
+   {
+    "quote": "Heavy mechs",
+    "shown": "Heavy 'Mechs"
+   },
+   {
+    "quote": "scout mechs",
+    "shown": "scout 'Mechs"
+   },
+   {
+    "quote": "1. DEFEND THE HQ SITUATED ON CENTRAL BASE HILL.",
+    "shown": "1. Defend the HQ situated on central base hill."
+   },
+   {
+    "quote": "2. DEFEND THE ERRATIC JOY-JOY HOUSE SITUATED AT THE NORTHERN EDGE OF THE BASE.",
+    "shown": "2. Defend the Erratic joy-joy house situated at the northern edge of the base."
+   },
+   {
+    "quote": "3. PREVENT ENEMY FROM REACHING THEIR  EXTRACTION POINT. EVEN IF THE FIRST TWO OBJECTIVES HAVE FAILED, THE ENEMY CANNOT WIN, IF ALLIED MECHS ARE PRESENT WITHIN PROXIMITY OF THEIR EXTRACTION CIRCLE.",
+    "shown": "3. Prevent enemy from reaching their extraction point. Even if the first two objectives have failed, the enemy cannot win if allied 'Mechs are present within proximity of their extraction circle."
+   },
+   {
+    "quote": "<<<< SPACE FOR RENT>>>>>",
+    "shown": "**SPACE FOR RENT**"
+   },
+   {
+    "quote": " call 1800-ERRATIC",
+    "shown": " Call 1800-ERRATIC"
+   },
+   {
+    "quote": " - ERRATIC_CHEESE - 2003.",
+    "shown": ""
+   },
+   {
+    "quote": "THE BASE HAS FOUR ENTRY POINTS.",
+    "shown": "The base has four entry points."
+   },
+   {
+    "quote": "AS FAST AS POSSIBLE, AS ENEMY FORCES ARE NEAR.",
+    "shown": "as fast as possible, as enemy forces are near."
+   },
+   {
+    "quote": "DO NOT COVER YOURSELF WITH HONEY AND RUN NAKED AMONGST THE BEE HIVES. THIS IS STUPID. I REPEAT. THIS IS STUPID.",
+    "shown": "Do NOT cover yourself with honey and run naked amongst the bee hives. This is stupid. I repeat. This is stupid."
+   },
+   {
+    "quote": "DAMN YOU, YOU MONGOLIAN KILLER BEES! IS THERE NO END TO YOUR SENSELESS VIOLENCE AND PAIN. YOU CAUSE SUFFERING AND HURT. I SPIT ON YOU! DAMN YOU!",
+    "shown": "Damn you, you Mongolian Killer Bees! Is there no end to your senseless violence and pain? You cause suffering and hurt. I spit on you! Damn you!"
+   },
+   {
+    "quote": "*RANDOMISED ARTILLERY STRIKES.",
+    "shown": "*Randomised artillery strikes."
+   }
+  ],
+  "is54be8620_6b7e_11d3_8314_e0e159c10000.txt": [
+   {
+    "quote": "the enemy contorls the one",
+    "shown": "the enemy controls the one"
+   },
+   {
+    "quote": "J mechs",
+    "shown": "J 'Mechs"
+   }
+  ],
+  "is58f28c20_1776_11d8_8da9_0010b54bba60.txt": [
+   {
+    "quote": "DESTROY THE ENEMY",
+    "shown": "Destroy the enemy"
+   },
+   {
+    "quote": "%fc4OVER 200 ARTILLERY CRATES",
+    "shown": "%fc4Over 200 artillery crates."
+   },
+   {
+    "quote": "%fs*OVER 200 ARTILLERY CRATES",
+    "shown": "%fs*Over 200 artillery crates."
+   },
+   {
+    "quote": "%fc2*OVER 200 ARTILLERY CRATES",
+    "shown": "%fc2*Over 200 artillery crates."
+   },
+   {
+    "quote": "ERRATIC CHEESE OWNS U ALL",
+    "shown": ""
+   }
+  ],
+  "is613f9060_7a7e_11d3_ae4c_28370dc10000.txt": [
+   {
+    "quote": "holding the Orbital guns",
+    "shown": "holding the Orbital Guns"
+   },
+   {
+    "quote": "a Mech",
+    "shown": "a 'Mech"
+   }
+  ],
+  "is64c1c6d1_e6ce_4a0b_adac_1b7f50908ac4.txt": [
+   {
+    "quote": "Destroy all Enemie Forces",
+    "shown": "Destroy all Enemy Forces"
+   },
+   {
+    "quote": "***Shadow Crate***",
+    "shown": "***Shadow Crates***"
+   },
+   {
+    "quote": "old map with out Time Limit",
+    "shown": "old map without Time Limit"
+   },
+   {
+    "quote": "-Enemie Team can see more of the Map-",
+    "shown": "Enemy Team can see more of the Map"
+   },
+   {
+    "quote": "-use the Briges-",
+    "shown": "Use the Bridges"
+   },
+   {
+    "quote": "Map redesigned by Safire",
+    "shown": ""
+   }
+  ],
+  "is6cc50b0d_39e2_4902_aea1_9f5879707124.txt": [
+   {
+    "quote": "Capture the enemies HQ",
+    "shown": "Capture the enemy's HQ"
+   },
+   {
+    "quote": "Mechbays, Arty, Turrents",
+    "shown": "'Mech bays, Arty, Turrets"
+   }
+  ],
+  "is762b59fb_eb96_4bf1_a8e2_b11d0dc2d880.txt": [
+   {
+    "quote": "thus you cant catch any salmon",
+    "shown": "thus you can't catch any salmon"
+   },
+   {
+    "quote": "Destroy you enemy's forces",
+    "shown": "Destroy your enemy's forces"
+   },
+   {
+    "quote": "so you wont have to worry",
+    "shown": "so you won't have to worry"
+   },
+   {
+    "quote": "If you dont destroy the enemy forces, you cant go sledding",
+    "shown": "If you don't destroy the enemy forces, you can't go sledding"
+   }
+  ],
+  "is767e5ffb_274e_4ab0_9b11_360d6eba4ff7.txt": [
+   {
+    "quote": "remake of Breech",
+    "shown": "remake of Breach"
+   },
+   {
+    "quote": "both of enemies Data Centers",
+    "shown": "both of the enemy's Data Centers"
+   },
+   {
+    "quote": "luv luv Head Quaters",
+    "shown": "luv luv Headquarters"
+   }
+  ],
+  "is82937961_7994_11d3_9506_f476fac00000.txt": [
+   {
+    "quote": "we arent the only",
+    "shown": "we aren't the only"
+   },
+   {
+    "quote": "ones here; Just across lake Asie there",
+    "shown": "ones here: just across Lake Asie there"
+   },
+   {
+    "quote": "and were both armed",
+    "shown": "and we're both armed"
+   },
+   {
+    "quote": "maximum defence & mechs.",
+    "shown": "maximum defence and 'Mechs."
+   },
+   {
+    "quote": "the lake who's power went out",
+    "shown": "the lake whose power went out"
+   },
+   {
+    "quote": "go jump start it's power",
+    "shown": "go jump-start its power"
+   },
+   {
+    "quote": "are everywhere, watch out.",
+    "shown": "are everywhere. Watch out."
+   },
+   {
+    "quote": "We reccomend",
+    "shown": "We recommend"
+   },
+   {
+    "quote": "Did i mention",
+    "shown": "Did I mention"
+   },
+   {
+    "quote": "enemy Mechs",
+    "shown": "enemy 'Mechs"
+   },
+   {
+    "quote": "a mech",
+    "shown": "a 'Mech"
+   },
+   {
+    "quote": " (hehehe) =)",
+    "shown": ""
+   }
+  ],
+  "is9afc55bb_ecbc_4aea_90ee_2ae6d54e53df.txt": [
+   {
+    "quote": "KILL THEM ALL.",
+    "shown": "Kill them all."
+   },
+   {
+    "quote": "CAPTURE HEAD QUARTERS IN DOVER.",
+    "shown": "Capture headquarters in Dover."
+   }
+  ],
+  "is9b68f28d_a650_4e3e_8047_c6a94271ac1f.txt": [
+   {
+    "quote": "The same as in Breach, But this time",
+    "shown": "The same as in Breach, but this time"
+   },
+   {
+    "quote": "The exact same map as breach, the only difference  with this map",
+    "shown": "The exact same map as Breach; the only difference with this map"
+   },
+   {
+    "quote": "ONIONMAP",
+    "shown": ""
+   },
+   {
+    "quote": "NO TIME LIMIT",
+    "shown": "NO time limit"
+   },
+   {
+    "quote": "NOT TIMED",
+    "shown": "NOT timed"
+   }
+  ],
+  "isa23a2f20_6a26_11d3_b854_00105a9a7c02.txt": [
+   {
+    "quote": "Headquarters , Command Center & The HyperPulse.",
+    "shown": "Headquarters, Command Center & the HyperPulse."
+   },
+   {
+    "quote": "Destroy 3 Elemental Barraks",
+    "shown": "Destroy 3 Elemental Barracks"
+   },
+   {
+    "quote": "Destroy 3 Hangers",
+    "shown": "Destroy 3 Hangars"
+   },
+   {
+    "quote": "enemy resistance..",
+    "shown": "enemy resistance."
+   },
+   {
+    "quote": "At the same time you will need to Defend your base",
+    "shown": "At the same time, you will need to defend your base"
+   },
+   {
+    "quote": "If you fail to do so..the mission will end",
+    "shown": "If you fail to do so, the mission will end"
+   },
+   {
+    "quote": "Recommend leaving a Squad behind to help defend the base from enemy attack",
+    "shown": "Recommend leaving a squad behind to help defend the base from enemy attack."
+   },
+   {
+    "quote": "Heavly guarded with  turrets ..Use caution when Assaulting the enemy base.",
+    "shown": "heavily guarded with turrets. Use caution when assaulting the enemy base."
+   },
+   {
+    "quote": "all over the wilderness ..use caution",
+    "shown": "all over the wilderness. Use caution"
+   },
+   {
+    "quote": "Enemy has layed mines around the parimater of the base..Be on the look out",
+    "shown": "Enemy has laid mines around the perimeter of the base. Be on the lookout."
+   },
+   {
+    "quote": "Capturing Artilery Storage Containers will give extra Air Stikes",
+    "shown": "Capturing Artillery Storage Containers will give extra Air Strikes."
+   },
+   {
+    "quote": "Enemy Mechs",
+    "shown": "Enemy 'Mechs"
+   },
+   {
+    "quote": "objectives!!",
+    "shown": "objectives."
+   }
+  ],
+  "isa5085861_d805_11d3_a856_0010b507b5ee.txt": [
+   {
+    "quote": "in which you will fighting",
+    "shown": "in which you will be fighting"
+   },
+   {
+    "quote": "continue our war efforts!",
+    "shown": "continue our war effort!"
+   },
+   {
+    "quote": "Good Luck!",
+    "shown": "Good luck!"
+   },
+   {
+    "quote": "Mech Repair",
+    "shown": "'Mech Repair"
+   }
+  ],
+  "isa57b5b37_fdb7_4a0a_a610_8bdbb0dc281c.txt": [
+   {
+    "quote": "***Gadaffi's Compound***",
+    "shown": "***Gaddafi's Compound***"
+   },
+   {
+    "quote": "destroy Gadaffis forces",
+    "shown": "destroy Gaddafi's forces"
+   },
+   {
+    "quote": "also be careful..Gadaffis compound",
+    "shown": "also be careful. Gaddafi's compound"
+   },
+   {
+    "quote": "Main Power Generators in Gadaffis compound",
+    "shown": "Main Power Generators in Gaddafi's compound"
+   }
+  ],
+  "isac0cf82c_56c8_4610_8cc5_7a650b0acd95.txt": [
+   {
+    "quote": "Capture Head Quarters in",
+    "shown": "Capture Headquarters in"
+   },
+   {
+    "quote": "Tree bases have a experimental",
+    "shown": "Three bases have an experimental"
+   },
+   {
+    "quote": " Onionbag map.",
+    "shown": ""
+   }
+  ],
+  "isb5a3a3c0_926c_11d3_89d9_444553540000.txt": [
+   {
+    "quote": "3 enemy industrial Complexes",
+    "shown": "3 enemy industrial complexes"
+   },
+   {
+    "quote": "This is just the same old breachnt...  I downloaded it from mechcommander.com and set it up for gold after noticing there was no breachnt on gold.  Everything is the same (although the drop zones may be off a little) I hope you enjoy it.",
+    "shown": ""
+   },
+   {
+    "quote": "LnWolf666",
+    "shown": ""
+   }
+  ],
+  "isbcnrsh.txt": [
+   {
+    "quote": "before your is captured",
+    "shown": "before yours is captured"
+   }
+  ],
+  "isc32dcce1_75b7_11d3_8ac5_d807544fa009.txt": [
+   {
+    "quote": "secured the Space Port. Capture it's Headquaters and then procced to the Headquarters at the heart",
+    "shown": "secured the Spaceport. Capture its headquarters and then proceed to the headquarters at the heart"
+   },
+   {
+    "quote": "take thier headquarters",
+    "shown": "take their headquarters"
+   },
+   {
+    "quote": "an urban enviroment try and minimize civilian casualties.",
+    "shown": "an urban environment, try to minimize civilian casualties."
+   },
+   {
+    "quote": "Capture ALL three Head quaters Buildings",
+    "shown": "Capture ALL three Headquarters Buildings"
+   },
+   {
+    "quote": "Finally you must force the enemy out of his own base",
+    "shown": "Finally, you must force the enemy out of their own base"
+   },
+   {
+    "quote": "tight City streets",
+    "shown": "tight city streets"
+   }
+  ],
+  "isd1ca127a_28d5_4bdf_8e3a_dc09c691f4e0.txt": [
+   {
+    "quote": "the same as in Captlsld",
+    "shown": "the same as in CaptIsld"
+   },
+   {
+    "quote": "A mech",
+    "shown": "A 'Mech"
+   }
+  ],
+  "isd2637d71_6847_4340_b197_7e0704e85933.txt": [
+   {
+    "quote": "***BACK OFF PENIS BOY***",
+    "shown": "***Lake of Azura***"
+   },
+   {
+    "quote": "1. KILL EM ALL",
+    "shown": "1. Kill 'em all"
+   }
+  ],
+  "isdc954600_0c7b_11d7_9866_444553540000.txt": [
+   {
+    "quote": "Protect alliedHQ",
+    "shown": "Protect allied HQ"
+   },
+   {
+    "quote": "down mechcommanders there lives are in your hands",
+    "shown": "down, MechCommanders; their lives are in your hands"
+   },
+   {
+    "quote": "an excelent place for urban combat,  so take a urban weapon comfiguration",
+    "shown": "an excellent place for urban combat,  so take an urban weapon configuration"
+   }
+  ],
+  "isdd075c05_cd27_446e_9ee7_7944d0de2ddc.txt": [
+   {
+    "quote": "%fc2Capture Head Quarters.",
+    "shown": "%fc2Capture the headquarters."
+   },
+   {
+    "quote": "You'r mission is to  Capture Head Quarters.",
+    "shown": "Your mission is to capture the headquarters."
+   },
+   {
+    "quote": "watch out for the Long Toms, If you rush",
+    "shown": "watch out for the Long Toms. If you rush"
+   },
+   {
+    "quote": "YOU'LL DIE.",
+    "shown": "you'll DIE."
+   }
+  ],
+  "ise3806ba8_30d7_41bc_b221_c9c2d03d2a66.txt": [
+   {
+    "quote": "they didnt bring lubrication",
+    "shown": "they didn't bring lubrication"
+   },
+   {
+    "quote": "are alot of",
+    "shown": "are a lot of"
+   },
+   {
+    "quote": "Capture the enemies HQ",
+    "shown": "Capture the enemy's HQ"
+   }
+  ],
+  "ise62a7423_a9a3_42ab_b42c_a20f87da47fc.txt": [
+   {
+    "quote": "Kill all Enemie Forces",
+    "shown": "Kill all Enemy Forces"
+   },
+   {
+    "quote": "fighting to there blood end",
+    "shown": "fighting to their blood end"
+   },
+   {
+    "quote": "feel the deathsmoke arround",
+    "shown": "feel the deathsmoke around"
+   },
+   {
+    "quote": "LT´s protect the Bases. To storm the enemie base could be a good way to win but not with out a loss",
+    "shown": "LT's protect the Bases. To storm the enemy base could be a good way to win but not without a loss"
+   },
+   {
+    "quote": "KILL ALL and Move forward to Kentaris CITY",
+    "shown": "Kill all and move forward to Kentaris City"
+   },
+   {
+    "quote": " ;)",
+    "shown": ""
+   },
+   {
+    "quote": "Mech Troops",
+    "shown": "'Mech Troops"
+   }
+  ],
+  "ise96bdd63_8ca1_438c_9ba5_7c0b0d5bd2bc.txt": [
+   {
+    "quote": "This is a remake of Dvalley on Port Arthur by RoadDogg so expect some molestual placings of rapotic stuff.",
+    "shown": "This is a remake of DValley on Port Arthur."
+   },
+   {
+    "quote": "luv luv Head Quaters",
+    "shown": "luv luv Headquarters"
+   },
+   {
+    "quote": "more arty crates then in da OG",
+    "shown": "more arty crates than in the OG"
+   }
+  ],
+  "isf08e9660_ab31_11d3_9832_444553540000.txt": [
+   {
+    "quote": "lurks every where on these Islands there are many assest to aid you but make",
+    "shown": "lurks everywhere on these islands. There are many assets to aid you, but make"
+   },
+   {
+    "quote": "between Islands, take them out to denigh an island to the enmy but dont box your self in. (jump capable mechs HIGHLY recomended)",
+    "shown": "between islands. Take them out to deny an island to the enemy, but don't box yourself in. (Jump-capable 'Mechs HIGHLY recommended.)"
+   },
+   {
+    "quote": "Artilary is present but location unknown. There are generators in the south east wich power all turret function.",
+    "shown": "Artillery is present, but its location is unknown. There are generators in the southeast which power all turret functions."
+   },
+   {
+    "quote": "denigh turrets to all",
+    "shown": "deny turrets to all"
+   },
+   {
+    "quote": "is inplace for acurate",
+    "shown": "is in place for accurate"
+   },
+   {
+    "quote": "Multiple mech",
+    "shown": "Multiple 'Mech"
+   },
+   {
+    "quote": "your mechs",
+    "shown": "your 'Mechs"
+   }
+  ],
+  "isfc7b71c1_7105_11d3_9832_444553540000.txt": [
+   {
+    "quote": "Capture turret controlls (4)",
+    "shown": "Capture turret controls (4)"
+   },
+   {
+    "quote": "Capture Sensor Controll",
+    "shown": "Capture Sensor Control"
+   },
+   {
+    "quote": "Capture Hyper Plus Generator",
+    "shown": "Capture Hyperpulse Generator"
+   },
+   {
+    "quote": "Our Intell suggets that",
+    "shown": "Our Intel suggests that"
+   },
+   {
+    "quote": "a renegade band of mechs have a base some where in this reigon",
+    "shown": "a renegade band of 'Mechs has a base somewhere in this region"
+   },
+   {
+    "quote": "forward stageing area",
+    "shown": "forward staging area"
+   },
+   {
+    "quote": "Enemy has advanced warning",
+    "shown": "Enemy has advance warning"
+   },
+   {
+    "quote": "Base deffensis include missile turret deffens",
+    "shown": "Base defenses include missile turret defense"
+   }
+  ],
+  "isfc7b71c3_7105_11d3_9832_444553540000.txt": [
+   {
+    "quote": "***Moveing Forward***",
+    "shown": "***Moving Forward***"
+   },
+   {
+    "quote": "Capture the 6 Command buildings in this reigon",
+    "shown": "Capture the 6 command buildings in this region"
+   },
+   {
+    "quote": "The sensor controll is also a primary target, capture it. Takeing out the enemy force is a secondary but",
+    "shown": "The sensor control is also a primary target; capture it. Taking out the enemy force is a secondary objective but"
+   },
+   {
+    "quote": "The Starleauge fortifyed this area with 7 bases we want to capture",
+    "shown": "The Star League fortified this area with 7 bases. We want to capture"
+   },
+   {
+    "quote": "take controll of this reagion",
+    "shown": "take control of this region"
+   },
+   {
+    "quote": "Be warned the enemy also wants this reigon so stay frosty.",
+    "shown": "Be warned: the enemy also wants this region, so stay frosty."
+   },
+   {
+    "quote": "Takeing out the enemy force will prvent them from obtaining there goal first but if your quick and take all six engagement is not necesary",
+    "shown": "Taking out the enemy force will prevent them from obtaining their goal first, but if you're quick and take all six, engagement is not necessary"
+   },
+   {
+    "quote": "Artilary turrets sighted",
+    "shown": "Artillery turrets sighted"
+   },
+   {
+    "quote": "Missle turrets are present",
+    "shown": "Missile turrets are present"
+   },
+   {
+    "quote": "One of the bases deffense grid is down",
+    "shown": "One of the bases' defense grids is down"
+   },
+   {
+    "quote": "Mech repair",
+    "shown": "'Mech repair"
+   }
+  ],
+  "isfddd428f_a707_4806_a5a3_2d4b8a3f7055.txt": [
+   {
+    "quote": "Defand the City Gates......",
+    "shown": "Defend the City Gates..."
+   },
+   {
+    "quote": "Defand Kentaris City",
+    "shown": "Defend Kentaris City"
+   },
+   {
+    "quote": "Destroy all Enemie Forces",
+    "shown": "Destroy all Enemy Forces"
+   },
+   {
+    "quote": "defand Base",
+    "shown": "defend Base"
+   },
+   {
+    "quote": "kill the enemie",
+    "shown": "kill the enemy"
+   },
+   {
+    "quote": "Gates of Kentaris CITY",
+    "shown": "Gates of Kentaris City"
+   },
+   {
+    "quote": "-none-",
+    "shown": "None"
+   },
+   {
+    "quote": "%n......",
+    "shown": "%n..."
+   },
+   {
+    "quote": "all Mechs",
+    "shown": "all 'Mechs"
+   }
+  ],
+  "isfoothold.txt": [
+   {
+    "quote": "Secure the Starleague oupost",
+    "shown": "Secure the Starleague outpost"
+   },
+   {
+    "quote": "Sattellite images",
+    "shown": "Satellite images"
+   }
+  ],
+  "isfrontier.txt": [
+   {
+    "quote": "Everytime its 2 different HQ's out of 5",
+    "shown": "Every time it's 2 different HQs out of 5"
+   },
+   {
+    "quote": "both objective HQ",
+    "shown": "both objective HQs"
+   },
+   {
+    "quote": "   Designed and Programmed by Ronin_Prime",
+    "shown": ""
+   }
+  ],
+  "isharvmap.txt": [
+   {
+    "quote": " WOOHOO Finally A NEW!! Map For MC Original",
+    "shown": ""
+   }
+  ],
+  "isholdout.txt": [
+   {
+    "quote": "Cut off the enemies fuel",
+    "shown": "Cut off the enemy's fuel"
+   },
+   {
+    "quote": "Capture thier HQ to prevent them calling in re-enforcemetns",
+    "shown": "Capture their HQ to prevent them calling in reinforcements"
+   }
+  ]
+ }
+}

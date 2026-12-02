@@ -150,10 +150,19 @@ void MCChooseMapWindow::MakeModels(Rml::Context& context)
 {
     _Model = std::make_unique<MCRmlModel>(context, ModelName);
     MCRmlModel& model = *_Model;
-    model.List("maps", _Rows, std::pair{"name", &MCRow::Name}, std::pair{"file", &MCRow::File},
-               std::pair{"points", &MCRow::Points}, std::pair{"time", &MCRow::Time});
+    // 1998's maps' rows, then the fan maps' (Redux HD), each row's fields alike.
+    const auto rows = [&model](const std::string& name, std::vector<MCRow>& list)
+    {
+        model.List(name, list, std::pair{"name", &MCRow::Name}, std::pair{"file", &MCRow::File},
+                   std::pair{"points", &MCRow::Points}, std::pair{"time", &MCRow::Time});
+    };
+
+    rows("maps", _Rows);
+    rows("fan_maps", _FanRows);
+    model.Value("fan_from", _FanFrom);
     model.Value("picked", _Picked);
     model.Value("pick_name", _PickName);
+    model.Value("pick_by", _PickBy);
     model.Value("pick_picture", _PickPicture);
     model.Value("pick_facts", _PickFacts);
     MCBindDescription(model, "pick_lines", _PickLines);
@@ -290,9 +299,11 @@ void MCChooseMapWindow::TakeMaps()
     _RoomsPreview = rooms != _Maps.end() ? PreviewOf(*rooms) : std::string();
     // Port-only (the menus' playtest, 24 Nov): 1998's NA maps left out, the match options' ARTILLERY OFF and PROBES OFF
     // in their place. Only the list: a room whose host picked one (another build's) loads and plays it as before.
+    // Port-only (Redux HD, the fan maps): and the fan maps the fan maps' table leaves out (a copy of another, one that
+    // can't load, an NA twin).
     const size_t read = _Maps.size();
-    std::erase_if(_Maps, [](const MCMatchMap& map) { return map.NoArtillery; });
-    SDL_Log("CHOOSE MAP: %zu maps (%zu NA maps left out)", _Maps.size(), read - _Maps.size());
+    std::erase_if(_Maps, [](const MCMatchMap& map) { return map.NoArtillery || !map.Listed; });
+    SDL_Log("CHOOSE MAP: %zu maps (%zu NA maps or fan maps left out)", _Maps.size(), read - _Maps.size());
     // The map picked kept (the room's, as the window opens); the first when it's gone.
     const auto found = std::ranges::find_if(_Maps, [&picked](const MCMatchMap& map) { return IsFile(map, picked); });
     _Picked = _Maps.empty() ? -1 : found != _Maps.end() ? static_cast<int>(found - _Maps.begin()) : 0;
@@ -303,15 +314,24 @@ void MCChooseMapWindow::TakeMaps()
 void MCChooseMapWindow::ShowMaps()
 {
     _Rows.clear();
+    _FanRows.clear();
 
+    // Port-only (Redux HD, the fan maps): 1998's maps, then the fan maps (the catalogue lists them after) in a list of
+    // their own under its heading; a row's place in the maps is its list's place, past 1998's for a fan map.
     for (const MCMatchMap& map : _Maps)
     {
-        _Rows.push_back(MCRow{.Name = map.Name, .File = map.File, .Points = PointsOf(map), .Time = TimeOf(map)});
+        (map.Fan ? _FanRows : _Rows)
+            .push_back(MCRow{.Name = map.Name, .File = map.File, .Points = PointsOf(map), .Time = TimeOf(map)});
     }
+
+    _FanFrom = static_cast<int>(_Rows.size());
 
     if (_Model != nullptr)
     {
-        _Model->Changed("maps");
+        for (const char* name : {"maps", "fan_maps", "fan_from"})
+        {
+            _Model->Changed(name);
+        }
     }
 
     ShowPick();
@@ -321,6 +341,7 @@ void MCChooseMapWindow::ShowPick()
 {
     const bool any = _Picked >= 0 && static_cast<size_t>(_Picked) < _Maps.size();
     _PickName.clear();
+    _PickBy.clear();
     _PickFacts.clear();
     _PickLines.clear();
 
@@ -328,6 +349,7 @@ void MCChooseMapWindow::ShowPick()
     {
         const MCMatchMap& map = _Maps[static_cast<size_t>(_Picked)];
         _PickName = map.Name;
+        _PickBy = map.By;
         _PickFacts = FactsOf(map);
 
         _PickLines = MCDescriptionLines(MCDescriptionRows(map.Description, false));
@@ -338,7 +360,7 @@ void MCChooseMapWindow::ShowPick()
 
     if (_Model != nullptr)
     {
-        for (const char* name : {"picked", "pick_name", "pick_facts", "pick_lines"})
+        for (const char* name : {"picked", "pick_name", "pick_by", "pick_facts", "pick_lines"})
         {
             _Model->Changed(name);
         }

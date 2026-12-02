@@ -255,6 +255,9 @@
     <CopyFileToFolders Include="..\..\res\ui\prefs.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\fan_maps.json">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\missions.json">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>

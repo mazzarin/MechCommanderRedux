@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCFanMaps.h"
 #include "MCPort.h"
 #include "ai/MCMoveGeometry.h"
 #include "gui/MCScreenChange.h"
@@ -2395,7 +2396,11 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     // the staged battle), the briefing its mission file names, as logistics would have read it.
     const std::string path = logistics != nullptr ? logistics->BriefingTextPath
                                                   : MCLogistics::BriefingTextFile(scenario).value_or(std::string());
-    const std::string text = path.empty() ? std::string() : MCSmuti::ReadFile(path);
+    // The game's paths are written with backslashes (data\missions\brf0101.txt).
+    const std::string briefingFile = path.substr(path.find_last_of("\\/") + 1);
+    // Port-only (Redux HD): a fan map's briefing with the fan maps' table's fixes.
+    const std::string text =
+        path.empty() ? std::string() : MCFanMaps::FixBriefing(briefingFile, MCSmuti::ReadFile(path));
 
     if (text.empty())
     {
@@ -2403,8 +2408,6 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     }
 
     const MCMissionNames::MCWritten written = MCMissionNames::FromBriefing(text);
-    // The game's paths are written with backslashes (data\missions\brf0101.txt).
-    const std::string briefingFile = path.substr(path.find_last_of("\\/") + 1);
     // Port-only (Redux HD): a player's briefing with no title in 1998's layout headed as SOLO MISSIONS names it, by
     // one rule (the WIP 15 review): its first heading, else its single mission's file's name.
     MCMissionRead read{.Title = MCMissionNames::Title(briefingFile, text, Solo ? MCSaves::SoloOf(MissionName) : ""),

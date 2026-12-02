@@ -72,7 +72,8 @@ namespace MCMissionNames
 
     /// <summary>
     /// The match map whose room packet is <paramref name="file"/> (its name, with or without its <c>.mpk</c>, case
-    /// ignored), by the menus' name for it; else by its own name, <paramref name="written"/> (its LongMissionName).
+    /// ignored), by the menus' name for it (a fan map's from the fan maps' table, MCFanMaps); else by its own name,
+    /// <paramref name="written"/> (its LongMissionName).
     /// </summary>
     std::string Map(std::string_view file, std::string_view written);
 

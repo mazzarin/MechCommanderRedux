@@ -190,6 +190,7 @@
     <ClCompile Include="logistics\MCChooseMapWindow.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
     <ClCompile Include="logistics\MCDueArtNotice.cpp" />
+    <ClCompile Include="logistics\MCFanMaps.cpp" />
     <ClCompile Include="logistics\MCGamesScreen.cpp" />
     <ClCompile Include="logistics\MCIdleCheck.cpp" />
     <ClCompile Include="logistics\MCInternetMenu.cpp" />
@@ -711,6 +712,7 @@
     <ClInclude Include="logistics\MCChooseMapWindow.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
     <ClInclude Include="logistics\MCDueArtNotice.h" />
+    <ClInclude Include="logistics\MCFanMaps.h" />
     <ClInclude Include="logistics\MCGamesScreen.h" />
     <ClInclude Include="logistics\MCIdleCheck.h" />
     <ClInclude Include="logistics\MCInternetMenu.h" />

@@ -5,6 +5,7 @@
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
+#include "logistics/MCFanMaps.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCChooseMapWindow.h"
 #include "MCMenusPictures.h"
@@ -487,7 +488,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK(!seen.MapText.empty());
     CHECK_EQ(seen.Points1, std::string("600,000"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to begin planning."));
-    CheckMenusFrames("room guest change map", {0x39c367cc, 0x1f43afbb, 0x00089113});
+    CheckMenusFrames("room guest change map", {0xe08e1ead, 0x14000816, 0x3c5c3c2f});
 
     // A 1998 map its packet names by its file's abbreviation (DValley): the room shows the app's name; the room keeps
     // the packet's own, which it sends (the service lists it, other builds read it).
@@ -1029,6 +1030,39 @@ TEST_CASE("session screen: a listed game's map shows by the menus' name for this
     // A map this game hasn't, and a name in another case (a packet's name is matched as written): as sent.
     CHECK_EQ(MCShownMapName("Lost Outpost", maps), std::string("Lost Outpost"));
     CHECK_EQ(MCShownMapName("captisld", maps), std::string("captisld"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a description's first line that only repeats the map's name, as the menus show it or as
+/// written (letters and digits alone, case aside), is dropped: the menus show the name above it (1998's Swamp Rat,
+/// Three Is a Magic Number, Blood Makes the Grass Grow). A line with more than the name (Caldera Deathmatch, ARENA
+/// COMBAT) stays, and so does the name further down.
+/// </summary>
+TEST_CASE("session screen: a description's first line that only repeats its map's name is dropped")
+{
+    using Lines = std::vector<std::string>;
+    const auto dropped = [](Lines lines, std::string_view shown, std::string_view written)
+    {
+        MCDropNameLine(lines, shown, written);
+        return lines;
+    };
+
+    const Lines swamp = {"", "Destroy all enemy forces.", "Gumbo, anyone?"};
+    CHECK(dropped({"", "Swamp Rat ", "Destroy all enemy forces.", "Gumbo, anyone?"}, "Swamp Rat", "Swamp Rat") ==
+          swamp);
+    const Lines three = {"You must capture and hold at least two of the"};
+    CHECK(dropped({"Three is a Magic Number", "You must capture and hold at least two of the"},
+                  "Three Is a Magic Number", "3 is a Magic Number") == three);
+    const Lines blood = {"Destroy all enemy forces."};
+    CHECK(dropped({"Blood Makes The Grass Grow", "Destroy all enemy forces."}, "BloodMakesTheGrassGrow",
+                  "BloodMakesTheGrassGrow") == blood);
+    const Lines caldera = {"Caldera Deathmatch", "It's a battle to the death"};
+    CHECK(dropped(caldera, "Caldera", "caldera") == caldera);
+    const Lines arena = {"ARENA COMBAT", "This is a fight to the death in an enclosed arena."};
+    CHECK(dropped(arena, "Arena", "Arena") == arena);
+    const Lines later = {"Destroy all enemy forces.", "Swamp Rat"};
+    CHECK(dropped(later, "Swamp Rat", "Swamp Rat") == later);
+    CHECK(dropped({}, "Swamp Rat", "Swamp Rat").empty());
 }
 
 TEST_CASE("session screen: a map's description shows 1998's asterisk banners as labels and rules")
@@ -4306,4 +4340,247 @@ TEST_CASE_ISOLATED("game: a word longer than the room's chat column breaks onto 
     Rml::Element* longLine = sent(std::format("https://example.com/maps/{}", std::string(LinkTail, 'x')));
     CHECK(longLine->GetBox().GetSize().y > oneLine);
     CHECK(longLine->GetScrollWidth() <= column + 1.0f);
+}
+
+namespace
+{
+    /// <summary>The fan maps' CHOOSE MAP test's host's address, so it can run beside the others (--jobs).</summary>
+    constexpr std::string_view FanMapsHostAddress = "127.0.0.1:29301";
+    /// <summary>The room packet the fan maps' tests copy under fan maps' names: Capture Base's (300,000 RP a team).</summary>
+    constexpr std::string_view FanMapsCopied = "CPTRBASE";
+
+    /// <summary>A test's scratch fan maps' table read in place of the app's, which is read again as it ends.</summary>
+    class MCScratchFanMaps
+    {
+    public:
+        MCScratchFanMaps(const std::filesystem::path& file, std::string_view json)
+        {
+            std::ofstream(file, std::ios::binary) << json;
+            Read = MCFanMaps::Load(file);
+        }
+
+        MCScratchFanMaps(const MCScratchFanMaps&) = delete;
+        MCScratchFanMaps& operator=(const MCScratchFanMaps&) = delete;
+        ~MCScratchFanMaps()
+        {
+            if (const auto back = MCFanMaps::Load(MCFanMaps::AppFile()); !back)
+            {
+                SDL_Log("fan maps test: the app's table not read back: %s", back.error().c_str());
+            }
+        }
+
+        std::expected<void, std::string> Read;
+    };
+
+    /// <summary>Room packets copied into the save folder for a test, taken away as it ends.</summary>
+    class MCCopiedMaps
+    {
+    public:
+        MCCopiedMaps() = default;
+        MCCopiedMaps(const MCCopiedMaps&) = delete;
+        MCCopiedMaps& operator=(const MCCopiedMaps&) = delete;
+        ~MCCopiedMaps()
+        {
+            for (const std::string& file : _Files)
+            {
+                if (!MCFileSystem::RemoveFile(file))
+                {
+                    SDL_Log("fan maps test: %s not taken away", file.c_str());
+                }
+            }
+        }
+
+        /// <summary>Room packet <paramref name="from"/> copied as <paramref name="file"/>; whether it could be.</summary>
+        bool Copy(std::string_view from, std::string_view file)
+        {
+            std::string path = GamePath(SavePath, file, MCMatchMapExtension);
+
+            if (!MCFileSystem::CopyFile(GamePath(SavePath, from, MCMatchMapExtension), path))
+            {
+                return false;
+            }
+
+            _Files.push_back(std::move(path));
+            return true;
+        }
+
+    private:
+        std::vector<std::string> _Files;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD, the fan maps): the app's fan maps table (ui/fan_maps.json, MCFanMaps) by a room packet's file,
+/// as its name or a game path, case ignored: each map's name, credit line, whether CHOOSE MAP lists it and the points in
+/// place of its file's; 1998's maps by its list (every map, when no table could be read); a description's and a
+/// briefing's fixes, each a quote of the file's Latin-1 words: a line a cut leaves blank taken out, and a quote of two
+/// identical lines fixed in each. A table that isn't the table is read as none.
+/// </summary>
+TEST_CASE("fan maps: the app's table names, credits, lists and fixes the fan maps by their room packet's file")
+{
+    const MCScratchFolder folder("fanmaps", "table");
+    MCScratchFanMaps table(folder.Path() / "fan_maps.json", R"json({
+        "original": ["ARENA.MPK", "captisld.mpk"],
+        "maps": {
+            "argepla.mpk": {"name": "Argepla", "by": "Overhauled by RizZen", "points": [600000, 450000],
+                "description": [
+                    {"quote": "!!!! JUMP CAPABLE MECHS ARE A MUST !!!!", "shown": "Jump-capable 'Mechs are a must."},
+                    {"quote": "Integrated mixed tech by RizZ (2019)", "shown": ""},
+                    {"quote": "capture one", "shown": "Capture one"},
+                    {"quote": "capture one", "shown": "Capture one"},
+                    {"quote": "Caf\u00e9", "shown": "Bar"}]},
+            "winterna.mpk": {"listed": false}},
+        "briefings": {"cArgePla.txt": [{"quote": "mechs", "shown": "'Mechs"}]}})json");
+    REQUIRE(table.Read.has_value());
+
+    for (const std::string_view file :
+         {"ArgePla", "ARGEPLA.MPK", "data\\savegame\\ArgePla.mpk", "data/savegame/argepla"})
+    {
+        const MCTest::Scope scope{std::string(file)};
+        const MCOptionalRef<const MCFanMaps::MCFanMap> map = MCFanMaps::Find(file);
+        REQUIRE(map.has_value());
+        CHECK_EQ(map->get().Name, std::string("Argepla"));
+        CHECK_EQ(map->get().By, std::string("Overhauled by RizZen"));
+        CHECK(map->get().Listed);
+        CHECK(map->get().Points == std::optional(std::array<int32_t, 2>{600'000, 450'000}));
+        CHECK(!MCFanMaps::Original(file));
+    }
+
+    REQUIRE(MCFanMaps::Find("winterna").has_value());
+    CHECK(!MCFanMaps::Find("winterna")->get().Listed);
+    CHECK(!MCFanMaps::Find("winterna")->get().Points.has_value());
+    CHECK(!MCFanMaps::Find("arena").has_value());
+    CHECK(MCFanMaps::Original("arena"));
+    CHECK(MCFanMaps::Original("data\\savegame\\CAPTISLD.MPK"));
+    // A player's own map, not in the table: a fan map, shown as written.
+    CHECK(!MCFanMaps::Original("ZZMINE"));
+    CHECK(!MCFanMaps::Find("ZZMINE").has_value());
+
+    std::vector<std::string> lines = {"A vast network.",
+                                      "",
+                                      "!!!! JUMP CAPABLE MECHS ARE A MUST !!!!",
+                                      "",
+                                      "Integrated mixed tech by RizZ (2019)",
+                                      "Team1: capture one",
+                                      "Team2: capture one",
+                                      "Caf\xe9 open."};
+    const std::vector<std::string> fixed = {
+        "A vast network.",    "",         "Jump-capable 'Mechs are a must.", "", "Team1: Capture one",
+        "Team2: Capture one", "Bar open."};
+    MCFanMaps::FixDescription("ArgePla", lines);
+    CHECK(lines == fixed);
+    // Another map's lines (1998's, or another copy's words) as written.
+    std::vector<std::string> arena = {"!!!! JUMP CAPABLE MECHS ARE A MUST !!!!"};
+    MCFanMaps::FixDescription("ARENA", arena);
+    CHECK(arena == std::vector<std::string>{"!!!! JUMP CAPABLE MECHS ARE A MUST !!!!"});
+    CHECK_EQ(MCFanMaps::FixBriefing("CARGEPLA.TXT", "%fc1Bring mechs.%n"), std::string("%fc1Bring 'Mechs.%n"));
+    CHECK_EQ(MCFanMaps::FixBriefing("isArgePla.txt", "Bring mechs."), std::string("Bring mechs."));
+
+    // Points that aren't two counts, and a fix beyond Latin-1: not read, so no fan maps (every map 1998's, as written).
+    for (const std::string_view bad :
+         {R"json({"original": ["ARENA.MPK"], "maps": {"a.mpk": {"points": [1, -2]}}})json",
+          R"json({"original": ["ARENA.MPK"], "maps": {"a.mpk": {"points": [1]}}})json",
+          R"json({"maps": {"a.mpk": {"description": [{"quote": "\u2019", "shown": "'"}]}}})json", "[1, 2]"})
+    {
+        const MCTest::Scope scope{std::string(bad)};
+        const MCScratchFanMaps wrong(folder.Path() / "wrong.json", bad);
+        CHECK(!wrong.Read.has_value());
+        CHECK(!MCFanMaps::Find("ArgePla").has_value());
+        CHECK(MCFanMaps::Original("ArgePla"));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD, the fan maps): CHOOSE MAP lists 1998's maps, then the fan maps (a player's own too) under their
+/// heading, each by the app's table: Belt Pirates Planetary's King of the Hill Deathmatch by its name, its credit line
+/// under its name as picked, and 600,000 RP a team in place of its file's slip (chosen, the room starts with them); an
+/// NA twin the table leaves out isn't listed. The keys go on from 1998's last map to the first fan map.
+/// </summary>
+TEST_CASE_ISOLATED("game: CHOOSE MAP lists the fan maps after 1998's, named, credited and pointed by the app's table")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCCopiedMaps copied;
+
+    for (const std::string_view file : {"GSKothDM", "winterna", "ZZMINE"})
+    {
+        REQUIRE(copied.Copy(FanMapsCopied, file));
+    }
+
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(FanMapsHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Fan maps", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
+    MCTestGuest::PressInRoom("choose-map");
+    REQUIRE(ChooseMapWindowShown());
+    MCChooseMapWindow& choose = *ChooseMapWindow();
+    REQUIRE(SettleUntil([] { return !MCScreenChange::Running(); }));
+
+    const std::vector<MCMatchMap>& maps = choose.Maps();
+    const int first = choose.OriginalCount();
+    REQUIRE(first > 0);
+    REQUIRE_EQ(maps.size(), static_cast<size_t>(first) + 2);
+    CHECK(std::ranges::none_of(maps | std::views::take(first), &MCMatchMap::Fan));
+    CHECK(!HasMap(maps, "winterna"));
+    // 1998's Swamp Rat without its first line, its name (shown above it); Caldera's "Caldera Deathmatch" kept.
+    const auto startsWith = [](const MCMatchMap& map, std::string_view words)
+    {
+        return std::ranges::any_of(map.Description,
+                                   [words](const std::string& line) { return line.starts_with(words); });
+    };
+
+    const auto swamp = std::ranges::find(maps, std::string("SWAMPRAT"), &MCMatchMap::File);
+    REQUIRE(swamp != maps.end());
+    CHECK(!startsWith(*swamp, "Swamp Rat"));
+    CHECK(startsWith(*swamp, "Destroy all enemy forces."));
+    const auto caldera = std::ranges::find(maps, std::string("CALDERA"), &MCMatchMap::File);
+    REQUIRE(caldera != maps.end());
+    CHECK(startsWith(*caldera, "Caldera Deathmatch"));
+    // The fan maps by name: the player's own (as written: Capture Base), then King of the Hill Deathmatch.
+    const MCMatchMap& koth = maps[static_cast<size_t>(first) + 1];
+    CHECK(koth.Fan);
+    CHECK_EQ(koth.File, std::string("GSKothDM"));
+    CHECK_EQ(koth.Name, std::string("King of the Hill Deathmatch"));
+    CHECK_EQ(koth.By, std::string("By Belt Pirates Planetary"));
+    CHECK_EQ(koth.Team1Points, 600'000);
+    CHECK_EQ(koth.Team2Points, 600'000);
+    const MCMatchMap& mine = maps[static_cast<size_t>(first)];
+    CHECK(mine.Fan);
+    CHECK_EQ(mine.File, std::string("ZZMINE"));
+    CHECK_EQ(mine.Name, std::string("Capture Base"));
+    CHECK_EQ(mine.By, std::string());
+    CHECK_EQ(mine.Team1Points, 300'000);
+
+    // Down from 1998's last map: past the heading to the fan maps' first, then King of the Hill's, its credit shown.
+    for (int press = 0; press < first && choose.Picked() < first - 1; ++press)
+    {
+        MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+        Settle();
+    }
+
+    REQUIRE_EQ(choose.Picked(), first - 1);
+    CHECK_EQ(choose.PickBy(), std::string());
+    MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+    Settle();
+    REQUIRE_EQ(choose.Picked(), first);
+    CHECK_EQ(choose.PickBy(), std::string());
+    MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+    Settle();
+    REQUIRE_EQ(choose.Picked(), first + 1);
+    CHECK_EQ(choose.PickBy(), std::string("By Belt Pirates Planetary"));
+
+    // Chosen: the room shows it by the table's name, each team starting with the table's points (its own name, which
+    // the room sends, as written).
+    choose.PressChoose();
+    MCRoomModel& room = GlobalLog()->Room;
+    REQUIRE(SettleUntil([&room] { return MCPort::StrICmp(room.LoadedMission, "GSKothDM") == 0; }));
+    REQUIRE(SettleUntil([] { return RoomScreenShown() && RoomScreen()->Seen().Map == "King of the Hill Deathmatch"; }));
+    CHECK_EQ(room.MissionName, std::string("Capture Base"));
+    CHECK_EQ(room.Team1Points, 600'000);
+    CHECK_EQ(room.Team2Points, 600'000);
 }

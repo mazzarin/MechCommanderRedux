@@ -171,6 +171,8 @@
    before them, so the map's name has the room of the longest (BloodMakesTheGrassGrow). */
 .c-rp { flex: 0 0 106dp; padding-left: 0dp; text-align: right; }
 .c-time { flex: 0 0 44dp; padding-left: 0dp; text-align: right; }  /* the same: the points' column keeps the gap */
+/* Port-only (Redux HD): the fan maps' heading, a row of the list's own after 1998's maps. */
+#list .list-group { height: 16dp; margin-top: var(--s-8); padding: 0 var(--pad-row); line-height: var(--h-row); }
 #map-pick { width: 208dp; padding-left: var(--s-16); border-left: var(--line) var(--c-rule); }
 #map-pick > * { flex: 0 0 auto; }
 /* The picked map's side: its description the room under its facts (it scrolls in it, as the room's). */

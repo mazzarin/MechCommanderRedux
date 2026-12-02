@@ -560,8 +560,11 @@
     #bf-foot .u-payload { display: none; }
     #bf-foot .u-id { flex-basis: 140dp; }
     #lg-left { flex-basis: 176dp; }
+    /* Two a row: each row's right segment ends at the switch's edge, the rows share one line. */
     #lg .kinds > .switch { flex-wrap: wrap; }
-    #lg .kinds > .switch > div { flex: 1 1 40%; margin-bottom: -1dp; }
+    #lg .kinds > .switch > div { flex: 1 1 45%; margin-bottom: -1dp; }
+    #lg .kinds > .switch > div:nth-child(even) { margin-right: 0dp; }
+    #lg .kinds > .switch > div:nth-child(n+3) { margin-bottom: 0dp; }
     #lg .ii-pic.mech { display: none; }
     .s-top { flex-wrap: wrap; height: 35dp; }
     .s-top > .s-name { flex: 0 0 100%; }
@@ -698,6 +701,13 @@
 #lg .listbox > .scroll-box > .fade { right: 0dp; }
 #lg .listbox scrollbarvertical { width: 0dp; margin-left: 0dp; }
 #lg .listbox scrollbarvertical slidertrack, #lg .listbox scrollbarvertical sliderbar { margin-left: 7dp; }
+/* A payload's parts out to its edge too (the user, 1 Dec: "shouldn't the components take up the available width?"),
+   its rail in the payload's 5-unit side, 2 wide (4 under the pointer). */
+.u-payload .plist .scroller, #lg .u-payload .plist .scroller { padding-right: 0dp; }   /* over #lg .scroller's lane */
+.u-payload .plist .fade { right: 0dp; }
+.u-payload .plist scrollbarvertical { width: 0dp; margin-left: 0dp; }
+.u-payload .plist scrollbarvertical slidertrack, .u-payload .plist scrollbarvertical sliderbar { margin-left: 2dp; }
+.u-payload .plist scrollbarvertical:hover slidertrack, .u-payload .plist scrollbarvertical:hover sliderbar { margin-left: 1dp; }
 
 /* ---- Narrower windows over round 15 (still round 2's rules, till their own mock-ups): its sizes above are 16:9's ---- */
 
@@ -705,11 +715,6 @@
 @media (max-aspect-ratio: 17/10) {
     .u-well { flex-basis: 76dp; }
     .u-repairs { flex-basis: 106dp; }
-}
-
-/* 4:3 and 5:4: the kinds two a row, their shared borders inside the switch. */
-@media (max-aspect-ratio: 3/2) {
-    #lg .kinds > .switch { padding: 0dp 1dp 1dp 0dp; }
 }
 
 /* A store row's A W J: the list's hidden last child keeps J's shared border, so the switch holds it. */
@@ -769,6 +774,7 @@
     #bf > .chat-b { width: 210dp; }
     .chatB #bf-bl { left: 226dp; right: 0dp; height: 109dp; }
     .chatB #bf-foot { display: none; }
+    #bf-bl > .chat-bar { align-self: stretch; width: auto; }   /* the chat small: READY AREA's width */
     /* PURCHASING and the MECH BAY in a match: the chat's column and the rows as the INVENTORY's 16:10 ones. */
     .chatB #lg-left, .chatBmin #lg-left { flex-basis: 220dp; }
     .chatB #lg .u-id, .chatBmin #lg .u-id { flex-basis: 136dp; }
@@ -776,17 +782,18 @@
 }
 
 /* 4:3 and 5:4: the chat and READY AREA as 16:10's, by the left column's 190. The MECH BAY's row on one line, as
-   1998's: the INVENTORY 160 (the chat's too, in a match), the row's parts narrower and 6 apart, so the payload keeps 116
-   beside the repairs' 104 (its longest names, the repairs' prices whole). */
+   1998's: the INVENTORY 160 (the chat's too, in a match), the row's parts narrower and 3 apart, the payload beside the
+   repairs' 104 (the ENGINES line's price whole at 2560x1920) and the name's 110 ("FIRESTARTER W" whole at 1280x960);
+   the mech's well 70 inside, its sides 2, so the 'Mech is drawn near 16:10's size (the user, 1 Dec: "does the mech
+   need to be so small?"). */
 @media (max-aspect-ratio: 3/2) {
     #bf > .chat-b { width: 190dp; }
     .chatB #bf-bl { left: 206dp; }
-    #bf-bl > .chat-bar { align-self: stretch; width: auto; }   /* the chat small: READY AREA's width */
     #lg-left, .chatB #lg-left, .chatBmin #lg-left { flex-basis: 160dp; }
     #lg .urow { padding: 4dp 4dp; }
-    #lg .urow > * { margin-right: 6dp; }
+    #lg .urow > * { margin-right: 3dp; }
     #lg .urow > *:last-child { margin-right: 0dp; }
     #lg .urow .u-id { flex-basis: 110dp; }
-    #lg .urow .u-well { flex-basis: 58dp; }
+    #lg .urow .u-well { flex-basis: 70dp; padding-left: 2dp; padding-right: 2dp; }
     #lg .urow .u-repairs { flex-basis: 104dp; }
 }

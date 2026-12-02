@@ -1214,6 +1214,14 @@ namespace MCHdArt
     ReaderSettings GetReaderSettings();
 
     /// <summary>
+    /// Port-only: stops the readers for good and waits for them to end, each once the read in its hands is done; none
+    /// start after, so what's asked for ahead is left to the game's thread. The quit's, before the process's statics go:
+    /// the readers would otherwise run on until the art's own state goes, among the last, and use what went before it
+    /// (the archives' held streams).
+    /// </summary>
+    void StopReaders();
+
+    /// <summary>
     /// Port-only, for the tests: with <paramref name="hold"/>, the readers take none of the reads waiting (they still
     /// open archives and make reads of what is asked for ahead), so a test lays out what waits before one is taken; let
     /// go, once what was asked for is made reads, they take them again.

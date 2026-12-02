@@ -80,6 +80,9 @@
     <CopyFileToFolders Include="..\..\res\ui\art\loadout\closed.png">
       <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\loadout\dot.png">
+      <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\loadout\ground.png">
       <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
     </CopyFileToFolders>

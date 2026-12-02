@@ -954,6 +954,9 @@ namespace
         screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
         REQUIRE(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
         WaitForHiddenPictures(screen);
+        // PURCHASING drawn once, so what it draws (its parts' dots, which BRIEFING doesn't) is in before a test forgets
+        // what was read ahead: the waits above run no frame when the pictures were in already.
+        MCTestGame::RunFrame(PlayFrameSeconds);
         REQUIRE(screen.Logistics().Kind() == MCLogisticsTabs::MCKind::Mechs);
         return screen;
     }

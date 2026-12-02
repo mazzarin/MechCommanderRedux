@@ -208,7 +208,7 @@ public:
     std::vector<std::string> PicturesAhead() const;
     /// <summary>
     /// Port-only (the WIP 15 review): the pictures the store's and the INVENTORY's lists draw at kind
-    /// <paramref name="kind"/> (<see cref="PicturesAhead"/>'s part for it; the units' kinds none).
+    /// <paramref name="kind"/> (<see cref="PicturesAhead"/>'s part for it; the units' kinds only their parts' dot).
     /// </summary>
     std::vector<std::string> PicturesOf(MCKind kind) const;
     /// <summary>The store's kind the INVENTORY's switch at <paramref name="stock"/> chooses (one choice on both).</summary>

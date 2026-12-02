@@ -41,6 +41,11 @@ namespace
 
     /// <summary>The cards' ids: their place's prefix and their index (force3, store0); the lab's MechWarrior's.</summary>
     constexpr std::string_view ForcePrefix = "force";
+    /// <summary>
+    /// The sheet's picture the rows draw (loadout.rcss's .bul: a part's dot, its range's colour), as RmlUi names it:
+    /// a store mech's kit and a payload's lines are made only as their tab shows.
+    /// </summary>
+    constexpr std::string_view RangeDotSource = "art/loadout/dot.png";
     constexpr std::string_view StoredPrefix = "stored";
     constexpr std::string_view StorePrefix = "store";
     constexpr std::string_view StockPrefix = "stock";
@@ -1233,6 +1238,12 @@ std::vector<std::string> MCLogisticsTabs::PicturesOf(MCKind kind) const
         {
             sources.push_back(MCCampaignMenu::PilotSource(warrior->Picture));
         }
+    }
+
+    // Every choice: the dot its rows' parts draw (a store mech's kit, a payload's lines), the sheet's.
+    if (kind != MCKind::MechWarriors)
+    {
+        sources.emplace_back(RangeDotSource);
     }
 
     return sources;

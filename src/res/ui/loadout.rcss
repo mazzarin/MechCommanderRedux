@@ -463,6 +463,7 @@
 .s-kit { flex: 1 1 0; margin-left: 10dp; }
 .kit { display: flex; flex-direction: row; height: 10dp; font-size: 8.75dp; line-height: 10dp; white-space: nowrap; }
 .kit > * { flex: 0 0 auto; }
+.kit { color: #fcfcfc; }   /* a store row's parts as a payload's (the MECH BAY's) */
 .kit .n { width: 10dp; font-weight: 600; color: #fcfcb8; }
 /* A part's row: its icon (1998's 30x30) and fields two by two, its description; its blueprint at 1998's 175x100. */
 .s-partpic { width: 30dp; height: 30dp; margin-right: 10dp; }
@@ -482,7 +483,9 @@
 .s-descol { flex: 1 1 0; padding-top: 2dp; }
 .s-descol .s-desc { margin-top: 0dp; }
 /* None left: the row dim, as the game's .off card. */
-.srow.off .s-name, .srow.off .st, .srow.off .st > .label, .srow.off .s-deal .st.cost > .value, .srow.off .kit, .srow.off .kit .n { color: #6c7a88; }
+/* Out of reach (none in stock, too dear): the name and its price dim, what it is and carries still read whole (the user,
+   1 Dec: "shouldn't some of these font colors be a brighter white like the other tabs?"). */
+.srow.off .s-name, .srow.off .s-deal .st.cost > .value { color: #6c7a88; }
 .srow.off .s-diagram, .srow.off .s-pic, .srow.off .s-partpic, .srow.off .s-well.blueprint { opacity: 0.45; }
 /* On the picked (teal) row the grey words lighter, the bars darker, as the game's picked card. */
 .srow.picked .s-sub, .srow.picked .s-desc, .srow.picked .mb-value { color: #c4ccd4; }
@@ -590,12 +593,14 @@
 .r-medium > .pline.sub { background-color: #1c3866; }
 .r-long > .pline.sub { background-color: #8a1c24; }
 .r-equipment > .pline.sub { background-color: #2a3742; }
-.pline > .bul, .kit > .bul { flex: 0 0 4dp; width: 4dp; height: 4dp; margin: 3dp 4dp 0dp 1dp; border-radius: 2dp; }
-.r-short .bul { background-color: #63cf75; }
-.r-medium .bul { background-color: #74abf2; }
-.r-long .bul { background-color: #ee6f7c; }
-.r-equipment .bul { background-color: #a4b0bc; }
-.srow.off .kit > .bul { opacity: 0.45; }
+/* A dot a disc's picture in its range's colour, not a rounded box: drawn as a fan of thin triangles, the box lost a
+   wedge where SDL's software renderer takes two of them for a rectangle, at every size and most at 16:10's (the user,
+   1 Dec: "Why are these green bulbs different on the 16:10"). */
+.pline > .bul, .kit > .bul { flex: 0 0 4dp; width: 4dp; height: 4dp; margin: 3dp 4dp 0dp 1dp; decorator: image(art/loadout/dot.png fill); }
+.r-short .bul { image-color: #63cf75; }
+.r-medium .bul { image-color: #74abf2; }
+.r-long .bul { image-color: #ee6f7c; }
+.r-equipment .bul { image-color: #a4b0bc; }
 /* A component's card on its range's band (picked: teal, its range in its words). No edge bar (round 8). */
 .card.good.part .what, .card.good.part .note { color: #c4ccd4; }
 .card.good.part.r-short { background-color: #1f4d2b; }
@@ -724,9 +729,8 @@
    (4.3:1 on SHORT's green; the night's dim grey was 2.2:1 there). */
 #lg .card.good.part.off .who { color: #a4b0bc; }
 
-/* A store row picked but out of reach: its words lighter on the teal, still dim (3.4:1). */
-.srow.picked.off .s-name, .srow.picked.off .st, .srow.picked.off .st > .label, .srow.picked.off .s-deal .st.cost > .value,
-.srow.picked.off .kit, .srow.picked.off .kit .n { color: #9aa6b2; }
+/* A store row picked but out of reach: its name and price lighter on the teal, still dim (3.4:1). */
+.srow.picked.off .s-name, .srow.picked.off .s-deal .st.cost > .value { color: #9aa6b2; }
 
 /* ---- The game's own (the mock-ups' frames are still): focus, scrolling, the carried card, the chat's places ---- */
 
@@ -764,15 +768,22 @@
 #lg .ii-foot .ii-note { margin-right: 8dp; line-height: 28dp; }
 /* The picked row's sliders (RmlUi's range input) at the rows' thin bars' size. */
 .urow input.range.slider { width: 100%; height: 8dp; margin-top: 0dp; }
-.urow input.range.slider slidertrack, .urow input.range.slider sliderprogress { margin-top: 3dp; height: 2dp; }
+.urow input.range.slider slidertrack { margin-top: 3dp; height: 2dp; }
+.urow input.range.slider sliderprogress { margin-top: 0dp; height: 2dp; }   /* RmlUi places it from the track's own offset */
 .urow input.range.slider sliderbar { width: 2dp; height: 8dp; }
+/* On the picked row, the same thin bar as the others' (the user, 1 Dec: "why does the bar format change": its fill drew
+   a track's height under a navy track): the rails' dark on its 2-unit track only, not the slider's whole 8-unit box
+   (it has the bars' class). */
+.urow.picked input.range.slider { background-color: transparent; }
+.urow.picked input.range.slider slidertrack { background-color: #0b3a3a; }
 
-/* 16:10 and narrower (round 2's rules till their own mock-ups), a match's chat open on BRIEFING: the chat the left
-   column's width, READY AREA in the foot row's place under the groups and the map (the picked unit's row is the MECH
-   BAY's): beside the chat at 16:9's sizes it lay over the groups. */
+/* 16:10 and narrower, a match's chat open on BRIEFING: the chat the left column's width, ending with the orders 15
+   before the groups (the user, 1 Dec: "this chat window can probably be wider?"), READY AREA in the foot row's place
+   under the groups and the map, from the groups' left edge (97 + 16 + 280: BRIEFING has no hint line; the picked
+   unit's row is the MECH BAY's): beside the chat at 16:9's sizes it lay over the groups. */
 @media (max-aspect-ratio: 17/10) {
-    #bf > .chat-b { width: 210dp; }
-    .chatB #bf-bl { left: 226dp; right: 0dp; height: 109dp; }
+    #bf > .chat-b { width: auto; right: 408dp; }
+    .chatB #bf-bl { left: auto; right: 0dp; width: 393dp; height: 109dp; }
     .chatB #bf-foot { display: none; }
     #bf-bl > .chat-bar { align-self: stretch; width: auto; }   /* the chat small: READY AREA's width */
     /* PURCHASING and the MECH BAY in a match: the chat's column and the rows as the INVENTORY's 16:10 ones. */
@@ -781,14 +792,12 @@
     .chatB #lg .u-repairs, .chatBmin #lg .u-repairs { flex-basis: 106dp; }
 }
 
-/* 4:3 and 5:4: the chat and READY AREA as 16:10's, by the left column's 190. The MECH BAY's row on one line, as
+/* 4:3 and 5:4: the chat and READY AREA as 16:10's. The MECH BAY's row on one line, as
    1998's: the INVENTORY 160 (the chat's too, in a match), the row's parts narrower and 3 apart, the payload beside the
    repairs' 104 (the ENGINES line's price whole at 2560x1920) and the name's 110 ("FIRESTARTER W" whole at 1280x960);
    the mech's well 70 inside, its sides 2, so the 'Mech is drawn near 16:10's size (the user, 1 Dec: "does the mech
    need to be so small?"). */
 @media (max-aspect-ratio: 3/2) {
-    #bf > .chat-b { width: 190dp; }
-    .chatB #bf-bl { left: 206dp; }
     #lg-left, .chatB #lg-left, .chatBmin #lg-left { flex-basis: 160dp; }
     #lg .urow { padding: 4dp 4dp; }
     #lg .urow > * { margin-right: 3dp; }

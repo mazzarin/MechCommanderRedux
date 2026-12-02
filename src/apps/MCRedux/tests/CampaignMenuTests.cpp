@@ -1002,9 +1002,9 @@ TEST_CASE_ISOLATED("game: BRIEFING draws the same on every machine")
     };
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
-        {"briefing", {0x7ec36350, 0x2522197e, 0x6aedac6c}},
-        {"deploy", {0x616d7f9f, 0xac1591c5, 0x5df3356e}},
-        {"deploy_heavy", {0xd0d03c56, 0x5018eb28, 0xa4f829ec}},
+        {"briefing", {0x7ec36350, 0x4821e4db, 0x6aedac6c}},
+        {"deploy", {0x616d7f9f, 0xb8ee0d7c, 0x5df3356e}},
+        {"deploy_heavy", {0xd0d03c56, 0x24d80521, 0xa4f829ec}},
     }};
 
     const auto drawEach = [&display, &clock](const MCDrawn& drawn)
@@ -1590,7 +1590,7 @@ TEST_CASE_ISOLATED("game: the operation's video draws the same on every machine 
     MCRmlMenus& menus = MCRmlMenus::Running()->get();
     double clock = 0.0;
     menus.SetClock([&clock] { return clock; });
-    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0x24c2db1a, 0xdc8ff536, 0xfacf4898};
+    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0x24c2db1a, 0x429ee878, 0xfacf4898};
 
     for (size_t i = 0; i < MCMenusPictures::FrameWindows.size(); i++)
     {
@@ -2631,7 +2631,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     int width = 0;
     int height = 0;
     REQUIRE(SDL_GetWindowSizeInPixels(&display->Window(), &width, &height));
-    DrawnEach(*display, clock, "briefing_mp", {0x1f86b68c, 0x12c64878, 0x4c2f3f5c});
+    DrawnEach(*display, clock, "briefing_mp", {0xc36950dd, 0x12c64878, 0x9774f02b});
     CheckLaidOut(menus, "briefing mp");
     REQUIRE(MCMenusPictures::SetWindowPixels(*display, width, height));
     menus.SetWindow(width, height);
@@ -3197,7 +3197,7 @@ TEST_CASE_ISOLATED(
     CHECK(tabs.LabUnit() != nullptr);
     CHECK(!tabs.Repairs());
     CHECK(!RepairForceShown(screen));
-    DrawnEach(*display, clock, "mechbay_mp", {0x9c1734ff, 0xaea4cf81, 0x406e21ec});
+    DrawnEach(*display, clock, "mechbay_mp", {0x2f1d475a, 0xcb1f580e, 0xb06bb7de});
     CheckLaidOut(menus, "mechbay mp");
 }
 
@@ -6237,21 +6237,21 @@ TEST_CASE_ISOLATED("game: PURCHASING and the MECH BAY draw the same on every mac
 
     screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
     tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
-    DrawnEach(*display, clock, "purchase", {0xa6ec8a6d, 0x6ef7582a, 0x2c65158a});
+    DrawnEach(*display, clock, "purchase", {0xb2be4813, 0x223d4085, 0x860e8fb1});
     tabs.ChooseKind(MCLogisticsTabs::MCKind::Components);
     tabs.Pick(MCLogisticsTabs::MCPlace::Store, FirstInStore(tabs));
-    DrawnEach(*display, clock, "purchase_parts", {0x2294c992, 0x7917132f, 0x7e62d5da});
+    DrawnEach(*display, clock, "purchase_parts", {0x49e5c80a, 0x02bdb53b, 0x68eb27d0});
     tabs.PressDeal();
     REQUIRE(tabs.DealOpen());
-    DrawnEach(*display, clock, "purchase_buy", {0x64e65a95, 0xff44d5ae, 0x3b0a691e});
+    DrawnEach(*display, clock, "purchase_buy", {0x32c99cc7, 0x990555ec, 0x8c4b3111});
     tabs.DealCancel();
 
     screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
-    DrawnEach(*display, clock, "mechbay", {0x4d3ae496, 0x5cc120ff, 0xf18da34d});
+    DrawnEach(*display, clock, "mechbay", {0xa39d5256, 0x4647d570, 0x3ba533fe});
     ArriveDamaged(*GlobalLog()->ForceMechList->Mechs.front());
     tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
     KeyOn(ElementOf(screen, "armor"), SDL_SCANCODE_RIGHT, RepairSteps);
-    DrawnEach(*display, clock, "mechbay_repair", {0x3543afc6, 0xa16e46cb, 0x249d34dd});
+    DrawnEach(*display, clock, "mechbay_repair", {0xcfa8230d, 0x72728ecc, 0x7a4daa12});
 }
 
 /// <summary>
@@ -7160,9 +7160,9 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
              ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Purchasing));
              CHECK(screen.Tab() == MCCampaignScreen::MCTab::Purchasing);
          },
-         0xca896871},
-        {"purchase_buy_drag", [&] { DragTo(ElementOf(screen, "store0"), ElementOf(screen, "inventory")); }, 0x2fcd6d72},
-        {"purchase_quantity_up", [] { MCScreenInput::RealKey(SDL_SCANCODE_RIGHT); }, 0x21ab97dc},
+         0xf7b8ce6d},
+        {"purchase_buy_drag", [&] { DragTo(ElementOf(screen, "store0"), ElementOf(screen, "inventory")); }, 0x3b1d71ab},
+        {"purchase_quantity_up", [] { MCScreenInput::RealKey(SDL_SCANCODE_RIGHT); }, 0x52579d85},
         {"purchase_accept",
          [&]
          {
@@ -7171,31 +7171,31 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
              REQUIRE(!logistics->MechList->Mechs.empty());
              boughtMech = logistics->MechList->Mechs.back();
          },
-         0xe9c52804},
-        {"purchase_inventory_row", [&] { ClickOn(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x2feebb64},
+         0x6b82b1a4},
+        {"purchase_inventory_row", [&] { ClickOn(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0xcb233d0c},
         {"purchase_variant",
          [&]
          {
              ClickOn(ElementOf(screen, "store0"));
              ClickOn(*ElementOf(screen, "variants0").GetChild(1));
          },
-         0x00369d1f},
+         0x9d7437cb},
         {"purchase_scroll",
          [&]
          {
              Hover(ElementOf(screen, "store0"));
              MCScreenInput::RealWheel(-1);
          },
-         0x8a2c34fc},
+         0xecf73588},
         {"purchase_too_poor",
          [&]
          {
              ResourcePoints = 0;
              DragTo(ElementOf(screen, "store0"), ElementOf(screen, "inventory"));
          },
-         0x4385422b},
-        {"purchase_message_ok", [] { MCScreenInput::RealKey(SDL_SCANCODE_RETURN); }, 0xe8ccc63d},
-        {"purchase_inventory_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0xa0be0eac},
+         0x477a2aab},
+        {"purchase_message_ok", [] { MCScreenInput::RealKey(SDL_SCANCODE_RETURN); }, 0x88f84691},
+        {"purchase_inventory_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x9dfe3eb8},
         {"purchase_pilots_tab",
          [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::MechWarriors)); }, 0xa6f6ce8a},
         {"purchase_components_tab",
@@ -7210,13 +7210,13 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
          0xf9da521e},
         {"purchase_component_accept", [&] { ClickOn(ElementOf(screen, "deal-confirm")); }, 0xd3ea2df3},
         {"purchase_vehicles_tab",
-         [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Vehicles)); }, 0x2546e45e},
+         [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Vehicles)); }, 0x8b0c1ca6},
         {"purchase_vehicle_drag",
          [&] { DragTo(ElementOf(screen, std::format("store{}", FirstInStore(tabs))), ElementOf(screen, "inventory")); },
-         0xff4ca9a5},
-        {"purchase_vehicle_accept", [&] { ClickOn(ElementOf(screen, "deal-confirm")); }, 0x6467c419},
+         0xe94309dd},
+        {"purchase_vehicle_accept", [&] { ClickOn(ElementOf(screen, "deal-confirm")); }, 0x20adec11},
         {"purchase_mechs_tab", [&] { ClickChoice(screen, "kinds", static_cast<int>(MCLogisticsTabs::MCKind::Mechs)); },
-         0xa4c72d25},
+         0x9f9a3869},
         {"repair_again",
          [&]
          {
@@ -7224,19 +7224,19 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
              ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::MechBay));
              ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::Components));
          },
-         0xd7d8bf3f},
-        {"repair_payload", [&] { ClickOn(ElementOf(screen, "fit0")); }, 0xa5ec5f10},
-        {"repair_second_mech", [&] { ClickOn(ElementOf(screen, "force1")); }, 0xcb33405f},
-        {"repair_component_info", [&] { Hover(InventoryCard(screen, 0)); }, 0xad11adbd},
-        {"repair_weapon_info", [&] { Hover(ElementOf(screen, "fit0")); }, 0x86468af1},
-        {"repair_mech_info", [&] { Hover(ElementOf(screen, "force1")); }, 0x0f04bbe2},
-        {"repair_weapon_off", [&] { DragTo(ElementOf(screen, "fit0"), ElementOf(screen, "inventory")); }, 0xb2257dde},
+         0xee64f814},
+        {"repair_payload", [&] { ClickOn(ElementOf(screen, "fit0")); }, 0x9e61d347},
+        {"repair_second_mech", [&] { ClickOn(ElementOf(screen, "force1")); }, 0xe296c3c0},
+        {"repair_component_info", [&] { Hover(InventoryCard(screen, 0)); }, 0x4b466c62},
+        {"repair_weapon_info", [&] { Hover(ElementOf(screen, "fit0")); }, 0x48893b1e},
+        {"repair_mech_info", [&] { Hover(ElementOf(screen, "force1")); }, 0x843519b1},
+        {"repair_weapon_off", [&] { DragTo(ElementOf(screen, "fit0"), ElementOf(screen, "inventory")); }, 0xbb7b6bfe},
         {"repair_mount_laser",
          [&] { DragTo(InventoryCard(screen, GoodNamed(tabs.StockGoods(), "Laser")), ElementOf(screen, "force1")); },
-         0x8577ea71},
+         0xea945489},
         {"repair_pilots_tab", [&]
-         { ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::MechWarriors)); }, 0x0348b3ca},
-        {"repair_pilot_info", [&] { Hover(InventoryCard(screen, 0)); }, 0xa21c597c},
+         { ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::MechWarriors)); }, 0x77d414de},
+        {"repair_pilot_info", [&] { Hover(InventoryCard(screen, 0)); }, 0x8d7a42c8},
         {"repair_vehicles_tab",
          [&]
          {
@@ -7245,20 +7245,20 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
              ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::Vehicles));
              ClickOn(ElementOf(screen, UnitCardId(tabs, logistics->VehicleList->Vehicles.back())));
          },
-         0x361e4b2b},
+         0xd0490873},
         {"repair_mechs_tab",
          [&]
          {
              ClickChoice(screen, "stock-kinds", static_cast<int>(MCLogisticsTabs::MCStock::Mechs));
              ClickOn(ElementOf(screen, UnitCardId(tabs, boughtMech)));
          },
-         0x0e3d70b4},
-        {"repair_mech_row_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x0e3d70b4},
+         0x86a74814},
+        {"repair_mech_row_info", [&] { Hover(ElementOf(screen, UnitCardId(tabs, boughtMech))); }, 0x86a74814},
         {"repair_mech_into_force",
-         [&] { DragTo(ElementOf(screen, UnitCardId(tabs, boughtMech)), ElementOf(screen, "force0")); }, 0xe4eae3b0},
-        {"repair_select_first", [&] { ClickOn(ElementOf(screen, "force0")); }, 0x3d2096e0},
+         [&] { DragTo(ElementOf(screen, UnitCardId(tabs, boughtMech)), ElementOf(screen, "force0")); }, 0xd7fe87b5},
+        {"repair_select_first", [&] { ClickOn(ElementOf(screen, "force0")); }, 0x59fd5765},
         {"repair_mech_out",
-         [&] { DragTo(ElementOf(screen, UnitCardId(tabs, boughtMech)), ElementOf(screen, "inventory")); }, 0x3dd49eb9},
+         [&] { DragTo(ElementOf(screen, UnitCardId(tabs, boughtMech)), ElementOf(screen, "inventory")); }, 0xe19f22ab},
         {"repair_weapon_list_scroll",
          [&]
          {
@@ -7267,11 +7267,11 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
              Hover(ElementOf(screen, "fit0"));
              MCScreenInput::RealWheel(-1);
          },
-         0xdfb26ba9},
+         0x0ff665e8},
         {"repair_first_mech_out", [&] { DragTo(ElementOf(screen, "force0"), ElementOf(screen, "inventory")); },
-         0x67daacf0},
+         0x5ab5f6fb},
         {"briefing_after_repair",
-         [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Briefing)); }, 0x9e136e9b},
+         [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Briefing)); }, 0x63171057},
     }};
 
     for (size_t index = 0; index < steps.size(); index++)
@@ -7285,7 +7285,7 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
                  std::format("{} {}x{}: {:#010x}", name, RecordedWindow.Width, RecordedWindow.Height, step.Expected));
     }
 
-    CHECK_EQ(frames, 0xe014acfdu);
+    CHECK_EQ(frames, 0xb8212c21u);
 }
 
 /// <summary>

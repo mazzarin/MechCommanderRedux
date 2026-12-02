@@ -135,7 +135,7 @@
                                 </div>
                                 <div class="u-skills" data-if="r.piloted"><div class="mb" data-for="s : r.skills"><div class="mb-label">{{s.label}}</div><div class="mb-rail"><div class="mb-fill" data-style-width="s.width"></div></div></div></div>
                             </div>
-                            <div class="ce-up" data-if="r.mech"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div></div><div class="ce-bolt"></div></div>
+                            <div class="ce-up" data-if="r.mech"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div><div class="ce-pen" data-style-bottom="r.rating" data-style-height="r.penalty"></div></div><div class="ce-bolt"></div></div>
                             <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-diagram" data-style-decorator="r.diagram"></div></div>
                             <div class="u-repairs" data-if="r.mech" data-class-mp="mp">
                                 <div class="u-bars">
@@ -285,7 +285,7 @@
                                             </div>
                                             <div class="u-skills" data-if="r.piloted"><div class="mb" data-for="s : r.skills"><div class="mb-label">{{s.label}}</div><div class="mb-rail"><div class="mb-fill" data-style-width="s.width"></div></div><div class="mb-value">{{s.value}}</div></div></div>
                                         </div>
-                                        <div class="ce-up" data-if="r.mech"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div></div><div class="ce-bolt"></div></div>
+                                        <div class="ce-up" data-if="r.mech"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div><div class="ce-pen" data-style-bottom="r.rating" data-style-height="r.penalty"></div></div><div class="ce-bolt"></div></div>
                                         <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-diagram" data-style-decorator="r.diagram"></div></div>
                                         <div class="u-repairs" data-if="r.mech" data-class-mp="mp">
                                             <div class="u-buttons" data-if="r.buttons">

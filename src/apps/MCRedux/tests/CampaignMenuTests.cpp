@@ -6926,7 +6926,8 @@ namespace
 
     /// <summary>
     /// Force row <paramref name="row"/>'s COMBAT EFFECTIVENESS for <paramref name="mech"/>, its MechWarrior's penalty
-    /// <paramref name="taken"/>: the upright gauge filled from its foot to the rating less what the penalty takes.
+    /// <paramref name="taken"/>: the upright gauge filled from its foot to the rating less what the penalty takes, the
+    /// penalty in red over it up to the rating.
     /// </summary>
     void CheckCombatGauge(const MCCampaignScreen& screen, size_t row, const MCLogMech& mech, double taken,
                           const std::string& where)
@@ -6935,15 +6936,23 @@ namespace
         const double rating = std::clamp(static_cast<double>(mech.BattleRating), 0.0, FullRating);
         REQUIRE(row < tabs.Rows().size());
         CHECK_EQ(where + tabs.Rows()[row].Rating, where + BarShare(rating - taken));
+        CHECK_EQ(where + tabs.Rows()[row].Penalty, where + BarShare(taken));
         Rml::Element* rail = ForceCard(screen, row).QuerySelector(".ce-rail");
         Rml::Element* fill = ForceCard(screen, row).QuerySelector(".ce-fill");
+        Rml::Element* penalty = ForceCard(screen, row).QuerySelector(".ce-pen");
         REQUIRE(rail != nullptr);
         REQUIRE(fill != nullptr);
+        REQUIRE(penalty != nullptr);
         CHECK(rail->IsVisible(true));
         const float height = rail->GetBox().GetSize().y;
         const float filled = fill->GetBox().GetSize().y;
         CheckNear(fill->GetAbsoluteTop() + filled, rail->GetAbsoluteTop() + height, EdgeSlack, where + "foot at ");
         CheckNear(filled, static_cast<float>((rating - taken) / FullRating) * height, EdgeSlack, where + "level ");
+        // The penalty from the fill's top up to the rating.
+        CheckNear(penalty->GetAbsoluteTop() + penalty->GetBox().GetSize().y, fill->GetAbsoluteTop(), EdgeSlack,
+                  where + "penalty's foot at ");
+        CheckNear(penalty->GetBox().GetSize().y, static_cast<float>(taken / FullRating) * height, EdgeSlack,
+                  where + "penalty ");
     }
 }
 

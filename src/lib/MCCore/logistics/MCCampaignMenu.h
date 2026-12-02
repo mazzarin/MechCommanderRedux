@@ -217,7 +217,8 @@ public:
     /// <summary>
     /// A unit's row (the user's round 15, 29 Nov: 1998's 'MECH BAY block remade): the 'MECH BAY's force, a row each, and
     /// BRIEFING's foot, the picked unit's. Its name and tons; its MechWarrior (or the empty seat) and their skills;
-    /// COMBAT EFFECTIVENESS upright (its fill's height); its damage diagram in its well under the condition bar; the
+    /// COMBAT EFFECTIVENESS upright (its fill's height, over it in red what its MechWarrior's penalty takes; the user, 1
+    /// Dec: "Draw the red end"); its damage diagram in its well under the condition bar; the
     /// repairs (each what is left, the mending's price, the bar's fill; a slider on the picked row while it can be
     /// mended) with REFIT ALL and REPAIR ALL; the payload by range, the tons free.
     /// </summary>
@@ -235,6 +236,7 @@ public:
         int Health = 0;
         std::vector<MCBar> Skills;
         std::string Rating{NoShare};
+        std::string Penalty{NoShare};
         std::string Diagram{NoPicture};
         int Condition = 0;
         std::string Shade;

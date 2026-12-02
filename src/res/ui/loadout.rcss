@@ -680,6 +680,7 @@
 /* Combat effectiveness: the upright bar sunk in the row, the bolt under it */
 .ce-up { flex: 0 0 12dp; height: auto; display: flex; flex-direction: column; align-items: center; }  /* the row's height (a squeezed foot row too) */
 .ce-up > .ce-rail { flex: 1 1 0; width: 5dp; margin-left: 0dp; background-color: #03070b; }
+.ce-up .ce-pen { position: absolute; left: 0; right: 0; background-color: #f26b55; }   /* a MechWarrior's penalty, over the fill (1998's PaintBR) */
 .ce-up > .ce-bolt { flex: 0 0 auto; width: 11dp; height: 14dp; margin-top: 3dp; decorator: image(art/loadout/bolt.png contain center center); }
 
 /* The mech */

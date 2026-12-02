@@ -1034,21 +1034,21 @@ void MCLogisticsTabs::DeclareUnitRow(MCRmlModel& model)
         std::pair{"piloted", &MCUnitRow::Piloted}, std::pair{"call", &MCUnitRow::Call},
         std::pair{"rank", &MCUnitRow::Rank}, std::pair{"face", &MCUnitRow::Face},
         std::pair{"health", &MCUnitRow::Health}, std::pair{"skills", &MCUnitRow::Skills},
-        std::pair{"rating", &MCUnitRow::Rating}, std::pair{"diagram", &MCUnitRow::Diagram},
-        std::pair{"condition", &MCUnitRow::Condition}, std::pair{"shade", &MCUnitRow::Shade},
-        std::pair{"armorNow", &MCUnitRow::ArmorNow}, std::pair{"armorCost", &MCUnitRow::ArmorCost},
-        std::pair{"armorShare", &MCUnitRow::ArmorShare}, std::pair{"armorKnob", &MCUnitRow::ArmorKnob},
-        std::pair{"structureNow", &MCUnitRow::StructureNow}, std::pair{"structureCost", &MCUnitRow::StructureCost},
-        std::pair{"structureShare", &MCUnitRow::StructureShare}, std::pair{"structureKnob", &MCUnitRow::StructureKnob},
-        std::pair{"engineNow", &MCUnitRow::EngineNow}, std::pair{"engineCost", &MCUnitRow::EngineCost},
-        std::pair{"engineShare", &MCUnitRow::EngineShare}, std::pair{"engineKnob", &MCUnitRow::EngineKnob},
-        std::pair{"live", &MCUnitRow::Live}, std::pair{"buttons", &MCUnitRow::Buttons},
-        std::pair{"canRefit", &MCUnitRow::CanRefit}, std::pair{"refitPrice", &MCUnitRow::RefitPrice},
-        std::pair{"canRepair", &MCUnitRow::CanRepair}, std::pair{"repairPrice", &MCUnitRow::RepairPrice},
-        std::pair{"payNow", &MCUnitRow::PayNow}, std::pair{"payOf", &MCUnitRow::PayOf},
-        std::pair{"payShare", &MCUnitRow::PayShare}, std::pair{"groups", &MCUnitRow::Groups},
-        std::pair{"free", &MCUnitRow::Free}, std::pair{"picked", &MCUnitRow::Picked},
-        std::pair{"target", &MCUnitRow::Target});
+        std::pair{"rating", &MCUnitRow::Rating}, std::pair{"penalty", &MCUnitRow::Penalty},
+        std::pair{"diagram", &MCUnitRow::Diagram}, std::pair{"condition", &MCUnitRow::Condition},
+        std::pair{"shade", &MCUnitRow::Shade}, std::pair{"armorNow", &MCUnitRow::ArmorNow},
+        std::pair{"armorCost", &MCUnitRow::ArmorCost}, std::pair{"armorShare", &MCUnitRow::ArmorShare},
+        std::pair{"armorKnob", &MCUnitRow::ArmorKnob}, std::pair{"structureNow", &MCUnitRow::StructureNow},
+        std::pair{"structureCost", &MCUnitRow::StructureCost}, std::pair{"structureShare", &MCUnitRow::StructureShare},
+        std::pair{"structureKnob", &MCUnitRow::StructureKnob}, std::pair{"engineNow", &MCUnitRow::EngineNow},
+        std::pair{"engineCost", &MCUnitRow::EngineCost}, std::pair{"engineShare", &MCUnitRow::EngineShare},
+        std::pair{"engineKnob", &MCUnitRow::EngineKnob}, std::pair{"live", &MCUnitRow::Live},
+        std::pair{"buttons", &MCUnitRow::Buttons}, std::pair{"canRefit", &MCUnitRow::CanRefit},
+        std::pair{"refitPrice", &MCUnitRow::RefitPrice}, std::pair{"canRepair", &MCUnitRow::CanRepair},
+        std::pair{"repairPrice", &MCUnitRow::RepairPrice}, std::pair{"payNow", &MCUnitRow::PayNow},
+        std::pair{"payOf", &MCUnitRow::PayOf}, std::pair{"payShare", &MCUnitRow::PayShare},
+        std::pair{"groups", &MCUnitRow::Groups}, std::pair{"free", &MCUnitRow::Free},
+        std::pair{"picked", &MCUnitRow::Picked}, std::pair{"target", &MCUnitRow::Target});
 }
 
 MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) const
@@ -1084,7 +1084,9 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
         row.Skills = SkillBars(warrior->Skills);
     }
 
-    row.Rating = RatingShare(RatingOf(mech, row.Piloted).first);
+    const auto [kept, taken] = RatingOf(mech, row.Piloted);
+    row.Rating = RatingShare(kept);
+    row.Penalty = RatingShare(taken);
     const auto shown =
         [&mech](MCMechBay::MCKnob knob, std::string& now, std::string& cost, std::string& share, int& place)
     {

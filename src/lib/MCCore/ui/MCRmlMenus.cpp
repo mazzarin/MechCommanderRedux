@@ -134,6 +134,16 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
         }
     }
 
+    // The design system's tokens, written as their values into each sheet and document as it's read.
+    const auto tokens = made._Files->ReadFile(TokensFile);
+
+    if (!tokens)
+    {
+        return std::unexpected(std::format("the menus' sheet {} can't be read from {}: {}", TokensFile,
+                                           MCFileSystem::ToUtf8(made._Files->Folder()), tokens.error()));
+    }
+
+    made._Files->SetTokens(MCRmlFiles::ParseTokens(std::string_view(tokens->data(), tokens->size())));
     made._Width = std::max(options.Width, 1);
     made._Height = std::max(options.Height, 1);
     const Rml::Vector2i size(made._Width, made._Height);
@@ -173,17 +183,21 @@ std::expected<void, std::string> MCRmlMenus::CheckFiles(const std::filesystem::p
         return std::unexpected(checked.error());
     }
 
-    // The look read whole first: RmlUi takes a file it can't open, or an empty one, for a sheet with no rules.
-    if (const auto look = (*checked)->_Files->ReadFile(LookFile); !look || look->empty())
+    // The tokens and the look, each read whole first: RmlUi takes a file it can't open, or an empty one, for a sheet
+    // with no rules (the look without its tokens draws no colours and lays out no letters).
+    for (const std::string_view sheet : {TokensFile, LookFile})
     {
-        return std::unexpected(std::format("the menus' look {} can't be read from {}: {}", LookFile, shown,
-                                           look ? std::string("it's empty") : look.error()));
-    }
+        if (const auto read = (*checked)->_Files->ReadFile(sheet); !read || read->empty())
+        {
+            return std::unexpected(std::format("the menus' sheet {} can't be read from {}: {}", sheet, shown,
+                                               read ? std::string("it's empty") : read.error()));
+        }
 
-    if (Rml::Factory::InstanceStyleSheetFile(std::string(LookFile)) == nullptr)
-    {
-        return std::unexpected(std::format(
-            "the menus' look {} in {} isn't a style sheet RmlUi reads (the log says why)", LookFile, shown));
+        if (Rml::Factory::InstanceStyleSheetFile(std::string(sheet)) == nullptr)
+        {
+            return std::unexpected(std::format(
+                "the menus' sheet {} in {} isn't a style sheet RmlUi reads (the log says why)", sheet, shown));
+        }
     }
 
     return {};

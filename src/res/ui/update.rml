@@ -18,7 +18,7 @@
                         <div class="scroll-box"><div class="scroller" id="note-list"></div><div class="fade"></div></div>
                     </div>
                     <div id="facts">
-                        <div class="heading caps nowrap" style="margin-bottom: 8dp;" id="version"></div>
+                        <div class="heading caps nowrap" style="margin-bottom: var(--s-8);" id="version"></div>
                         <div class="fact" id="size-fact"><div class="label">Download</div><div id="size"></div></div>
                         <div class="status"><div id="status"></div><div class="meter hidden" id="meter"><div class="meter-fill cream" id="meter-fill" style="width: 0%;"></div></div></div>
                     </div>

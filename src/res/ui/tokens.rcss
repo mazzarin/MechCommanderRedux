@@ -1,0 +1,128 @@
+/* Port-only: the remade menus' design system (SPEC-design-system.md), its values. Every colour, letter and space the
+   sheets use is set here, once, and the other sheets name it (var(--c-cyan)). The game writes each value in as it
+   reads a sheet or a screen (MCRmlFiles::Open), so RmlUi sees plain values and no screen links this sheet; menus'
+   tokens test fails on a literal. Lengths in dp: one unit, a 1998 pixel.
+
+   Tokens name a job, not a look: a colour's name says what it marks (--c-label), a space's how far apart things are
+   (--s-8). A token has one value for every window: what changes with the window's shape is a screen's geometry. */
+
+body {
+    /* ---- Colour: grounds ---- */
+    --c-well: #040404;              /* 1998's black: a panel's well, a field, a bar */
+    --c-well-glass: #040404d9;      /* the well at 85%, over a painting or the battle */
+    --c-veil: #040404cc;            /* a window's veil */
+    --c-veil-light: #04040480;      /* the battle's pause veil */
+    --c-well-clear: #04040400;      /* a fade's start into the well */
+    --c-stone: #383b3c;             /* the 1998 stone round a 640x480 screen */
+    --c-movie: #000000;             /* behind a movie */
+
+    /* ---- Colour: the night (the campaign's screens and the room) ---- */
+    --c-night: #0b1116;             /* the room's ground */
+    --c-night-clear: #0b111600;
+    --c-night-campaign: #0a1015;    /* the campaign's ground */
+    --c-night-campaign-clear: #0a101500;
+    --c-sunk-deep: #03070b;         /* a well on the night: a row's diagram and payload */
+    --c-sunk-deep-clear: #03070b00;
+    --c-rail-deep: #060a0e;         /* a meter's empty rail on the night */
+    --c-sunk: #0f171e;              /* an open place, sunk a step: a slot, an empty card, no map yet */
+    --c-raised: #142029;            /* a place raised a step: a card, a player */
+    --c-raised-night: #161f27;      /* the campaign's raised places, lit from above: */
+    --c-raised-top: #19232b;
+    --c-raised-bottom: #131c23;
+    --c-raised-hover: #1b2c38;      /* a player under the pointer */
+    --c-hover: #12222e;             /* a row or button under the pointer */
+
+    /* ---- Colour: lines ---- */
+    --c-rule: #2a3742;              /* a rule under a name, a frame's hairline, a track */
+    --c-rule-head: #252f37;         /* a column's or panel's head rule on the night */
+    --c-rule-row: #141e26;          /* between a list's rows */
+    --c-edge-closed: #1e2b36;       /* a closed place's edge */
+    --c-edge-closed-night: #18222b;
+    --c-bar-edge: #020508;          /* the campaign's top bar's foot */
+    --c-track: #1e2a34;             /* a slider's rail, a dark button */
+
+    /* ---- Colour: buttons ---- */
+    --c-button: #253139;
+    --c-button-top: #28343d;
+    --c-button-bottom: #222d35;
+    --c-button-dark: #121a20;       /* a button with nothing to do, on the night */
+    --c-command: #0c346c;           /* the main action alone */
+    --c-command-top: #103b78;
+    --c-command-bottom: #0a2e60;
+    --c-command-hover: #174a8c;
+    --c-command-hover-top: #1a5096;
+    --c-command-hover-bottom: #144480;
+    --c-command-pressed: #082a58;
+
+    /* ---- Colour: letters and marks ---- */
+    --c-white: #fcfcfc;             /* names, rows, titles */
+    --c-frame: #dce4e4;             /* a panel's frame, a window's words */
+    --c-text-chosen: #c4ccd4;       /* what is said about a chosen thing */
+    --c-rank-chosen: #c4ced8;
+    --c-grey: #a4b0bc;              /* what is said about a thing; a level read out */
+    --c-grey-chosen-off: #9aa6b2;
+    --c-grey-edge: #8a9aa6;
+    --c-grey-plate-off: #808c98;
+    --c-thumb: #7a8a9a;             /* a scroll rail's thumb */
+    --c-dim: #6c7a88;               /* off; a key's box */
+    --c-switch-edge: #3a4652;
+    --c-cyan: #7cd4ec;              /* labels; what the player is handling */
+    --c-label: #8eb9c6;             /* a value's label on the night */
+    --c-label-chosen: #9cceda;
+    --c-label-chosen-bright: #9ee4f4;
+    --c-cream: #fcfcb8;             /* numbers that count; what is in */
+    --c-green: #00cc98;             /* whole; ready */
+    --c-yellow: #e8d44d;            /* worn */
+    --c-orange: #e08a2c;            /* an update waiting */
+    --c-red: #f26b55;               /* a warning, a refusal, damage */
+
+    /* ---- Colour: chosen (card teal) ---- */
+    --c-chosen: #045454;
+    --c-chosen-night: #004e51;
+    --c-chosen-top: #005355;
+    --c-chosen-bottom: #004a4c;
+    --c-chosen-plate: #033c3c;
+    --c-chosen-switch: #022a2a;
+    --c-chosen-track: #0b3a3a;
+    --c-chosen-edge: #2fc3b6;
+
+    /* ---- Colour: a part's range (1998's bands) ---- */
+    --c-short: #1f4d2b;
+    --c-short-dot: #63cf75;
+    --c-medium: #1c3866;
+    --c-medium-dot: #74abf2;
+    --c-long: #8a1c24;
+    --c-long-dot: #ee6f7c;
+
+    /* ---- Letters: one face, Saira Semi Condensed; a size is its units over 0.946 ---- */
+    --font-fine: 8.75dp;            /* Fine: the hint line, a payload's lines */
+    --font-fine-8: 8.46dp;
+    --font-fine-battle: 8.99dp;     /* Fine over the battlefield */
+    --font-data: 9.51dp;            /* Data 9: labels, values */
+    --font-text: 11.63dp;           /* Text 11: rows, the orders, the chat */
+    --font-heading: 14.8dp;         /* Heading 14: a column's or panel's name */
+    --font-title: 21.14dp;          /* Title 20: a screen's name */
+    --weight-text: 500;             /* Medium: running text */
+    --weight-caps: 600;             /* SemiBold: names, labels, buttons */
+    --weight-title: 700;            /* Bold: titles */
+    --track-01: 0.01em;
+    --track-02: 0.02em;
+    --track-03: 0.03em;
+    --track-04: 0.04em;             /* capitals */
+    --track-06: 0.06em;             /* small capitals: labels */
+    --track-16: 0.16em;
+
+    /* ---- Space: steps of 4, with 1 and 2 for hairlines and the tightest controls ---- */
+    --s-1: 1dp;
+    --s-2: 2dp;
+    --s-4: 4dp;
+    --s-8: 8dp;
+    --s-12: 12dp;
+    --s-16: 16dp;
+    --s-24: 24dp;
+    --s-32: 32dp;
+
+    /* ---- Lines ---- */
+    --line: 1dp;                    /* a rule, a frame, an edge */
+    --line-2: 2dp;                  /* a mark: the current tab, a side's edge */
+}

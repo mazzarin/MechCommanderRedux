@@ -29,6 +29,7 @@
 #include <RmlUi/Core/ElementDocument.h>
 
 #include <random>
+#include <regex>
 
 // Port-only (SPEC-menus.md, stage 2): the remade menus' building blocks (MCCore's ui/) proved on the probe screen
 // (src/res/ui/probe.rml), which no player sees: RmlUi's layout with the app's face, drawn on the software path the same
@@ -1441,6 +1442,149 @@ namespace
 /// serving one open. A file RmlUi opened already (a style sheet it keeps) isn't read ahead again; one not read ahead
 /// is read at its open.
 /// </summary>
+TEST_CASE("menus: the design system's tokens are written as their values into a sheet as it's read")
+{
+    const MCRmlFiles::MCTokens tokens =
+        MCRmlFiles::ParseTokens("/* --c-old: #000000; */\nbody {\n    --c-cyan: #7cd4ec;\n    --s-8:  8dp ;\n}\n");
+    CHECK_EQ(tokens.size(), 2U);
+    CHECK_EQ(tokens.at("--c-cyan"), "#7cd4ec");
+    CHECK_EQ(tokens.at("--s-8"), "8dp");
+
+    const MCRmlFiles::MCResolved resolved = MCRmlFiles::ResolveTokens(
+        ".a { color: var(--c-cyan); margin: var( --s-8 ) 0; border: var(--c-gone); }", tokens);
+    CHECK_EQ(resolved.Text, ".a { color: #7cd4ec; margin: 8dp 0; border: var(--c-gone); }");
+    CHECK_EQ(resolved.Unknown, std::vector<std::string>{"--c-gone"});
+}
+
+namespace
+{
+    /// <summary>The design system's properties a sheet sets only by a token (SPEC-design-system.md, "Rules").</summary>
+    constexpr std::array<std::string_view, 3> TokenOnlyProperties = {"font-size", "font-weight", "letter-spacing"};
+
+    /// <summary>Each declaration (property, value) in a block of declarations.</summary>
+    std::vector<std::pair<std::string, std::string>> Declarations(std::string_view block)
+    {
+        static const std::regex declaration(R"(([a-z-]+)\s*:\s*([^;]*))");
+        std::vector<std::pair<std::string, std::string>> found;
+        const std::string text(block);
+
+        for (auto at = std::sregex_iterator(text.begin(), text.end(), declaration); at != std::sregex_iterator(); ++at)
+        {
+            found.emplace_back((*at)[1].str(), (*at)[2].str());
+        }
+
+        return found;
+    }
+
+    /// <summary>A sheet's declaration blocks (the innermost braces' insides), its comments left out.</summary>
+    std::vector<std::string> SheetBlocks(std::string_view sheet)
+    {
+        static const std::regex comment(R"(/\*[\s\S]*?\*/)");
+        const std::string text = std::regex_replace(std::string(sheet), comment, " ");
+        std::vector<std::string> blocks;
+        std::vector<std::pair<size_t, bool>> open;
+
+        for (size_t at = 0; at < text.size(); ++at)
+        {
+            if (text[at] == '{')
+            {
+                if (!open.empty())
+                {
+                    open.back().second = true;
+                }
+
+                open.emplace_back(at, false);
+            }
+            else if (text[at] == '}' && !open.empty())
+            {
+                const auto [start, nested] = open.back();
+                open.pop_back();
+
+                if (!nested)
+                {
+                    blocks.push_back(text.substr(start + 1, at - start - 1));
+                }
+            }
+        }
+
+        return blocks;
+    }
+
+    /// <summary>A screen's style blocks' and style attributes' declaration blocks.</summary>
+    std::vector<std::string> ScreenBlocks(std::string_view screen)
+    {
+        static const std::regex style(R"(<style[^>]*>([\s\S]*?)</style>)");
+        static const std::regex attribute(R"re(style="([^"]*)")re");
+        const std::string text(screen);
+        std::vector<std::string> blocks;
+
+        for (auto at = std::sregex_iterator(text.begin(), text.end(), style); at != std::sregex_iterator(); ++at)
+        {
+            std::ranges::move(SheetBlocks((*at)[1].str()), std::back_inserter(blocks));
+        }
+
+        for (auto at = std::sregex_iterator(text.begin(), text.end(), attribute); at != std::sregex_iterator(); ++at)
+        {
+            blocks.push_back((*at)[1].str());
+        }
+
+        return blocks;
+    }
+}
+
+TEST_CASE("menus: every sheet and screen takes its colours and letters from the design system's tokens")
+{
+    static const std::regex colour(R"(#[0-9a-fA-F]{3,8}\b)");
+    static const std::regex token(R"(^\s*var\(\s*--[a-z0-9-]+\s*\)\s*$)");
+    const std::filesystem::path folder = MCRmlFiles::AppFolder();
+    const MCRmlFiles files(folder);
+    const auto tokensSheet = files.ReadFile(MCRmlMenus::TokensFile);
+    REQUIRE(tokensSheet.has_value());
+    const MCRmlFiles::MCTokens tokens =
+        MCRmlFiles::ParseTokens(std::string_view(tokensSheet->data(), tokensSheet->size()));
+    REQUIRE(!tokens.empty());
+    std::string problems;
+    int read = 0;
+
+    for (const auto& entry : std::filesystem::directory_iterator(folder))
+    {
+        const std::string name = MCFileSystem::ToUtf8(entry.path().filename());
+        const bool sheet = entry.path().extension() == ".rcss";
+
+        if ((!sheet && entry.path().extension() != ".rml") || name == MCRmlMenus::TokensFile)
+        {
+            continue;
+        }
+
+        const auto bytes = files.ReadFile(name);
+        REQUIRE(bytes.has_value());
+        const std::string_view text(bytes->data(), bytes->size());
+        ++read;
+
+        for (const std::string& unknown : MCRmlFiles::ResolveTokens(text, tokens).Unknown)
+        {
+            problems += std::format("{}: {} isn't a token\n", name, unknown);
+        }
+
+        for (const std::string& block : sheet ? SheetBlocks(text) : ScreenBlocks(text))
+        {
+            for (const auto& [property, value] : Declarations(block))
+            {
+                const bool tokenOnly = std::ranges::find(TokenOnlyProperties, property) != TokenOnlyProperties.end();
+
+                if (std::regex_search(value, colour) || (tokenOnly && !std::regex_match(value, token) &&
+                                                         value.find_first_not_of("0 ") != std::string::npos))
+                {
+                    problems += std::format("{}: {}: {}\n", name, property, value);
+                }
+            }
+        }
+    }
+
+    CHECK(read > 0);
+    CHECK_EQ(problems, "");
+}
+
 TEST_CASE("menus: a document's files read ahead are opened without a read, a style sheet opened before left out")
 {
     const std::string document = "<rml><head><link type=\"text/rcss\" href=\"screen.rcss\"/><link type=\"text/rcss\" "
@@ -1614,11 +1758,16 @@ TEST_CASE_ISOLATED("menus: a start whose menus' files don't load says so, naming
           std::string::npos);
     CHECK(reason([&](const std::filesystem::path& folder) { write(folder / bold, "not a face"); }).find(bold) !=
           std::string::npos);
-    const std::string look(MCRmlMenus::LookFile);
-    CHECK(reason([&](const std::filesystem::path& folder) { std::filesystem::remove(folder / look); }).find(look) !=
-          std::string::npos);
-    CHECK(reason([&](const std::filesystem::path& folder) { write(folder / look, ""); }).find("empty") !=
-          std::string::npos);
+
+    for (const std::string_view name : {MCRmlMenus::TokensFile, MCRmlMenus::LookFile})
+    {
+        const std::string sheet(name);
+        CHECK(
+            reason([&](const std::filesystem::path& folder) { std::filesystem::remove(folder / sheet); }).find(sheet) !=
+            std::string::npos);
+        CHECK(reason([&](const std::filesystem::path& folder) { write(folder / sheet, ""); }).find("empty") !=
+              std::string::npos);
+    }
 }
 
 namespace

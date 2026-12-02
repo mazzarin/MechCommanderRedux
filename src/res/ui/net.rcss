@@ -12,15 +12,15 @@
 #games > .empty { flex: 1 1 0; }  /* nothing in the list: its line in the list's room */
 #room-players { flex: 2 1 0; }  /* in MCO's room: its players where the games were */
 #room-players > * { flex: 0 0 auto; }
-#pick { flex: 1 1 0; padding-left: 12dp; border-left: 1dp #2a3742; }
+#pick { flex: 1 1 0; padding-left: var(--s-12); border-left: var(--line) var(--c-rule); }
 #pick > * { flex: 0 0 auto; }
-#pick > #room-talk { flex: 1 1 0; margin-top: 12dp; }  /* MCO's room's chat: the column under whom it waits for */
+#pick > #room-talk { flex: 1 1 0; margin-top: var(--s-12); }  /* MCO's room's chat: the column under whom it waits for */
 .c-players { flex: 0 0 52dp; }
 .c-where { flex: 0 0 88dp; }
 .c-now { flex: 0 0 136dp; }
 .cell.flush { padding-left: 0; }
-#pick .list-head { margin-top: 12dp; }
-#foot { padding-top: 8dp; border-top: 1dp #2a3742; }
+#pick .list-head { margin-top: var(--s-12); }
+#foot { padding-top: var(--s-8); border-top: var(--line) var(--c-rule); }
 #foot > * { flex: 0 0 auto; }
 #foot > .grow { flex: 1 1 0; }
 #foot input.text.field { display: inline-block; }
@@ -28,8 +28,8 @@
 #name { width: 128dp; }
 #foot > #name { flex: 0 1 128dp; min-width: 72dp; }
 #code { width: 48dp; }
-.label { font-size: 9.51dp; line-height: 20dp; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #7cd4ec; white-space: nowrap; }
-.host { font-size: 9.51dp; font-weight: 600; letter-spacing: 0.06em; color: #7cd4ec; }
+.label { font-size: var(--font-data); line-height: 20dp; font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); white-space: nowrap; }
+.host { font-size: var(--font-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); color: var(--c-cyan); }
 /* MCO's rooms' place (SPEC-mco-rooms.md), kept in the layout from the first frame and not shown until they're built. */
 
 #hintbar { position: absolute; left: 0; right: 0; bottom: 0; height: 40dp; }

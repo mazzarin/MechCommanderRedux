@@ -8,37 +8,37 @@
    the name so it can't be read as the next group's. */
 .group-head { display: flex; flex-direction: row; align-items: flex-end; white-space: nowrap; }
 .group-head > * { flex: 0 0 auto; }
-.group-head .tons { margin-left: 8dp; font-size: 9.51dp; line-height: 12dp; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #a4b0bc; }
+.group-head .tons { margin-left: var(--s-8); font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
 /* BEGIN MISSION dark until the drop can go (1998's unlit launch button); pressed, Betty says why. */
-.button.main.dark, .button.main.dark:hover, .button.main.dark:active { background-color: #1e2a34; border-color: #1e2a34; color: #a4b0bc; }
+.button.main.dark, .button.main.dark:hover, .button.main.dark:active { background-color: var(--c-track); border-color: var(--c-track); color: var(--c-grey); }
 /* The drop's three groups side by side. */
-.groups { display: flex; flex-direction: row; gap: 8dp; margin-top: 4dp; }
-.groups > .group { flex: 1 1 0; display: flex; flex-direction: column; gap: 4dp; }
+.groups { display: flex; flex-direction: row; gap: var(--s-8); margin-top: var(--s-4); }
+.groups > .group { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--s-4); }
 .groups > .group > * { flex: 0 0 auto; }
-.groups .eyebrow.closed { color: #a4b0bc; }  /* a group with no slot of the player's */
+.groups .eyebrow.closed { color: var(--c-grey); }  /* a group with no slot of the player's */
 /* A thing lifted by a drag (campaign.rml's "lifted" card): its picture in a 24-unit column, its name in its own case,
    the width of the INVENTORY's card at 16:10. */
 .card.lifted .pic { flex: 0 0 24dp; height: 38dp; }
 .card.lifted .pic.part { height: 24dp; margin-top: 7dp; }
-.card.lifted .who { text-transform: none; letter-spacing: 0.01em; }
-.card.lifted .who.long { font-size: 9.51dp; letter-spacing: 0; }
+.card.lifted .who { text-transform: none; letter-spacing: var(--track-01); }
+.card.lifted .who.long { font-size: var(--font-data); letter-spacing: 0; }
 .good.dragged { width: 168dp; }
 /* The buy (or sell) window: 1998's purchase dialog (each, how many, what is left), over the screen. */
 #deal-window { flex: 0 0 248dp; display: flex; flex-direction: column; }
 #deal-window > * { flex: 0 0 auto; }
-#deal-window .deal-thing { display: flex; flex-direction: row; align-items: center; margin-bottom: 8dp; }
+#deal-window .deal-thing { display: flex; flex-direction: row; align-items: center; margin-bottom: var(--s-8); }
 #deal-window .deal-thing > * { flex: 0 0 auto; }
 #deal-window .deal-thing > .pic { width: 30dp; height: 30dp; margin-right: 10dp; }
-#deal-window .deal-row { display: flex; flex-direction: row; align-items: center; height: 24dp; border-bottom: 1dp #141e26; }
+#deal-window .deal-row { display: flex; flex-direction: row; align-items: center; height: 24dp; border-bottom: var(--line) var(--c-rule-row); }
 #deal-window .deal-row > * { flex: 0 0 auto; }
 #deal-window .deal-row > .grow { flex: 1 1 0; }
-#deal-window .deal-name { font-size: 9.51dp; line-height: 12dp; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #7cd4ec; white-space: nowrap; }
-#deal-window .deal-value { font-size: 11.63dp; line-height: 15dp; font-weight: 600; letter-spacing: 0.02em; color: #fcfcb8; white-space: nowrap; }
-#deal-window .deal-row .step-value { width: 40dp; font-size: 11.63dp; color: #fcfcb8; }
-#deal-window .deal-foot { display: flex; flex-direction: row; align-items: center; gap: 8dp; margin-top: 12dp; }
+#deal-window .deal-name { font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); white-space: nowrap; }
+#deal-window .deal-value { font-size: var(--font-text); line-height: 15dp; font-weight: var(--weight-caps); letter-spacing: var(--track-02); color: var(--c-cream); white-space: nowrap; }
+#deal-window .deal-row .step-value { width: 40dp; font-size: var(--font-text); color: var(--c-cream); }
+#deal-window .deal-foot { display: flex; flex-direction: row; align-items: center; gap: var(--s-8); margin-top: var(--s-12); }
 #deal-window .deal-foot > * { flex: 0 0 auto; }
 #deal-window .deal-foot > .grow { flex: 1 1 0; }
-#deal-window .deal-name-line { font-weight: 600; }
+#deal-window .deal-name-line { font-weight: var(--weight-caps); }
 /* ---- What every frame shares ---- */
 
 #page > .row { flex: 1 1 0; align-items: stretch; }
@@ -50,14 +50,14 @@
 
 /* A condition bar (a card's, a row's well's): as long as the mech's fighting state, green at half or more, yellow
    down to a fifth, red under (the game's). */
-.condition { position: relative; height: 3dp; background-color: #2a3742; }
+.condition { position: relative; height: 3dp; background-color: var(--c-rule); }
 .condition > div { position: absolute; left: 0; top: 0; bottom: 0; }
-.condition .ok { background-color: #00cc98; }
-.condition .worn { background-color: #e8d44d; }
-.condition .bad { background-color: #f26b55; }
-.pip { box-sizing: border-box; flex: 0 0 3dp; height: 3dp; background-color: #f26b55; }
-.pip.lost { background-color: transparent; border: 1dp #6c7a88; }
-.health { display: flex; flex-direction: row; gap: 1dp; height: 3dp; }
+.condition .ok { background-color: var(--c-green); }
+.condition .worn { background-color: var(--c-yellow); }
+.condition .bad { background-color: var(--c-red); }
+.pip { box-sizing: border-box; flex: 0 0 3dp; height: 3dp; background-color: var(--c-red); }
+.pip.lost { background-color: transparent; border: var(--line) var(--c-dim); }
+.health { display: flex; flex-direction: row; gap: var(--s-1); height: 3dp; }
 
 /* ---- BRIEFING: one screen, as 1998's BRIEFING/DEPLOYMENT ---- */
 
@@ -68,7 +68,7 @@
 #topbar { height: 28dp; }
 #topbar .content { padding-top: 0dp; }
 .mp #topbar { height: 47dp; }
-#page { padding-top: 32dp; padding-bottom: 23dp; }
+#page { padding-top: var(--s-32); padding-bottom: 23dp; }
 .mp #page { padding-top: 51dp; }
 
 /* 1998's places: at the top the orders (the left column), the groups (as narrow as two cards), the map at 1998's 284
@@ -85,14 +85,14 @@
 /* 15 in: the orders' scroll rail stands 1.3 inside its column, so the groups 16 from the rail and 16 from the map. */
 #bf-groups { flex: 0 0 103dp; display: flex; flex-direction: column; justify-content: space-between; margin-left: 15dp; }
 .mp #bf-groups { flex-basis: 97dp; }
-#bf-mapcol { flex: 0 0 284dp; display: flex; flex-direction: column; margin-left: 16dp; }  /* the groups 16 from either side */
+#bf-mapcol { flex: 0 0 284dp; display: flex; flex-direction: column; margin-left: var(--s-16); }  /* the groups 16 from either side */
 #bf-mapcol > * { flex: 0 0 auto; }
 #bf-map { position: relative; width: 284dp; height: 284dp; }
 .mp #bf-mapcol { flex-basis: 265dp; }
 .mp #bf-map { width: 265dp; height: 265dp; }
 /* The foot band, 1998's 111: a rule, then READY AREA and the unit's row 106 tall. */
-#bf-bottom { display: flex; flex-direction: row; height: 109dp; margin-top: 2dp; }
-#bf-bottom > * { flex: 0 0 auto; padding-top: 2dp; border-top: 1dp #2a3742; }
+#bf-bottom { display: flex; flex-direction: row; height: 109dp; margin-top: var(--s-2); }
+#bf-bottom > * { flex: 0 0 auto; padding-top: var(--s-2); border-top: var(--line) var(--c-rule); }
 #bf-bl { flex: 1 1 0; display: flex; flex-direction: column; }
 #bf-foot { flex: 0 0 403dp; margin-left: 15dp; }  /* 103 + 16 + 284, from the groups' left edge */
 .mp #bf-foot { flex-basis: 378dp; }         /* 97 + 16 + 265 */
@@ -104,7 +104,7 @@
 /* Without the hint line (.tips): the page to 8 over the window's foot (the hint line's 15 freed), all of it to the
    map: 299 (673 px at 1080), 280 in a match. The keys in a tooltip by the focused or hovered thing; ? lists the
    screen's keys, its hint in the bar before RP. */
-.tips #page { padding-bottom: 8dp; }
+.tips #page { padding-bottom: var(--s-8); }
 .tips #bf-mapcol { flex-basis: 299dp; }
 .tips #bf-map { width: 299dp; height: 299dp; }
 .tips.mp #bf-mapcol { flex-basis: 280dp; }
@@ -114,21 +114,21 @@
 .tips .ready-grid > .mslot { height: 47dp; }
 .tips.mp .ready-grid > .mslot { height: 44dp; }
 /* The keys' focus ring on a card. */
-.mslot > .ring { position: absolute; left: -2dp; top: -2dp; right: -2dp; bottom: -2dp; border: 1dp #7cd4ec; }
+.mslot > .ring { position: absolute; left: -2dp; top: -2dp; right: -2dp; bottom: -2dp; border: var(--line) var(--c-cyan); }
 
 /* The orders: the mission's line and title, then the objectives, fire support, orders and warnings, scrolling. */
 .orders .scroll-box { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
 .orders .scroller { padding-right: 10dp; }
-.orders-title { margin-bottom: 4dp; }
-.orders .objective { font-size: 11.63dp; }
+.orders-title { margin-bottom: var(--s-4); }
+.orders .objective { font-size: var(--font-text); }
 
 /* READY AREA at the left of the foot band (1998's at the left column's foot): its cards four a row. */
 #bf-ready { flex: 1 1 0; display: flex; flex-direction: column; }
 #bf-ready > * { flex: 0 0 auto; }
-#bf-ready .colhead { margin-bottom: 4dp; }
+#bf-ready .colhead { margin-bottom: var(--s-4); }
 #bf-ready .heading { line-height: 16dp; }
 #bf-ready .ready-box { flex: 1 1 0; }
-.ready-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: 4dp 4dp; }
+.ready-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--s-4) var(--s-4); }
 .ready-grid > .mslot { flex: 0 0 50dp; height: 44dp; }  /* one size with the wells' cards: 1998's 50x44 */
 .mp .ready-grid > .mslot { flex-basis: 47dp; height: 41dp; }
 
@@ -136,7 +136,7 @@
    map's top, group 3's wells' foot at the weight's foot. */
 .group { display: flex; flex-direction: column; }
 .group > * { flex: 0 0 auto; }
-.group .group-head { display: flex; flex-direction: row; align-items: flex-end; height: 10dp; margin-bottom: 1dp; white-space: nowrap; }
+.group .group-head { display: flex; flex-direction: row; align-items: flex-end; height: 10dp; margin-bottom: var(--s-1); white-space: nowrap; }
 .group .group-head > * { flex: 0 0 auto; }
 .group .group-head .eyebrow { line-height: 10dp; }
 .group .group-head .tons { line-height: 10dp; margin-left: 6dp; }
@@ -145,60 +145,60 @@
 /* A slot: holds a mini card; open and empty, a well a unit is dragged into; closed, striped, nothing said. */
 .mslot { position: relative; display: flex; flex-direction: column; }
 .mslot > * { flex: 1 1 0; }
-.mslot.open { background-color: #0f171e; }
-.mslot.closed { box-sizing: border-box; border: 1dp #1e2b36; decorator: image(art/loadout/closed.png cover left top); }
-.mslot.target { box-sizing: border-box; border: 1dp #7cd4ec; }
-.mslot.refuse { box-sizing: border-box; border: 1dp #f26b55; }
+.mslot.open { background-color: var(--c-sunk); }
+.mslot.closed { box-sizing: border-box; border: var(--line) var(--c-edge-closed); decorator: image(art/loadout/closed.png cover left top); }
+.mslot.target { box-sizing: border-box; border: var(--line) var(--c-cyan); }
+.mslot.refuse { box-sizing: border-box; border: var(--line) var(--c-red); }
 
 /* The mini card, 1998's (LSCUPM00) redrawn at its 50x44: the callsign on a plate along its top (10), the condition
    bar (left half) and the health pips (right half) under it, then the mech's outline filling the left half and the
    pilot's portrait filling the right half (22x26 each). No mech name or tons on it (1998's). */
-.mcard { box-sizing: border-box; display: flex; flex-direction: column; padding: 0dp 2dp 2dp 2dp; background-color: #142029; }
+.mcard { box-sizing: border-box; display: flex; flex-direction: column; padding: 0dp var(--s-2) var(--s-2) var(--s-2); background-color: var(--c-raised); }
 .mcard > * { flex: 0 0 auto; }
-.mc-plate { height: 10dp; margin: 0dp -2dp; background-color: #1e2a34; font-size: 8.75dp; line-height: 10dp; font-weight: 600;
-            letter-spacing: 0.02em; text-transform: uppercase; text-align: center; white-space: nowrap; }
-.mc-gauges { display: flex; flex-direction: row; height: 2dp; margin-top: 2dp; }
+.mc-plate { height: 10dp; margin: 0dp -2dp; background-color: var(--c-track); font-size: var(--font-fine); line-height: 10dp; font-weight: var(--weight-caps);
+            letter-spacing: var(--track-02); text-transform: uppercase; text-align: center; white-space: nowrap; }
+.mc-gauges { display: flex; flex-direction: row; height: 2dp; margin-top: var(--s-2); }
 .mc-gauges .condition { height: 2dp; }
 .mc-gauges .health { height: 2dp; }
 .mc-gauges .pip { flex: 0 0 2dp; height: 2dp; }
 .mc-gauges > * { flex: 0 0 auto; }
-.mc-gauges > .condition { flex: 1 1 0; margin-right: 2dp; }
+.mc-gauges > .condition { flex: 1 1 0; margin-right: var(--s-2); }
 .mc-gauges > .health { flex: 1 1 0; justify-content: flex-end; }
-.mc-pics { flex: 1 1 0; display: flex; flex-direction: row; margin-top: 2dp; }
+.mc-pics { flex: 1 1 0; display: flex; flex-direction: row; margin-top: var(--s-2); }
 .mc-pics > * { flex: 1 1 0; }
-.mc-outline { margin-right: 2dp; }
+.mc-outline { margin-right: var(--s-2); }
 .mc-half { display: flex; flex-direction: row; }
 .mc-half > * { flex: 1 1 0; }
-.mc-face.seat { box-sizing: border-box; background-color: #0f171e; border: 1dp #2a3742; }
-.mcard.picked { background-color: #045454; }
-.mcard.picked .mc-plate { background-color: #033c3c; }
-.mcard.off .mc-plate { color: #6c7a88; }
-.mcard.picked.off .mc-plate { color: #808c98; }   /* carried from here: its name dim, still read on the picked plate (3.6:1) */
+.mc-face.seat { box-sizing: border-box; background-color: var(--c-sunk); border: var(--line) var(--c-rule); }
+.mcard.picked { background-color: var(--c-chosen); }
+.mcard.picked .mc-plate { background-color: var(--c-chosen-plate); }
+.mcard.off .mc-plate { color: var(--c-dim); }
+.mcard.picked.off .mc-plate { color: var(--c-grey-plate-off); }   /* carried from here: its name dim, still read on the picked plate (3.6:1) */
 .mcard.off .mc-pics, .mcard.off .mc-gauges { opacity: 0.45; }
 /* A unit carried over a slot (by the mouse): its card lifted over the slot, edged cyan; refused, edged red and the
    reason under it (campaign.rcss's .why). */
-.mcard.dragged { position: absolute; left: 5dp; top: -5dp; width: 100%; height: 100%; z-index: 10; border: 1dp #7cd4ec; }
-.mcard.dragged.refuse { border-color: #f26b55; }
-.mcard .why { position: absolute; right: -1dp; top: 100%; width: 118dp; margin-top: 3dp; padding: 1dp 5dp; white-space: nowrap;
-              background-color: #0b1116; border: 1dp #f26b55; font-size: 9.51dp; line-height: 12dp; font-weight: 600;
-              letter-spacing: 0.06em; text-transform: uppercase; color: #f26b55; }
+.mcard.dragged { position: absolute; left: 5dp; top: -5dp; width: 100%; height: 100%; z-index: 10; border: var(--line) var(--c-cyan); }
+.mcard.dragged.refuse { border-color: var(--c-red); }
+.mcard .why { position: absolute; right: -1dp; top: 100%; width: 118dp; margin-top: 3dp; padding: var(--s-1) 5dp; white-space: nowrap;
+              background-color: var(--c-night); border: var(--line) var(--c-red); font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps);
+              letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-red); }
 
 /* The weight under the map, 1998's, compact (28, 2 under the map): DROP WEIGHT LIMIT and CURRENT DROP WEIGHT, each its
    tons at the right, the ramp under them, BEGIN MISSION at their right. */
-.weight98 { display: flex; flex-direction: row; align-items: center; height: 28dp; margin-top: 2dp; }
+.weight98 { display: flex; flex-direction: row; align-items: center; height: 28dp; margin-top: var(--s-2); }
 .weight98 > * { flex: 0 0 auto; }
 .w-read { flex: 1 1 0; display: flex; flex-direction: column; }
 .w-read > * { flex: 0 0 auto; }
-.w-line { display: flex; flex-direction: row; height: 9dp; font-size: 8.75dp; line-height: 9dp; font-weight: 600;
-          letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
+.w-line { display: flex; flex-direction: row; height: 9dp; font-size: var(--font-fine); line-height: 9dp; font-weight: var(--weight-caps);
+          letter-spacing: var(--track-02); text-transform: uppercase; white-space: nowrap; }
 .w-line > * { flex: 0 0 auto; }
 .w-line > .grow { flex: 1 1 0; }
-.w-line .label { color: #7cd4ec; }
-.w-line .v.now { color: #fcfcb8; }
-.w-line .v.now.more { color: #7cd4ec; }
-.w-line .v.now.over { color: #f26b55; }
-.weight98 .ramp { height: 8dp; gap: 1dp; margin-top: 2dp; }
-.weight98 .button { margin-left: 12dp; height: 20dp; line-height: 18dp; padding: 0dp 10dp; letter-spacing: 0.04em; }
+.w-line .label { color: var(--c-cyan); }
+.w-line .v.now { color: var(--c-cream); }
+.w-line .v.now.more { color: var(--c-cyan); }
+.w-line .v.now.over { color: var(--c-red); }
+.weight98 .ramp { height: 8dp; gap: var(--s-1); margin-top: var(--s-2); }
+.weight98 .button { margin-left: var(--s-12); height: 20dp; line-height: 18dp; padding: 0dp 10dp; letter-spacing: var(--track-04); }
 
 /* The operation's video docked at the orders' foot (video.rcss's strip, placed there by the screen): the orders end
    above it (its picture 128 high, its rule and padding; at 4:3 the rest under the picture). */
@@ -214,68 +214,68 @@
    the hint line, round 12), at
    the left column's foot, 35 with its rule: no head, so it fits BRIEFING's foot band under a row of READY AREA's
    cards (66 of its 109); READY AREA and INVENTORY INFORMATION get the rest. */
-.chat-b { display: flex; flex-direction: column; height: 188dp; margin-top: 8dp; padding-top: 8dp; border-top: 1dp #2a3742; }
+.chat-b { display: flex; flex-direction: column; height: 188dp; margin-top: var(--s-8); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); }
 .chat-head { display: flex; flex-direction: row; align-items: center; height: 14dp; }
 .chat-head > * { flex: 0 0 auto; }
 .chat-head > .grow { flex: 1 1 0; }
 .chat-b > .chat-head { margin-bottom: 3dp; }
 .chat-head .button { height: 14dp; line-height: 12dp; }
-.chat-bar { display: flex; flex-direction: column; padding-top: 4dp; border-top: 1dp #2a3742; }
+.chat-bar { display: flex; flex-direction: column; padding-top: var(--s-4); border-top: var(--line) var(--c-rule); }
 .chat-bar > * { flex: 0 0 auto; }
 .chat-bar.small { flex-direction: row; align-items: flex-start; }
 .chat-bar.small > .chat-lines { flex: 1 1 0; }
-.chat-bar.small > .chat-head { margin-left: 8dp; margin-top: 0.5dp; }  /* centred on the first line's 15 */
+.chat-bar.small > .chat-head { margin-left: var(--s-8); margin-top: 0.5dp; }  /* centred on the first line's 15 */
 .chat-bar .chat-line { white-space: nowrap; overflow: hidden; }  /* one line each; the normal size shows them whole */
-#lg-left > .chat-bar { margin-top: 8dp; }
+#lg-left > .chat-bar { margin-top: var(--s-8); }
 .chatB #lg-left, .chatBmin #lg-left { flex-basis: 256dp; }
 .chatB #lg .u-id, .chatBmin #lg .u-id { flex-basis: 140dp; }
 .chatB #lg .u-repairs, .chatBmin #lg .u-repairs { flex-basis: 102dp; }
 .chat-b > .chat { flex: 1 1 0; }
 #bf > .chat-b { position: absolute; left: 0dp; bottom: 0dp; width: 256dp; margin-top: 0dp; }
 /* With the chat open: the orders end over it (the notch keeps their foot there). */
-.notch { height: 86dp; margin-top: 8dp; }
+.notch { height: 86dp; margin-top: var(--s-8); }
 
 /* ---- The unit's row: 1998's 'MECH BAY row, remade (the MECH BAY's force; BRIEFING's foot) ---- */
 
 .urow { box-sizing: border-box; display: flex; flex-direction: row; align-items: stretch; height: 112dp;
-        padding: 3dp 6dp; background-color: #142029; }
-.urow > * { flex: 0 0 auto; margin-right: 8dp; }
+        padding: 3dp 6dp; background-color: var(--c-raised); }
+.urow > * { flex: 0 0 auto; margin-right: var(--s-8); }
 .urow > *:last-child { margin-right: 0dp; }
 .urow.plain { background-color: transparent; height: 106dp; padding: 0dp; }
-.urow.picked { background-color: #045454; }
+.urow.picked { background-color: var(--c-chosen); }
 /* Who and what: the mech's name large, its tons and class; the pilot block (the portrait under its health pips,
    CALLSIGN and RANK beside it, 1998's labels over their values); the four skills' mini bars under it. */
 .u-id { flex: 0 0 150dp; display: flex; flex-direction: column; }
 .u-id > * { flex: 0 0 auto; }
-.u-name { font-size: 14.8dp; line-height: 15dp; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
-.u-what { font-size: 9.51dp; line-height: 11dp; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #a4b0bc; white-space: nowrap; }
+.u-name { font-size: var(--font-heading); line-height: 15dp; font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; white-space: nowrap; }
+.u-what { font-size: var(--font-data); line-height: 11dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
 .u-pilot { display: flex; flex-direction: row; margin-top: 3dp; height: 36dp; }
 .u-pilot > * { flex: 0 0 auto; }
 .u-pilot .pics { display: flex; flex-direction: column; width: 27dp; }
 .u-pilot .pics > * { flex: 0 0 auto; }
-.u-pilot .health { margin-bottom: 1dp; }
+.u-pilot .health { margin-bottom: var(--s-1); }
 .u-pilot .portrait { width: 27dp; height: 32dp; }
-.u-pilot .portrait.seat { box-sizing: border-box; background-color: #0f171e; border: 1dp #2a3742; }
+.u-pilot .portrait.seat { box-sizing: border-box; background-color: var(--c-sunk); border: var(--line) var(--c-rule); }
 .u-pilot .pbody { flex: 1 1 0; display: flex; flex-direction: column; margin-left: 7dp; }
 .u-pilot .pbody > * { flex: 0 0 auto; }
 .u-skills { display: flex; flex-direction: column; margin-top: 3dp; }
 .u-skills > * { flex: 0 0 auto; }
 /* A mini bar (1998's skill line): the skill's name, a thin bar beside it, its value at the end. */
-.mb { display: flex; flex-direction: row; align-items: center; height: 9dp; font-size: 8.75dp; line-height: 9dp; white-space: nowrap; }
+.mb { display: flex; flex-direction: row; align-items: center; height: 9dp; font-size: var(--font-fine); line-height: 9dp; white-space: nowrap; }
 .mb > * { flex: 0 0 auto; }
-.mb-label { width: 47dp; font-weight: 500; letter-spacing: 0.03em; text-transform: uppercase; color: #7cd4ec; }
-.mb-rail { flex: 1 1 0; position: relative; height: 2dp; background-color: #1e2a34; }
-.mb-fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: #a4b0bc; }
-.mb-value { width: 14dp; text-align: right; font-weight: 600; color: #a4b0bc; }
+.mb-label { width: 47dp; font-weight: var(--weight-text); letter-spacing: var(--track-03); text-transform: uppercase; color: var(--c-cyan); }
+.mb-rail { flex: 1 1 0; position: relative; height: 2dp; background-color: var(--c-track); }
+.mb-fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: var(--c-grey); }
+.mb-value { width: 14dp; text-align: right; font-weight: var(--weight-caps); color: var(--c-grey); }
 
 /* The battle rating bar upright (1998's), the level rising from its foot. */
 .ce-up { display: flex; flex-direction: row; height: 106dp; }
 .ce-up > * { flex: 0 0 auto; }
-.ce-rail { position: relative; width: 5dp; margin-left: 2dp; background-color: #1e2a34; }
-.ce-fill { position: absolute; left: 0; right: 0; bottom: 0; background-color: #a4b0bc; }
+.ce-rail { position: relative; width: 5dp; margin-left: var(--s-2); background-color: var(--c-track); }
+.ce-fill { position: absolute; left: 0; right: 0; bottom: 0; background-color: var(--c-grey); }
 
 /* The damage diagram big in its well (1998's black panel), the condition bar over it. */
-.u-well { flex: 0 0 84dp; display: flex; flex-direction: column; padding: 3dp 4dp; background-color: #0b1116; }
+.u-well { flex: 0 0 84dp; display: flex; flex-direction: column; padding: 3dp var(--s-4); background-color: var(--c-night); }
 .u-well > * { flex: 0 0 auto; }
 .u-well > .u-diagram { flex: 1 1 0; margin-top: 3dp; }
 
@@ -293,64 +293,64 @@
 .u-repairs.mp .u-bars { margin-top: 0dp; }
 .u-bars .rep { margin-bottom: 3dp; }
 .u-bars .rep:last-child { margin-bottom: 0dp; }
-.uline { display: flex; flex-direction: row; font-size: 8.75dp; line-height: 10dp; white-space: nowrap; }
+.uline { display: flex; flex-direction: row; font-size: var(--font-fine); line-height: 10dp; white-space: nowrap; }
 .uline > * { flex: 0 0 auto; }
 .uline > .grow { flex: 1 1 0; }
-.uline .label { font-weight: 500; letter-spacing: 0.03em; text-transform: uppercase; color: #7cd4ec; margin-right: 4dp; }
-.uline .cost { font-weight: 600; color: #fcfcb8; }
-.urow .meter { height: 2dp; margin-top: 2dp; }
+.uline .label { font-weight: var(--weight-text); letter-spacing: var(--track-03); text-transform: uppercase; color: var(--c-cyan); margin-right: var(--s-4); }
+.uline .cost { font-weight: var(--weight-caps); color: var(--c-cream); }
+.urow .meter { height: 2dp; margin-top: var(--s-2); }
 .urow .slider { height: 2dp; margin-top: 3dp; }
 .urow .knob { top: -3dp; width: 2dp; height: 8dp; margin-left: -1dp; }
 .urow .button.priced { display: flex; flex-direction: column; justify-content: center; height: 22dp; padding: 0dp 6dp;
-                       font-size: 9.51dp; line-height: 10dp; letter-spacing: 0.04em; text-align: center; }
+                       font-size: var(--font-data); line-height: 10dp; letter-spacing: var(--track-04); text-align: center; }
 .urow .button.priced > * { flex: 0 0 auto; }
-.urow .button.priced > .price { font-weight: 500; letter-spacing: 0.02em; }
-.urow .button.dark { background-color: #1e2a34; border-color: #1e2a34; color: #a4b0bc; }
+.urow .button.priced > .price { font-weight: var(--weight-text); letter-spacing: var(--track-02); }
+.urow .button.dark { background-color: var(--c-track); border-color: var(--c-track); color: var(--c-grey); }
 
 /* The payload: its name, its tons of the most, the fill bar under them; the list by range under that. */
 /* Round 3: in a black well, the diagram's and the store's schematic's black, on every row (BRIEFING's foot row the
    same: there the night is that black); no dots before the parts (the range heads group them). */
-.u-payload { flex: 1 1 0; display: flex; flex-direction: column; padding: 3dp 5dp; background-color: #0b1116; }
+.u-payload { flex: 1 1 0; display: flex; flex-direction: column; padding: 3dp 5dp; background-color: var(--c-night); }
 .u-payload > * { flex: 0 0 auto; }
-.u-payload .phead { display: flex; flex-direction: row; font-size: 8.75dp; line-height: 10.5dp;  /* Saira's letters 10.4 tall */
-                     font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.u-payload .phead { display: flex; flex-direction: row; font-size: var(--font-fine); line-height: 10.5dp;  /* Saira's letters 10.4 tall */
+                     font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; white-space: nowrap; }
 .u-payload .phead > * { flex: 0 0 auto; }
 .u-payload .phead > .grow { flex: 1 1 0; }
-.u-payload .phead .label { color: #7cd4ec; }
-.u-payload .phead .of { color: #a4b0bc; }
+.u-payload .phead .label { color: var(--c-cyan); }
+.u-payload .phead .of { color: var(--c-grey); }
 .u-payload > .meter { margin-bottom: 3dp; }
 .u-payload .plist { flex: 1 1 0; position: relative; }
 .u-payload .plist > .scroll-box { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
-.urow .scroll-box > .fade { decorator: vertical-gradient(#0b111600 #0b1116ff); }  /* into the well's black */
-.pline { display: flex; flex-direction: row; height: 10dp; font-size: 8.75dp; line-height: 10dp; white-space: nowrap; padding-right: 2dp; }
+.urow .scroll-box > .fade { decorator: vertical-gradient(var(--c-night-clear) var(--c-night)); }  /* into the well's black */
+.pline { display: flex; flex-direction: row; height: 10dp; font-size: var(--font-fine); line-height: 10dp; white-space: nowrap; padding-right: var(--s-2); }
 .pline > * { flex: 0 0 auto; }
 .pline > .grow { flex: 1 1 0; }
-.pline .t { font-weight: 600; color: #fcfcb8; }
-.pline.sub { font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #a4b0bc; }
-.pline .dmg { font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #f26b55; }
-.pline.open { box-sizing: border-box; height: 12dp; line-height: 10dp; margin-top: 2dp; padding: 0dp 2dp; background-color: #142029; }
-.pline.open .free { font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #a4b0bc; }
-.pline.target { border: 1dp #7cd4ec; }
-.pline.coming, .pline.coming .t { color: #7cd4ec; }
+.pline .t { font-weight: var(--weight-caps); color: var(--c-cream); }
+.pline.sub { font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
+.pline .dmg { font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; color: var(--c-red); }
+.pline.open { box-sizing: border-box; height: 12dp; line-height: 10dp; margin-top: var(--s-2); padding: 0dp var(--s-2); background-color: var(--c-raised); }
+.pline.open .free { font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; color: var(--c-grey); }
+.pline.target { border: var(--line) var(--c-cyan); }
+.pline.coming, .pline.coming .t { color: var(--c-cyan); }
 /* On a picked (teal) row: the grey words lighter, the rails darker, as the game's picked card. */
-.urow.picked .u-what, .urow.picked .mb-value { color: #c4ccd4; }
-.urow.picked .meter, .urow.picked .slider, .urow.picked .mb-rail, .urow.picked .ce-rail { background-color: #0b3a3a; }
-.urow.picked .meter-fill, .urow.picked .mb-fill, .urow.picked .ce-fill { background-color: #c4ccd4; }
-.urow.picked .mb-label, .urow.picked .uline .label { color: #9ee4f4; }
+.urow.picked .u-what, .urow.picked .mb-value { color: var(--c-text-chosen); }
+.urow.picked .meter, .urow.picked .slider, .urow.picked .mb-rail, .urow.picked .ce-rail { background-color: var(--c-chosen-track); }
+.urow.picked .meter-fill, .urow.picked .mb-fill, .urow.picked .ce-fill { background-color: var(--c-text-chosen); }
+.urow.picked .mb-label, .urow.picked .uline .label { color: var(--c-label-chosen-bright); }
 /* The payload's well keeps the night's colours on a picked row. */
-.urow.picked .u-payload .meter { background-color: #1e2a34; }
-.urow.picked .u-payload .meter-fill { background-color: #a4b0bc; }
+.urow.picked .u-payload .meter { background-color: var(--c-track); }
+.urow.picked .u-payload .meter-fill { background-color: var(--c-grey); }
 
 /* BRIEFING's foot row (.brief), 1998's as it stands there: as wide as the groups and the map together, its parts
    butted close (4 apart), the bars' names without their values, the parts without their tons; the mech's drawing
    takes what the rest leave (89, 82 in a match), as tall as the well lets it (97 of the 106). In a match no buttons:
    the bars' column 56, the payload 100. */
-.urow.brief > * { margin-right: 4dp; }
+.urow.brief > * { margin-right: var(--s-4); }
 .urow.brief > *:last-child { margin-right: 0dp; }
 .urow.brief .u-id { flex-basis: 104dp; }
-.urow.brief .u-name.long { font-size: 11.63dp; }   /* a name too long at 14.8 (HUNCHBACK IIC W): the scale's next size */
-.urow.brief .u-well { flex: 1 1 0; padding: 2dp 3dp; }
-.urow.brief .u-well > .u-diagram { margin-top: 2dp; }
+.urow.brief .u-name.long { font-size: var(--font-text); }   /* a name too long at 14.8 (HUNCHBACK IIC W): the scale's next size */
+.urow.brief .u-well { flex: 1 1 0; padding: var(--s-2) 3dp; }
+.urow.brief .u-well > .u-diagram { margin-top: var(--s-2); }
 .urow.brief .u-repairs { flex-basis: 70dp; }
 .mp .urow.brief .u-repairs { flex-basis: 56dp; }
 .urow.brief .u-payload { flex: 0 0 94dp; }          /* 104 with its padding */
@@ -359,7 +359,7 @@
 /* Fire support's label over its lines in a narrow orders column (16:10 and 4:3). */
 @media (max-aspect-ratio: 17/10) {
     .orders .fire-row { flex-direction: column; }
-    .orders .fire-row .fire-label { margin-bottom: 2dp; }
+    .orders .fire-row .fire-label { margin-bottom: var(--s-2); }
 }
 
 /* ---- PURCHASING and the MECH BAY: 1998's two columns ---- */
@@ -369,44 +369,44 @@
    force, its rows. */
 #lg { flex: 1 1 0; display: flex; flex-direction: row; align-items: stretch; }
 #lg > * { flex: 0 0 auto; }
-#lg-left { flex: 0 0 236dp; display: flex; flex-direction: column; margin-right: 16dp; }
+#lg-left { flex: 0 0 236dp; display: flex; flex-direction: column; margin-right: var(--s-16); }
 #lg-left > * { flex: 0 0 auto; }
 #lg > .lg-right { flex: 1 1 0; display: flex; flex-direction: column; }
 .lg-right > * { flex: 0 0 auto; }
 #lg .listbox { flex: 1 1 0; position: relative; }
 #lg .listbox > .scroll-box { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
-#lg .scroller { padding-right: 8dp; }
+#lg .scroller { padding-right: var(--s-8); }
 #lg .colhead { margin-bottom: 6dp; }
 #lg .kinds { display: flex; flex-direction: row; margin-bottom: 6dp; }
 #lg .kinds > .switch { flex: 1 1 auto; }
-#lg .kinds > .switch > div { flex: 1 1 auto; text-align: center; padding: 0dp 2dp; letter-spacing: 0.02em; }
-#lg .stack { display: flex; flex-direction: column; gap: 4dp; }
+#lg .kinds > .switch > div { flex: 1 1 auto; text-align: center; padding: 0dp var(--s-2); letter-spacing: var(--track-02); }
+#lg .stack { display: flex; flex-direction: column; gap: var(--s-4); }
 #lg .stack > * { flex: 0 0 auto; }
 
 /* The INVENTORY's cards (the game's). */
-#lg .card.pilotless .who, #lg .card.good.part .who { text-transform: none; letter-spacing: 0.01em; }
-#lg .card.pilotless .what { text-transform: uppercase; letter-spacing: 0.04em; }
+#lg .card.pilotless .who, #lg .card.good.part .who { text-transform: none; letter-spacing: var(--track-01); }
+#lg .card.pilotless .what { text-transform: uppercase; letter-spacing: var(--track-04); }
 #lg .card.good .pic.part { flex: 0 0 24dp; width: 24dp; height: 24dp; margin-top: 7dp; }
 #lg .card.good.warrior .pics { flex: 0 0 24dp; }
-#lg .card .row-t { display: flex; flex-direction: row; font-size: 9.51dp; line-height: 12dp; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+#lg .card .row-t { display: flex; flex-direction: row; font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; white-space: nowrap; }
 #lg .card .row-t > * { flex: 0 0 auto; }
 #lg .card .row-t .note { margin-left: 3dp; }
-#lg .card .row-t .why-note { margin-left: 3dp; color: #f26b55; }
+#lg .card .row-t .why-note { margin-left: 3dp; color: var(--c-red); }
 
 /* INVENTORY INFORMATION: the picked thing's name and what it is, its picture and 1998's fields (a 'Mech's WEIGHT,
    CLASS, SPEED, ARMOR, STRUCT, JUMP; a MechWarrior's skills as mini bars; a part's WEIGHT, RANGE, DAMAGE, RECYCLE),
    and on PURCHASING SELL with what it brings. */
-#lg .invinfo { height: 120dp; margin-top: 8dp; padding-top: 8dp; border-top: 1dp #2a3742; display: flex; flex-direction: column; }
+#lg .invinfo { height: 120dp; margin-top: var(--s-8); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); display: flex; flex-direction: column; }
 #lg .invinfo > * { flex: 0 0 auto; }
 #lg .invinfo > .grow { flex: 1 1 0; }
 /* The name's line 18: its variant letter's span is the face's whole height (17.3), past a 17 line from 1920x1080 up. */
-#lg .ii-head { font-size: 14.8dp; line-height: 18dp; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+#lg .ii-head { font-size: var(--font-heading); line-height: 18dp; font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; white-space: nowrap; }
 #lg .ii-body { display: flex; flex-direction: row; align-items: flex-start; margin-top: 6dp; }
 #lg .ii-body > * { flex: 0 0 auto; }
 #lg .ii-pic { width: 36dp; height: 50dp; margin-right: 10dp; }
 #lg .ii-pic.face { width: 30dp; height: 30dp; }
 #lg .ii-pic.part { width: 30dp; height: 30dp; }
-#lg .ii-stats { flex: 1 1 0; display: flex; flex-direction: row; flex-wrap: wrap; gap: 0dp 8dp; max-width: 330dp; }
+#lg .ii-stats { flex: 1 1 0; display: flex; flex-direction: row; flex-wrap: wrap; gap: 0dp var(--s-8); max-width: 330dp; }
 #lg .ii-stats > * { flex: 1 1 40%; }
 #lg .ii-stats.bars { flex-direction: column; flex-wrap: nowrap; }
 #lg .ii-stats.bars > * { flex: 0 0 auto; }
@@ -415,24 +415,24 @@
 #lg .ii-foot > .grow { flex: 1 1 0; }
 
 /* A field: its name in cyan capitals, its value. */
-.st { display: flex; flex-direction: row; height: 11dp; font-size: 9.51dp; line-height: 11dp; white-space: nowrap; }
+.st { display: flex; flex-direction: row; height: 11dp; font-size: var(--font-data); line-height: 11dp; white-space: nowrap; }
 .st > * { flex: 0 0 auto; }
-.st > .label { margin-right: 5dp; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #7cd4ec; }
+.st > .label { margin-right: 5dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
 .st > .value { flex: 1 1 0; }
 
 /* A button with its price under its word (the game's REPAIR FORCE), here SELL, REPAIR FORCE, REFIT FORCE. */
 #lg .button.priced { display: flex; flex-direction: column; justify-content: center; height: 28dp; padding: 0dp 10dp;
-                     font-size: 9.51dp; line-height: 10dp; letter-spacing: 0.04em; }
+                     font-size: var(--font-data); line-height: 10dp; letter-spacing: var(--track-04); }
 #lg .button.priced > * { flex: 0 0 auto; }
-#lg .button.priced > .price { font-weight: 500; letter-spacing: 0.02em; }
-#lg .button.dark { background-color: #1e2a34; border-color: #1e2a34; color: #a4b0bc; }
+#lg .button.priced > .price { font-weight: var(--weight-text); letter-spacing: var(--track-02); }
+#lg .button.dark { background-color: var(--c-track); border-color: var(--c-track); color: var(--c-grey); }
 #lg .urow .button.priced { height: 22dp; padding: 0dp 6dp; }  /* 22: ENGINES and its knob inside the row (29 Nov) */
 
 /* -- The store's rows: 1998's (MCMechPurchaseBlock, 112 units) -- */
-.srow { box-sizing: border-box; display: flex; flex-direction: row; align-items: stretch; height: 112dp; padding: 3dp 6dp; background-color: #142029; }
-.srow > * { flex: 0 0 auto; margin-right: 8dp; }
+.srow { box-sizing: border-box; display: flex; flex-direction: row; align-items: stretch; height: 112dp; padding: 3dp 6dp; background-color: var(--c-raised); }
+.srow > * { flex: 0 0 auto; margin-right: var(--s-8); }
 .srow > *:last-child { margin-right: 0dp; }
-.srow.picked { background-color: #045454; }
+.srow.picked { background-color: var(--c-chosen); }
 .s-left { flex: 1 1 0; display: flex; flex-direction: column; }
 .s-left > * { flex: 0 0 auto; }
 /* Its top line: the name, A W J (1998's buttons: the one shown teal, one none are left of dim), on the picked row
@@ -440,33 +440,33 @@
 .s-top { display: flex; flex-direction: row; align-items: center; height: 17dp; }
 .s-top > * { flex: 0 0 auto; }
 .s-top > .grow { flex: 1 1 0; }
-.s-name { font-size: 14.8dp; line-height: 17dp; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
-.s-name.part-name { text-transform: none; letter-spacing: 0.01em; }
-.s-sub { margin-left: 8dp; font-size: 9.51dp; line-height: 17dp; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #a4b0bc; white-space: nowrap; }
+.s-name { font-size: var(--font-heading); line-height: 17dp; font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; white-space: nowrap; }
+.s-name.part-name { text-transform: none; letter-spacing: var(--track-01); }
+.s-sub { margin-left: var(--s-8); font-size: var(--font-data); line-height: 17dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
 .s-top .switch { margin-left: 10dp; }
 .s-top .switch.small > div { width: 20dp; padding: 0dp; text-align: center; }  /* A, W and J one width (29 Nov: J was narrower) */
-.s-top .switch > .off { color: #6c7a88; border-color: #3a4652; }
-.s-top .button.main { height: 16dp; line-height: 14dp; padding: 0dp 14dp; font-size: 9.51dp; }
-.s-deal { display: flex; flex-direction: row; margin-top: 2dp; }
+.s-top .switch > .off { color: var(--c-dim); border-color: var(--c-switch-edge); }
+.s-top .button.main { height: 16dp; line-height: 14dp; padding: 0dp 14dp; font-size: var(--font-data); }
+.s-deal { display: flex; flex-direction: row; margin-top: var(--s-2); }
 .s-deal > * { flex: 0 0 auto; margin-right: 14dp; }
-.s-deal .st.cost > .value { color: #fcfcb8; font-weight: 600; }
-.s-deal .st.avail > .value { font-weight: 600; }
+.s-deal .st.cost > .value { color: var(--c-cream); font-weight: var(--weight-caps); }
+.s-deal .st.avail > .value { font-weight: var(--weight-caps); }
 /* The small picture (1998's 30x30) and the stats in 1998's two columns; the description under them. */
-.s-body { display: flex; flex-direction: row; align-items: flex-start; margin-top: 4dp; }
+.s-body { display: flex; flex-direction: row; align-items: flex-start; margin-top: var(--s-4); }
 .s-body > * { flex: 0 0 auto; }
 .s-pic { width: 30dp; height: 33dp; margin-right: 10dp; }
 .s-stats { flex: 1 1 0; display: flex; flex-direction: row; flex-wrap: wrap; max-width: 280dp; }
 .s-stats > .st { flex: 0 0 50%; }
-.s-desc { margin-top: 4dp; font-size: 8.75dp; line-height: 10dp; color: #a4b0bc; }
+.s-desc { margin-top: var(--s-4); font-size: var(--font-fine); line-height: 10dp; color: var(--c-grey); }
 /* The right part: 1998's black panel, the mech's diagram at its 75x100 and its kit beside it. */
-.s-well { flex: 0 0 216dp; display: flex; flex-direction: row; padding: 3dp 6dp 3dp 4dp; background-color: #0b1116; }
+.s-well { flex: 0 0 216dp; display: flex; flex-direction: row; padding: 3dp 6dp 3dp var(--s-4); background-color: var(--c-night); }
 .s-well > * { flex: 0 0 auto; }
 .s-diagram { width: 75dp; height: 100dp; }
 .s-kit { flex: 1 1 0; margin-left: 10dp; }
-.kit { display: flex; flex-direction: row; height: 10dp; font-size: 8.75dp; line-height: 10dp; white-space: nowrap; }
+.kit { display: flex; flex-direction: row; height: 10dp; font-size: var(--font-fine); line-height: 10dp; white-space: nowrap; }
 .kit > * { flex: 0 0 auto; }
-.kit { color: #fcfcfc; }   /* a store row's parts as a payload's (the MECH BAY's) */
-.kit .n { width: 10dp; font-weight: 600; color: #fcfcb8; }
+.kit { color: var(--c-white); }   /* a store row's parts as a payload's (the MECH BAY's) */
+.kit .n { width: 10dp; font-weight: var(--weight-caps); color: var(--c-cream); }
 /* A part's row: its icon (1998's 30x30) and fields two by two, its description; its blueprint at 1998's 175x100. */
 .s-partpic { width: 30dp; height: 30dp; margin-right: 10dp; }
 .s-fields { flex: 1 1 0; display: flex; flex-direction: row; flex-wrap: wrap; max-width: 280dp; }
@@ -478,32 +478,32 @@
 .srow.warrior > .s-left { flex: 0 0 210dp; }
 .s-facecol { display: flex; flex-direction: column; width: 30dp; margin-right: 10dp; }
 .s-facecol > * { flex: 0 0 auto; }
-.s-facecol .health { margin-bottom: 1dp; }
+.s-facecol .health { margin-bottom: var(--s-1); }
 .s-face { width: 30dp; height: 30dp; }
 .s-bars { flex: 1 1 0; display: flex; flex-direction: column; }
 .s-bars > * { flex: 0 0 auto; }
-.s-descol { flex: 1 1 0; padding-top: 2dp; }
+.s-descol { flex: 1 1 0; padding-top: var(--s-2); }
 .s-descol .s-desc { margin-top: 0dp; }
 /* None left: the row dim, as the game's .off card. */
 /* Out of reach (none in stock, too dear): the name and its price dim, what it is and carries still read whole (the user,
    1 Dec: "shouldn't some of these font colors be a brighter white like the other tabs?"). */
-.srow.off .s-name, .srow.off .s-deal .st.cost > .value { color: #6c7a88; }
+.srow.off .s-name, .srow.off .s-deal .st.cost > .value { color: var(--c-dim); }
 .srow.off .s-diagram, .srow.off .s-pic, .srow.off .s-partpic, .srow.off .s-well.blueprint { opacity: 0.45; }
 /* On the picked (teal) row the grey words lighter, the bars darker, as the game's picked card. */
-.srow.picked .s-sub, .srow.picked .s-desc, .srow.picked .mb-value { color: #c4ccd4; }
-.srow.picked .ce-rail, .srow.picked .mb-rail { background-color: #0b3a3a; }
-.srow.picked .ce-fill, .srow.picked .mb-fill { background-color: #c4ccd4; }
-.srow.picked .st > .label, .srow.picked .mb-label { color: #9ee4f4; }
-.srow .s-well .s-desc { color: #a4b0bc; }
+.srow.picked .s-sub, .srow.picked .s-desc, .srow.picked .mb-value { color: var(--c-text-chosen); }
+.srow.picked .ce-rail, .srow.picked .mb-rail { background-color: var(--c-chosen-track); }
+.srow.picked .ce-fill, .srow.picked .mb-fill { background-color: var(--c-text-chosen); }
+.srow.picked .st > .label, .srow.picked .mb-label { color: var(--c-label-chosen-bright); }
+.srow .s-well .s-desc { color: var(--c-grey); }
 /* A W J on the picked row: its letters lighter, the one shown a darker well edged light (teal on teal would hide
    it); one none are left of grey (a disabled control's 3:1). */
-.srow.picked .switch > div { color: #c4ccd4; border-color: #8a9aa6; }
-.srow.picked .switch > .on { background-color: #022a2a; border-color: #dce4e4; color: #fcfcfc; }
-.srow.picked .switch > .off, .switch > .on.off { color: #a4b0bc; }
-.srow.off .switch > .on { background-color: #1e2a34; }
+.srow.picked .switch > div { color: var(--c-text-chosen); border-color: var(--c-grey-edge); }
+.srow.picked .switch > .on { background-color: var(--c-chosen-switch); border-color: var(--c-frame); color: var(--c-white); }
+.srow.picked .switch > .off, .switch > .on.off { color: var(--c-grey); }
+.srow.off .switch > .on { background-color: var(--c-track); }
 
 /* Every row whole, 4 apart. */
-#lg .rows { display: flex; flex-direction: column; gap: 4dp; }
+#lg .rows { display: flex; flex-direction: column; gap: var(--s-4); }
 #lg .rows > * { flex: 0 0 auto; }
 
 /* The hint line's buttons (the 'MECH BAY's REFIT FORCE and REPAIR FORCE): one line each, MAIN MENU's height, centred
@@ -514,10 +514,10 @@
 #hintbar .hints { position: relative; }
 #hintbar .bar-actions { position: absolute; right: 0dp; width: 569dp; top: -1.5dp; display: flex; flex-direction: row; align-items: center; }
 #hintbar .bar-actions > .button { flex: 0 0 auto; margin-right: 6dp; }
-#hintbar .bar-actions .price { font-weight: 500; letter-spacing: 0.02em; margin-left: 6dp; }
-#hintbar .button.dark { background-color: #1e2a34; border-color: #1e2a34; color: #a4b0bc; }
+#hintbar .bar-actions .price { font-weight: var(--weight-text); letter-spacing: var(--track-02); margin-left: 6dp; }
+#hintbar .button.dark { background-color: var(--c-track); border-color: var(--c-track); color: var(--c-grey); }
 /* Chat B: SELL on the picked INVENTORY row, as BUY is on the picked store row. */
-#lg .card .button.priced { align-self: center; height: 26dp; padding: 0dp 8dp; }
+#lg .card .button.priced { align-self: center; height: 26dp; padding: 0dp var(--s-8); }
 
 /* ---- Window shapes ---- */
 
@@ -526,7 +526,7 @@
    BAY's rows keep their 16:9 width (569); the INVENTORY takes the rest, its things two a row. */
 @media (min-aspect-ratio: 2/1) {
     #bf-left { flex: 1 1 0; }
-    .orders .split { flex-direction: row; gap: 16dp; }
+    .orders .split { flex-direction: row; gap: var(--s-16); }
     .orders .split > * { flex: 1 1 0; }
     #lg > .lg-right { flex: 0 0 569dp; }
     #lg-left { flex: 1 1 0; }
@@ -585,26 +585,26 @@
    a store mech's kit, the INVENTORY's components and the store's parts.
    Bands: SHORT #1f4d2b, MEDIUM #1c3866, LONG #8a1c24 (round 8: richer, was #5c1e22), EQUIPMENT #2a3742.
    Dots: #63cf75, #74abf2, #ee6f7c, #a4b0bc. */
-.pline.sub { padding-left: 3dp; margin-bottom: 1dp; color: #fcfcfc; }
-.r-short > .pline.sub { background-color: #1f4d2b; }
-.r-medium > .pline.sub { background-color: #1c3866; }
-.r-long > .pline.sub { background-color: #8a1c24; }
-.r-equipment > .pline.sub { background-color: #2a3742; }
+.pline.sub { padding-left: 3dp; margin-bottom: var(--s-1); color: var(--c-white); }
+.r-short > .pline.sub { background-color: var(--c-short); }
+.r-medium > .pline.sub { background-color: var(--c-medium); }
+.r-long > .pline.sub { background-color: var(--c-long); }
+.r-equipment > .pline.sub { background-color: var(--c-rule); }
 /* A dot a disc's picture in its range's colour, not a rounded box: drawn as a fan of thin triangles, the box lost a
    wedge where SDL's software renderer takes two of them for a rectangle, at every size and most at 16:10's (the user,
    1 Dec: "Why are these green bulbs different on the 16:10"). */
-.pline > .bul, .kit > .bul { flex: 0 0 4dp; width: 4dp; height: 4dp; margin: 3dp 4dp 0dp 1dp; decorator: image(art/loadout/dot.png fill); }
-.r-short .bul { image-color: #63cf75; }
-.r-medium .bul { image-color: #74abf2; }
-.r-long .bul { image-color: #ee6f7c; }
-.r-equipment .bul { image-color: #a4b0bc; }
+.pline > .bul, .kit > .bul { flex: 0 0 4dp; width: 4dp; height: 4dp; margin: 3dp var(--s-4) 0dp var(--s-1); decorator: image(art/loadout/dot.png fill); }
+.r-short .bul { image-color: var(--c-short-dot); }
+.r-medium .bul { image-color: var(--c-medium-dot); }
+.r-long .bul { image-color: var(--c-long-dot); }
+.r-equipment .bul { image-color: var(--c-grey); }
 /* A component's card on its range's band (picked: teal, its range in its words). No edge bar (round 8). */
-.card.good.part .what, .card.good.part .note { color: #c4ccd4; }
-.card.good.part.r-short { background-color: #1f4d2b; }
-.card.good.part.r-medium { background-color: #1c3866; }
-.card.good.part.r-long { background-color: #8a1c24; }
-.card.good.part.r-equipment { background-color: #2a3742; }
-.card.good.part.picked { background-color: #045454; }
+.card.good.part .what, .card.good.part .note { color: var(--c-text-chosen); }
+.card.good.part.r-short { background-color: var(--c-short); }
+.card.good.part.r-medium { background-color: var(--c-medium); }
+.card.good.part.r-long { background-color: var(--c-long); }
+.card.good.part.r-equipment { background-color: var(--c-rule); }
+.card.good.part.picked { background-color: var(--c-chosen); }
 
 /* ---- The surfaces: the night lit from above; raised places a tone up with a hairline of light, sunk ones shaded
    from their top edge; the chosen lifted and ringed in teal; labels a quieter cyan. ---- */
@@ -615,64 +615,64 @@
 @spritesheet s14-ringed { src: art/loadout/ringed.png; resolution: 2.25x; ringed: 0px 0px 32px 32px; ringed-in: 8px 8px 16px 16px; }
 @spritesheet s14-sunk { src: art/loadout/sunk.png; resolution: 2.25x; sunk: 0px 0px 32px 32px; sunk-in: 8px 8px 16px 16px; }
 
-.night { background-color: #0a1015; decorator: image(ground fill); }
-#topbar.bar { background-color: #161f27; border-bottom: 1dp #020508;
-              decorator: vertical-gradient(#19232b #131c23); }
+.night { background-color: var(--c-night-campaign); decorator: image(ground fill); }
+#topbar.bar { background-color: var(--c-raised-night); border-bottom: var(--line) var(--c-bar-edge);
+              decorator: vertical-gradient(var(--c-raised-top) var(--c-raised-bottom)); }
 
-.urow, .card, .srow, .mcard { background-color: #161f27; decorator: ninepatch(raised, raised-in), vertical-gradient(#19232b #131c23); }
-.urow.plain { background-color: #161f27; decorator: ninepatch(raised, raised-in), vertical-gradient(#19232b #131c23); padding: 2dp 5dp; }   /* BRIEFING's foot row raised, as MECH BAY's */
+.urow, .card, .srow, .mcard { background-color: var(--c-raised-night); decorator: ninepatch(raised, raised-in), vertical-gradient(var(--c-raised-top) var(--c-raised-bottom)); }
+.urow.plain { background-color: var(--c-raised-night); decorator: ninepatch(raised, raised-in), vertical-gradient(var(--c-raised-top) var(--c-raised-bottom)); padding: var(--s-2) 5dp; }   /* BRIEFING's foot row raised, as MECH BAY's */
 .mslot.open { decorator: ninepatch(sunk, sunk-in); }   /* an open slot sunk */
 #bf-map > .sunk-lip, .mcard.picked > .ring-over { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 .mcard.picked > .ring-over { z-index: 1; decorator: ninepatch(ringed, ringed-in); }   /* the chosen card's ring over its name plate, which hid its top half */
 #bf-map > .sunk-lip { decorator: ninepatch(sunk, sunk-in); }   /* the map sunk */
 .card.good.part.r-short, .card.good.part.r-medium, .card.good.part.r-long, .card.good.part.r-equipment {
     decorator: ninepatch(raised, raised-in); }   /* a part keeps its range's 1998 colour (loadout.rcss), raised */
-.card.good.part.picked { background-color: #004e51; decorator: ninepatch(ringed, ringed-in), vertical-gradient(#005355 #004a4c); }
-.urow.picked, .card.picked, .srow.picked, .mcard.picked { background-color: #004e51; decorator: ninepatch(ringed, ringed-in), vertical-gradient(#005355 #004a4c); }
-.u-well, .u-payload { background-color: #03070b; decorator: ninepatch(sunk, sunk-in); }
-.urow .scroll-box > .fade { decorator: vertical-gradient(#03070b00 #03070bff); }
-.night .scroll-box > .fade { decorator: vertical-gradient(#0a101500 #0a1015ff); }
-.switch > .on { background-color: #004e51; border-color: #2fc3b6; }
+.card.good.part.picked { background-color: var(--c-chosen-night); decorator: ninepatch(ringed, ringed-in), vertical-gradient(var(--c-chosen-top) var(--c-chosen-bottom)); }
+.urow.picked, .card.picked, .srow.picked, .mcard.picked { background-color: var(--c-chosen-night); decorator: ninepatch(ringed, ringed-in), vertical-gradient(var(--c-chosen-top) var(--c-chosen-bottom)); }
+.u-well, .u-payload { background-color: var(--c-sunk-deep); decorator: ninepatch(sunk, sunk-in); }
+.urow .scroll-box > .fade { decorator: vertical-gradient(var(--c-sunk-deep-clear) var(--c-sunk-deep)); }
+.night .scroll-box > .fade { decorator: vertical-gradient(var(--c-night-campaign-clear) var(--c-night-campaign)); }
+.switch > .on { background-color: var(--c-chosen-night); border-color: var(--c-chosen-edge); }
 
-.button { background-color: #253139; border-color: transparent;
-          decorator: ninepatch(button, button-in), vertical-gradient(#28343d #222d35); }
-.button:hover { background-color: #253139; }
-#lg .button.dark { background-color: #121a20; border-color: transparent; decorator: none; }
-.button.main { background-color: #0c346c; decorator: ninepatch(button, button-in),
-               vertical-gradient(#103b78 #0a2e60); }   /* the main action keeps the command blue, lit as a raised place */
-.button.main:hover { background-color: #174a8c; decorator: ninepatch(button, button-in), vertical-gradient(#1a5096 #144480); }
+.button { background-color: var(--c-button); border-color: transparent;
+          decorator: ninepatch(button, button-in), vertical-gradient(var(--c-button-top) var(--c-button-bottom)); }
+.button:hover { background-color: var(--c-button); }
+#lg .button.dark { background-color: var(--c-button-dark); border-color: transparent; decorator: none; }
+.button.main { background-color: var(--c-command); decorator: ninepatch(button, button-in),
+               vertical-gradient(var(--c-command-top) var(--c-command-bottom)); }   /* the main action keeps the command blue, lit as a raised place */
+.button.main:hover { background-color: var(--c-command-hover); decorator: ninepatch(button, button-in), vertical-gradient(var(--c-command-hover-top) var(--c-command-hover-bottom)); }
 .button.main.dark, .button.main.dark:hover { decorator: ninepatch(button, button-in); }
 
-.mb-rail, .ce-rail, .condition { background-color: #060a0e; }
-.head, .titlebar, .panel-name { border-bottom-color: #252f37; }
-#bf-bottom > * { border-top-color: #252f37; }
+.mb-rail, .ce-rail, .condition { background-color: var(--c-rail-deep); }
+.head, .titlebar, .panel-name { border-bottom-color: var(--c-rule-head); }
+#bf-bottom > * { border-top-color: var(--c-rule-head); }
 
-.mb-label, .uline .label, .u-payload .phead .label, .w-line .label, .st > .label { color: #8eb9c6; }
+.mb-label, .uline .label, .u-payload .phead .label, .w-line .label, .st > .label { color: var(--c-label); }
 .urow.picked .mb-label, .urow.picked .uline .label,
-.srow.picked .st > .label, .srow.picked .mb-label { color: #9cceda; }
+.srow.picked .st > .label, .srow.picked .mb-label { color: var(--c-label-chosen); }
 
 
 /* ---- The rows' composition: the mech leads (its well widest, the other rows' diagrams dimmed); the pilot their
    callsign over their rank; combat effectiveness 1998's upright bar with its bolt; the repairs' bars, then the actions
    with something to do at their foot. ---- */
 
-.urow { padding: 4dp 6dp; }
-.urow > * { margin-right: 8dp; }
+.urow { padding: var(--s-4) 6dp; }
+.urow > * { margin-right: var(--s-8); }
 .urow > *:last-child { margin-right: 0dp; }
 
 /* Who and what */
-.u-what { font-weight: 500; letter-spacing: 0.02em; text-transform: none; }
-.card .what { font-weight: 500; text-transform: none; }
-#lg .card.pilotless .what { letter-spacing: 0.02em; text-transform: none; }   /* "No pilot", as the rows' */
-.invinfo .caps { font-weight: 500; letter-spacing: 0.02em; text-transform: none; }
+.u-what { font-weight: var(--weight-text); letter-spacing: var(--track-02); text-transform: none; }
+.card .what { font-weight: var(--weight-text); text-transform: none; }
+#lg .card.pilotless .what { letter-spacing: var(--track-02); text-transform: none; }   /* "No pilot", as the rows' */
+.invinfo .caps { font-weight: var(--weight-text); letter-spacing: var(--track-02); text-transform: none; }
 .u-pilot { margin-top: 3dp; height: 36dp; }
-.pcall { font-size: 9.51dp; line-height: 10dp; font-weight: 600; letter-spacing: 0.06em; white-space: nowrap; }
-.prank { font-size: 9.51dp; line-height: 10dp; font-weight: 500; color: #a4b0bc; white-space: nowrap; }
+.pcall { font-size: var(--font-data); line-height: 10dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); white-space: nowrap; }
+.prank { font-size: var(--font-data); line-height: 10dp; font-weight: var(--weight-text); color: var(--c-grey); white-space: nowrap; }
 
 /* Combat effectiveness: the upright bar sunk in the row, the bolt under it */
 .ce-up { flex: 0 0 12dp; height: auto; display: flex; flex-direction: column; align-items: center; }  /* the row's height (a squeezed foot row too) */
-.ce-up > .ce-rail { flex: 1 1 0; width: 5dp; margin-left: 0dp; background-color: #03070b; }
-.ce-up .ce-pen { position: absolute; left: 0; right: 0; background-color: #f26b55; }   /* a MechWarrior's penalty, over the fill (1998's PaintBR) */
+.ce-up > .ce-rail { flex: 1 1 0; width: 5dp; margin-left: 0dp; background-color: var(--c-sunk-deep); }
+.ce-up .ce-pen { position: absolute; left: 0; right: 0; background-color: var(--c-red); }   /* a MechWarrior's penalty, over the fill (1998's PaintBR) */
 .ce-up > .ce-bolt { flex: 0 0 auto; width: 11dp; height: 14dp; margin-top: 3dp; decorator: image(art/loadout/bolt.png contain center center); }
 
 /* The mech */
@@ -682,16 +682,16 @@
 
 /* The repairs: the bars, then the actions at the foot */
 .u-repairs { flex: 0 0 116dp; justify-content: space-between; }
-.u-bars { margin-top: 1dp; }
+.u-bars { margin-top: var(--s-1); }
 #lg .urow .button.priced { flex-direction: row; justify-content: space-between; align-items: center; height: 20dp;
                            padding: 0dp 7dp; }
 #lg .urow .button.priced.dark { justify-content: center; }  /* no price: its word centred */
-.urow .button.priced > .price { color: #fcfcb8; }
-.urow.picked .ce-up > .ce-rail, .srow.picked .ce-up > .ce-rail { background-color: #03070b; }  /* the chosen row's track sunk the same */
-.urow.brief .u-pilot { margin-top: 2dp; }   /* BRIEFING's foot row, raised, 2 units inside: its who-and-what in 101 of 102 */
-.urow.brief .u-skills { margin-top: 1dp; }
-.urow.picked .prank { color: #c4ced8; }   /* the rank on the chosen teal: 4.5:1 */
-.mslot.closed { border-color: #18222b; decorator: image(art/loadout/closed.png cover left top); }   /* closed: still striped and edged, a few levels over the night */
+.urow .button.priced > .price { color: var(--c-cream); }
+.urow.picked .ce-up > .ce-rail, .srow.picked .ce-up > .ce-rail { background-color: var(--c-sunk-deep); }  /* the chosen row's track sunk the same */
+.urow.brief .u-pilot { margin-top: var(--s-2); }   /* BRIEFING's foot row, raised, 2 units inside: its who-and-what in 101 of 102 */
+.urow.brief .u-skills { margin-top: var(--s-1); }
+.urow.picked .prank { color: var(--c-rank-chosen); }   /* the rank on the chosen teal: 4.5:1 */
+.mslot.closed { border-color: var(--c-edge-closed-night); decorator: image(art/loadout/closed.png cover left top); }   /* closed: still striped and edged, a few levels over the night */
 
 /* A list's cards out to its column's edge, under its tabs and its count (29 Nov: they stopped 8 to 16 units short, a
    lane kept for the scroll rail even when nothing scrolls); the rail in the 16-unit gutter beside them, centred. */
@@ -704,8 +704,8 @@
 .u-payload .plist .scroller, #lg .u-payload .plist .scroller { padding-right: 0dp; }   /* over #lg .scroller's lane */
 .u-payload .plist .fade { right: 0dp; }
 .u-payload .plist scrollbarvertical { width: 0dp; margin-left: 0dp; }
-.u-payload .plist scrollbarvertical slidertrack, .u-payload .plist scrollbarvertical sliderbar { margin-left: 2dp; }
-.u-payload .plist scrollbarvertical:hover slidertrack, .u-payload .plist scrollbarvertical:hover sliderbar { margin-left: 1dp; }
+.u-payload .plist scrollbarvertical slidertrack, .u-payload .plist scrollbarvertical sliderbar { margin-left: var(--s-2); }
+.u-payload .plist scrollbarvertical:hover slidertrack, .u-payload .plist scrollbarvertical:hover sliderbar { margin-left: var(--s-1); }
 
 /* ---- Narrower windows over round 15 (still round 2's rules, till their own mock-ups): its sizes above are 16:9's ---- */
 
@@ -716,20 +716,20 @@
 }
 
 /* A store row's A W J: the list's hidden last child keeps J's shared border, so the switch holds it. */
-.s-top .switch { padding-right: 1dp; }
+.s-top .switch { padding-right: var(--s-1); }
 
 /* A part's card out of reach (too heavy for the 'Mech worked on): its name lighter on its range's band, still dim
    (4.3:1 on SHORT's green; the night's dim grey was 2.2:1 there). */
-#lg .card.good.part.off .who { color: #a4b0bc; }
+#lg .card.good.part.off .who { color: var(--c-grey); }
 
 /* A store row picked but out of reach: its name and price lighter on the teal, still dim (3.4:1). */
-.srow.picked.off .s-name, .srow.picked.off .s-deal .st.cost > .value { color: #9aa6b2; }
+.srow.picked.off .s-name, .srow.picked.off .s-deal .st.cost > .value { color: var(--c-grey-chosen-off); }
 
 /* ---- The game's own (the mock-ups' frames are still): focus, scrolling, the carried card, the chat's places ---- */
 
 /* The groups' wells two a row (the cards are each group's list), 1998's 50x44 (47 tall without the hint line). */
 .group .slots { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; width: 103dp; }
-.group .slots > .mslot { flex: 0 0 50dp; height: 44dp; margin-bottom: 2dp; }   /* 3 apart by the row's room, not a margin
+.group .slots > .mslot { flex: 0 0 50dp; height: 44dp; margin-bottom: var(--s-2); }   /* 3 apart by the row's room, not a margin
    (two wells and a 3-unit margin came to the row's width exactly, and 1366x768's rounding wrapped the second) */
 .group .slots > .mslot:nth-child(n+3) { margin-bottom: 0dp; }
 .mp .group .slots { width: 97dp; }
@@ -750,15 +750,15 @@
 /* Chat B open on BRIEFING: READY AREA beside it (the mock's .ready-side), the foot row at the right. */
 .chatB #bf-bottom { justify-content: flex-end; }
 .chatB #bf-bl { position: absolute; left: 272dp; bottom: 0dp; right: 408dp; height: 197dp; padding-top: 0dp; }
-.chatB #bf-bl > #bf-ready { flex: 1 1 0; padding-top: 8dp; border-top: 1dp #2a3742; }
-.chatBmin #bf-bl > .chat-bar { margin-top: 4dp; }
+.chatB #bf-bl > #bf-ready { flex: 1 1 0; padding-top: var(--s-8); border-top: var(--line) var(--c-rule); }
+.chatBmin #bf-bl > .chat-bar { margin-top: var(--s-4); }
 /* The rows the keys reach: a store's or the force's row, the picked row's parts. */
 .urow, .srow { tab-index: auto; nav: auto; focus: auto; }
 #lg .urow .photo { tab-index: auto; nav: auto; focus: auto; }   /* a force row's MechWarrior: Enter takes them out */
 .pline.fit { tab-index: auto; nav: auto; focus: auto; }
-.pline.picked { color: #7cd4ec; }
+.pline.picked { color: var(--c-cyan); }
 /* INVENTORY INFORMATION's note beside SELL (the mission needs it). */
-#lg .ii-foot .ii-note { margin-right: 8dp; line-height: 28dp; }
+#lg .ii-foot .ii-note { margin-right: var(--s-8); line-height: 28dp; }
 /* The picked row's sliders (RmlUi's range input) at the rows' thin bars' size. */
 .urow input.range.slider { width: 100%; height: 8dp; margin-top: 0dp; }
 .urow input.range.slider slidertrack { margin-top: 3dp; height: 2dp; }
@@ -768,7 +768,7 @@
    a track's height under a navy track): the rails' dark on its 2-unit track only, not the slider's whole 8-unit box
    (it has the bars' class). */
 .urow.picked input.range.slider { background-color: transparent; }
-.urow.picked input.range.slider slidertrack { background-color: #0b3a3a; }
+.urow.picked input.range.slider slidertrack { background-color: var(--c-chosen-track); }
 
 /* 16:10 and narrower, a match's chat open on BRIEFING: the chat the left column's width, ending with the orders 15
    before the groups (the user, 1 Dec: "this chat window can probably be wider?"), READY AREA in the foot row's place
@@ -792,10 +792,10 @@
    need to be so small?"). */
 @media (max-aspect-ratio: 3/2) {
     #lg-left, .chatB #lg-left, .chatBmin #lg-left { flex-basis: 160dp; }
-    #lg .urow { padding: 4dp 4dp; }
+    #lg .urow { padding: var(--s-4) var(--s-4); }
     #lg .urow > * { margin-right: 3dp; }
     #lg .urow > *:last-child { margin-right: 0dp; }
     #lg .urow .u-id { flex-basis: 110dp; }
-    #lg .urow .u-well { flex-basis: 70dp; padding-left: 2dp; padding-right: 2dp; }
+    #lg .urow .u-well { flex-basis: 70dp; padding-left: var(--s-2); padding-right: var(--s-2); }
     #lg .urow .u-repairs { flex-basis: 104dp; }
 }

@@ -86,9 +86,9 @@
                     <div class="grow"></div>
                     <div class="label" data-if="!in_room">Player name</div>
                     <input type="text" class="field" id="name" data-value="player_name" maxlength="16" placeholder="Type your name" data-if="!in_room"/>
-                    <div class="label" style="margin-left: 4dp;" data-if="!in_room">Code</div>
+                    <div class="label" style="margin-left: var(--s-4);" data-if="!in_room">Code</div>
                     <input type="text" class="field" id="code" data-value="code" maxlength="4" data-enter="join" data-if="!in_room"/>
-                    <div class="button" id="host" data-class-off="!can_host" style="margin-left: 8dp;" data-hint="Host" data-if="!in_room">Host game</div>
+                    <div class="button" id="host" data-class-off="!can_host" style="margin-left: var(--s-8);" data-hint="Host" data-if="!in_room">Host game</div>
                     <div class="button main" id="join" data-class-off="!can_join" data-hint="Join" data-if="!in_room">Join game</div>
                     <div class="button main" id="leave" data-hint="Leave" data-if="in_room">Leave</div>
                 </div>

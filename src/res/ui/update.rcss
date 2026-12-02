@@ -2,7 +2,7 @@
    it takes from LOAD GAME's (load.rcss) under its own names. A panel over the painting: what the new version brings,
    a line each, at the left; the version, its download and what the update is doing at the right; BACK, then SKIP and
    INSTALL (STOP while it downloads, RESTART once it's in). */
-body.painting { background-color: #383b3c; decorator: image(art/main_menu.png cover center center); }
+body.painting { background-color: var(--c-stone); decorator: image(art/main_menu.png cover center center); }
 #frame { padding-top: 90dp; }
 #update { height: 346dp; display: flex; flex-direction: column; }
 #update > * { flex: 0 0 auto; }
@@ -14,21 +14,21 @@ body.painting { background-color: #383b3c; decorator: image(art/main_menu.png co
 #notes { flex: 2 1 0; display: flex; flex-direction: column; }
 #notes > * { flex: 0 0 auto; }
 #notes > .scroll-box { flex: 1 1 0; }
-.note { display: flex; flex-direction: row; gap: 8dp; padding: 2dp 14dp 2dp 0; font-size: 11.63dp; line-height: 15dp; }
+.note { display: flex; flex-direction: row; gap: var(--s-8); padding: var(--s-2) 14dp var(--s-2) 0; font-size: var(--font-text); line-height: 15dp; }
 .note > * { flex: 0 0 auto; }
 .note > .grow { flex: 1 1 0; white-space: normal; }
-.note .dot { width: 3dp; height: 3dp; margin-top: 6dp; background-color: #7cd4ec; }
-#facts { flex: 0 0 212dp; box-sizing: border-box; padding-left: 12dp; border-left: 1dp #2a3742; display: flex; flex-direction: column; }
+.note .dot { width: 3dp; height: 3dp; margin-top: 6dp; background-color: var(--c-cyan); }
+#facts { flex: 0 0 212dp; box-sizing: border-box; padding-left: var(--s-12); border-left: var(--line) var(--c-rule); display: flex; flex-direction: column; }
 #facts > * { flex: 0 0 auto; }
-.fact { height: 16dp; display: flex; flex-direction: row; font-size: 11.63dp; line-height: 16dp; white-space: nowrap; }
+.fact { height: 16dp; display: flex; flex-direction: row; font-size: var(--font-text); line-height: 16dp; white-space: nowrap; }
 .fact > * { flex: 0 0 auto; }
-.fact .label { flex: 0 0 72dp; font-size: 9.51dp; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #7cd4ec; }
+.fact .label { flex: 0 0 72dp; font-size: var(--font-data); font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); }
 .fact.hidden { display: none; }
-.status { margin-top: 12dp; font-size: 11.63dp; line-height: 16dp; white-space: normal; }
+.status { margin-top: var(--s-12); font-size: var(--font-text); line-height: 16dp; white-space: normal; }
 .status .meter { margin-top: 6dp; }
 .meter.hidden { display: none; }
-.meter-fill.cream { background-color: #fcfcb8; }
-#foot { padding-top: 8dp; border-top: 1dp #2a3742; gap: 8dp; }
+.meter-fill.cream { background-color: var(--c-cream); }
+#foot { padding-top: var(--s-8); border-top: var(--line) var(--c-rule); gap: var(--s-8); }
 #foot > * { flex: 0 0 auto; }
 #foot > .grow { flex: 1 1 0; }
 #foot > .button.hidden { display: none; }

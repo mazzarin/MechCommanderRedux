@@ -41,6 +41,9 @@ public:
 
     /// <summary>The face's family, as the look's style sheet names it, and its files under the <c>ui</c> folder.</summary>
     static constexpr std::string_view FaceFamily = "Saira";
+    /// <summary>The design system's tokens under the <c>ui</c> folder (SPEC-design-system.md): every colour, letter and
+    /// space the sheets name, written as its value into each sheet and document as it's read (MCRmlFiles).</summary>
+    static constexpr std::string_view TokensFile = "tokens.rcss";
     /// <summary>The look's style sheet under the <c>ui</c> folder, which every document links.</summary>
     static constexpr std::string_view LookFile = "look.rcss";
 

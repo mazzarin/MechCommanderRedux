@@ -6,6 +6,9 @@
 #include <RmlUi/Core/SystemInterface.h>
 
 #include <atomic>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 /// <summary>
 /// Port-only (SPEC-menus.md, "How it's built"): what RmlUi asks of the system: the time (the game's clock unless a
@@ -102,6 +105,26 @@ public:
     /// </summary>
     void ReadAhead(std::string_view document) const;
 
+    /// <summary>The design system's tokens (tokens.rcss, SPEC-design-system.md): each name with its value.</summary>
+    using MCTokens = std::unordered_map<std::string, std::string>;
+    /// <summary>A text with its tokens written as their values, and the names it gives that aren't tokens.</summary>
+    struct MCResolved
+    {
+        std::string Text;
+        std::vector<std::string> Unknown;
+    };
+
+    /// <summary>The tokens a sheet sets (<c>--name: value;</c>), each its first value, its comments left out.</summary>
+    static MCTokens ParseTokens(std::string_view sheet);
+    /// <summary><paramref name="text"/> with each <c>var(--name)</c> of a token written as its value.</summary>
+    static MCResolved ResolveTokens(std::string_view text, const MCTokens& tokens);
+    /// <summary>
+    /// Each sheet and document <see cref="Open"/> gives RmlUi from now on has its tokens written as their values, as a
+    /// preprocessor would: RmlUi reads plain values (its own variables restyle a hovered row's every var() property and
+    /// keep a var() length's old size when the window's unit changes, mikke89/RmlUi#966).
+    /// </summary>
+    void SetTokens(MCTokens tokens) { _Tokens = std::move(tokens); }
+
     Rml::FileHandle Open(const Rml::String& path) override;
     void Close(Rml::FileHandle file) override;
     size_t Read(void* buffer, size_t size, Rml::FileHandle file) override;
@@ -130,4 +153,5 @@ private:
     std::filesystem::path _Folder;
     std::map<Rml::FileHandle, std::unique_ptr<MCOpenFile>> _Open;
     std::shared_ptr<MCAhead> _Ahead;
+    MCTokens _Tokens;
 };

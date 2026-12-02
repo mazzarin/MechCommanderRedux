@@ -6,33 +6,33 @@
 #loading { height: 346dp; display: flex; flex-direction: column; }
 #loading > * { flex: 0 0 auto; }
 #loading > .load-body { flex: 1 1 0; }
-.load-body { display: flex; flex-direction: row; align-items: stretch; gap: 12dp; }
+.load-body { display: flex; flex-direction: row; align-items: stretch; gap: var(--s-12); }
 .load-body > * { flex: 0 0 auto; }
 .load-words { flex: 1 1 0; overflow: hidden; }
-.objectives-head { margin-bottom: 2dp; flex-wrap: wrap; }
+.objectives-head { margin-bottom: var(--s-2); flex-wrap: wrap; }
 /* A time limit, one line at its place's right: the mission's beside OBJECTIVES, an objective's beside its first line. */
-.time-limit { flex: 0 0 auto; white-space: nowrap; margin-left: 12dp; }
+.time-limit { flex: 0 0 auto; white-space: nowrap; margin-left: var(--s-12); }
 .obj-line .time-limit { margin-left: 6dp; line-height: 15dp; }
-.obj-line { display: flex; flex-direction: row; gap: 6dp; padding: 2dp 0; font-size: 11.63dp; line-height: 15dp; }
+.obj-line { display: flex; flex-direction: row; gap: 6dp; padding: var(--s-2) 0; font-size: var(--font-text); line-height: 15dp; }
 .obj-line > * { flex: 0 0 auto; }
 .obj-line > .grow { flex: 1 1 0; }
-.obj-line .n { width: 12dp; font-weight: 600; color: #7cd4ec; }
-.orders { margin-top: 10dp; font-size: 11.63dp; line-height: 16dp; color: #dce4e4; }
-.orders p { margin-bottom: 8dp; }
-.load-side { width: 236dp; box-sizing: border-box; padding-left: 12dp; border-left: 1dp #2a3742; display: flex; flex-direction: column; }
+.obj-line .n { width: 12dp; font-weight: var(--weight-caps); color: var(--c-cyan); }
+.orders { margin-top: 10dp; font-size: var(--font-text); line-height: 16dp; color: var(--c-frame); }
+.orders p { margin-bottom: var(--s-8); }
+.load-side { width: 236dp; box-sizing: border-box; padding-left: var(--s-12); border-left: var(--line) var(--c-rule); display: flex; flex-direction: column; }
 .load-side > * { flex: 0 0 auto; }
 .load-side > .load-map { flex: 1 1 0; }
-.load-side .list-head { margin-top: 8dp; }
+.load-side .list-head { margin-top: var(--s-8); }
 .load-side .list-head .first { padding-left: 0; }
-.load-row { display: flex; flex-direction: row; align-items: center; gap: 8dp; height: 18dp; font-size: 11.63dp; line-height: 18dp; border-bottom: 1dp #141e26; }
+.load-row { display: flex; flex-direction: row; align-items: center; gap: var(--s-8); height: 18dp; font-size: var(--font-text); line-height: 18dp; border-bottom: var(--line) var(--c-rule-row); }
 .load-row > * { flex: 0 0 auto; }
 .load-row .who.grow { flex: 1 1 0; width: auto; }
-.load-row .light { box-sizing: border-box; width: 6dp; height: 6dp; border-radius: 3dp; border: 1dp #6c7a88; }
-.load-row .light.ready { background-color: #00cc98; border-color: #00cc98; }
-.load-row .pc { width: 48dp; font-size: 9.51dp; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; text-align: right; }
-.meter-fill.cream { background-color: #fcfcb8; }
-#progress { margin-top: 8dp; padding-top: 8dp; border-top: 1dp #2a3742; display: flex; flex-direction: row; align-items: center; gap: 12dp; }
+.load-row .light { box-sizing: border-box; width: 6dp; height: 6dp; border-radius: 3dp; border: var(--line) var(--c-dim); }
+.load-row .light.ready { background-color: var(--c-green); border-color: var(--c-green); }
+.load-row .pc { width: 48dp; font-size: var(--font-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; text-align: right; }
+.meter-fill.cream { background-color: var(--c-cream); }
+#progress { margin-top: var(--s-8); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); display: flex; flex-direction: row; align-items: center; gap: var(--s-12); }
 #progress > * { flex: 0 0 auto; }
 #progress > .meter { flex: 1 1 0; }
-#progress .what { font-size: 9.51dp; line-height: 20dp; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #a4b0bc; white-space: nowrap; }
-#progress .pc { width: 36dp; font-size: 11.63dp; line-height: 20dp; font-weight: 600; text-align: right; }
+#progress .what { font-size: var(--font-data); line-height: 20dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
+#progress .pc { width: 36dp; font-size: var(--font-text); line-height: 20dp; font-weight: var(--weight-caps); text-align: right; }

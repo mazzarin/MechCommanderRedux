@@ -5,6 +5,7 @@
 #include "platform/MCUtf8Path.h"
 #include "lib/MCFirstUse.h"
 #include "ui/MCRmlArt.h"
+#include "ui/MCRmlMenus.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -18,6 +19,52 @@ namespace
 
     /// <summary>The folder under the app's own that holds the menus' files.</summary>
     constexpr std::string_view UiFolder = "ui";
+
+    /// <summary>The files whose tokens are resolved as they're opened: the style sheets and the documents.</summary>
+    constexpr std::string_view SheetSuffix = ".rcss";
+    constexpr std::string_view DocumentSuffix = ".rml";
+    constexpr std::string_view CommentOpen = "/*";
+    constexpr std::string_view CommentClose = "*/";
+    /// <summary>A token's name's start, and where a sheet names one.</summary>
+    constexpr std::string_view TokenDashes = "--";
+    constexpr std::string_view VarOpen = "var(";
+
+    /// <summary>Where the name starting at <paramref name="at"/> in <paramref name="text"/> ends.</summary>
+    size_t NameEnd(std::string_view text, size_t at)
+    {
+        while (at < text.size() &&
+               (std::isalnum(static_cast<unsigned char>(text[at])) != 0 || text[at] == '-' || text[at] == '_'))
+        {
+            ++at;
+        }
+
+        return at;
+    }
+
+    /// <summary>Where the spaces starting at <paramref name="at"/> in <paramref name="text"/> end.</summary>
+    size_t SpacesEnd(std::string_view text, size_t at)
+    {
+        while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at])) != 0)
+        {
+            ++at;
+        }
+
+        return at;
+    }
+
+    /// <summary><paramref name="text"/> without the spaces at its ends.</summary>
+    std::string Trimmed(std::string_view text)
+    {
+        const size_t start = SpacesEnd(text, 0);
+        size_t end = text.size();
+
+        while (end > start && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0)
+        {
+            --end;
+        }
+
+        return std::string(text.substr(start, end - start));
+    }
 
     /// <summary>RmlUi's warnings and errors so far (MCRmlSystem::Warnings).</summary>
     std::atomic<size_t> WarningsLogged = 0;
@@ -422,6 +469,89 @@ std::optional<std::expected<std::vector<char>, std::string>> MCRmlFiles::TakeAhe
     return bytes;
 }
 
+MCRmlFiles::MCTokens MCRmlFiles::ParseTokens(std::string_view sheet)
+{
+    std::string text;
+    text.reserve(sheet.size());
+
+    for (size_t at = 0; at < sheet.size();)
+    {
+        if (sheet.substr(at).starts_with(CommentOpen))
+        {
+            const size_t end = sheet.find(CommentClose, at + CommentOpen.size());
+            at = end == std::string_view::npos ? sheet.size() : end + CommentClose.size();
+        }
+        else
+        {
+            text.push_back(sheet[at++]);
+        }
+    }
+
+    MCTokens tokens;
+    size_t at = text.find(TokenDashes);
+
+    while (at != std::string::npos)
+    {
+        const size_t end = NameEnd(text, at + TokenDashes.size());
+        const size_t colon = SpacesEnd(text, end);
+        const size_t semicolon = colon < text.size() && text[colon] == ':' ? text.find(';', colon) : std::string::npos;
+
+        if (end > at + TokenDashes.size() && semicolon != std::string::npos)
+        {
+            tokens.try_emplace(text.substr(at, end - at),
+                               Trimmed(std::string_view(text).substr(colon + 1, semicolon - colon - 1)));
+            at = semicolon;
+        }
+        else
+        {
+            at = end;
+        }
+
+        at = text.find(TokenDashes, at);
+    }
+
+    return tokens;
+}
+
+MCRmlFiles::MCResolved MCRmlFiles::ResolveTokens(std::string_view text, const MCTokens& tokens)
+{
+    MCResolved resolved;
+    resolved.Text.reserve(text.size());
+    size_t at = 0;
+
+    while (true)
+    {
+        const size_t found = text.find(VarOpen, at);
+
+        if (found == std::string_view::npos)
+        {
+            resolved.Text.append(text.substr(at));
+            return resolved;
+        }
+
+        resolved.Text.append(text.substr(at, found - at));
+        const size_t name = SpacesEnd(text, found + VarOpen.size());
+        const size_t end = NameEnd(text, name);
+        const size_t close = SpacesEnd(text, end);
+        const std::string_view token = text.substr(name, end - name);
+
+        if (token.starts_with(TokenDashes) && close < text.size() && text[close] == ')')
+        {
+            if (const auto value = tokens.find(std::string(token)); value != tokens.end())
+            {
+                resolved.Text.append(value->second);
+                at = close + 1;
+                continue;
+            }
+
+            resolved.Unknown.emplace_back(token);
+        }
+
+        resolved.Text.append(VarOpen);
+        at = found + VarOpen.size();
+    }
+}
+
 Rml::FileHandle MCRmlFiles::Open(const Rml::String& path)
 {
     std::optional<std::expected<std::vector<char>, std::string>> ahead = TakeAhead(path);
@@ -431,6 +561,19 @@ Rml::FileHandle MCRmlFiles::Open(const Rml::String& path)
     {
         SDL_Log("Menus: %s", bytes.error().c_str());
         return 0;
+    }
+
+    if (!_Tokens.empty() && (path.ends_with(SheetSuffix) || path.ends_with(DocumentSuffix)))
+    {
+        MCResolved resolved = ResolveTokens(std::string_view(bytes->data(), bytes->size()), _Tokens);
+
+        for (const std::string& unknown : resolved.Unknown)
+        {
+            SDL_Log("Menus: %s names %s, which %.*s doesn't set", path.c_str(), unknown.c_str(),
+                    static_cast<int>(MCRmlMenus::TokensFile.size()), MCRmlMenus::TokensFile.data());
+        }
+
+        bytes->assign(resolved.Text.begin(), resolved.Text.end());
     }
 
     auto open = std::make_unique<MCOpenFile>();

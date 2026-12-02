@@ -384,7 +384,6 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("tab", _Tab);
     model.Value("mp", _Multiplayer);
     model.Value("rp", _Points);
-    model.Value("clock", _Clock);
     model.List("rpFigures", _PointsFigures, std::pair{"text", &MCFigureGlyph::Text},
                std::pair{"digit", &MCFigureGlyph::Digit});
     model.List("clockFigures", _ClockFigures, std::pair{"text", &MCFigureGlyph::Text},
@@ -397,15 +396,11 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("warningsHead", _WarningsHead);
     model.Value("carriedLeft", _CarriedLeft);
     model.Value("carriedTop", _CarriedTop);
-    model.Value("weightNow", _WeightNow);
-    model.Value("weightOf", _WeightOf);
-    model.Value("weightFree", _WeightFree);
     model.Value("weightMore", _WeightMore);
     model.Value("weightOver", _WeightOver);
     model.Value("canBegin", _CanBegin);
     model.Value("locked", _Locked);
     model.Value("keysCarry", _KeysCarry);
-    model.Value("hasMap", _HasMap);
     model.Value("weightTons", _WeightTons);
     model.Value("chatOpen", _ChatOpen);
     model.List("objectives", _Objectives, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
@@ -674,8 +669,7 @@ void MCCampaignScreen::ReadBriefing()
                         ? std::format(MCCampaignMenu::VideoEyebrowFormat, mission.Operation, mission.OperationName)
                         : mission.OperationName;
 
-    _HasMap = !_MapSource.empty();
-    const std::string picture = _HasMap ? std::format(MapPictureFormat, _MapSource) : std::string();
+    const std::string picture = !_MapSource.empty() ? std::format(MapPictureFormat, _MapSource) : std::string();
 
     if (const MCOptionalRef<Rml::Element> map = ElementById(MapId); map.has_value())
     {
@@ -1104,7 +1098,6 @@ void MCCampaignScreen::FillWeight()
     const float over = weight.Total - limit;
     _WeightNow = std::to_string(Tons(weight.Total));
     _WeightTons = MCCampaignMenu::TonsText(Tons(weight.Total));
-    _WeightOf = std::format(MCCampaignMenu::OfFormat, MCCampaignMenu::TonsText(MaxDeployTonnage));
     // BRIEFING's line of it: the limit BRIEFING weighs against (a match's player's share of the team's), none without one.
     _DropWeight = MaxDeployTonnage > 0 ? MCCampaignMenu::TonsText(MaxDeployTonnage) : std::string();
     _WeightFree = over > 0 ? std::format(MCCampaignMenu::OverFormat, MCCampaignMenu::TonsText(Tons(over)))

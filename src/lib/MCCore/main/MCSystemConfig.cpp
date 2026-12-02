@@ -197,8 +197,6 @@ void ReadPreferences(MCFitIniFile& file)
     const bool showFps = file.Read<bool>("ShowFps").value_or(MCPrefsDefaults::ShowFps);
     GShowFpsPreference = showFps ? 1 : 0;
     GShowFps = showFps ? 1 : GShowFps;
-    // Port-only: DEPLOY's briefing map shown, as the player last left it.
-    DeployMapShown = file.Read<bool>("DeployMap").value_or(MCPrefsDefaults::DeployMap);
     TouchpadNoticeSeen = file.Read<bool>("TouchpadNoticeSeen").value_or(MCPrefsDefaults::TouchpadNoticeSeen);
     // Port-only: the HD settings, from HDArt to RepairWalkOut (main/MCHdSettings.h).
     MCHdSettings::Read(file);

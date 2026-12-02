@@ -264,13 +264,7 @@
     <CopyFileToFolders Include="..\..\res\ui\campaign.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\deploy.rcss">
-      <DestinationFolders>$(OutDir)ui</DestinationFolders>
-    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\loading.rcss">
-      <DestinationFolders>$(OutDir)ui</DestinationFolders>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\logistics.rcss">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\loading.rml">

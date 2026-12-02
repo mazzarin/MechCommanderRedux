@@ -718,7 +718,7 @@ TEST_CASE_ISOLATED("game: a new campaign's briefing shows the remade BRIEFING, r
     CHECK_EQ(tabs.StoreGoods().size(), logistics->PurMechList->Mechs.size());
     tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
     MCTestGame::RunFrame(FlowFrame);
-    CHECK(!tabs.DetailsName().empty());
+    CHECK(tabs.StoreGoods().front().Picked);
 
     for (const MCMenusPictures::MCWindowSize& size : MCMenusPictures::FrameWindows)
     {
@@ -743,7 +743,7 @@ TEST_CASE_ISOLATED("game: a new campaign's briefing shows the remade BRIEFING, r
     MCTestGame::RunFrame(FlowFrame);
     CHECK(screen.Tab() == MCCampaignScreen::MCTab::MechBay);
     CHECK(tabs.LabUnit() == logistics->ForceMechList->Mechs.front());
-    CHECK(!tabs.LabName().empty());
+    CHECK(!tabs.Rows().empty() && tabs.Rows().front().Picked);
 
     for (const MCMenusPictures::MCWindowSize& size : MCMenusPictures::FrameWindows)
     {
@@ -3891,7 +3891,8 @@ TEST_CASE_ISOLATED("game: the MECH BAY's REFIT ALL counts the mended weapon on C
     REQUIRE(!MCMechBay::ItemsDamaged(*mech));
     const int32_t whole = mech->CalcBR();
     MCTestGame::RunFrame(FlowFrame);
-    const std::string wholeBar = tabs.LabRating();
+    // Its row's COMBAT EFFECTIVENESS (the force's first).
+    const std::string wholeBar = tabs.Rows().front().Rating;
 
     // A weapon damaged as a mission leaves it (its rating counted without it), a spare of it in the INVENTORY.
     const std::shared_ptr<MCLogInventoryItem> weapon = WeaponOf(*mech, true);
@@ -3912,14 +3913,14 @@ TEST_CASE_ISOLATED("game: the MECH BAY's REFIT ALL counts the mended weapon on C
     // Changed here, as the mission's end does.
     MCDeploy::Changed();
     MCTestGame::RunFrame(FlowFrame);
-    REQUIRE(tabs.LabRating() != wholeBar);
+    REQUIRE(tabs.Rows().front().Rating != wholeBar);
 
     // REFIT ALL from the spare, at once (nothing to buy): the bar whole again.
     tabs.RefitAll();
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(!MCMechBay::ItemsDamaged(*mech));
     CHECK_EQ(mech->BattleRating, whole);
-    CHECK_EQ(tabs.LabRating(), wholeBar);
+    CHECK_EQ(tabs.Rows().front().Rating, wholeBar);
 }
 
 /// <summary>
@@ -4243,8 +4244,8 @@ TEST_CASE_ISOLATED("game: the MECH BAY's REPAIR ALL shows on the 'Mech's card at
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(tabs.LabUnit() == mech);
 
-    // Its MechWarrior out and back in by the right button: the bar as the damage leaves it.
-    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    // Its MechWarrior out (its row's photo) and back in by the right button: the bar as the damage leaves it.
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, 0);
     tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
     MCTestGame::RunFrame(FlowFrame);
     tabs.Send(MCLogisticsTabs::MCPlace::Stock, WarriorCard(pilot));
@@ -4427,12 +4428,6 @@ namespace
     /// </summary>
     constexpr uint32_t ForceFullString = 0x285;
     constexpr int32_t ForceFullLength = 0xfe;
-
-    /// <summary>The FORCE head's count with <paramref name="units"/> in it: "11 / 15".</summary>
-    std::string ForceCountOf(size_t units)
-    {
-        return std::format("{} / {}", units, MCMechBay::ForceUnits);
-    }
 
     /// <summary>
     /// Where the first line of <paramref name="element"/>'s own words stands (its baseline), in pixels.
@@ -4666,11 +4661,11 @@ TEST_CASE_ISOLATED("game: PURCHASING sells a MechWarrior or a part only from the
         return sell == nullptr || !sell->IsVisible(true) || sell->IsClassSet("dark");
     };
 
-    // Its MechWarrior out to the INVENTORY by the lab's photo; picked among PURCHASING's MechWarriors, where they sell.
+    // Its MechWarrior out to the INVENTORY by its row's photo; picked among PURCHASING's MechWarriors, where they sell.
     screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(tabs.LabUnit() == mech);
-    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, ForceCardOf(tabs, mech));
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(PilotOf(*mech) == nullptr);
     screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
@@ -4789,11 +4784,11 @@ TEST_CASE_ISOLATED("game: a 'Mech the MECH BAY takes out of the drop takes its t
     DeployByRightButton(screen, mech);
     CHECK_EQ(CurDeployTonnage, before + tonsOf);
 
-    // Its MechWarrior out by the lab's photo's right button: out of the drop too.
+    // Its MechWarrior out by its row's photo's right button: out of the drop too.
     screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(tabs.LabUnit() == mech);
-    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, ForceCardOf(tabs, mech));
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(PilotOf(*mech) == nullptr);
     CHECK(!MCDeploy::SlotOf(*mech).has_value());
@@ -5421,7 +5416,8 @@ TEST_CASE_ISOLATED("game: REFIT FORCE buys the store's parts at the price it say
     MCTestGame::RunFrame(FlowFrame);
     CHECK(tabs.CanRefitForce());
     CHECK(tabs.RefitForcePrice().empty());
-    CHECK(tabs.RefitAllPrice().empty());
+    // The first 'Mech's row's REFIT ALL without a price.
+    CHECK(tabs.Rows().front().RefitPrice.empty());
     ClickOn(ElementOf(screen, "refit-force"));
     MCTestGame::RunFrame(FlowFrame);
     CHECK(!MCRmlDialogs::Shown());
@@ -5437,7 +5433,7 @@ TEST_CASE_ISOLATED("game: REFIT FORCE buys the store's parts at the price it say
     MCTestGame::RunFrame(FlowFrame);
     const std::string priced = MCGroupedPoints(price);
     CHECK_EQ(tabs.RefitForcePrice(), std::format("{} RP", priced));
-    CHECK_EQ(tabs.RefitAllPrice(), std::format("{} RP", priced));
+    CHECK_EQ(tabs.Rows().front().RefitPrice, std::format("{} RP", priced));
     CHECK(!ElementOf(screen, "refit-force").IsClassSet(DarkClass));
     const int32_t inStore = storePart->Count;
     ClickOn(ElementOf(screen, "refit-force"));
@@ -5823,7 +5819,7 @@ TEST_CASE_ISOLATED("game: a 'Mech in the MECH BAY's INVENTORY joins the force by
         CHECK(std::ranges::contains(logistics->ForceMechList->Mechs, mech));
         CHECK(!std::ranges::contains(logistics->MechList->Mechs, mech));
         CHECK(tabs.LabUnit() == mech);
-        CHECK_EQ(tabs.ForceCount(), ForceCountOf(force + 1));
+        CHECK_EQ(tabs.Rows().size(), force + 1);
     }
 
     // The last one's force card's right button: back in the INVENTORY's MECHS.
@@ -5833,11 +5829,11 @@ TEST_CASE_ISOLATED("game: a 'Mech in the MECH BAY's INVENTORY joins the force by
     CHECK(!std::ranges::contains(logistics->ForceMechList->Mechs, bought.back()));
     CHECK(std::ranges::contains(logistics->MechList->Mechs, bought.back()));
     CHECK(ElementOf(screen, StoredCardId(tabs, bought.back())).IsVisible(true));
-    CHECK_EQ(tabs.ForceCount(), ForceCountOf(force - 1));
+    CHECK_EQ(tabs.Rows().size(), force - 1);
 }
 
 /// <summary>
-/// The force holds 1998's most, MCMechBay::ForceUnits (15, the FORCE head's "15 / 15"): one more sent from the 'MECH
+/// The force holds 1998's most, MCMechBay::ForceUnits (15, a row each): one more sent from the 'MECH
 /// BAY's INVENTORY is turned back with 1998's message, and stays in the INVENTORY.
 /// </summary>
 TEST_CASE_ISOLATED("game: a full force turns back a unit from the MECH BAY's INVENTORY with its message")
@@ -5867,7 +5863,7 @@ TEST_CASE_ISOLATED("game: a full force turns back a unit from the MECH BAY's INV
         REQUIRE(!MCRmlDialogs::Shown());
     }
 
-    CHECK_EQ(tabs.ForceCount(), ForceCountOf(most));
+    CHECK_EQ(tabs.Rows().size(), most);
     REQUIRE(!tabs.StoredCards().empty());
     const std::shared_ptr<MCLogPart> turned = tabs.UnitAt(MCLogisticsTabs::MCPlace::Stored, 0);
     ClickOn(ElementOf(screen, StoredCardId(tabs, turned)), SDL_BUTTON_RIGHT);
@@ -5908,10 +5904,10 @@ TEST_CASE_ISOLATED(
     REQUIRE(boarding != nullptr);
     screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
 
-    // The second 'Mech's MechWarrior out to the INVENTORY (the pilot box's right button).
+    // The second 'Mech's MechWarrior out to the INVENTORY (its row's photo's right button).
     tabs.Pick(MCLogisticsTabs::MCPlace::Force, ForceCardOf(tabs, other));
     MCTestGame::RunFrame(FlowFrame);
-    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, ForceCardOf(tabs, other));
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(PilotOf(*other) == nullptr);
 
@@ -7004,7 +7000,7 @@ TEST_CASE_ISOLATED("game: the MECH BAY's COMBAT EFFECTIVENESS with a MechWarrior
     screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
     tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
     tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
-    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, 0);
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(!logistics->WarriorList->Warriors.empty());
     const std::shared_ptr<MCLogWarrior> warrior = logistics->WarriorList->Warriors.back();
@@ -7031,7 +7027,7 @@ TEST_CASE_ISOLATED("game: the MECH BAY's COMBAT EFFECTIVENESS with a MechWarrior
     CheckCombatGauge(screen, row, *medium, 0.0, "matched: ");
 
     // A Green aboard, a rank under: the modifier off the bar's top end, red.
-    tabs.Send(MCLogisticsTabs::MCPlace::Pilot, 0);
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, row);
     warrior->Rank = GreenRank;
     tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
     tabs.Send(MCLogisticsTabs::MCPlace::Stock, WarriorCard(warrior));

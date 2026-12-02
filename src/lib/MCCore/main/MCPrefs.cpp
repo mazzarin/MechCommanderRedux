@@ -21,7 +21,6 @@ int32_t GameDifficulty = 1;
 bool Only45Pixel = false;
 bool Force32MB = false;
 bool Force16MB = false;
-bool DeployMapShown = MCPrefsDefaults::DeployMap;
 bool TouchpadNoticeSeen = MCPrefsDefaults::TouchpadNoticeSeen;
 
 namespace
@@ -85,7 +84,6 @@ namespace
         WriteChanged(prefs, "ScrollSpeed", GScrollSpeed, AutoScrollSpeed);
         WriteChanged(prefs, "InterfaceSize", GInterfaceSize, AutoInterfaceSize);
         WriteChanged(prefs, "ShowFps", GShowFpsPreference != 0, MCPrefsDefaults::ShowFps);
-        WriteChanged(prefs, "DeployMap", DeployMapShown, MCPrefsDefaults::DeployMap);
         WriteChanged(prefs, "TouchpadNoticeSeen", TouchpadNoticeSeen, MCPrefsDefaults::TouchpadNoticeSeen);
         // Port: never a debug console's art mode (MCArtModes.h), but the player's own.
         {

@@ -27,12 +27,6 @@ extern bool Force32MB;
 extern bool Force16MB;
 
 /// <summary>
-/// Port-only: DEPLOY's briefing map shown (PREFS "DeployMap"): the player's last choice, kept between launches (the
-/// user's, 27 Nov); its M and buttons save it.
-/// </summary>
-extern bool DeployMapShown;
-
-/// <summary>
 /// Port-only (Redux HD): the touchpad notice was shown (PREFS "TouchpadNoticeSeen"; iface/MCTouchpadNotice.h): it never
 /// shows again.
 /// </summary>

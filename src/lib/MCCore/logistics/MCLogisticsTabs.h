@@ -63,8 +63,8 @@ public:
 
     /// <summary>
     /// Where a card is: the force, the INVENTORY's MECHS or VEHICLES (a unit stored outside the force), the store, the
-    /// INVENTORY's MECHWARRIORS or COMPONENTS (its goods), the lab's fitted parts and MechWarrior; a FORCE card's
-    /// MechWarrior, by their photo (its index the card's: the user's, 26 Nov, "pick the pilot out of the mech").
+    /// INVENTORY's MECHWARRIORS or COMPONENTS (its goods), the picked row's fitted parts; a FORCE card's MechWarrior,
+    /// by their photo (its index the card's: the user's, 26 Nov, "pick the pilot out of the mech").
     /// </summary>
     enum class MCPlace : uint8_t
     {
@@ -73,7 +73,6 @@ public:
         Store,
         Stock,
         Fitted,
-        Pilot,
         Aboard,
     };
 
@@ -84,18 +83,12 @@ public:
         std::string Value;
     };
 
-    /// <summary>
-    /// A store 'Mech's variant: a row of the details' VARIANT (its letter, its word, what it changes in the game's own
-    /// words, how many are left), and a pip under its store card's picture.
-    /// </summary>
+    /// <summary>A store 'Mech's variant: its letter on its store row's A W J.</summary>
     struct MCVariantRow
     {
-        /// <summary>Its place among the store 'Mech's variants (1998's button: 0 A, 1 W, 2 J), as ChooseVariant takes it.</summary>
+        /// <summary>Its place among the store 'Mech's variants (1998's button: 0 A, 1 W, 2 J), as ChooseVariantOf takes it.</summary>
         int Variant = 0;
         std::string Letter;
-        std::string Word;
-        std::string Says;
-        std::string Left;
         /// <summary>The one the store 'Mech shows (its row teal, its pip cyan while any are left).</summary>
         bool On = false;
         /// <summary>None left: its row dim, its pip an empty box.</summary>
@@ -232,9 +225,7 @@ public:
     // The controls' actions (the tests press them).
     void ChooseKind(MCKind kind);
     void ChooseStock(MCStock stock);
-    /// <summary>The picked store 'Mech's variant <paramref name="variant"/> shown (1998's A W J); store row
-    /// <paramref name="row"/>'s with <see cref="ChooseVariantOf"/>.</summary>
-    void ChooseVariant(int variant);
+    /// <summary>Store row <paramref name="row"/>'s 'Mech's variant <paramref name="variant"/> shown (1998's A W J).</summary>
     void ChooseVariantOf(size_t row, int variant);
     /// <summary>
     /// The left button's click on a card or row: an INVENTORY card into INVENTORY INFORMATION, a store row picked (its
@@ -294,33 +285,14 @@ public:
     const std::vector<MCCampaignScreen::MCCard>& ForceCards() const { return _Force; }
     /// <summary>The INVENTORY's MECHS or VEHICLES (as it shows): those stored outside the force.</summary>
     const std::vector<MCCampaignScreen::MCCard>& StoredCards() const { return _Stored; }
-    /// <summary>The force's count against the most it holds ("11 / 15"), and the INVENTORY's ("3 mechs").</summary>
-    const std::string& ForceCount() const { return _ForceCount; }
-    /// <summary>What the FORCE's head says after its count: " · 385 tons · drop limit 300".</summary>
-    const std::string& ForceWeight() const { return _ForceWeight; }
     const std::string& StockCount() const { return _StockCount; }
     const std::vector<MCGood>& StoreGoods() const { return _Store; }
     const std::vector<MCGood>& StockGoods() const { return _StockGoods; }
     const std::vector<MCFitRow>& FittedRows() const { return _Fits; }
-    const std::string& DetailsName() const { return _InfoName; }
-    /// <summary>The details' button (BUY or SELL) and the buy window's title (what it does).</summary>
-    const std::string& DealWord() const { return _DealWord; }
     const std::string& DealTitle() const { return _DealTitle; }
     bool DealOpen() const { return _DealOpen; }
     int DealCountShown() const { return _Deal.has_value() ? _Deal->Count : 0; }
     const std::string& DealTotal() const { return _DealTotal; }
-    const std::string& LabName() const { return _LabName; }
-    const std::string& LabWhat() const { return _LabWhat; }
-    /// <summary>The lab's 'Mech's SPEED ("18 m/s"), as PURCHASING's details give it.</summary>
-    const std::string& LabSpeed() const { return _LabSpeed; }
-    /// <summary>
-    /// The lab's COMBAT EFFECTIVENESS bar: its grey fill and its red end (a MechWarrior's penalty, "0.0%" without),
-    /// each a width of the bar ("18.7%").
-    /// </summary>
-    const std::string& LabRating() const { return _LabRating; }
-    const std::string& LabPenalty() const { return _LabPenalty; }
-    /// <summary>Whether the lab shows a stored unit (INTO THE FORCE at its foot).</summary>
-    bool LabStored() const { return _LabStored; }
     /// <summary>How many times the lists have been filled (the tests: once a change).</summary>
     size_t Fills() const { return _Fills; }
     const MCRepair& ArmorRepair() const { return _Armor; }
@@ -328,8 +300,6 @@ public:
     const MCRepair& EngineRepair() const { return _Engine; }
     /// <summary>The unit the lab shows, the unit or thing picked.</summary>
     std::shared_ptr<MCLogPart> LabUnit() const { return _LabPart.lock(); }
-    /// <summary>The store 'Mech's variants as the details' VARIANT rows show them.</summary>
-    const std::vector<MCVariantRow>& VariantRows() const { return _VariantRows; }
     /// <summary>The unit a card stands for (<paramref name="place"/> Force or Stored), if any.</summary>
     std::shared_ptr<MCLogPart> UnitAt(MCPlace place, size_t index) const;
     /// <summary>Whether the lab's 'Mech can be repaired here (a force 'Mech's, outside a match): sliders, not meters.</summary>
@@ -340,11 +310,6 @@ public:
     /// <summary>REFIT FORCE: whether a force 'Mech has a part damaged, and what the store's parts cost, under its word.</summary>
     bool CanRefitForce() const { return _CanRefitForce; }
     const std::string& RefitForcePrice() const { return _RefitForcePrice; }
-    /// <summary>REPAIR ALL's and REFIT ALL's prices under their words (the lab's 'Mech; "" when it costs nothing).</summary>
-    const std::string& RepairAllPrice() const { return _RepairAllPrice; }
-    const std::string& RefitAllPrice() const { return _RefitAllPrice; }
-    /// <summary>The details' payload (PURCHASING): its rows.</summary>
-    const std::vector<MCKitRow>& KitRows() const { return _Kit; }
 
 private:
     /// <summary>What a card stands for: a unit, a store's good, a spare part or a MechWarrior (one is set).</summary>
@@ -396,7 +361,6 @@ private:
     void FillUnits();
     void FillStore();
     void FillStock();
-    void FillDetails();
     /// <summary>INVENTORY INFORMATION: the INVENTORY's picked thing (a stored unit, a MechWarrior, a part).</summary>
     void FillInvInfo();
     void FillLab();
@@ -446,7 +410,7 @@ private:
     /// </summary>
     std::optional<MCSpot> SpotAt(float x, float y) const;
     /// <summary>
-    /// The FORCE card a held MechWarrior (an INVENTORY card's, the lab's, a FORCE card's photo) would board at a point
+    /// The FORCE card a held MechWarrior (an INVENTORY card's, a FORCE card's photo) would board at a point
     /// (pixels): its edge cyan while held there, as BRIEFING's open slot.
     /// </summary>
     std::optional<size_t> LandingAt(float x, float y) const;
@@ -476,7 +440,7 @@ private:
     void MovePilot(MCLogMech& from, MCLogMech& to);
     /// <summary>The 'Mech of FORCE card <paramref name="index"/> (none for a vehicle's).</summary>
     std::shared_ptr<MCLogMech> ForceMechAt(size_t index) const;
-    /// <summary>The 'Mech a held MechWarrior comes from (the lab's, a FORCE card's photo's); none from the INVENTORY.</summary>
+    /// <summary>The 'Mech a held MechWarrior comes from (a FORCE card's photo's); none from the INVENTORY.</summary>
     std::shared_ptr<MCLogMech> PilotSource(MCPlace from, size_t index) const;
     /// <summary>REPAIR FORCE's label and whether it can act, as the force stands.</summary>
     void FillForceRepair();
@@ -521,8 +485,6 @@ private:
     int _Kind = 0;
     /// <summary>What the INVENTORY shows (an MCStock): the kind's.</summary>
     int _StockKind = 0;
-    std::string _ForceCount;
-    std::string _ForceWeight;
     std::string _StockCount;
     std::string _StoreCount;
     std::vector<MCCampaignScreen::MCCard> _Force;
@@ -547,23 +509,6 @@ private:
     std::vector<MCGood> _Lifted;
     std::string _LiftedLeft;
     std::string _LiftedTop;
-    bool _InfoShown = false;
-    std::string _InfoName;
-    std::string _InfoWhat;
-    std::string _InfoPicture{MCCampaignScreen::NoPicture};
-    /// <summary>A store mech's variants (1998's three: A, W and J), those the store has none of, and the one shown.</summary>
-    /// <summary>The details' name's variant letter (an owned 'Mech's; a store 'Mech's VARIANT rows say it).</summary>
-    std::string _InfoLetter;
-    std::vector<MCVariantRow> _VariantRows;
-    std::vector<MCStat> _Stats;
-    bool _Rated = false;
-    int _Rating = 0;
-    std::vector<MCKitRow> _Kit;
-    std::string _Description;
-    std::string _InfoCost;
-    std::string _InfoNote;
-    std::string _DealWord;
-    bool _CanDeal = false;
     bool _DealOpen = false;
     /// <summary>How many the deal window's stepper goes to.</summary>
     int32_t _DealCountMost = 1;
@@ -575,36 +520,11 @@ private:
     std::string _DealTotal;
     std::string _DealLeft;
     // The lab.
-    int _LabKind = 0;
-    std::string _LabName;
-    /// <summary>The lab's 'Mech's variant letter, plain after its chassis.</summary>
-    std::string _LabLetter;
-    std::string _LabWhat;
-    std::string _LabSpeed;
-    std::string _LabRating;
-    std::string _LabPenalty;
-    std::string _LabPicture{MCCampaignScreen::NoPicture};
-    bool _LabStored = false;
     MCRepair _Armor;
     MCRepair _Structure;
     MCRepair _Engine;
     bool _Repairs = false;
-    bool _HasPilot = false;
-    /// <summary>A 'Mech without a MechWarrior: its empty seat where the pilot shows.</summary>
-    bool _Seat = false;
-    std::string _PilotName;
-    std::string _PilotRank;
-    std::string _PilotPicture{MCCampaignScreen::NoPicture};
-    int _PilotHealth = 0;
-    std::vector<MCStat> _Skills;
-    std::string _PayloadNow;
-    std::string _PayloadOf;
     std::vector<MCFitRow> _Fits;
-    std::string _Free;
-    std::string _RepairAllPrice;
-    bool _CanRepairAll = false;
-    bool _CanRefit = false;
-    std::string _RefitAllPrice;
     /// <summary>REPAIR FORCE and REFIT FORCE at the FORCE's foot: shown outside a match, their prices, whether they act.</summary>
     bool _ForceRepairs = false;
     std::string _RepairForcePrice;

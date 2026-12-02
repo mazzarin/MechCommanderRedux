@@ -1,4 +1,4 @@
-/* Port-only (SPEC-menus.md, stage 8): the campaign's screens (BRIEFING, PURCHASING, the 'MECH BAY, DEPLOY), the game's
+/* Port-only (SPEC-menus.md, stage 8): the campaign's screens (BRIEFING, PURCHASING, the 'MECH BAY), the game's
    copy of tools/menus-frames/frames/campaign.rcss with its screens' own rules (the frames' style blocks) and the controls
    live: the bar along the top, the cards. The night and the columns' heads are look.rcss's. */
 
@@ -45,7 +45,7 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 #page > .row { flex: 1 1 0; align-items: stretch; }
 
 /* 2:1 and wider (21:9): the campaign's screens take the window less its margins (1115 units at 21:9), and each grows
-   its own part: DEPLOY's READY AREA, BRIEFING's objectives and orders side by side, the multiplayer chat a column. */
+   its own part (loadout.rcss). */
 @media (min-aspect-ratio: 2/1) {
     .night .content { flex: 0 1 1115dp; }
 }
@@ -54,17 +54,12 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .objective { margin-top: 4dp; font-size: 11.63dp; line-height: 15dp; }
 .objective .num { flex: 0 0 14dp; font-weight: 700; color: #f26b55; }
 /* A time limit, one line at its place's right: the mission's beside OBJECTIVES (under it where the column is too narrow
-   for both), an objective's beside its first line. The drop's limit under the mission's (DEPLOY's, a match's player's
-   share; the user's, 26 Nov), the same way, so the tons are known before DEPLOY. */
+   for both), an objective's beside its first line. */
 .objectives-head { flex-wrap: wrap; }
-.time-limit, .drop-weight { flex: 0 0 auto; white-space: nowrap; }
-.objectives-head .limits { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; margin-left: 12dp; }
+.time-limit { flex: 0 0 auto; white-space: nowrap; }
 .objective .time-limit { margin-left: 12dp; line-height: 15dp; }
 .section { margin-top: 12dp; }
 .para { margin-top: 6dp; }
-.scroll { flex: 1 1 0; position: relative; overflow: hidden; padding-right: 10dp; }
-.scroll > * { flex: 0 0 auto; }
-.scroll .rail { position: absolute; right: 0; top: 12dp; bottom: 0; }
 /* A unit as a card, carrying what 1998's READY AREA tile does: over the mech's outline its condition (a bar, as long
    as the mech's fighting state: green at half or more, yellow down to a fifth, red under), over the pilot their health
    (six pips, a wound empties one), the outline coloured location by location for damage; beside them the callsign,
@@ -94,7 +89,6 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .card .what { font-size: 9.51dp; line-height: 12dp; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: #a4b0bc; white-space: nowrap; }
 .card .t { font-size: 9.51dp; line-height: 12dp; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #fcfcb8; white-space: nowrap; }
 .card.unit .what { text-transform: none; letter-spacing: 0.01em; }
-.card.hover { background-color: #1b2c38; }
 /* Chosen: card teal; its grey lines lighter there (#a4b0bc is 4.0:1 on it; this is 5.4). */
 .card.picked { background-color: #045454; }
 .card.picked .what, .card.picked .grey { color: #c4ccd4; }
@@ -149,19 +143,9 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .card.refuse, .card.target.refuse { border: 1dp #f26b55; }  /* a slot refusing the unit held over it: red */
 .dragged { z-index: 10; width: 136dp; pointer-events: none; }
 
-/* BRIEFING: the map leads, the window's height less the bars; the orders beside it. The DEPLOY tab is the way on. */
-#map { flex: 0 0 404dp; position: relative; }
-/* A match's drop zones, tagged on its map as the HD briefing maps tag 1998's flags (F1 to F3, DEPLOY's groups): each
+/* A match's drop zones, tagged on its map as the HD briefing maps tag 1998's flags (F1 to F3, BRIEFING's groups): each
    placed by the screen at the picture's scale, its tail's tip on its zone (logistics/MCCampaignMenu). */
 .zone-tag { position: absolute; }
-#orders { flex: 1 1 0; display: flex; flex-direction: column; margin-left: 16dp; }
-#orders > * { flex: 0 0 auto; }
-#orders > .scroll-box { flex: 1 1 0; }
-/* The operation's video docked at the orders' foot (video.rcss): the orders end above its strip, read on above it. */
-#orders.docked > .scroll-box { margin-bottom: 145dp; }
-@media (max-aspect-ratio: 3/2) {
-    #orders.docked > .scroll-box { margin-bottom: 205dp; }
-}
 .split { display: flex; flex-direction: column; }
 .split > * { flex: 0 0 auto; }
 /* 21:9: the objectives and the orders side by side. */
@@ -169,37 +153,14 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
     .split { flex-direction: row; gap: 16dp; }
     .split > * { flex: 1 1 0; }
 }
-/* A match's BRIEFING: the orders as long as they run, the chat taking the rest; at 21:9 a column of its own (each tab
-   has its chat's places, one showing at a time: campaign.rml). */
-.mp #orders > .scroll-box { flex: 0 1 auto; display: flex; flex-direction: column; }
-.mp #orders > .scroll-box > .scroller { position: relative; flex: 0 1 auto; }
-.mp #orders .fade { display: none; }
-#brief-foot { flex: 1 1 0; display: flex; flex-direction: row; align-items: stretch; margin-top: 8dp; padding-top: 8dp; border-top: 1dp #2a3742; }
-#brief-foot > .chat { flex: 1 1 0; }
-.side-place { display: none; }
-.side-place > .chat { flex: 1 1 0; }
-@media (min-aspect-ratio: 2/1) {
-    .mp #brief-foot { display: none; }
-    .mp #briefing > .side-place { display: flex; flex-direction: column; flex: 0 0 300dp; margin-left: 16dp; }
-    .mp #deploy > .side-place { display: flex; flex-direction: column; flex: 0 0 224dp; margin-left: 16dp; }
-}
 /* A vehicle's card (the user's, 26 Nov: REFIT TRUCK in the callsign's capitals overflowed it) as a 'Mech's without a
    MechWarrior: its name in its own case at the cards' size, VEHICLE under it in the cards' grey capitals, its tons; its
-   text where the 'Mechs' starts (the pilot's place empty). On DEPLOY's 136-unit cards a name longer than they hold at
-   the cards' size (MCCampaignScreen::UnitNameLetters) at the details' size, and a longer one again in Fine
-   (SmallNameLetters); logistics.rcss sizes the 'MECH BAY's and PURCHASING's. */
+   text where the 'Mechs' starts (the pilot's place empty). */
 .card.vehicle .who { text-transform: none; letter-spacing: 0.01em; }
 .card.unit.vehicle .what { text-transform: uppercase; letter-spacing: 0.04em; }
-#deploy .card.vehicle .who.long { font-size: 9.51dp; letter-spacing: 0; }
-#deploy .card.vehicle .who.long.longer { font-size: 8.75dp; }
-/* DEPLOY's 'Mech without a MechWarrior (a match's slots) named as the 'MECH BAY's: as a vehicle's card. */
-#deploy .card.pilotless .who { text-transform: none; letter-spacing: 0.01em; }
-#deploy .card.unit.pilotless .what { text-transform: uppercase; letter-spacing: 0.04em; }
-#deploy .card.pilotless .who.long { font-size: 9.51dp; letter-spacing: 0; }
-#deploy .card.pilotless .who.long.longer { font-size: 8.75dp; }
 /* A 'Mech's variant letter after its chassis, plain, as its name's own ("Raven A"; the user's, 26 Nov: the variants'
-   chip without its box): on the INVENTORY's, FORCE's and DEPLOY's cards and the details' and lab's headings; none on
-   the store's cards (their pips say it). The details' VARIANT rows keep the box (logistics.rcss). */
+   chip without its box): on the INVENTORY's cards and INVENTORY INFORMATION's heading, and a
+   lifted part's. */
 .vchip { margin-left: 0.28em; }
 /* A long name under a callsign in Fine (MCCampaignScreen::LetterLetters counted). */
 .card.unit .what.long { font-size: 8.75dp; letter-spacing: 0; }

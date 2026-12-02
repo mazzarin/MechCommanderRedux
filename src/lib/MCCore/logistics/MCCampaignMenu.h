@@ -616,8 +616,6 @@ private:
     std::vector<MCZoneShown> _Zones;
     /// <summary>The map's box (pixels) the tags were last placed in.</summary>
     SDL_FPoint _ZoneBox{};
-    /// <summary>Whether the mission has a briefing map.</summary>
-    bool _HasMap = false;
     bool _Video = false;
     /// <summary>Whether the operation's video is docked at BRIEFING's orders' foot (they end above it).</summary>
     bool _VideoDocked = false;
@@ -636,7 +634,6 @@ private:
     std::string _WeightNow;
     /// <summary>CURRENT DROP WEIGHT's tons ("50 tons").</summary>
     std::string _WeightTons;
-    std::string _WeightOf;
     std::string _WeightFree;
     bool _WeightMore = false;
     bool _WeightOver = false;
@@ -763,7 +760,6 @@ namespace MCCampaignMenu
     /// <summary>The words: a refusal's under its card, the weight's (each given <see cref="TonsText"/>'s words).</summary>
     inline constexpr std::string_view TooHeavyFormat = "Too heavy: {} over";
     inline constexpr std::string_view NoSlotText = "No open slot";
-    inline constexpr std::string_view OfFormat = "of {}";
     inline constexpr std::string_view FreeFormat = "{} free";
     inline constexpr std::string_view OverFormat = "{} over";
 

@@ -1136,8 +1136,8 @@ TEST_CASE_ISOLATED("game: a pilot dragged onto a force mech on the repair screen
     CHECK(std::ranges::contains(warriors, previous));
     CHECK(!previous->Assigned);
 
-    // The mech's pilot dragged off the lab's MechWarrior into the INVENTORY leaves the seat empty.
-    tabs.Drop(MCLogisticsTabs::MCPlace::Pilot, 0, MCLogisticsTabs::MCPlace::Stock);
+    // The mech's pilot dragged by its FORCE row's photo into the INVENTORY leaves the seat empty.
+    tabs.Drop(MCLogisticsTabs::MCPlace::Aboard, 0, MCLogisticsTabs::MCPlace::Stock);
     MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
     CHECK_EQ(mech->PilotIndex, -1);
     CHECK(std::ranges::contains(warriors, pilot));

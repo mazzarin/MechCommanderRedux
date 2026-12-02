@@ -249,9 +249,9 @@ TEST_CASE_ISOLATED("menus: the probe screen draws the same on every machine at 4
     };
 
     constexpr std::array<MCFrame, FrameWindows.size()> Frames = {{
-        {FrameWindows[0], 0xa19fd4db},
-        {FrameWindows[1], 0xbe76a914},
-        {FrameWindows[2], 0xaa7edade},
+        {FrameWindows[0], 0x48bd1cd7},
+        {FrameWindows[1], 0x2521f0a0},
+        {FrameWindows[2], 0x1074134e},
     }};
 
     MCHeadlessProbe probe(Frames[0].Window.Width, Frames[0].Window.Height);
@@ -2317,7 +2317,7 @@ TEST_CASE_ISOLATED("game: the probe screen draws over the game with the 1998 art
     REQUIRE_EQ(probe.Error, "");
 
     // The probe covers the window: at 4:3 and 5:4 (no painting) the same pictures as the headless probe's.
-    constexpr std::array<uint32_t, FrameWindows.size()> Hashes = {0xa19fd4db, 0x4f810a48, 0xaa7edade};
+    constexpr std::array<uint32_t, FrameWindows.size()> Hashes = {0x48bd1cd7, 0x920ede44, 0x1074134e};
 
     for (size_t i = 0; i < FrameWindows.size(); ++i)
     {

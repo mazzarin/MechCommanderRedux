@@ -67,8 +67,6 @@ namespace MCPrefsDefaults
     inline constexpr bool StretchToFit = false;
     inline constexpr bool SoftwareCursor = false;
     inline constexpr bool ShowFps = false;
-    /// <summary>"DeployMap": DEPLOY's briefing map shown.</summary>
-    inline constexpr bool DeployMap = true;
     /// <summary>"TouchpadNoticeSeen": the touchpad notice not shown yet.</summary>
     inline constexpr bool TouchpadNoticeSeen = false;
     /// <summary>"UIResolution": native.</summary>

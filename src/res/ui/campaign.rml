@@ -3,8 +3,6 @@
     <title>Campaign</title>
     <link type="text/rcss" href="look.rcss"/>
     <link type="text/rcss" href="campaign.rcss"/>
-    <link type="text/rcss" href="deploy.rcss"/>
-    <link type="text/rcss" href="logistics.rcss"/>
     <link type="text/rcss" href="loadout.rcss"/>
 </head>
 <!-- Port-only (SPEC-menus.md, "The briefing, PURCHASING and the MECH BAY"; the user's round 15 mock-ups, 29 Nov): the

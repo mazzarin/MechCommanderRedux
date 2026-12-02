@@ -159,13 +159,15 @@ jobs:
       # The shaders' dxc is fetched by the build itself (MCFetchDxc in src/MechCommander.props). A work build goes
       # without whole-program optimization, so a run after the first compiles only what changed and links quickly. A
       # full build takes longer without it (MCCore 10 min, not 4: every function is compiled, not only those the
-      # programs reach). A release keeps each project's own setting, as upstream's releases do.
+      # programs reach). A release keeps each project's own setting, as upstream's releases do. The 64-bit compiler and
+      # linker (PreferredToolArchitecture): with the remade menus, the 32-bit-hosted ones run out of memory linking
+      # mc_tests with whole-program optimization (C1002, release 13's first run, 2 Dec).
       - name: Build
         shell: pwsh
         run: |
           $optimization = @()
           if (-not $env:RELEASE_COMMIT) { $optimization = @('-p:WholeProgramOptimization=false') }
-          msbuild src\MCRedux.slnx -p:Configuration=Release -p:Platform=x64 @optimization -m "-flp:logfile=msbuild.log;verbosity=normal"
+          msbuild src\MCRedux.slnx -p:Configuration=Release -p:Platform=x64 -p:PreferredToolArchitecture=x64 @optimization -m "-flp:logfile=msbuild.log;verbosity=normal"
           if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
 
       - name: Save the build

@@ -1966,7 +1966,15 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
             _Landing.reset();
             _Lifted.clear();
 
-            if (hold.Dragging)
+            // Only on what was pressed (round 15's review): the lists refilled since (a teammate's unit, the
+            // INVENTORY's switch by Z or C) may have put another thing at its place, or none; then the press comes to
+            // nothing, and the lists show the hold let go.
+            if (const std::optional<MCThing> now = ThingAt(hold.From, hold.Index);
+                !now.has_value() || !hold.Thing.has_value() || !now->Same(*hold.Thing))
+            {
+                Refill();
+            }
+            else if (hold.Dragging)
             {
                 const std::optional<MCSpot> spot = SpotAt(x, y);
                 Drop(hold.From, hold.Index, spot.has_value() ? std::optional(spot->Place) : std::nullopt,
@@ -1996,7 +2004,11 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
             }
             else if (button == LeftButton)
             {
-                _Hold = MCHold{.From = card->first, .Index = card->second, .StartX = x, .StartY = y};
+                _Hold = MCHold{.From = card->first,
+                               .Index = card->second,
+                               .Thing = ThingAt(card->first, card->second),
+                               .StartX = x,
+                               .StartY = y};
             }
 
             return;
@@ -2634,10 +2646,12 @@ std::optional<size_t> MCLogisticsTabs::LandingAt(float x, float y) const
         return std::nullopt;
     }
 
-    // Only a MechWarrior lands on a FORCE card: an INVENTORY card's, the lab's, or a FORCE card's photo's.
+    // Only a MechWarrior lands on a FORCE card: an INVENTORY card's, or a FORCE card's photo's from a 'Mech of the
+    // player's own (a teammate's MechWarrior stays where they are: MovePilot refuses them).
     const std::optional<MCThing> held = ThingAt(_Hold->From, _Hold->Index);
     const std::shared_ptr<MCLogMech> source = PilotSource(_Hold->From, _Hold->Index);
-    const bool warrior = (held.has_value() && !held->Warrior.expired()) || source != nullptr;
+    const bool warrior =
+        (held.has_value() && !held->Warrior.expired()) || (source != nullptr && MCMechBay::CanBoard(*source));
     const std::optional<MCSpot> spot = warrior ? SpotAt(x, y) : std::nullopt;
 
     if (!spot.has_value() || spot->Place != MCPlace::Force || !spot->Card.has_value())

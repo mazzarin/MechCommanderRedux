@@ -341,11 +341,15 @@ private:
         int32_t Type = 0;
     };
 
-    /// <summary>A card held by the mouse: where from, which, and whether it moved far enough to be a drag.</summary>
+    /// <summary>
+    /// A card held by the mouse: where from, which and what it was as pressed, and whether it moved far enough to be a
+    /// drag.
+    /// </summary>
     struct MCHold
     {
         MCPlace From = MCPlace::Force;
         size_t Index = 0;
+        std::optional<MCThing> Thing;
         float StartX = 0;
         float StartY = 0;
         bool Dragging = false;

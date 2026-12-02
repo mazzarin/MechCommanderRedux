@@ -5286,6 +5286,53 @@ TEST_CASE_ISOLATED("game: a MechWarrior dragged from the MECH BAY's INVENTORY on
 }
 
 /// <summary>
+/// A 'MECH BAY drag acts only on what was pressed (round 15's review): a MechWarrior's INVENTORY card held, the list
+/// changed under it meanwhile (here that MechWarrior boards the picked 'Mech, so the next stands in their place), let go
+/// over an empty seat's FORCE card: no one boards it, and no card stays edged.
+/// </summary>
+TEST_CASE_ISOLATED("game: a MECH BAY drag let go after its list changed under it moves nothing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    const std::vector<std::shared_ptr<MCLogMech>> mechs = logistics->ForceMechList->Mechs;
+    REQUIRE(mechs.size() >= 2);
+    const std::array pilots = {PilotOf(*mechs[0]), PilotOf(*mechs[1])};
+    REQUIRE(std::ranges::none_of(pilots, [](const std::shared_ptr<MCLogWarrior>& pilot) { return pilot == nullptr; }));
+    const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics->WarriorList->Warriors;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    const auto card = [&tabs, &mechs](size_t mech) { return ForceCardOf(tabs, mechs[mech]); };
+
+    // Both MechWarriors out to the INVENTORY, the first 'Mech picked (where a spare's right button boards).
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, card(0));
+    tabs.Send(MCLogisticsTabs::MCPlace::Aboard, card(1));
+    tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+    tabs.Pick(MCLogisticsTabs::MCPlace::Force, card(0));
+    MCTestGame::RunFrame(FlowFrame);
+    const std::shared_ptr<MCLogWarrior> held = WarriorCard(pilots[0]) < WarriorCard(pilots[1]) ? pilots[0] : pilots[1];
+    const size_t at = WarriorCard(held);
+    REQUIRE(at + 1 < spares.size());
+
+    // Held over the second's empty seat; the held one boards the first meanwhile; let go.
+    DragTo(ElementOf(screen, std::format("stock{}", at)), ForceCard(screen, card(1)), false);
+    tabs.Send(MCLogisticsTabs::MCPlace::Stock, at);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(PilotOf(*mechs[0]) == held);
+    REQUIRE(at < spares.size());
+    const std::shared_ptr<MCLogWarrior> standing = spares[at];
+    LetGo(ForceCard(screen, card(1)));
+    CHECK(PilotOf(*mechs[1]) == nullptr);
+    CHECK(std::ranges::contains(spares, standing));
+    CHECK(!AnyTarget(tabs));
+}
+
+/// <summary>
 /// REPAIR FORCE at the FORCE's foot (the user's, 26 Nov) repairs each force 'Mech as its own REPAIR ALL would, at what
 /// theirs cost together (its label says it); dark with nothing to repair. Short of points, as REPAIR ALL: the force's
 /// 'Mechs in order as far as the points go, 1998's message, the rest left. PURCHASING has none (a match's 'MECH BAY

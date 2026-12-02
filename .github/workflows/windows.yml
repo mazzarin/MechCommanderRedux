@@ -8,7 +8,8 @@
 #
 # A release's setup: the release script (the workspace's tools/release/make_release.py make) runs it by hand with the
 # commit to build and the release's sets' sizes, which the setup shows. That run builds the commit as a release is built
-# (whole-program optimization, no cache) and keeps the sizes it was given as dist/setup-sizes.txt. Where the release has
+# (whole-program optimization, no cache), the game and the editor only (no tests: the commit's push run tested it), and
+# keeps the sizes it was given as dist/setup-sizes.txt. Where the release has
 # the smaller (2x) HD art, its HD size too (hd2x_bytes), and the setup offers it; a work build given one has a setup
 # whose silent installs choose it, for the setup's test.
 name: Windows (personal)
@@ -159,16 +160,26 @@ jobs:
       # The shaders' dxc is fetched by the build itself (MCFetchDxc in src/MechCommander.props). A work build goes
       # without whole-program optimization, so a run after the first compiles only what changed and links quickly. A
       # full build takes longer without it (MCCore 10 min, not 4: every function is compiled, not only those the
-      # programs reach). A release keeps each project's own setting, as upstream's releases do. The 64-bit compiler and
-      # linker (PreferredToolArchitecture): with the remade menus, the 32-bit-hosted ones run out of memory linking
-      # mc_tests with whole-program optimization (C1002, release 13's first run, 2 Dec).
+      # programs reach). A release keeps each project's own setting, as upstream's releases do, and builds only what it
+      # ships, the game and the editor (their libraries by their references; SolutionDir as the solution gives it, for
+      # MechCommander.props' folders): the tests ran on the same commit's push run, and their whole-program link took
+      # 15 of release 13's first run's 32 minutes.
+      # The 64-bit compiler and linker (PreferredToolArchitecture): the 32-bit-hosted ones ran out of memory there
+      # linking mc_tests with whole-program optimization (C1002).
       - name: Build
         shell: pwsh
         run: |
-          $optimization = @()
-          if (-not $env:RELEASE_COMMIT) { $optimization = @('-p:WholeProgramOptimization=false') }
-          msbuild src\MCRedux.slnx -p:Configuration=Release -p:Platform=x64 -p:PreferredToolArchitecture=x64 @optimization -m "-flp:logfile=msbuild.log;verbosity=normal"
-          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
+          $common = @('-p:Configuration=Release', '-p:Platform=x64', '-p:PreferredToolArchitecture=x64', '-m')
+          if ($env:RELEASE_COMMIT) {
+            $solution = "-p:SolutionDir=$pwd\src\"
+            msbuild src\apps\MCRedux\MCRedux.vcxproj @common $solution "-flp:logfile=msbuild.log;verbosity=normal"
+            if ($LASTEXITCODE -ne 0) { throw "MSBuild (MCRedux) failed with exit code $LASTEXITCODE." }
+            msbuild src\apps\MCEditor\MCEditor.vcxproj @common $solution "-flp:logfile=msbuild-editor.log;verbosity=normal"
+            if ($LASTEXITCODE -ne 0) { throw "MSBuild (MCEditor) failed with exit code $LASTEXITCODE." }
+          } else {
+            msbuild src\MCRedux.slnx @common -p:WholeProgramOptimization=false "-flp:logfile=msbuild.log;verbosity=normal"
+            if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
+          }
 
       - name: Save the build
         if: ${{ success() && !inputs.commit }}
@@ -187,6 +198,7 @@ jobs:
       # internet games' WebSocket opens the games service's list (it hosts nothing) and must refuse badssl.com's hosts
       # with bad certificates.
       - name: Test
+        if: ${{ !inputs.commit }}
         run: src\build\bin\x64\Release\mc_tests.exe --reports-server https://mechcommander-redux-reports.mazzarin.workers.dev --websocket-service wss://mechcommander-redux-games.mazzarin.workers.dev/list?proto=1
 
       # The setup (src/installer/windows), stamped with the version built into the exes, with the licences of the code
@@ -239,3 +251,4 @@ jobs:
             dist/MechCommander-Redux-Setup.exe
             dist/setup-sizes.txt
             msbuild.log
+            msbuild-editor.log

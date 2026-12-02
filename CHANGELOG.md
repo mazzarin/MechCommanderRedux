@@ -10,6 +10,49 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.8.0
+
+- All new menus. Every screen is remade: it fills your window, widescreen included, with new art, clearer
+  lettering and modern controls.
+- Every menu plays from the keyboard: arrows, Enter and Escape.
+- No waiting between screens: the next one is ready when you press, behind a short fade.
+- CONTINUE on the main menu puts you straight back into your latest game, and CAMPAIGNS shows how far you are in
+  each.
+- BRIEFING and DEPLOY on one screen, with your drop's weight limit beside the objectives.
+- Pause in a battle changes your settings without leaving the mission.
+- Load and save remade, and a save cut short by a crash or power cut keeps your old one.
+- Multiplayer maps show their full names: Capture Island, Death Valley, King of the Isle and more.
+- A repaired mech walks out of its repair bay by itself.
+- Fix for the expansion's HD ground colours.
+- Fix for a visual issue with some standing mechs.
+- Fix for HD colours at higher Brightness.
+- Fix for missing buildings.
+- Fix for Radeon cards.
+
+From 0.6.8 or earlier, this is a two-part update.
+- First, INSTALL downloads version 0.8.0. When it's done, press RESTART.
+- Then press UPDATE on the main menu to watch the new HD art download, sized for your computer: 7.8 GB, or 4.7 GB for
+  the smaller set.
+- When the art is done, press RESTART, and you're ready to play.
+
+- HD art remade: mechs, vehicles, buildings, trees, the ground, the menus and the briefing maps are sharper and more
+  detailed.
+- HD voices: cleaner and louder, and heard over the battle.
+- SMOOTH MOTION in HD OPTIONS: walking mechs and the scrolling view move smoothly instead of a whole pixel at a time.
+  On by default.
+- Smoother scrolling and zooming, with fewer pauses and nothing popping in at the screen's edge.
+- Faster at night and in the rain.
+- HD ART SIZE in HD OPTIONS: a smaller set for computers with less memory, 4.8 GB instead of 7.8.
+- BRAKING: mechs moved together halt a cell apart, as in the original.
+- Night mode, in testing: units see half as far, and LIGHTS (N) turns their headlights off or on.
+- MATCH OPTIONS: MOST SKILLED PILOT, and a ban on each kind of weapon.
+- Up to 200 mechs and vehicles outside a match (was 100).
+- The main menu shows the version you're running.
+- Many crashes fixed.
+- Multiplayer cleanup: integrated MCO into Multiplayer, private games in the INTERNET list, joining by code, REMOVE
+  for the host, match continues after host leaves, reallocation of mechs after a player leaves, ability to rematch,
+  other bug fixes and enhancements.
+
 ## 0.7.3
 
 - Fix for a visual issue with some standing mechs.

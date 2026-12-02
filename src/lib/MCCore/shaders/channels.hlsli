@@ -95,9 +95,23 @@ MC_CHANNEL uint UnseenIndex = 0x10;
 // the least pack colour it divides by: the kept ground's lay (ground.pshader) scales its weights (above) as it does.
 MC_CHANNEL float MaxCorrection = 4.0f;
 MC_CHANNEL float MadeWithFloor = 1.0f / 255.0f;
+// Port-only (the expansion's palette): how far an entry's colour today may stray, a channel at a time, from its pack
+// colour scaled by their change of brightness (LumaRed, LumaGreen and LumaBlue's) and still be taken as only brighter
+// or darker (a fade, a near-black entry under MadeWithFloor): over it, the entry is recoloured (draw.pshader's
+// Corrected). The palette in use recolours the pack's where RecolouredPaletteEntries or more entries are, the water's
+// cycled ones left out (MadeWithRow's A, below): the expansion's 55, the original campaign's (the pack's) none.
+// There the HD ground keeps GroundTintKept of its own tint (its colour less its grey) against its entry's: the
+// expansion's grey-tan with the HD grass's light and shade but little of the original campaign's green it was drawn in.
+MC_CHANNEL float RecolouredBy = 3.0f / 255.0f;
+MC_CHANNEL uint RecolouredPaletteEntries = 16;
+MC_CHANNEL float GroundTintKept = 0.25f;
+MC_CHANNEL float LumaRed = 0.299f;
+MC_CHANNEL float LumaGreen = 0.587f;
+MC_CHANNEL float LumaBlue = 0.114f;
 
 // The palette texture's rows (MCVulkanRenderer's), 256 wide: the colours shown (gamma applied), the colours the HD art
-// pack was made from; port-only, the colours before the game's brightness (PREFS Brightness) with how many times it
+// pack was made from (port-only: A 0 at every entry while the palette in use recolours the pack's, RecolouredBy, else
+// 1); port-only, the colours before the game's brightness (PREFS Brightness) with how many times it
 // brightened each in A (a byte, 0 to MaxBrightenings), and its curve, a value a column, brightened once (R), twice (G)
 // and three times (B). An HD colour is corrected before the brightness, then brightened by its own lightness
 // (BrightenedThrough), as the original's palette is: following a near-black entry's change, several times over, a

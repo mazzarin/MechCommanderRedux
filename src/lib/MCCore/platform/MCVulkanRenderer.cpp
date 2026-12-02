@@ -453,6 +453,51 @@ namespace
     using MCGpuChannels::ShownRow;
     /// <summary>The bytes of a palette texel (RGBA8).</summary>
     constexpr size_t PaletteTexelBytes = 4;
+
+    /// <summary>
+    /// Port-only (the expansion's palette): how many entries of <paramref name="before"/> (the palette before the
+    /// game's brightness) are recoloured from their pack colour in <paramref name="made"/>, not only brighter or
+    /// darker: draw.pshader's Corrected's test (shaders/channels.hlsli's RecolouredBy), the water's cycled entries left
+    /// out.
+    /// </summary>
+    auto RecolouredEntries(std::span<const uint8_t> made, std::span<const SDL_Color> before) -> uint32_t
+    {
+        constexpr size_t Channels = 3;
+        constexpr float ByteMax = 255.0f;
+        constexpr std::array<float, Channels> Luma{MCGpuChannels::LumaRed, MCGpuChannels::LumaGreen,
+                                                   MCGpuChannels::LumaBlue};
+        uint32_t recoloured = 0;
+
+        for (size_t i = 0; i < before.size() && (i + 1) * Channels <= made.size(); ++i)
+        {
+            if (i - MCGpuChannels::FirstWaterColor < MCGpuChannels::WaterColors)
+            {
+                continue;
+            }
+
+            const std::array<float, Channels> now{before[i].r / ByteMax, before[i].g / ByteMax, before[i].b / ByteMax};
+            std::array<float, Channels> then{};
+            float nowLight = 0.0f;
+            float thenLight = 0.0f;
+
+            for (size_t c = 0; c < Channels; ++c)
+            {
+                then[c] = made[i * Channels + c] / ByteMax;
+                nowLight += now[c] * Luma[c];
+                thenLight += then[c] * Luma[c];
+            }
+
+            const float scale = std::clamp(nowLight / std::max(thenLight, MCGpuChannels::MadeWithFloor), 0.0f,
+                                           MCGpuChannels::MaxCorrection);
+            const bool strays =
+                std::ranges::any_of(std::views::iota(size_t{0}, Channels), [&](size_t c)
+                                    { return std::abs(now[c] - then[c] * scale) > MCGpuChannels::RecolouredBy; });
+            recoloured += strays ? 1 : 0;
+        }
+
+        return recoloured;
+    }
+
     /// <summary>The HD terrain atlas's widest and tallest (what the GPUs the port runs on sample).</summary>
     constexpr uint32_t MaxHdAtlasSide = 16384;
     /// <summary>The HD terrain's atlases at most (a big map's tiles fill more than one; shaders/draw.pshader's hdTex2).</summary>
@@ -8734,6 +8779,10 @@ auto MCVulkanRenderer::Seal(std::span<const MCUnderlay> underlays) -> std::expec
         const std::span<uint8_t> palette =
             QueueUpload(_PaletteTexture.Handle, 0, 0, 256, PaletteRows, static_cast<uint32_t>(PaletteTexelBytes));
         const auto& madeWith = _HdPaletteVersion != 0 ? MCHdArt::MadeWith() : std::nullopt;
+        // Port-only (the expansion's palette): a palette that recolours the pack's marks the pack's row (its A) for the
+        // HD ground (shaders/channels.hlsli's RecolouredPaletteEntries).
+        const bool recolouring = madeWith.has_value() &&
+                                 RecolouredEntries(*madeWith, _BeforeColors) >= MCGpuChannels::RecolouredPaletteEntries;
         const auto texel = [&](uint32_t row, size_t entry)
         { return palette.subspan((row * _Colors.size() + entry) * PaletteTexelBytes, PaletteTexelBytes); };
         const auto put = [](std::span<uint8_t> to, const SDL_Color& color)
@@ -8748,7 +8797,7 @@ auto MCVulkanRenderer::Seal(std::span<const MCUnderlay> underlays) -> std::expec
             if (madeWith.has_value())
             {
                 std::copy_n(madeWith->begin() + static_cast<ptrdiff_t>(i * 3), 3, then.begin());
-                then[3] = 255;
+                then[3] = recolouring ? 0 : 255;
             }
             else
             {

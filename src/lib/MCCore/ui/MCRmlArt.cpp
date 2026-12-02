@@ -601,11 +601,22 @@ namespace
     }
 
     /// <summary>
+    /// Whether <paramref name="bounds"/>, a location's frame placed as 1998's tile places it, lies wholly outside the
+    /// outline: 1998's diagram shows none of it (fifteen vehicles' fifth location, a 3x3 frame 101 pixels to the left,
+    /// which a store's whole outline names), and the pack has no frame for it.
+    /// </summary>
+    bool OutsideOutline(const MCFrameBounds& bounds)
+    {
+        return bounds.MinX + bounds.Width <= 0.0f || bounds.MinY + bounds.Height <= 0.0f ||
+               bounds.MinX >= static_cast<float>(OutlineWidth) || bounds.MinY >= static_cast<float>(OutlineHeight);
+    }
+
+    /// <summary>
     /// Port-only (round 16): the outline drawn from the pack's HD body diagrams (tools/upscale/body_diagrams.py, the
     /// icon shapes logistics ties to the pack), each location's frame where 1998's tile draws its shape, recoloured for
     /// its state as the draw shader recolours an HD frame through a table (a changed index takes its new colour at the
     /// HD colour's brightness: the 1998 screens' and the mech bar's diagrams alike); none unless every location drawn
-    /// has a frame, all at one scale. The game's thread's.
+    /// has a frame (one outside the outline isn't drawn), all at one scale. The game's thread's.
     /// </summary>
     std::optional<MCRmlRecorder::MCLoaded> HdUnit(std::span<const uint8_t> table, std::string_view states,
                                                   const std::array<SDL_Color, ColorCount>& colors)
@@ -629,6 +640,12 @@ namespace
 
             const int32_t frame = static_cast<int32_t>(location);
             const MCFrameBounds bounds = MCShapeFrameBounds(table, frame);
+
+            if (OutsideOutline(bounds))
+            {
+                continue;
+            }
+
             const std::shared_ptr<const MCHdArt::Frame> hd =
                 MCHdArt::Find(table, frame, static_cast<int32_t>(bounds.Width), static_cast<int32_t>(bounds.Height));
 

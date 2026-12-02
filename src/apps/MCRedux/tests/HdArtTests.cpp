@@ -104,6 +104,7 @@
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlMenus.h"
 #include "ui/MCRmlProbe.h"
+#include "ui/MCRmlSystem.h"
 #include "sprite/MCPackRecords.h"
 #include "sprite/MCHdMovie.h"
 #include "sprite/MCMechActor.h"
@@ -20868,6 +20869,117 @@ TEST_CASE_ISOLATED(
     std::cout << std::format(
         "  {} pictures and diagrams kept as the interface started; {} read by its frames without\n", kept, unasked);
     CHECK(unasked > 0);
+    hdArt.reset();
+    std::filesystem::remove_all(scratch);
+}
+
+/// <summary>
+/// Port-only (round 16): the remade menus' body diagrams (MCRmlArt's <c>unit:</c> pictures, the campaign screens' rows)
+/// are the pack's once logistics' icon shapes are tied to it (MCLogistics::AttachHdArt, as HD art comes on or logistics
+/// starts with it on): every mech's and vehicle's at the pack's scale, smoothed, in 1998's diagram's box (the store's
+/// whole outlines too, which name a location 1998's tile draws outside it), and a damaged location recoloured; with HD
+/// art off, 1998's at its own size.
+/// </summary>
+TEST_CASE_ISOLATED("game: the remade menus' body diagrams are the pack's, a damaged location recoloured")
+{
+    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    {
+        return;
+    }
+
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    REQUIRE(logistics != nullptr);
+    std::array<SDL_Color, 256> colors{};
+    MCInput::Display()->GetShownColors(colors);
+    size_t translucent = 0;
+    const std::vector<Sequence> icons = IconSequences(translucent);
+    REQUIRE(!icons.empty());
+    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "mc_tests_hd_menus_diagrams";
+    std::filesystem::remove_all(scratch);
+    const std::filesystem::path pack = scratch / "pack";
+    WritePack(pack, icons, colors, TestPackScale, Inverted);
+    WritePaletteRgb(pack, colors);
+    // In icons.hda, as the shipped pack has them.
+    ArchiveFolderPngs(pack / "icons", TestPackScale);
+    const MCRmlFiles files(scratch);
+
+    // Each unit's whole diagram, as the rows name it.
+    std::vector<std::string> sources;
+
+    for (size_t i = 0; i < logistics->MechIconShapes.size(); ++i)
+    {
+        if (!logistics->MechIconShapes[i].Empty())
+        {
+            sources.push_back(MCRmlArt::WholeUnitSource(true, static_cast<int32_t>(i)));
+        }
+    }
+
+    for (size_t i = 0; i < logistics->VehicleIconShapes.size(); ++i)
+    {
+        if (!logistics->VehicleIconShapes[i].Empty())
+        {
+            sources.push_back(MCRmlArt::WholeUnitSource(false, static_cast<int32_t>(i)));
+        }
+    }
+
+    REQUIRE(!sources.empty());
+    const auto load = [&files](const std::string& source)
+    {
+        std::expected<MCRmlRecorder::MCLoaded, std::string> loaded = MCRmlArt::Load(source, true, files);
+
+        if (!loaded.has_value() || loaded->Texture == nullptr)
+        {
+            FAIL(std::format("{} isn't drawn: {}", source, loaded.has_value() ? "no picture" : loaded.error()));
+        }
+
+        return *std::move(loaded);
+    };
+
+    // HD art off: 1998's, at its own size.
+    std::vector<MCRmlRecorder::MCLoaded> original;
+
+    for (const std::string& source : sources)
+    {
+        original.push_back(load(source));
+        CHECK_EQ(original.back().Texture->Width, original.back().Width);
+        CHECK_EQ(original.back().Texture->Height, original.back().Height);
+        CHECK(!original.back().Texture->Smooth);
+    }
+
+    // On, the shapes tied as HD art coming on ties them: the pack's, in the same box.
+    std::optional<MCHdArtOn> hdArt(std::in_place, pack);
+
+    std::vector<std::string> notHd;
+
+    for (size_t i = 0; i < sources.size(); ++i)
+    {
+        const MCRmlRecorder::MCLoaded hd = load(sources[i]);
+        CHECK_EQ(hd.Width, original[i].Width);
+        CHECK_EQ(hd.Height, original[i].Height);
+
+        if (hd.Texture->Width != hd.Width * TestPackScale || hd.Texture->Height != hd.Height * TestPackScale ||
+            !hd.Texture->Smooth)
+        {
+            notHd.push_back(sources[i]);
+        }
+    }
+
+    for (const std::string& source : notHd)
+    {
+        std::cout << std::format("  {}: 1998's\n", source);
+    }
+
+    CHECK(notHd.empty());
+
+    // A mech's last location damaged (state 2, red): its picture recoloured.
+    const std::string& whole = sources.front();
+    std::string damaged = whole;
+    damaged.back() = '2';
+    const MCRmlRecorder::MCLoaded wholeHd = load(whole);
+    const MCRmlRecorder::MCLoaded damagedHd = load(damaged);
+    REQUIRE_EQ(damagedHd.Texture->Pixels.size(), wholeHd.Texture->Pixels.size());
+    CHECK(damagedHd.Texture->Pixels != wholeHd.Texture->Pixels);
+    std::cout << std::format("  {} diagrams the pack's\n", sources.size());
     hdArt.reset();
     std::filesystem::remove_all(scratch);
 }

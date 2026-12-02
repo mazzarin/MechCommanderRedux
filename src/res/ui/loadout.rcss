@@ -102,7 +102,9 @@
 #bf-bottom { display: flex; flex-direction: row; height: 115dp; margin-top: var(--rule-gap); }
 #bf-bottom > * { flex: 0 0 auto; padding-top: var(--rule-gap); border-top: var(--line) var(--c-rule); }
 #bf-bl { flex: 1 1 0; display: flex; flex-direction: column; }
-#bf-foot { flex: 0 0 386dp; margin-left: var(--gutter); }  /* 103 + 16 + 267, from the groups' left edge */
+/* The foot row from the groups' left edge: READY AREA ends where the orders do, its rail under theirs (the user, 2 Dec:
+   "why are the scrollbars misaligned"), the gap past it the groups' own. */
+#bf-foot { flex: 0 0 386dp; margin-left: var(--gap); }  /* 103 + 16 + 267, from the groups' left edge */
 .mp #bf-foot { flex-basis: 361dp; }         /* 97 + 16 + 248 */
 .tips #bf-foot { flex-basis: 401dp; }       /* 103 + 16 + 282 */
 .tips.mp #bf-foot { flex-basis: 376dp; }    /* 97 + 16 + 263 */

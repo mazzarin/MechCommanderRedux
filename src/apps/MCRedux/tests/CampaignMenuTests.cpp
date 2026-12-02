@@ -1003,9 +1003,9 @@ TEST_CASE_ISOLATED("game: BRIEFING draws the same on every machine")
     };
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
-        {"briefing", {0x81b97503, 0xc44dc431, 0x3605e931}},
-        {"deploy", {0x9bf8ad7a, 0xa278e732, 0xc9b29c66}},
-        {"deploy_heavy", {0x7cbf881f, 0x37daa089, 0x46d59d4f}},
+        {"briefing", {0xd0d4ad71, 0xf89930f0, 0x66feabac}},
+        {"deploy", {0xcf9aabac, 0x5931056f, 0xa41bd427}},
+        {"deploy_heavy", {0x187cf8a1, 0xe888b350, 0x11b6053a}},
     }};
 
     const auto drawEach = [&display, &clock](const MCDrawn& drawn)
@@ -1591,7 +1591,7 @@ TEST_CASE_ISOLATED("game: the operation's video draws the same on every machine 
     MCRmlMenus& menus = MCRmlMenus::Running()->get();
     double clock = 0.0;
     menus.SetClock([&clock] { return clock; });
-    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0x2f383774, 0x9a91af1a, 0xfffdd757};
+    constexpr std::array<uint32_t, MCMenusPictures::FrameWindows.size()> Hashes = {0xa86ac4ba, 0x2bf50e33, 0x9ee28d22};
 
     for (size_t i = 0; i < MCMenusPictures::FrameWindows.size(); i++)
     {
@@ -2664,7 +2664,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     // LESS: the chat two lines small under the orders (round 15's brief-12-3mp-chatB-min); MORE opens it again.
     ClickOn(ElementOf(screen, "chat-less-brief"));
     MCTestGame::RunFrame(FlowFrame);
-    DrawnEach(*display, clock, "briefing_mp_min", {0x259db303, 0x66e08b9f, 0xc7a930e9});
+    DrawnEach(*display, clock, "briefing_mp_min", {0x85bdb734, 0x4261bc37, 0x545871ee});
     CheckLaidOut(menus, "briefing mp min");
     ClickOn(ElementOf(screen, "chat-more-brief"));
     MCTestGame::RunFrame(FlowFrame);
@@ -7330,7 +7330,7 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
         {"repair_first_mech_out", [&] { DragTo(ElementOf(screen, "force0"), ElementOf(screen, "inventory")); },
          0x95882986},
         {"briefing_after_repair",
-         [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Briefing)); }, 0x0d83aa67},
+         [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Briefing)); }, 0x52e1936a},
     }};
 
     for (size_t index = 0; index < steps.size(); index++)
@@ -7344,7 +7344,7 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
                  std::format("{} {}x{}: {:#010x}", name, RecordedWindow.Width, RecordedWindow.Height, step.Expected));
     }
 
-    CHECK_EQ(frames, 0x68102306u);
+    CHECK_EQ(frames, 0x68ca499eu);
 }
 
 /// <summary>

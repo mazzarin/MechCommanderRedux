@@ -32,8 +32,11 @@
 #include <RmlUi/Core/SystemInterface.h>
 #include <RmlUi/Core/URL.h>
 
+#include <algorithm>
+#include <cmath>
 #include <condition_variable>
 #include <deque>
+#include <limits>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -600,6 +603,130 @@ namespace
         return (Luma[0] * rgb[0] + Luma[1] * rgb[1] + Luma[2] * rgb[2]) / ByteMax;
     }
 
+    /// <summary>The least brightness a shade is divided by (one step of a byte).</summary>
+    constexpr float LeastLuma = 1.0f / ByteMax;
+
+    /// <summary>A damage state's shade: a 1998 shade's brightness (0 to 1) and the colour the state shows it in.</summary>
+    struct MCRampStop
+    {
+        float Luma = 0.0f;
+        std::array<float, 3> Rgb{};
+    };
+
+    /// <summary>
+    /// The shades <paramref name="state"/> recolours a location to: one for each index of its frame's 1998 pixels
+    /// (<paramref name="indices"/>, two bytes a pixel) that MCLogistics::DiagramColor changes, by that index's
+    /// brightness, darkest first.
+    /// </summary>
+    std::vector<MCRampStop> StateRamp(std::span<const uint8_t> indices, int32_t state,
+                                      const std::array<SDL_Color, ColorCount>& colors)
+    {
+        std::array<bool, ColorCount> seen{};
+        std::vector<MCRampStop> ramp;
+
+        for (size_t at = 0; at + 1 < indices.size(); at += IndexBytes)
+        {
+            const uint8_t index = indices[at];
+
+            if (indices[at + 1] != HasIndex || seen[index])
+            {
+                continue;
+            }
+
+            seen[index] = true;
+
+            if (const uint8_t shown = MCLogistics::DiagramColor(state, index); shown != index)
+            {
+                const SDL_Color& then = colors[index];
+                const SDL_Color& now = colors[shown];
+                const std::array<uint8_t, 3> thenRgb = {then.r, then.g, then.b};
+                ramp.push_back(MCRampStop{.Luma = LumaOf(thenRgb.data()),
+                                          .Rgb = {now.r / ByteMax, now.g / ByteMax, now.b / ByteMax}});
+            }
+        }
+
+        std::ranges::sort(ramp, {}, &MCRampStop::Luma);
+        return ramp;
+    }
+
+    /// <summary>
+    /// What <paramref name="ramp"/> shows brightness <paramref name="luma"/> as: between two shades, their colours mixed
+    /// by where it falls; past the darkest or brightest, that shade's colour scaled by the brightness. A shading that
+    /// changes smoothly stays smooth (the user, 2 Dec: each 1998 pixel's own scale stepped the HD shading).
+    /// </summary>
+    std::array<float, 3> RampColor(std::span<const MCRampStop> ramp, float luma)
+    {
+        const auto scaled = [luma](const MCRampStop& stop)
+        {
+            const float by = luma / std::max(stop.Luma, LeastLuma);
+            return std::array<float, 3>{std::clamp(stop.Rgb[0] * by, 0.0f, 1.0f),
+                                        std::clamp(stop.Rgb[1] * by, 0.0f, 1.0f),
+                                        std::clamp(stop.Rgb[2] * by, 0.0f, 1.0f)};
+        };
+
+        if (luma <= ramp.front().Luma)
+        {
+            return scaled(ramp.front());
+        }
+
+        if (luma >= ramp.back().Luma)
+        {
+            return scaled(ramp.back());
+        }
+
+        const auto brighter = std::ranges::upper_bound(ramp, luma, {}, &MCRampStop::Luma);
+        const MCRampStop& high = *brighter;
+        const MCRampStop& low = *std::prev(brighter);
+        const float t = (luma - low.Luma) / std::max(high.Luma - low.Luma, LeastLuma);
+        return {std::lerp(low.Rgb[0], high.Rgb[0], t), std::lerp(low.Rgb[1], high.Rgb[1], t),
+                std::lerp(low.Rgb[2], high.Rgb[2], t)};
+    }
+
+    /// <summary>
+    /// The index (two bytes) an HD frame's pixel (<paramref name="x"/>, <paramref name="y"/>) is recoloured by: its
+    /// 1998 pixel's, or for an edge the 1998 shape didn't draw, the nearest drawn one beside it (the user, 2 Dec: the
+    /// smoother HD edges kept their unhurt teal); none when none is.
+    /// </summary>
+    const uint8_t* IndexAt(std::span<const uint8_t> indices, int32_t across, int32_t down, int32_t scale, int32_t x,
+                           int32_t y)
+    {
+        const int32_t column = x / scale;
+        const int32_t row = y / scale;
+        const uint8_t* nearest = nullptr;
+        int32_t nearestDistance = std::numeric_limits<int32_t>::max();
+
+        for (int32_t dy = -1; dy <= 1; ++dy)
+        {
+            for (int32_t dx = -1; dx <= 1; ++dx)
+            {
+                const int32_t atColumn = column + dx;
+                const int32_t atRow = row + dy;
+
+                if (atColumn < 0 || atRow < 0 || atColumn >= across || atRow >= down)
+                {
+                    continue;
+                }
+
+                const uint8_t* at = &indices[(static_cast<size_t>(atRow) * static_cast<size_t>(across) +
+                                              static_cast<size_t>(atColumn)) *
+                                             IndexBytes];
+
+                // From the HD pixel's centre to the 1998 pixel's, in half HD pixels.
+                const int32_t offX = (atColumn * 2 + 1) * scale - (x * 2 + 1);
+                const int32_t offY = (atRow * 2 + 1) * scale - (y * 2 + 1);
+                const int32_t distance = offX * offX + offY * offY;
+
+                if (at[1] == HasIndex && distance < nearestDistance)
+                {
+                    nearest = at;
+                    nearestDistance = distance;
+                }
+            }
+        }
+
+        return nearest;
+    }
+
     /// <summary>
     /// Whether <paramref name="bounds"/>, a location's frame placed as 1998's tile places it, lies wholly outside the
     /// outline: 1998's diagram shows none of it (fifteen vehicles' fifth location, a 3x3 frame 101 pixels to the left,
@@ -614,9 +741,9 @@ namespace
     /// <summary>
     /// Port-only (round 16): the outline drawn from the pack's HD body diagrams (tools/upscale/body_diagrams.py, the
     /// icon shapes logistics ties to the pack), each location's frame where 1998's tile draws its shape, recoloured for
-    /// its state as the draw shader recolours an HD frame through a table (a changed index takes its new colour at the
-    /// HD colour's brightness: the 1998 screens' and the mech bar's diagrams alike); none unless every location drawn
-    /// has a frame (one outside the outline isn't drawn), all at one scale. The game's thread's.
+    /// its state: a pixel whose index (its own, or an edge's nearest, IndexAt) the state changes takes the state's
+    /// shades by its own brightness (StateRamp, RampColor); none unless every location drawn has a frame (one outside
+    /// the outline isn't drawn), all at one scale. The game's thread's.
     /// </summary>
     std::optional<MCRmlRecorder::MCLoaded> HdUnit(std::span<const uint8_t> table, std::string_view states,
                                                   const std::array<SDL_Color, ColorCount>& colors)
@@ -668,6 +795,7 @@ namespace
             const int32_t state = MarkState(mark);
             const bool recolor = state >= 0 && !MCAgShapeIsAlpha(table, frame);
             const int32_t across = hd->OriginalWidth();
+            const int32_t down = hd->OriginalHeight();
 
             if (rgba.empty() ||
                 (recolor && hd->Indices.size() <
@@ -676,6 +804,8 @@ namespace
                 return std::nullopt;
             }
 
+            const std::vector<MCRampStop> ramp =
+                recolor ? StateRamp(hd->Indices, state, colors) : std::vector<MCRampStop>{};
             // Placed as 1998's tile draws the shape: its box from the hot spot at the block's corner.
             const int32_t left = static_cast<int32_t>(std::lround(bounds.MinX * static_cast<float>(scale)));
             const int32_t top = static_cast<int32_t>(std::lround(bounds.MinY * static_cast<float>(scale)));
@@ -698,25 +828,16 @@ namespace
 
                     std::array<float, PixelBytes> color = {from[0] / ByteMax, from[1] / ByteMax, from[2] / ByteMax,
                                                            from[3] / ByteMax};
-                    const uint8_t* index = &hd->Indices[(static_cast<size_t>(y / scale) * static_cast<size_t>(across) +
-                                                         static_cast<size_t>(x / scale)) *
-                                                        IndexBytes];
 
-                    if (recolor && index[1] == HasIndex)
+                    if (const uint8_t* index = ramp.empty() ? nullptr : IndexAt(hd->Indices, across, down, scale, x, y);
+                        index != nullptr && MCLogistics::DiagramColor(state, index[0]) != index[0])
                     {
-                        if (const uint8_t shown = MCLogistics::DiagramColor(state, index[0]); shown != index[0])
-                        {
-                            const SDL_Color& then = colors[index[0]];
-                            const SDL_Color& now = colors[shown];
-                            const std::array<uint8_t, 3> thenRgb = {then.r, then.g, then.b};
-                            const float brightness =
-                                LumaOf(from) / std::max(color[3] * LumaOf(thenRgb.data()), 1.0f / ByteMax);
-                            const std::array<uint8_t, 3> nowRgb = {now.r, now.g, now.b};
+                        // Its own brightness: the frame's colours are premultiplied.
+                        const std::array<float, 3> shown = RampColor(ramp, LumaOf(from) / color[3]);
 
-                            for (size_t c = 0; c < nowRgb.size(); ++c)
-                            {
-                                color[c] = std::clamp(nowRgb[c] / ByteMax * brightness, 0.0f, 1.0f) * color[3];
-                            }
+                        for (size_t c = 0; c < shown.size(); ++c)
+                        {
+                            color[c] = shown[c] * color[3];
                         }
                     }
 

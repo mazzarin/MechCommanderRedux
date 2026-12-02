@@ -995,6 +995,8 @@ int main(int argc, char** argv)
     // The threads let go of as their objects went (a socket's finishing its close, a request's stopping) are joined:
     // each ends within its own wait (a socket's close a second at most).
     MCThreadKeeper::Process().JoinAll();
+    // The HD art's readers end, each once the read in its hands is done, before the statics they use go.
+    MCHdArt::StopReaders();
     // The settings' last save (written off the game's thread, main/MCPrefs.h) is on the disk before the game goes.
     FinishPrefsWrites();
 

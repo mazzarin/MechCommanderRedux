@@ -807,6 +807,8 @@ namespace
         /// </summary>
         size_t GpuRoomNeed = 0;
         std::stop_source GpuRoomStop;
+        /// <summary>Port-only: the readers stopped for good (MCHdArt::StopReaders, the quit's): none start again.</summary>
+        bool Stopped = false;
         /// <summary>The readers, started with the first follow or set; last, so they stop before the rest goes.</summary>
         std::vector<std::jthread> Readers;
     };
@@ -4477,11 +4479,12 @@ namespace
 
     /// <summary>
     /// Starts the readers (as many as ReadAhead::Settings says) the first time there is something to read, taking the
-    /// game's thread's priority for them (this is it). Call with ReadAhead::Lock held.
+    /// game's thread's priority for them (this is it); none once stopped for good (MCHdArt::StopReaders). Call with
+    /// ReadAhead::Lock held.
     /// </summary>
     void StartReaders(ReadAhead& ahead)
     {
-        if (!ahead.Readers.empty())
+        if (!ahead.Readers.empty() || ahead.Stopped)
         {
             return;
         }
@@ -4492,6 +4495,23 @@ namespace
         {
             ahead.Readers.emplace_back(ReadFramesAhead);
         }
+    }
+
+    /// <summary>
+    /// Asks the readers to stop and hands them over, to be joined without ReadAhead::Lock (they take it to end): each ends
+    /// once the read or open in its hands is done. Call with ReadAhead::Lock held.
+    /// </summary>
+    std::vector<std::jthread> TakeReaders(ReadAhead& ahead)
+    {
+        std::vector<std::jthread> stopping = std::exchange(ahead.Readers, {});
+
+        for (std::jthread& reader : stopping)
+        {
+            reader.request_stop();
+        }
+
+        ahead.Changed.notify_all();
+        return stopping;
     }
 
     /// <summary>
@@ -7610,14 +7630,7 @@ void MCHdArt::SetReaderSettings(const ReaderSettings& settings)
         std::scoped_lock lock(ahead.Lock);
         ahead.Settings = settings;
         ahead.Settings.Readers = std::clamp<size_t>(settings.Readers, 1, MCHdArt::MostReaders);
-        stopping.swap(ahead.Readers);
-
-        for (std::jthread& reader : stopping)
-        {
-            reader.request_stop();
-        }
-
-        ahead.Changed.notify_all();
+        stopping = TakeReaders(ahead);
     }
 
     // Each ends once the read or open in its hands is done; what's left to read or open waits for the new ones.
@@ -7694,6 +7707,21 @@ MCHdArt::ReaderSettings MCHdArt::GetReaderSettings()
     ReadAhead& ahead = TheState().Ahead;
     std::scoped_lock lock(ahead.Lock);
     return ahead.Settings;
+}
+
+void MCHdArt::StopReaders()
+{
+    ReadAhead& ahead = TheState().Ahead;
+    std::vector<std::jthread> stopping;
+
+    {
+        std::scoped_lock lock(ahead.Lock);
+        ahead.Stopped = true;
+        stopping = TakeReaders(ahead);
+    }
+
+    // Each ends once the read or open in its hands is done.
+    stopping.clear();
 }
 
 size_t MCHdArt::ReaderReads()

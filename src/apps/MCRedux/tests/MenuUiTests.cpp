@@ -250,9 +250,9 @@ TEST_CASE_ISOLATED("menus: the probe screen draws the same on every machine at 4
     };
 
     constexpr std::array<MCFrame, FrameWindows.size()> Frames = {{
-        {FrameWindows[0], 0x48bd1cd7},
-        {FrameWindows[1], 0x2521f0a0},
-        {FrameWindows[2], 0x1074134e},
+        {FrameWindows[0], 0x0a3f0023},
+        {FrameWindows[1], 0x484162d0},
+        {FrameWindows[2], 0xb2d6040e},
     }};
 
     MCHeadlessProbe probe(Frames[0].Window.Width, Frames[0].Window.Height);
@@ -1460,6 +1460,42 @@ namespace
 {
     /// <summary>The design system's properties a sheet sets only by a token (SPEC-design-system.md, "Rules").</summary>
     constexpr std::array<std::string_view, 3> TokenOnlyProperties = {"font-size", "font-weight", "letter-spacing"};
+    /// <summary>
+    /// The properties whose lengths are the design system's spaces, leadings, lines and corners: each a token or 0, but
+    /// in a declaration marked as a placement (<see cref="PlaceComment"/>: a page's offset, an optical nudge).
+    /// </summary>
+    constexpr std::array<std::string_view, 29> MeasuredProperties = {"margin",
+                                                                     "margin-top",
+                                                                     "margin-right",
+                                                                     "margin-bottom",
+                                                                     "margin-left",
+                                                                     "padding",
+                                                                     "padding-top",
+                                                                     "padding-right",
+                                                                     "padding-bottom",
+                                                                     "padding-left",
+                                                                     "gap",
+                                                                     "row-gap",
+                                                                     "column-gap",
+                                                                     "line-height",
+                                                                     "border",
+                                                                     "border-top",
+                                                                     "border-right",
+                                                                     "border-bottom",
+                                                                     "border-left",
+                                                                     "border-width",
+                                                                     "border-top-width",
+                                                                     "border-right-width",
+                                                                     "border-bottom-width",
+                                                                     "border-left-width",
+                                                                     "border-radius",
+                                                                     "border-top-left-radius",
+                                                                     "border-top-right-radius",
+                                                                     "border-bottom-right-radius",
+                                                                     "border-bottom-left-radius"};
+    /// <summary>A placement's mark after its value, and the word it's kept as when the comments are taken out.</summary>
+    constexpr std::string_view PlaceComment = "/* place */";
+    constexpr std::string_view PlaceMark = " @place ";
 
     /// <summary>Each declaration (property, value) in a block of declarations.</summary>
     std::vector<std::pair<std::string, std::string>> Declarations(std::string_view block)
@@ -1476,11 +1512,24 @@ namespace
         return found;
     }
 
+    /// <summary><paramref name="text"/> with its placements' marks kept as words and its other comments left out.</summary>
+    std::string Uncommented(std::string_view text)
+    {
+        static const std::regex comment(R"(/\*[\s\S]*?\*/)");
+        std::string marked(text);
+
+        for (size_t at = marked.find(PlaceComment); at != std::string::npos; at = marked.find(PlaceComment, at))
+        {
+            marked.replace(at, PlaceComment.size(), PlaceMark);
+        }
+
+        return std::regex_replace(marked, comment, " ");
+    }
+
     /// <summary>A sheet's declaration blocks (the innermost braces' insides), its comments left out.</summary>
     std::vector<std::string> SheetBlocks(std::string_view sheet)
     {
-        static const std::regex comment(R"(/\*[\s\S]*?\*/)");
-        const std::string text = std::regex_replace(std::string(sheet), comment, " ");
+        const std::string text = Uncommented(sheet);
         std::vector<std::string> blocks;
         std::vector<std::pair<size_t, bool>> open;
 
@@ -1525,16 +1574,19 @@ namespace
 
         for (auto at = std::sregex_iterator(text.begin(), text.end(), attribute); at != std::sregex_iterator(); ++at)
         {
-            blocks.push_back((*at)[1].str());
+            blocks.push_back(Uncommented((*at)[1].str()));
         }
 
         return blocks;
     }
 }
 
-TEST_CASE("menus: every sheet and screen takes its colours and letters from the design system's tokens")
+TEST_CASE("menus: every sheet and screen takes its colours, letters, spaces, lines and corners from the design "
+          "system's tokens")
 {
     static const std::regex colour(R"(#[0-9a-fA-F]{3,8}\b)");
+    // A length not 0 written out (0.5dp, 12dp, -2dp), not a token's.
+    static const std::regex length(R"((^|[\s(,])-?(\d*\.\d+|\d*[1-9]\d*(\.\d+)?)(dp|px)\b)");
     static const std::regex token(R"(^\s*var\(\s*--[a-z0-9-]+\s*\)\s*$)");
     const std::filesystem::path folder = MCRmlFiles::AppFolder();
     const MCRmlFiles files(folder);
@@ -1571,9 +1623,12 @@ TEST_CASE("menus: every sheet and screen takes its colours and letters from the 
             for (const auto& [property, value] : Declarations(block))
             {
                 const bool tokenOnly = std::ranges::find(TokenOnlyProperties, property) != TokenOnlyProperties.end();
+                const bool measured = std::ranges::find(MeasuredProperties, property) != MeasuredProperties.end();
 
-                if (std::regex_search(value, colour) || (tokenOnly && !std::regex_match(value, token) &&
-                                                         value.find_first_not_of("0 ") != std::string::npos))
+                if (std::regex_search(value, colour) ||
+                    (tokenOnly && !std::regex_match(value, token) &&
+                     value.find_first_not_of("0 ") != std::string::npos) ||
+                    (measured && value.find(PlaceMark) == std::string::npos && std::regex_search(value, length)))
                 {
                     problems += std::format("{}: {}: {}\n", name, property, value);
                 }
@@ -2466,7 +2521,7 @@ TEST_CASE_ISOLATED("game: the probe screen draws over the game with the 1998 art
     REQUIRE_EQ(probe.Error, "");
 
     // The probe covers the window: at 4:3 and 5:4 (no painting) the same pictures as the headless probe's.
-    constexpr std::array<uint32_t, FrameWindows.size()> Hashes = {0x48bd1cd7, 0x920ede44, 0x1074134e};
+    constexpr std::array<uint32_t, FrameWindows.size()> Hashes = {0x0a3f0023, 0x522ed784, 0xb2d6040e};
 
     for (size_t i = 0; i < FrameWindows.size(); ++i)
     {

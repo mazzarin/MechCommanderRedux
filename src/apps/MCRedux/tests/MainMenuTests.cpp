@@ -604,7 +604,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(Visible(MCMainPanel::Main, "return"));
     CHECK(Visible(MCMainPanel::Main, "save"));
     CHECK(!Visible(MCMainPanel::Main, "continue"));
-    CheckFrames(*display, "main_menu_between", {0x7f308a15, 0xef35f738, 0x51f86022});
+    CheckFrames(*display, "main_menu_between", {0x8d5505ee, 0x3246fed0, 0x28ac75bf});
     GlobalLog()->CurrentMission = -1;
     Panel(MCMainPanel::Main).Refresh();
     SettleWindow();
@@ -623,13 +623,13 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(Words(MCMainPanel::Campaigns, "main"), "Continue");
     CHECK(Visible(MCMainPanel::Campaigns, "load"));
     CHECK(Visible(MCMainPanel::Campaigns, "new"));
-    CheckFrames(*display, "main_menu_campaigns", {0xdd3b3ec9, 0xf34ccd97, 0xea341e5c});
+    CheckFrames(*display, "main_menu_campaigns", {0xa4aab5a2, 0x38b6ae84, 0x48e59e75});
     Panel(MCMainPanel::Campaigns).Pick(1);
     SettleWindow();
     CHECK_EQ(Words(MCMainPanel::Campaigns, "main"), "New campaign");
     CHECK(!Visible(MCMainPanel::Campaigns, "load"));
     CHECK(!Visible(MCMainPanel::Campaigns, "new"));
-    CheckFrames(*display, "main_menu_campaigns_new", {0xa68633f4, 0xb27e5de1, 0xf3c38187});
+    CheckFrames(*display, "main_menu_campaigns_new", {0x2bcd6db2, 0x901dbb5b, 0x52f7ade6});
     // BACK swaps the main menu in at once: no palette waits for the next frame's fade (which would darken the remade
     // menu to black for a second).
     REQUIRE(MCRemadeTest::Press(Panel(MCMainPanel::Campaigns), "back"));
@@ -649,7 +649,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(solos[2].Title, "Destroy Garrison");
     CHECK_EQ(solos[2].Line, "Buy 200 tons with 185,000 RP");
     CHECK_EQ(Panel(MCMainPanel::Solo).Picked(), 0);
-    CheckFrames(*display, "main_menu_solo", {0x4a500a9a, 0xb99ff64c, 0x07a090d7});
+    CheckFrames(*display, "main_menu_solo", {0x2f56e400, 0x34748700, 0x910de581});
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
@@ -660,7 +660,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(Visible(MCMainPanel::Multiplayer, "internet"));
     CHECK(Visible(MCMainPanel::Multiplayer, "lan"));
     CHECK(!Visible(MCMainPanel::Multiplayer, "retry"));
-    CheckFrames(*display, "main_menu_multiplayer", {0x97e86ef3, 0x9400803b, 0x6418bb75});
+    CheckFrames(*display, "main_menu_multiplayer", {0x3cc068b7, 0x3718bfb2, 0x3a8826ef});
 
     // No network: it says so where INTERNET and LAN would be, RETRY under it.
     MCMainMenuModel::SetNetworkForTests(false);
@@ -671,7 +671,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(!Visible(MCMainPanel::Multiplayer, "internet"));
     CHECK(!Visible(MCMainPanel::Multiplayer, "lan"));
     CHECK(Visible(MCMainPanel::Multiplayer, "retry"));
-    CheckFrames(*display, "main_menu_offline", {0x5caff6ff, 0x62c907d4, 0x5a8dc489});
+    CheckFrames(*display, "main_menu_offline", {0x03e7901b, 0x9c330e6d, 0x779b1dde});
     MCMainMenuModel::SetNetworkForTests(std::nullopt);
     Click(MCMainPanel::Multiplayer, "back");
     REQUIRE(OnMainMenu());
@@ -679,7 +679,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     // QUIT's question over the main menu.
     Click(MCMainPanel::Main, "quit");
     REQUIRE(QuitQuestion() != nullptr);
-    CheckFrames(*display, "main_menu_quit", {0x68896c44, 0x3b8016c8, 0xed623400});
+    CheckFrames(*display, "main_menu_quit", {0xaf86270b, 0x7cff1fd3, 0x11193e49});
     Press(SDL_SCANCODE_ESCAPE);
     CHECK(QuitQuestion() == nullptr);
     CHECK(OnMainMenu());
@@ -863,7 +863,7 @@ TEST_CASE_ISOLATED(
     const auto lost = std::ranges::find(solos, LostSolo, &MCMainMenuScreen::MCRow::Title);
     REQUIRE(lost != solos.end());
     CHECK_EQ(lost->Line, "Its mission file nomission.fit is missing.");
-    CheckFrames(*display, "main_menu_solo_long", {0x50bee2c2, 0xb0a1865d, 0x4ed6ab49});
+    CheckFrames(*display, "main_menu_solo_long", {0xe17f7f56, 0x6ac46e7a, 0xd1981b60});
     CheckLayout("twelve solo missions");
 
     int width = 0;
@@ -965,7 +965,7 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS says why each that can't start can't, an
 
     const int noTitle = rowOf(NoTitleHeading);
     CHECK_EQ(solos[static_cast<size_t>(noTitle)].Line, std::string(NoTitleLine));
-    CheckFrames(*display, "main_menu_solo_faults", {0x4142b2f6, 0xbaec3724, 0xa886d1ec});
+    CheckFrames(*display, "main_menu_solo_faults", {0xb081a89c, 0x31ce4883, 0x2bcbab44});
     CheckLayout("solo missions that can't start");
 
     // Down to the list's end: the one with no title among the rest.
@@ -977,7 +977,7 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS says why each that can't start can't, an
     REQUIRE_EQ(Panel(MCMainPanel::Solo).Picked(), static_cast<int>(FaultySoloList - 1));
     // Each window's frame scrolled to the picked row again (a change of window keeps the list's scroll in pixels).
     MCScreenInput::RealMove(0, 0);
-    MCMenusPictures::CheckWindowFrames(*display, "main_menu_solo_faults_end", {0x509bc941, 0x70ee668b, 0x3260e469},
+    MCMenusPictures::CheckWindowFrames(*display, "main_menu_solo_faults_end", {0x0988d760, 0x78ec1571, 0x25ac9aba},
                                        []
                                        {
                                            SettleWindow();

@@ -14,6 +14,7 @@
 #include <RmlUi/Core/EventListener.h>
 #include <RmlUi/Core/FileInterface.h>
 #include <RmlUi/Core/Input.h>
+#include <RmlUi/Core/StringUtilities.h>
 
 namespace
 {
@@ -23,6 +24,11 @@ namespace
 
     /// <summary>The hint line's part for the screen's keys (ui/look.rcss).</summary>
     constexpr const char* KeysClass = "keys";
+    /// <summary>
+    /// The keys whose hints a hint line too short for all it says drops, the first first (round 16: ENTER, then SPACE),
+    /// as named in lower case; the mouse's hints go next, the other keys' stay (MCRmlKit::Fit).
+    /// </summary>
+    constexpr std::array<std::string_view, 2> DroppedFirst = {"enter", "space"};
     /// <summary>An element the focus goes to first when the screen shows (the look's convention).</summary>
     constexpr const char* FirstFocusAttribute = "data-first";
     /// <summary>The arrow keys, which the hint line boxes one by one, narrower (the look's <c>.key.updown</c>).</summary>
@@ -388,7 +394,11 @@ void MCRmlScreen::ShowKeys()
 
     for (const MCRmlKeyHint& hint : Keys)
     {
-        keys += std::format("<span class=\"hint\">{}{}</span>", KeyBoxes(hint.Key), hint.Does);
+        const auto first = std::ranges::find(DroppedFirst, Rml::StringUtilities::ToLower(hint.Key));
+        const std::string turn = first == DroppedFirst.end() ? std::string()
+                                                             : std::format(" {}=\"{}\"", MCRmlKit::DropAttribute,
+                                                                           first - DroppedFirst.begin() + 1);
+        keys += std::format("<span class=\"hint\"{}>{}{}</span>", turn, KeyBoxes(hint.Key), hint.Does);
     }
 
     Rml::ElementList parts;

@@ -12,10 +12,10 @@
 #room > * { flex: 0 0 auto; }
 
 /* Along the top: what it belongs to in cyan over the room's name (the host's to type), and how it's found. */
-#head { padding-bottom: 6dp; border-bottom: var(--line) var(--c-rule); margin-bottom: var(--s-12); gap: var(--s-16); }
+#head { padding-bottom: var(--name-gap); border-bottom: var(--line) var(--c-rule); margin-bottom: var(--page-top); gap: var(--s-16); }
 #head > * { flex: 0 0 auto; }
 #head > .grow { flex: 1 1 0; }
-.fact { font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-grey); white-space: nowrap; }
+.fact { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-grey); white-space: nowrap; }
 .fact .code { color: var(--c-cream); letter-spacing: var(--track-16); margin-left: var(--s-4); }
 
 /* The columns: who plays as wide as the host's team row (the tech base switch, RP and its box); the chat the rest. */
@@ -36,58 +36,58 @@
 .pool-head { display: flex; flex-direction: row; align-items: center; height: 16dp; margin-top: var(--s-4); margin-bottom: var(--s-2); }
 .pool-head > * { flex: 0 0 auto; }
 .pool-head > .grow { flex: 1 1 0; }
-.pool-name { font-size: var(--font-data); line-height: 16dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); white-space: nowrap; }
-.note { font-size: var(--font-fine); line-height: 11dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
+.pool-name { font-size: var(--font-data); line-height: var(--h-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); white-space: nowrap; }
+.note { font-size: var(--font-fine); line-height: var(--leading-fine); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
 
 /* A team, a group on the night as every screen's, no box: its name, tech base and points along its top (the host's a
    switch and a box), its three places under them (an open one sunk a step and marked OPEN, a player's their card). */
 .team { margin-bottom: var(--s-12); }
 .team > * { flex: 0 0 auto; }
-.team-head { display: flex; flex-direction: row; align-items: center; height: 16dp; gap: 6dp; margin-bottom: var(--s-4); }
+.team-head { display: flex; flex-direction: row; align-items: center; height: 16dp; gap: var(--inline-gap); margin-bottom: var(--s-4); }
 .team-head > * { flex: 0 0 auto; }
 .team-head > .grow { flex: 1 1 0; }
-.team-name { font-size: var(--font-data); line-height: 16dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); white-space: nowrap; }
-.team-what { font-size: var(--font-data); line-height: 16dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; margin-left: 6dp; }
-.rp-label { font-size: var(--font-data); line-height: 16dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); color: var(--c-cyan); margin-left: var(--s-2); }
-.field.small { height: 16dp; line-height: 14dp; font-size: var(--font-data); padding: 0 var(--s-4); }
+.team-name { font-size: var(--font-data); line-height: var(--h-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); white-space: nowrap; }
+.team-what { font-size: var(--font-data); line-height: var(--h-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; margin-left: var(--inline-gap); }
+.rp-label { font-size: var(--font-data); line-height: var(--h-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); color: var(--c-cyan); margin-left: var(--s-2); }
+.field.small { height: 16dp; line-height: var(--h-row-in); font-size: var(--font-data); padding: 0 var(--s-4); }
 .rp-box { width: 48dp; text-align: right; color: var(--c-cream); }
-.slot { box-sizing: border-box; height: 18dp; margin-top: var(--s-2); padding: 0 7dp; background-color: var(--c-sunk); font-size: var(--font-data); line-height: 18dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-thumb); white-space: nowrap; }
+.slot { box-sizing: border-box; height: 18dp; margin-top: var(--s-2); padding: 0 var(--pad-row); background-color: var(--c-sunk); font-size: var(--font-data); line-height: var(--h-list-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey-off); white-space: nowrap; }
 
 /* A player as a card (what the host drags onto a team): the name in its chat colour, HOST after the host's, the
    player's own edged in cyan. Under the host's pointer, TEAM 1 and TEAM 2. On a team, a place's height. */
-.person { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: 6dp; height: 20dp; margin-top: var(--s-2); padding: 0 var(--s-2) 0 var(--s-8); background-color: var(--c-raised); border-left: var(--line-2) var(--c-raised); }
+.person { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: var(--inline-gap); height: 20dp; margin-top: var(--s-2); padding: 0 var(--s-2) 0 var(--s-8); background-color: var(--c-raised); border-left: var(--line-2) var(--c-raised); }
 .person > * { flex: 0 0 auto; }
 .person > .grow { flex: 1 1 0; }
-.person .name { font-size: var(--font-text); line-height: 20dp; font-weight: var(--weight-caps); white-space: nowrap; }
-.person .host { font-size: var(--font-fine); line-height: 20dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
+.person .name { font-size: var(--font-text); line-height: var(--h-button); font-weight: var(--weight-caps); white-space: nowrap; }
+.person .host { font-size: var(--font-fine); line-height: var(--h-button); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
 .person.me { border-left-color: var(--c-cyan); }
 .person.hover { background-color: var(--c-raised-hover); border-left-color: var(--c-raised-hover); }
 .person .button.small { margin-left: var(--s-2); }
 .person.in-team { height: 18dp; }
-.person.in-team .name, .person.in-team .host { line-height: 18dp; }
+.person.in-team .name, .person.in-team .host { line-height: var(--h-list-row); }
 
 /* The map: until the host chooses one, a well saying so (the host's with CHOOSE MAP, 1998's LOAD MAP). Chosen: its
    picture, the mission's and the map's names (the host's CHANGE under them), the mission's own description (the room
    packet's) under both. Either takes the column's room above the options. */
 #match > .map-empty, #match > .map-chosen { flex: 1 1 0; }
-.map-empty { box-sizing: border-box; background-color: var(--c-sunk); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6dp; }
+.map-empty { box-sizing: border-box; background-color: var(--c-sunk); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--gap); }
 .map-empty > * { flex: 0 0 auto; }
-.map-word { font-size: var(--font-text); line-height: 15dp; font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; }
+.map-word { font-size: var(--font-text); line-height: var(--leading-text); font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; }
 .map-chosen { display: flex; flex-direction: column; }
 .map-chosen > * { flex: 0 0 auto; }
-.map-top { display: flex; flex-direction: row; gap: 10dp; }
+.map-top { display: flex; flex-direction: row; gap: var(--gap); }
 .map-top > * { flex: 0 0 auto; }
 /* The map's picture: the map's own (its briefing map), a decorator the room's model names that draws it at its own shape
    (fit, not fill) at its box's top left, as the briefing does: the pictures are square, CHOOSE MAP's box wider. */
 .map-pic { width: 80dp; height: 80dp; }
 .map-names { flex: 1 1 0; }
-.map-title { font-size: var(--font-text); line-height: 15dp; font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; }
-.map-change { margin-top: 10dp; }
-.map-text { font-size: var(--font-data); line-height: 12dp; color: var(--c-frame); margin-top: var(--s-8); }
+.map-title { font-size: var(--font-text); line-height: var(--leading-text); font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; }
+.map-change { margin-top: var(--gap); }
+.map-text { font-size: var(--font-data); line-height: var(--leading-data); color: var(--c-frame); margin-top: var(--s-8); }
 /* The map's own words, 1998's (its name and description): RmlUi wraps a line to its box's width rounded up to a whole
    pixel, so they wrap a pixel short of their box and none runs past it; a word longer than a line (BLOODGRW's name)
    breaks at the box's edge, as a save's name does. */
-.map-title, .map-text .para { padding-right: 1px; word-break: break-word; }
+.map-title, .map-text .para { padding-right: 1px /* place */; word-break: break-word; }
 /* The description takes the room under the map's names; longer, it scrolls in it, its last line fading into the
    night and a rail at its right, as the briefing's orders do (the kit's reading scroller, which the keys reach). */
 .map-chosen > .map-text { flex: 1 1 0; }
@@ -95,7 +95,7 @@
 /* 1998's asterisk banners as the menus' own: a row of words between asterisks (LOCKED MISSION) a label between two
    thin rules, a row of asterisks alone a thin rule, a line's height each; any other banner's row on one line, cut at
    the box's edge. */
-.banner { display: flex; flex-direction: row; align-items: center; gap: 6dp; height: 12dp; margin: var(--s-4) 0; padding-right: 1px; }
+.banner { display: flex; flex-direction: row; align-items: center; gap: var(--inline-gap); height: 12dp; margin: var(--s-4) 0; padding-right: 1px /* place */; }
 .banner > * { flex: 0 0 auto; }
 .banner > .banner-rule { flex: 1 1 0; min-width: 8dp; height: 1dp; background-color: var(--c-rule); }
 .banner-label { flex: 0 1 auto; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
@@ -104,12 +104,12 @@
 /* The match options as played, a row each in MATCH OPTIONS' order, the tonnage limit first: the mission's, one value,
    or the host's for each team, a value under each team's name (right-aligned with the other values); WEAPONS as how
    many families are allowed. A guest's VIEW opens MATCH OPTIONS to read them, the host's CHANGE to set them. */
-.options-head { margin-top: 10dp; height: 16dp; }
-.opt { box-sizing: border-box; display: flex; flex-direction: row; height: 14dp; font-size: var(--font-data); line-height: 14dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; border-bottom: var(--line) var(--c-rule-row); }
+.options-head { margin-top: var(--gap); height: 16dp; }
+.opt { box-sizing: border-box; display: flex; flex-direction: row; height: 14dp; font-size: var(--font-data); line-height: 14dp /* place */; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; border-bottom: var(--line) var(--c-rule-row); }
 .opt > * { flex: 0 0 auto; }
 .opt > .grow { flex: 1 1 0; }
 .opt-name { color: var(--c-cyan); }  /* a value's label, cyan as every screen's */
-.opt.team-cols { height: 12dp; line-height: 12dp; font-size: var(--font-fine); color: var(--c-cyan); border-bottom-width: 0dp; }
+.opt.team-cols { height: 12dp; line-height: var(--leading-data); font-size: var(--font-fine); color: var(--c-cyan); border-bottom-width: 0dp; }
 .team-col, .team-val { width: 72dp; text-align: right; }
 @media (max-aspect-ratio: 17/10) {
     .team-col, .team-val { width: 62dp; }
@@ -125,16 +125,16 @@
 .options-body { display: flex; flex-direction: row; align-items: stretch; height: 308dp; }
 .options-body > * { flex: 0 0 auto; }
 .side-tabs { width: 112dp; border-right: var(--line) var(--c-rule); }
-.side-tab { box-sizing: border-box; height: 24dp; padding: 0 10dp; border-left: var(--line-2) var(--c-well-clear); font-size: var(--font-text); line-height: 24dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
+.side-tab { box-sizing: border-box; height: 24dp; padding: 0 var(--pad-button); border-left: var(--line-2) var(--c-well-clear); font-size: var(--font-text); line-height: var(--h-choice); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
 .side-tab.now { color: var(--c-white); background-color: var(--c-hover); border-left-color: var(--c-cyan); }
 .options-body > .set-rows { flex: 1 1 0; padding-left: var(--s-12); }
 .set-row { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: var(--s-8); height: 28dp; border-bottom: var(--line) var(--c-rule-row); }
 .set-row > * { flex: 0 0 auto; }
 .set-row > .set-words { flex: 1 1 0; }
 .set-row.sub { height: 24dp; padding-left: var(--s-12); }
-.set-name { font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; }
-.set-line { font-size: var(--font-data); line-height: 12dp; color: var(--c-grey); white-space: nowrap; }
-.set-value { font-size: var(--font-data); line-height: 20dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; text-align: right; white-space: nowrap; }
+.set-name { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; }
+.set-line { font-size: var(--font-data); line-height: var(--leading-data); color: var(--c-grey); white-space: nowrap; }
+.set-value { font-size: var(--font-data); line-height: var(--h-button); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; text-align: right; white-space: nowrap; }
 .options-foot { display: flex; flex-direction: row; align-items: center; margin-top: var(--s-12); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); }
 .options-foot > * { flex: 0 0 auto; }
 .options-foot > .grow { flex: 1 1 0; }
@@ -148,7 +148,7 @@
 #foot { margin-top: var(--s-12); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); gap: var(--s-12); }
 #foot > * { flex: 0 0 auto; }
 #foot > .grow { flex: 1 1 0; }
-.status { font-size: var(--font-text); line-height: 20dp; color: var(--c-grey); white-space: nowrap; }
+.status { font-size: var(--font-text); line-height: var(--h-button); color: var(--c-grey); white-space: nowrap; }
 
 /* 21:9: the 16:9 widths kept (no line or list grows longer), the night carried to the edges. */
 @media (min-aspect-ratio: 2/1) {
@@ -166,10 +166,11 @@
 #maps > * { flex: 0 0 auto; }
 #maps > .scroll-box { flex: 1 1 0; }
 #maps .scroll-box > .fade { decorator: vertical-gradient(var(--c-well-clear) var(--c-well)); }
-.c-file { flex: 0 0 64dp; font-size: var(--font-data); letter-spacing: var(--track-06); }
-/* A team's points, or both teams' when they differ ("375,000 / 300,000"). */
-.c-rp { flex: 0 0 116dp; text-align: right; }
-.c-time { flex: 0 0 44dp; text-align: right; }
+.c-file { flex: 0 0 70dp; font-size: var(--font-data); letter-spacing: var(--track-06); }  /* BLOODGRW, the widest name */
+/* A team's points, or both teams' when they differ ("375,000 / 300,000"), at the right: the file's column keeps the gap
+   before them, so the map's name has the room of the longest (BloodMakesTheGrassGrow). */
+.c-rp { flex: 0 0 106dp; padding-left: 0dp; text-align: right; }
+.c-time { flex: 0 0 44dp; padding-left: 0dp; text-align: right; }  /* the same: the points' column keeps the gap */
 #map-pick { width: 208dp; padding-left: var(--s-16); border-left: var(--line) var(--c-rule); }
 #map-pick > * { flex: 0 0 auto; }
 /* The picked map's side: its description the room under its facts (it scrolls in it, as the room's). */
@@ -177,15 +178,13 @@
 .pick-side > * { flex: 0 0 auto; }
 .pick-side > .map-text { flex: 1 1 0; }
 .map-pic.big { width: 208dp; height: 140dp; margin-bottom: var(--s-8); }
-#map-pick .map-text .para { margin-bottom: 6dp; }
-#map-pick .map-text .banner { margin: 0 0 6dp 0; }
+#map-pick .map-text .para { margin-bottom: var(--gap); }
+#map-pick .map-text .banner { margin: 0 0 var(--gap) 0; }
 
 /* ---- Live (the game's own) ---- */
 
-/* The night's hint line along the foot (the campaign's sheet's), the room above it. */
-.night #hintbar { position: absolute; left: 0; right: 0; bottom: 0; height: 34dp; }
-.night #hintbar .content { padding-top: var(--s-8); }
-#room { padding-bottom: 42dp; }
+/* The room above the hint line's bar (look.rcss's #hintbar). */
+#room { padding-bottom: 42dp /* place */; }
 
 /* The host's TEAM 1 and TEAM 2 on a card under the pointer or with the keys' focus; off for a full team. A card the host
    drags, and its copy under the pointer as wide as the card (the teams' column): RmlUi lays the copy out with nothing

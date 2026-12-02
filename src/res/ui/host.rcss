@@ -6,9 +6,9 @@
 #hostwin .set-control input.text.field { width: 150dp; }
 /* Port-only (SPEC-in-game-lobby.md): a private game's code's window: its box as narrow as INTERNET's CODE box. */
 #codewin .set-control input.text.field { width: 48dp; }
-.set-row { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: var(--s-12); height: 32dp; padding: 0 6dp; border-bottom: var(--line) var(--c-rule-row); }
+.set-row { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: var(--s-12); height: 32dp; padding: 0 var(--pad-row); border-bottom: var(--line) var(--c-rule-row); }
 .set-row > * { flex: 0 0 auto; }
 .set-row > .set-words { flex: 1 1 0; }
-.set-name { font-size: var(--font-data); line-height: 13dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; }
+.set-name { font-size: var(--font-data); line-height: 13dp /* place */; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; }
 .set-control { width: 196dp; display: flex; flex-direction: row; justify-content: flex-end; align-items: center; }
 .set-control > * { flex: 0 0 auto; }

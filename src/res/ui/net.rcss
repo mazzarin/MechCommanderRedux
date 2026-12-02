@@ -2,7 +2,7 @@
    games in a list with columns, the picked game's players beside it, the player's name and the ways in along the foot. */
 
 /* The panel under the painting's name, over its window (91-434), the list taking the width up to 16:9. */
-#frame { padding-top: 90dp; }
+#frame { padding-top: 90dp /* place */; }
 #net { height: 346dp; display: flex; flex-direction: column; }
 #net > * { flex: 0 0 auto; }
 #net > .grow { flex: 1 1 0; }
@@ -15,7 +15,7 @@
 #pick { flex: 1 1 0; padding-left: var(--s-12); border-left: var(--line) var(--c-rule); }
 #pick > * { flex: 0 0 auto; }
 #pick > #room-talk { flex: 1 1 0; margin-top: var(--s-12); }  /* MCO's room's chat: the column under whom it waits for */
-.c-players { flex: 0 0 52dp; }
+.c-players { flex: 0 0 56dp; }
 .c-where { flex: 0 0 88dp; }
 .c-now { flex: 0 0 136dp; }
 .cell.flush { padding-left: 0; }
@@ -28,11 +28,8 @@
 #name { width: 128dp; }
 #foot > #name { flex: 0 1 128dp; min-width: 72dp; }
 #code { width: 48dp; }
-.label { font-size: var(--font-data); line-height: 20dp; font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); white-space: nowrap; }
+.label { font-size: var(--font-data); line-height: var(--h-button); font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); white-space: nowrap; }
 .host { font-size: var(--font-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); color: var(--c-cyan); }
 /* MCO's rooms' place (SPEC-mco-rooms.md), kept in the layout from the first frame and not shown until they're built. */
 
-#hintbar { position: absolute; left: 0; right: 0; bottom: 0; height: 40dp; }
-#hintbar .content { padding-top: 14dp; }
-#hintbar .hints { margin-top: 0; }
 .unbuilt { visibility: hidden; tab-index: none; nav: none; }

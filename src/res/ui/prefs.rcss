@@ -11,13 +11,13 @@ body.mission { background-color: transparent; }
 #veil { display: none; }
 body.mission #veil { display: block; background-color: var(--c-veil-light); }
 
-#prefs { padding-top: var(--s-16); padding-bottom: 34dp; align-items: center; }
+#prefs { padding-top: var(--s-16); padding-bottom: 34dp /* place */; align-items: center; }
 #prefs > * { flex: 0 0 auto; }
 #sheet { flex: 1 1 0; width: 100%; max-width: 672dp; display: flex; flex-direction: column; }
 #sheet > * { flex: 0 0 auto; }
 body.mission #sheet { box-sizing: border-box; padding: var(--s-12); background-color: var(--c-well-glass); border: var(--line) var(--c-rule); }
 
-#head { padding-bottom: 6dp; border-bottom: var(--line) var(--c-rule); margin-bottom: var(--s-12); }
+#head { padding-bottom: var(--name-gap); border-bottom: var(--line) var(--c-rule); margin-bottom: var(--page-top); }
 #head > * { flex: 0 0 auto; }
 #head > .grow { flex: 1 1 0; }
 
@@ -27,7 +27,7 @@ body.mission #sheet { box-sizing: border-box; padding: var(--s-12); background-c
 
 /* The sections: the kit's tabs, down the left. */
 .tabs.side-tabs { display: block; width: 112dp; border-right: var(--line) var(--c-rule); }
-.tab.side-tab { display: block; box-sizing: border-box; height: 24dp; padding: 0 10dp; border-left: var(--line-2) var(--c-well-clear); border-bottom-width: 0; font-size: var(--font-text); line-height: 24dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
+.tab.side-tab { display: block; box-sizing: border-box; height: 24dp; padding: 0 var(--pad-button); border-left: var(--line-2) var(--c-well-clear); border-bottom-width: 0; font-size: var(--font-text); line-height: var(--h-choice); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
 .tab.side-tab:hover { color: var(--c-white); }
 .tab.side-tab.now { color: var(--c-white); background-color: var(--c-hover); border-left-color: var(--c-cyan); border-bottom-width: 0; }
 
@@ -35,56 +35,60 @@ body.mission #sheet { box-sizing: border-box; padding: var(--s-12); background-c
 .section { display: none; }
 .section.shown { display: block; }
 
-/* A group's name over its rows; the first one at the top. */
+/* A group's name over its rows; the first one's capitals in line with the first tab's word (the tab's ground
+   --page-top under the rule, its word 8 lower). */
 .group { margin-top: var(--s-12); padding-bottom: var(--s-4); }
-.group.first { margin-top: 0; }
+.group.first { margin-top: 5.25dp /* place */; }
+/* CONTROLS' table head first instead, its capitals in line with the tab's word; its first group right under it. */
+.keys-head:first-child { margin-top: 3dp /* place */; }
+.keys-head + .group.first { margin-top: 0dp; }
 
 /* A setting: its name and the line under it, the control at the right in a column of its own. */
-.set-row { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: var(--s-12); height: 32dp; padding: 0 6dp; border-bottom: var(--line) var(--c-rule-row); }
+.set-row { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: var(--s-12); height: 32dp; padding: 0 var(--pad-row); border-bottom: var(--line) var(--c-rule-row); }
 .set-row > * { flex: 0 0 auto; }
 .set-row > .set-words { flex: 1 1 0; }
 .set-row:hover { background-color: var(--c-hover); }
 .set-row.quick { height: 24dp; }
-.set-name { font-size: var(--font-data); line-height: 13dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; }
-.set-line { font-size: var(--font-data); line-height: 13dp; color: var(--c-grey); white-space: nowrap; }
+.set-name { font-size: var(--font-data); line-height: 13dp /* place */; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; }
+.set-line { font-size: var(--font-data); line-height: 13dp /* place */; color: var(--c-grey); white-space: nowrap; }
 .set-control { width: 196dp; display: flex; flex-direction: row; justify-content: flex-end; align-items: center; }
 .set-control > * { flex: 0 0 auto; }
 .set-row.held .set-name { color: var(--c-dim); }
 .set-row.held .set-line { color: var(--c-grey); }
 .set-row.held .switch > div, .set-row.held .switch > div:hover { color: var(--c-dim); border-color: var(--c-rule); }
-.set-row.held .switch > .on { background-color: var(--c-track); }
+.set-row.held .switch > .on { background-color: var(--c-edge); }
 .set-row.held .arrow, .set-row.held .arrow:hover { color: var(--c-dim); }
 .set-row.held .step-value { color: var(--c-dim); }
 .set-row.held input.range.slider sliderprogress { background-color: var(--c-dim); }
 
 /* A mark on a setting that changes how the game plays, beside its name. */
-.tag { display: inline-block; margin-left: 6dp; padding: 0 var(--s-4); border: var(--line) var(--c-dim); font-size: var(--font-fine); line-height: 11dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
+.tag { display: inline-block; margin-left: var(--inline-gap); padding: 0 var(--s-4); border: var(--line) var(--c-dim); font-size: var(--font-fine); line-height: var(--leading-fine); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
 
 /* A slider in a row: its rail 120 units between its arrows, its number beside them. */
 .set-control input.range.slider { width: 120dp; }
-.set-control .slider-steps { margin-right: 10dp; }
-.level { width: 26dp; font-size: var(--font-data); line-height: 20dp; font-weight: var(--weight-caps); text-align: right; color: var(--c-white); }
+.set-control .slider-steps { margin-right: var(--gap); }
+.level { width: 26dp; font-size: var(--font-data); line-height: var(--h-button); font-weight: var(--weight-caps); text-align: right; color: var(--c-white); }
 .set-control .step-value { width: 96dp; }
 
 /* CONTROLS: the commands in a list, a key and its alternate each in a box; a key being set waits in cyan. */
-.keys-head { display: flex; flex-direction: row; height: 16dp; padding: 0 6dp; border-bottom: var(--line) var(--c-rule); font-size: var(--font-fine); line-height: 16dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
+.keys-head { display: flex; flex-direction: row; height: 16dp; padding: 0 var(--pad-row); border-bottom: var(--line) var(--c-rule); font-size: var(--font-fine); line-height: var(--h-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
 .keys-head > * { flex: 0 0 auto; }
 .keys-head > .grow { flex: 1 1 0; }
-.key-row { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; height: 18dp; padding: 0 6dp; border-bottom: var(--line) var(--c-rule-row); }
+.key-row { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; height: 18dp; padding: 0 var(--pad-row); border-bottom: var(--line) var(--c-rule-row); }
 .key-row > * { flex: 0 0 auto; }
 .key-row > .grow { flex: 1 1 0; }
 .key-row:hover { background-color: var(--c-hover); }
-.command { font-size: var(--font-text); line-height: 17dp; white-space: nowrap; }
-.key-group { margin-top: var(--s-8); height: 16dp; padding: 0 6dp; font-size: var(--font-data); line-height: 16dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
+.command { font-size: var(--font-text); line-height: 17dp /* place */; white-space: nowrap; }
+.key-group { margin-top: var(--s-8); height: 16dp; padding: 0 var(--pad-row); font-size: var(--font-data); line-height: var(--h-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
 .key-group.first { margin-top: var(--s-4); }
 .c-key { width: 112dp; margin-left: var(--s-8); }
-.bind { box-sizing: border-box; height: 16dp; padding: 0 6dp; border: var(--line) var(--c-rule); font-size: var(--font-data); line-height: 14dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; tab-index: auto; nav: auto; focus: auto; cursor: pointer; }
+.bind { box-sizing: border-box; height: 16dp; padding: 0 var(--pad-row); border: var(--line) var(--c-rule); font-size: var(--font-data); line-height: var(--h-row-in); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; tab-index: auto; nav: auto; focus: auto; cursor: pointer; }
 .bind:hover { border-color: var(--c-dim); }
-.bind.empty { border-color: var(--c-track); }
+.bind.empty { border-color: var(--c-edge); }
 .bind.waiting { border-color: var(--c-cyan); color: var(--c-cyan); }
 
 /* REPORTS: what is sent, in running text under the setting. */
-.about { margin-top: var(--s-12); padding: 0 6dp; font-size: var(--font-text); line-height: 16dp; color: var(--c-frame); white-space: normal; }
+.about { margin-top: var(--s-12); padding: 0 var(--pad-row); font-size: var(--font-text); line-height: var(--leading-prose); color: var(--c-frame); white-space: normal; }
 .about p { margin-bottom: var(--s-8); }
 
 #foot { margin-top: var(--s-12); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); gap: var(--s-8); }
@@ -92,9 +96,6 @@ body.mission #sheet { box-sizing: border-box; padding: var(--s-12); background-c
 #foot > .grow { flex: 1 1 0; }
 #foot > .button.hidden, .set-control > .button.hidden { display: none; }
 
-/* The hint line along the foot of the night screens: the mouse's at the left, the keys at the right. */
-#hintbar { position: absolute; left: 0; right: 0; bottom: 0; height: 34dp; }
-#hintbar .content { padding-top: var(--s-8); }
 
 /* Over the battlefield the hint line and the CHANGES PLAY tag are the battle's smallest, 8.5 units (battle.rcss). */
 body.mission .hints, body.mission .tag { font-size: var(--font-fine-battle); }

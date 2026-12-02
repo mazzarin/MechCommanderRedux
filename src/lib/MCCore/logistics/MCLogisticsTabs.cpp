@@ -1328,9 +1328,12 @@ void MCLogisticsTabs::FillStore()
                 // and COST; its picture, fields, description and COMBAT EFFECTIVENESS; its diagram and kit.
                 const MCPurMechData& data = *shownData;
                 const std::string picture = MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, data.NameIndex));
+                // The letter apart from the chassis, in a place of its own (round 16): A W J beside it stays put.
+                MCCampaignMenu::MCVariantName named = MCCampaignMenu::VariantName(data.Name);
                 add(MCGood{.Picture = picture,
-                           .Who = data.Name,
+                           .Who = std::move(named.Chassis),
                            .What = TonsAndClass(data.CurTonnage),
+                           .Letter = std::move(named.Letter),
                            .Variants = VariantsOf(*purMech),
                            .Price = Points(data.Cost),
                            .Note = data.NumAvailable == 0 ? std::string(SoldOutNote) : LeftNote(data.NumAvailable),

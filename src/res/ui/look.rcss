@@ -20,7 +20,7 @@ body {
     font-family: Saira;
     font-weight: var(--weight-text);
     font-size: var(--font-text);
-    line-height: 15dp;
+    line-height: var(--leading-text);
     color: var(--c-white);
 }
 
@@ -30,11 +30,11 @@ span, em, strong { display: inline; }
 
 /* ---- Letters ---- */
 
-.fine { font-size: var(--font-fine); line-height: 11dp; }
-.data { font-size: var(--font-data); line-height: 12dp; }
-.text { font-size: var(--font-text); line-height: 15dp; }
-.heading { font-size: var(--font-heading); line-height: 18dp; font-weight: var(--weight-caps); }
-.title { font-size: var(--font-title); line-height: 25dp; font-weight: var(--weight-title); }
+.fine { font-size: var(--font-fine); line-height: var(--leading-fine); }
+.data { font-size: var(--font-data); line-height: var(--leading-data); }
+.text { font-size: var(--font-text); line-height: var(--leading-text); }
+.heading { font-size: var(--font-heading); line-height: var(--leading-heading); font-weight: var(--weight-caps); }
+.title { font-size: var(--font-title); line-height: var(--leading-title); font-weight: var(--weight-title); }
 .caps { font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-04); }
 .title.caps { font-weight: var(--weight-title); letter-spacing: var(--track-02); }
 
@@ -91,8 +91,8 @@ span, em, strong { display: inline; }
     top: 50%;
     width: 640dp;
     height: 480dp;
-    margin-left: -320dp;
-    margin-top: -240dp;
+    margin-left: -320dp /* place */;
+    margin-top: -240dp /* place */;
 }
 
 /* ---- Grounds ---- */
@@ -106,7 +106,7 @@ span, em, strong { display: inline; }
 .night { background-color: var(--c-night); }
 
 /* A column's name in Heading over a rule, its count at the right in grey Data. */
-.head { padding-bottom: 5dp; border-bottom: var(--line) var(--c-rule); margin-bottom: var(--s-8); }
+.head { padding-bottom: var(--name-gap); border-bottom: var(--line) var(--c-rule); margin-bottom: var(--s-8); }
 
 /* A panel: a well in a 1-unit light frame, 12 inside. On a painting, the well at 85%. */
 .panel {
@@ -121,11 +121,11 @@ span, em, strong { display: inline; }
 /* A panel's name, in Heading over a rule. */
 .panel-name {
     font-size: var(--font-heading);
-    line-height: 18dp;
+    line-height: var(--leading-heading);
     font-weight: var(--weight-caps);
     text-transform: uppercase;
     letter-spacing: var(--track-04);
-    padding-bottom: 5dp;
+    padding-bottom: var(--name-gap);
     border-bottom: var(--line) var(--c-rule);
     margin-bottom: var(--s-8);
 }
@@ -137,8 +137,8 @@ span, em, strong { display: inline; }
 .rule { height: 1dp; background-color: var(--c-rule); }
 
 /* A screen's name: what it belongs to above it in cyan Data, the name in Title, its status on the right. */
-.titlebar { padding-bottom: 6dp; border-bottom: var(--line) var(--c-rule); margin-bottom: var(--s-8); }
-.eyebrow { font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); }
+.titlebar { padding-bottom: var(--name-gap); border-bottom: var(--line) var(--c-rule); margin-bottom: var(--s-8); }
+.eyebrow { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); }
 
 /* ---- Buttons: 20 units, their word in Text capitals ---- */
 
@@ -149,7 +149,7 @@ span, em, strong { display: inline; }
     padding: 0 var(--s-12);
     border: var(--line) var(--c-frame);
     font-size: var(--font-text);
-    line-height: 18dp;
+    line-height: var(--h-button-in);
     font-weight: var(--weight-caps);
     text-transform: uppercase;
     letter-spacing: var(--track-06);
@@ -162,10 +162,10 @@ span, em, strong { display: inline; }
 .button.main:active { background-color: var(--c-command-pressed); border-color: var(--c-command-pressed); }
 .button:hover { background-color: var(--c-hover); }
 .button:active { background-color: var(--c-command-pressed); }
-.button.off, .button.off:hover, .button.off:active { background-color: var(--c-track); border-color: var(--c-track); color: var(--c-dim); }
-.button.small { height: 16dp; line-height: 14dp; padding: 0 var(--s-8); font-size: var(--font-data); }
+.button.off, .button.off:hover, .button.off:active { background-color: var(--c-edge); border-color: var(--c-edge); color: var(--c-dim); }
+.button.small { height: 16dp; line-height: var(--h-row-in); padding: 0 var(--s-8); font-size: var(--font-data); }
 .button.wide { display: block; width: 100%; }
-.button.tall { height: 24dp; line-height: 22dp; }
+.button.tall { height: 24dp; line-height: var(--h-choice-in); }
 
 /* ---- Controls ---- */
 
@@ -173,11 +173,11 @@ span, em, strong { display: inline; }
 .field {
     box-sizing: border-box;
     height: 20dp;
-    padding: 0 6dp;
+    padding: 0 var(--pad-row);
     border: var(--line) var(--c-dim);
     background-color: var(--c-well);
     font-size: var(--font-text);
-    line-height: 18dp;
+    line-height: var(--h-button-in);
     white-space: nowrap;
     overflow: hidden;
 }
@@ -191,9 +191,9 @@ span, em, strong { display: inline; }
     height: 20dp;
     padding: 0 var(--s-12);
     border: var(--line) var(--c-dim);
-    margin-right: -1dp;
+    margin-right: -1dp /* place */;
     font-size: var(--font-data);
-    line-height: 18dp;
+    line-height: var(--h-button-in);
     font-weight: var(--weight-caps);
     text-transform: uppercase;
     letter-spacing: var(--track-06);
@@ -204,7 +204,7 @@ span, em, strong { display: inline; }
 .switch > .on { background-color: var(--c-chosen); color: var(--c-white); }
 /* The segments share their borders; the last one's right border is the switch's edge. */
 .switch > div:last-child { margin-right: 0; }
-.switch.small > div { height: 16dp; line-height: 14dp; padding: 0 var(--s-8); }
+.switch.small > div { height: 16dp; line-height: var(--h-row-in); padding: 0 var(--s-8); }
 /* The chat (multiplayer): the newest line at its foot, as many above it as its room holds. A sender's name in their player's
    colour; a line only the team saw in 1998's team colour (its chat's blue.fnt, ink 0xe3: the look's cyan) where a line
    to all is white (white.fnt), and marked TEAM; the game's own lines in grey. Under them the line being typed, after
@@ -214,19 +214,19 @@ span, em, strong { display: inline; }
 .chat > * { flex: 0 0 auto; }
 .chat > .chat-lines { flex: 1 1 0; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
 .chat-lines > * { flex: 0 0 auto; }
-.chat-line { font-size: var(--font-text); line-height: 15dp; word-break: break-word; }
+.chat-line { font-size: var(--font-text); line-height: var(--leading-text); word-break: break-word; }
 .chat-line .name { font-weight: var(--weight-caps); }
 .chat-line.game { color: var(--c-grey); }
 .chat-line.team { color: var(--c-cyan); }
-.chat-say { display: flex; flex-direction: row; gap: 6dp; margin-top: 6dp; }
+.chat-say { display: flex; flex-direction: row; gap: var(--gap); margin-top: var(--gap); }
 .chat-say > .switch { flex: 0 0 auto; }
 .chat-say > .field { flex: 1 1 0; }
-.chat-say > .button { flex: 0 0 auto; margin-left: 6dp; }  /* the screen's next step, ending the line */
+.chat-say > .button { flex: 0 0 auto; margin-left: var(--gap); }  /* the screen's next step, ending the line */
 /* A list: its column names in cyan Data, rows 16 units in Text, the hover and the pick filled. */
 .list-head {
     height: 16dp;
     font-size: var(--font-data);
-    line-height: 16dp;
+    line-height: var(--h-row);
     font-weight: var(--weight-caps);
     text-transform: uppercase;
     letter-spacing: var(--track-06);
@@ -236,24 +236,24 @@ span, em, strong { display: inline; }
 .list-row {
     height: 16dp;
     font-size: var(--font-text);
-    line-height: 16dp;
+    line-height: var(--h-row);
     white-space: nowrap;
 }
 .list-row:hover { background-color: var(--c-hover); }
 .list-row.picked { background-color: var(--c-chosen); }
 .list-row.off { color: var(--c-dim); }
-.cell { box-sizing: border-box; padding: 0 6dp; overflow: hidden; white-space: nowrap; }
+.cell { box-sizing: border-box; padding: 0 var(--pad-row); overflow: hidden; white-space: nowrap; }
 
 /* The scroll rail: 2 units, no arrows; its thumb the list's view. Under the pointer it widens to 4, the thumb lighter,
    to be grabbed (its hit area is 12 units wide either way). */
-.rail { position: relative; width: 2dp; background-color: var(--c-track); }
-.thumb { position: absolute; left: 0; right: 0; background-color: var(--c-thumb); }
+.rail { position: relative; width: 2dp; background-color: var(--c-edge); }
+.thumb { position: absolute; left: 0; right: 0; background-color: var(--c-grey-off); }
 .rail.near, .rail:hover { width: 4dp; }
 .rail.near .thumb { background-color: var(--c-grey); }
 
 /* A list longer than its room: its rows cut at the region's foot (the last one shown in part, so more is plainly
    there), the rail down its right side. */
-.scroller { display: block; position: relative; overflow: hidden; padding-right: 10dp; }
+.scroller { display: block; position: relative; overflow: hidden; padding-right: var(--rail-room); }
 .scroller > .rail { position: absolute; right: 0; top: 0; bottom: 0; }
 /* A list with more below fades out over its last 20 units into the ground: a row the window cuts reads as the list
    going on, not as a row sliced. */
@@ -267,14 +267,14 @@ span, em, strong { display: inline; }
 }
 
 /* A level read out (armour, a skill, how far a video has played): the rail filled grey to it, nothing to grab. */
-.meter { position: relative; height: 4dp; background-color: var(--c-track); }
+.meter { position: relative; height: 4dp; background-color: var(--c-edge); }
 .meter-fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: var(--c-grey); }
 
 /* A load against its limit (the drop's tons, a payload's): the ramp, 1998's rising segments remade, lit cream left to
    right as it fills, cyan for what a unit or a part being dragged would add, red from the load on when it would
    go over the limit (it's refused). 52 units on DEPLOY, 16 small. */
 .ramp { display: flex; flex-direction: row; align-items: flex-end; gap: var(--s-2); height: 52dp; }
-.ramp > .seg { flex: 1 1 0; background-color: var(--c-track); }
+.ramp > .seg { flex: 1 1 0; background-color: var(--c-edge); }
 .ramp > .seg.on { background-color: var(--c-cream); }
 .ramp > .seg.more { background-color: var(--c-cyan); }
 .ramp > .seg.over { background-color: var(--c-red); }
@@ -283,34 +283,34 @@ span, em, strong { display: inline; }
 /* A stepper, for more than four choices: the value between two arrows, dim at the ends. */
 .stepper { display: flex; flex-direction: row; align-items: center; }
 .stepper > * { flex: 0 0 auto; }
-.arrow { box-sizing: border-box; width: 16dp; height: 20dp; padding-bottom: 3dp; font-size: var(--font-title); line-height: 17dp; font-weight: var(--weight-title); color: var(--c-cyan); text-align: center; }
+.arrow { box-sizing: border-box; width: 16dp; height: 20dp; padding-bottom: 3dp /* place */; font-size: var(--font-title); line-height: 17dp /* place */; font-weight: var(--weight-title); color: var(--c-cyan); text-align: center; }
 .arrow.off { color: var(--c-dim); }
-.step-value { box-sizing: border-box; width: 76dp; height: 20dp; border-bottom: var(--line) var(--c-rule); font-size: var(--font-data); line-height: 19dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; text-align: center; white-space: nowrap; }
+.step-value { box-sizing: border-box; width: 76dp; height: 20dp; border-bottom: var(--line) var(--c-rule); font-size: var(--font-data); line-height: 19dp /* place */; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; text-align: center; white-space: nowrap; }
 
 /* A slider: the rail filled to its level, a knob at the level; its number beside it (the screen's). */
-.slider { position: relative; height: 4dp; background-color: var(--c-track); }
+.slider { position: relative; height: 4dp; background-color: var(--c-edge); }
 .slider-fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: var(--c-cyan); }
-.knob { position: absolute; top: -4dp; width: 3dp; height: 12dp; margin-left: -1dp; background-color: var(--c-white); }
+.knob { position: absolute; top: -4dp; width: 3dp; height: 12dp; margin-left: -1dp /* place */; background-color: var(--c-white); }
 
 /* A window over a screen: the screen under a veil (the well at 80%), the window centred. */
 .veil { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-color: var(--c-veil); }
 .window-place { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: row; justify-content: center; align-items: center; }
 
 /* The hints along the foot, in Fine: a key in a box, a mouse drawn in strokes with the button meant filled. */
-.hints { font-size: var(--font-fine); line-height: 11dp; color: var(--c-grey); white-space: nowrap; }
+.hints { font-size: var(--font-fine); line-height: var(--leading-fine); color: var(--c-grey); white-space: nowrap; }
 .key {
     display: inline-block;
     box-sizing: border-box;
-    padding: 0 3dp;
+    padding: 0 var(--pad-control);
     margin-right: var(--s-4);
     border: var(--line) var(--c-dim);
     font-weight: var(--weight-caps);
     color: var(--c-white);
-    line-height: 11dp;
+    line-height: var(--leading-fine);
 }
 .hint { display: inline-block; margin-right: var(--s-16); }
 /* Up and down's arrows are narrow: their boxes padded to left and right's width. */
-.key.updown { padding: 0 5dp; }
+.key.updown { padding: 0 var(--pad-control); }
 .mouse {
     display: inline-block;
     position: relative;
@@ -319,14 +319,14 @@ span, em, strong { display: inline; }
     height: 13dp;  /* a key's box: 11 units of line and its border */
     margin-right: var(--s-4);
     border: var(--line) var(--c-dim);
-    border-radius: 3dp 3dp 4dp 4dp;
+    border-radius: 3dp 3dp 4dp 4dp /* place */;
     vertical-align: top;
 }
 .mouse .buttons { position: absolute; left: 0; right: 0; top: 5dp; height: 1dp; background-color: var(--c-dim); }
 .mouse .split { position: absolute; left: 3dp; top: 0; width: 1dp; height: 5dp; background-color: var(--c-dim); }
 .mouse .press { position: absolute; top: 0; width: 3dp; height: 5dp; background-color: var(--c-white); }
-.mouse.left .press { left: 0; border-top-left-radius: 2dp; }
-.mouse.right .press { right: 0; border-top-right-radius: 2dp; }
+.mouse.left .press { left: 0; border-top-left-radius: 2dp /* place */; }
+.mouse.right .press { right: 0; border-top-right-radius: 2dp /* place */; }
 .hints .keys .hint { margin-right: 0; margin-left: var(--s-16); }
 /* The keys' focus: a cyan ring over the thing's edge, so nothing moves; shown once a key is pressed, gone when the
    mouse moves (RmlUi's :focus-visible). */
@@ -340,7 +340,7 @@ span, em, strong { display: inline; }
     height: 28dp;
     padding: 0 var(--s-12);
     font-size: var(--font-text);
-    line-height: 26dp;
+    line-height: var(--h-menu-in);
     font-weight: var(--weight-caps);
     text-transform: uppercase;
     letter-spacing: var(--track-06);
@@ -406,8 +406,8 @@ scrollbarvertical { width: 6dp; margin-left: var(--s-2); }
 /* A list's head over a list whose rail shows keeps the rail's room at its right, so its columns stay over the rows'
    (the kit sets .rail-room). */
 .list-head.rail-room { padding-right: var(--s-8); }
-scrollbarvertical slidertrack { margin-left: var(--s-2); width: 2dp; background-color: var(--c-track); }
-scrollbarvertical sliderbar { margin-left: var(--s-2); width: 2dp; min-height: 12dp; background-color: var(--c-thumb); }
+scrollbarvertical slidertrack { margin-left: var(--s-2); width: 2dp; background-color: var(--c-edge); }
+scrollbarvertical sliderbar { margin-left: var(--s-2); width: 2dp; min-height: 12dp; background-color: var(--c-grey-off); }
 scrollbarvertical:hover slidertrack, scrollbarvertical:hover sliderbar { margin-left: 0; width: 4dp; }
 scrollbarvertical:hover sliderbar { background-color: var(--c-grey); }
 scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; height: 0; }
@@ -423,9 +423,9 @@ scrollbarhorizontal { height: 0; }
    the progress from the track's own offset: a margin of its own would draw it below the track. Its own box clear (it
    has the bars' class, .slider): the rail its 4-unit track alone. */
 input.range.slider { display: block; box-sizing: border-box; height: 12dp; width: 120dp; background-color: transparent; }
-input.range.slider slidertrack { margin-top: var(--s-4); height: 4dp; background-color: var(--c-track); }
+input.range.slider slidertrack { margin-top: var(--s-4); height: 4dp; background-color: var(--c-edge); }
 input.range.slider sliderprogress { margin-top: 0dp; height: 4dp; background-color: var(--c-cyan); }
-input.range.slider sliderbar { width: 3dp; height: 12dp; margin-left: -1dp; background-color: var(--c-white); }
+input.range.slider sliderbar { width: 3dp; height: 12dp; margin-left: -1dp /* place */; background-color: var(--c-white); }
 input.range.slider sliderarrowdec, input.range.slider sliderarrowinc { width: 0; height: 0; }
 /* A slider between a stepper's arrows, a step each (the kit's), dim at its ends: <div class="slider-steps"> holding
    the arrows and the range input between them. */
@@ -449,6 +449,19 @@ input.text.field:placeholder-shown { color: var(--c-dim); }
 .empty.error { color: var(--c-white); }
 .error-mark { color: var(--c-red); font-weight: var(--weight-caps); }
 
-/* The hint line along the window's foot, in Fine. */
-.hints { height: 13dp; margin-top: var(--s-8); }
+/* The hint line along the window's foot, in Fine. Short of room it drops hints (MCRmlKit::Fit, round 16): ENTER's,
+   then SPACE's, then the mouse's; the rest stay. One dropped is still laid out, unseen and out of the line's flow, so
+   the kit knows when there's room for it again. A part of the line holding others in its own room (.hint-part: the
+   MECH BAY's buttons and keys under the force) is a row of its own. */
+/* The hint line's one place, on every screen: a bar along the window's foot, its row 13 tall 5 over the foot. */
+#hintbar { position: absolute; left: 0; right: 0; bottom: 0; height: var(--h-hintbar); }
+#hintbar .content { padding-top: var(--s-8); }
+/* A line with buttons on it (the MECH BAY's force buttons): its row their height, its middle the hint line's. */
+#hintbar .hints.lg-cols { height: var(--h-row); margin-top: 6.5dp /* place */; }
+.hints { height: 13dp; margin-top: var(--s-8); justify-content: flex-end; }
+.hints > .mouse-hints, .hint-part > .mouse-hints { flex: 0 0 auto; }
+.hints > .mouse-hints { margin-right: auto; }
+.hints .keys { flex: 0 0 auto; }
+.hint-part { flex: 0 0 auto; display: flex; flex-direction: row; align-items: center; }
+.hints .dropped { position: absolute; visibility: hidden; }
 .hints .keys .hint { margin-right: 0; margin-left: var(--s-16); }

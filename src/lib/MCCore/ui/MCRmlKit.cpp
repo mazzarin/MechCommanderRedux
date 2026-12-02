@@ -10,6 +10,8 @@
 #include <RmlUi/Core/Input.h>
 #include <RmlUi/Core/StringUtilities.h>
 
+#include <cmath>
+
 namespace
 {
     // The look's classes for the controls (ui/look.rcss says each one's markup).
@@ -51,6 +53,12 @@ namespace
     constexpr const char* PickedClass = "picked";
     constexpr const char* RingClass = "focus-ring";
     constexpr const char* FadeClass = "fade";
+    /// <summary>A list of whole lines (a payload's, round 16): the wheel steps it a line at a time, never a part of one.</summary>
+    constexpr const char* LinesClass = "lines";
+    /// <summary>A line of a list of whole lines, whose height is the list's step.</summary>
+    constexpr const char* LineClass = "pline";
+    /// <summary>The wheel's parameter: its turn, down positive.</summary>
+    constexpr const char* WheelDeltaY = "wheel_delta_y";
     /// <summary>A list's room (look.rcss: its rows scroll in its scroller), the list's head above it, and the class that leaves
     /// the head the rail's room while the rail shows.</summary>
     constexpr const char* ScrollBoxClass = "scroll-box";
@@ -63,6 +71,15 @@ namespace
     constexpr const char* ReadingClass = "reading";
     constexpr const char* LongClass = "long";
     constexpr const char* HintsClass = "mouse-hints";
+    /// <summary>A hint line (look.rcss), and a hint it dropped for room (<see cref="MCRmlKit::Fit"/>).</summary>
+    constexpr const char* HintLineClass = "hints";
+    constexpr const char* DroppedClass = "dropped";
+    /// <summary>
+    /// A hint line's keys (MCRmlScreen::ShowKeys), a key's hint, and a part of the line holding others in its own room.
+    /// </summary>
+    constexpr const char* KeysClass = "keys";
+    constexpr const char* HintClass = "hint";
+    constexpr const char* HintPartClass = "hint-part";
     /// <summary>The hint a hint line shows now.</summary>
     constexpr const char* ShownHintAttribute = "data-shown-hint";
     constexpr const char* FocusVisible = "focus-visible";
@@ -87,6 +104,8 @@ namespace
     constexpr const char* ValueParameter = "value";
     /// <summary>How far a scrolled list may be from its foot and still be at it (RmlUi's layout is floats).</summary>
     constexpr float ScrollSlack = 0.5f;
+    /// <summary>A hint line's overflow, in pixels, below which it fits: a layout's rounding.</summary>
+    constexpr float FitSlack = 0.5f;
 
     /// <summary>The nearest of <paramref name="element"/> and its ancestors with class <paramref name="name"/>.</summary>
     Rml::Element* Up(Rml::Element* element, const char* name)
@@ -184,6 +203,212 @@ namespace
         return list.GetScrollHeight() > list.GetClientHeight() + ScrollSlack;
     }
 
+    /// <summary>A hint line's hints dropped for room, as the line would have them.</summary>
+    using MCDropped = std::vector<const Rml::Element*>;
+
+    /// <summary>
+    /// The width the parts of <paramref name="box"/> (a hint line, or a part of one holding others) need side by side,
+    /// those in <paramref name="dropped"/> left out (<see cref="Needs"/>).
+    /// </summary>
+    float Holds(Rml::Element& box, const MCDropped& dropped);
+
+    /// <summary>
+    /// The width <paramref name="part"/> of a hint line needs shown, whether it is or not (one dropped is still laid out,
+    /// unseen and out of the line's flow: look.rcss): a part holding others (.hint-part) its own width or all they need,
+    /// whichever is more; the keys all their hints shown need (their left margin may be free room); the mouse's hints
+    /// their border box or all their hints need side by side, whichever is more (a part narrower than they are wraps
+    /// them in a box no wider than itself; their right margin is free room); any other part or hint its margin box.
+    /// </summary>
+    float Needs(Rml::Element& part, const MCDropped& dropped)
+    {
+        const Rml::Box& box = part.GetBox();
+
+        if (part.IsClassSet(HintPartClass))
+        {
+            return std::max(box.GetSize(Rml::BoxArea::Margin).x, Holds(part, dropped));
+        }
+
+        if (part.IsClassSet(KeysClass))
+        {
+            return Holds(part, dropped);
+        }
+
+        if (part.IsClassSet(HintsClass))
+        {
+            return std::max(box.GetSize(Rml::BoxArea::Border).x, Holds(part, dropped));
+        }
+
+        return box.GetSize(Rml::BoxArea::Margin).x;
+    }
+
+    float Holds(Rml::Element& box, const MCDropped& dropped)
+    {
+        float needs = 0.0f;
+
+        for (int i = 0; i < box.GetNumChildren(); ++i)
+        {
+            Rml::Element* part = box.GetChild(i);
+
+            if (part->GetComputedValues().display() != Rml::Style::Display::None &&
+                std::ranges::find(dropped, part) == dropped.end())
+            {
+                needs += Needs(*part, dropped);
+            }
+        }
+
+        return needs;
+    }
+
+    /// <summary>How much more room <paramref name="line"/> and its parts holding others need, together, than they have.</summary>
+    float Overflow(Rml::Element& line, const MCDropped& dropped)
+    {
+        const auto over = [&](Rml::Element& box)
+        { return std::max(Holds(box, dropped) - box.GetBox().GetSize(Rml::BoxArea::Content).x, 0.0f); };
+        float overflow = over(line);
+        Rml::ElementList parts;
+        line.GetElementsByClassName(parts, HintPartClass);
+
+        for (Rml::Element* part : parts)
+        {
+            if (part->IsVisible())
+            {
+                overflow += over(*part);
+            }
+        }
+
+        return overflow;
+    }
+
+    /// <summary>
+    /// The hints <paramref name="line"/> drops when it's too short, in their turns: its keys' with a turn by it (in a
+    /// part of it or not), then the mouse's.
+    /// </summary>
+    std::vector<Rml::Element*> DropTurns(Rml::Element& line)
+    {
+        Rml::ElementList hints;
+        line.GetElementsByClassName(hints, HintClass);
+        std::vector<std::pair<int, Rml::Element*>> keys;
+
+        for (Rml::Element* hint : hints)
+        {
+            if (const int turn = hint->GetAttribute<int>(MCRmlKit::DropAttribute, 0); turn > 0)
+            {
+                keys.emplace_back(turn, hint);
+            }
+        }
+
+        std::ranges::stable_sort(keys, {}, &std::pair<int, Rml::Element*>::first);
+        std::vector<Rml::Element*> turns;
+
+        for (const auto& [turn, hint] : keys)
+        {
+            turns.push_back(hint);
+        }
+
+        Rml::ElementList mouse;
+        line.GetElementsByClassName(mouse, HintsClass);
+        turns.insert(turns.end(), mouse.begin(), mouse.end());
+        return turns;
+    }
+
+    /// <summary>
+    /// Drops hints from <paramref name="line"/> in their turns while it's too short for what it shows, each only if it
+    /// gives room (ENTER doesn't, beside buttons holding their place), or takes them back, the last dropped first, while
+    /// there's room for them; whether it changed.
+    /// </summary>
+    bool FitLine(Rml::Element& line)
+    {
+        const std::vector<Rml::Element*> turns = DropTurns(line);
+        MCDropped dropped;
+
+        for (const Rml::Element* hint : turns)
+        {
+            if (hint->IsClassSet(DroppedClass))
+            {
+                dropped.push_back(hint);
+            }
+        }
+
+        const MCDropped before = dropped;
+
+        if (float overflow = Overflow(line, dropped); overflow > FitSlack)
+        {
+            for (const Rml::Element* hint : turns)
+            {
+                if (overflow <= FitSlack)
+                {
+                    break;
+                }
+
+                if (std::ranges::find(dropped, hint) != dropped.end())
+                {
+                    continue;
+                }
+
+                MCDropped tried = dropped;
+                tried.push_back(hint);
+
+                if (const float less = Overflow(line, tried); less < overflow - FitSlack)
+                {
+                    dropped = std::move(tried);
+                    overflow = less;
+                }
+            }
+        }
+        else
+        {
+            for (auto back = turns.rbegin(); back != turns.rend(); ++back)
+            {
+                const auto at = std::ranges::find(dropped, *back);
+
+                if (at == dropped.end())
+                {
+                    continue;
+                }
+
+                MCDropped tried = dropped;
+                tried.erase(tried.begin() + (at - dropped.begin()));
+
+                if (Overflow(line, tried) > FitSlack)
+                {
+                    break;
+                }
+
+                dropped = std::move(tried);
+            }
+        }
+
+        if (dropped == before)
+        {
+            return false;
+        }
+
+        for (Rml::Element* hint : turns)
+        {
+            hint->SetClass(DroppedClass, std::ranges::find(dropped, hint) != dropped.end());
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Scrolls <paramref name="box"/> <paramref name="step"/> pixels, held at its ends; whether it moved more than the
+    /// slack.
+    /// </summary>
+    bool ScrollBy(Rml::Element& box, float step)
+    {
+        const float now = box.GetScrollTop();
+        const float next = std::clamp(now + step, 0.0f, std::max(box.GetScrollHeight() - box.GetClientHeight(), 0.0f));
+
+        if (std::abs(next - now) <= ScrollSlack)
+        {
+            return false;
+        }
+
+        box.SetScrollTop(next);
+        return true;
+    }
+
     /// <summary>
     /// <paramref name="key"/> on a text to read with the keys' focus: Up and Down scroll it a line, Page Up and Page Down
     /// a page. Whether it took the key: an arrow at its end leaves it to the focus's move that way.
@@ -212,17 +437,7 @@ namespace
                 return false;
         }
 
-        const float now = text.GetScrollTop();
-        const float next =
-            std::clamp(now + step, 0.0f, std::max(text.GetScrollHeight() - text.GetClientHeight(), 0.0f));
-
-        if (std::abs(next - now) <= ScrollSlack)
-        {
-            return key == Rml::Input::KI_PRIOR || key == Rml::Input::KI_NEXT;
-        }
-
-        text.SetScrollTop(next);
-        return true;
+        return ScrollBy(text, step) || key == Rml::Input::KI_PRIOR || key == Rml::Input::KI_NEXT;
     }
 
     /// <summary>
@@ -302,6 +517,10 @@ public:
         {
             _Kit.OnMouseDown(event);
         }
+        else if (event == Rml::EventId::Mousescroll)
+        {
+            _Kit.OnWheel(event);
+        }
     }
 
 private:
@@ -345,6 +564,8 @@ void MCRmlKit::Attach(Rml::ElementDocument& document)
     document.AddEventListener(Rml::EventId::Click, _Listener.get(), true);
     document.AddEventListener(Rml::EventId::Keydown, _Listener.get(), false);
     document.AddEventListener(Rml::EventId::Mousedown, _Listener.get(), true);
+    // The wheel on its way up: a list of whole lines takes it before RmlUi's own scroll, which a stopped event skips.
+    document.AddEventListener(Rml::EventId::Mousescroll, _Listener.get(), false);
 
     // The steppers' words and arrows, as their choices stand.
     Rml::ElementList steppers;
@@ -371,7 +592,8 @@ void MCRmlKit::Attach(Rml::ElementDocument& document)
                                     .Ring = ring->GetObserverPtr(),
                                     .Fades = Watched(document, FadeClass),
                                     .Boxes = Watched(document, ScrollBoxClass),
-                                    .Hints = Watched(document, HintsClass)});
+                                    .Hints = Watched(document, HintsClass),
+                                    .Lines = Watched(document, HintLineClass)});
 }
 
 void MCRmlKit::Detach(Rml::ElementDocument& document)
@@ -712,6 +934,58 @@ void MCRmlKit::OnMouseDown(Rml::Event& event)
         field != nullptr && field->IsClassSet(OffClass) && event.GetParameter<int>("button", LeftButton) == LeftButton)
     {
         Play(OffClickSound);
+    }
+}
+
+void MCRmlKit::Fit(Rml::Context& context)
+{
+    for (const MCAttached& attached : _Documents)
+    {
+        // Only documents are attached (Attach); as Update, the context's own shown ones.
+        Rml::ElementDocument* document = static_cast<Rml::ElementDocument*>(attached.Document.get());
+
+        if (document == nullptr || document->GetContext() != &context || !document->IsVisible())
+        {
+            continue;
+        }
+
+        bool changed = false;
+
+        for (const Rml::ObserverPtr<Rml::Element>& watched : attached.Lines)
+        {
+            if (Rml::Element* line = watched.get(); line != nullptr && line->IsVisible(true))
+            {
+                changed = FitLine(*line) || changed;
+            }
+        }
+
+        // Laid out again now, before it's drawn: a dropped hint never shows over what's beside it.
+        if (changed)
+        {
+            document->UpdateDocument();
+        }
+    }
+}
+
+void MCRmlKit::OnWheel(Rml::Event& event)
+{
+    Rml::Element* list = Up(event.GetTargetElement(), LinesClass);
+    Rml::Element* line = list != nullptr ? list->QuerySelector(std::string(".") + LineClass) : nullptr;
+
+    if (line == nullptr)
+    {
+        return;
+    }
+
+    // A notch a line; a trackpad's small turns add up to one first. RmlUi's own scroll (80 units a notch) never runs.
+    _WheelTurn += event.GetParameter<float>(WheelDeltaY, 0.0f);
+    const float lines = std::trunc(_WheelTurn);
+    _WheelTurn -= lines;
+    event.StopPropagation();
+
+    if (lines != 0.0f)
+    {
+        ScrollBy(*list, lines * line->GetBox().GetSize(Rml::BoxArea::Margin).y);
     }
 }
 

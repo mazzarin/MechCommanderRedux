@@ -14,7 +14,7 @@
 body.night { z-index: 0; }
 #topbar { z-index: 1; }
 body.night > .veil, body.night > .window-place { z-index: 2; }
-.money { font-size: var(--font-text); line-height: 28dp; font-weight: var(--weight-caps); letter-spacing: var(--track-04); color: var(--c-cream); white-space: nowrap; }
+.money { font-size: var(--font-text); line-height: var(--h-menu); font-weight: var(--weight-caps); letter-spacing: var(--track-04); color: var(--c-cream); white-space: nowrap; }
 
 /* Multiplayer: the bar's second row, the players (1998's lights, numbered P1 to P6, named only on the ticker under the
    pointer): by team, each a light, green once they've pressed BEGIN MISSION and a ring while they plan, and the name
@@ -22,8 +22,8 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 /* Port-only: a unit over the frame's 62 for the rule under the tabs' row, which would take it from the row. */
 .mp #topbar { height: 63dp; }
 .mp #topbar .tabs-row { border-bottom: var(--line) var(--c-rule); }
-.mp #page { padding-top: 75dp; }
-.players { display: flex; flex-direction: row; align-items: center; height: 18dp; gap: var(--s-24); font-size: var(--font-data); line-height: 18dp; font-weight: var(--weight-caps); white-space: nowrap; }
+.mp #page { padding-top: 75dp /* place */; }
+.players { display: flex; flex-direction: row; align-items: center; height: 18dp; gap: var(--s-24); font-size: var(--font-data); line-height: var(--h-list-row); font-weight: var(--weight-caps); white-space: nowrap; }
 .players > * { flex: 0 0 auto; }
 .players > .grow { flex: 1 1 0; }
 .players .team { display: flex; flex-direction: row; align-items: center; gap: var(--s-12); }
@@ -31,17 +31,15 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .players .team-name { font-size: var(--font-fine); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
 .players .player { display: flex; flex-direction: row; align-items: center; gap: var(--s-4); }
 .players .player > * { flex: 0 0 auto; }
-.players .light { box-sizing: border-box; width: 6dp; height: 6dp; border-radius: 3dp; border: var(--line) var(--c-dim); }
+.players .light { box-sizing: border-box; width: 6dp; height: 6dp; border-radius: 3dp /* place */; border: var(--line) var(--c-dim); }
 .players .light.ready { background-color: var(--c-green); border-color: var(--c-green); }
 .players .count { font-size: var(--font-fine); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
 
 /* The page under the bar: the margin all round. */
-#page { padding-top: 56dp; padding-bottom: 34dp; }
+#page { padding-top: 56dp /* place */; padding-bottom: 34dp /* place */; }
 
-/* The hint line along the foot of the night screens: what the thing under the pointer does at the left, the
-   screen's keys at the right; its words 15 to 26 units over the bottom, as on the paintings' glass bar. */
-.night #hintbar, .video #hintbar { position: absolute; left: 0; right: 0; bottom: 0; height: 34dp; }
-.night #hintbar .content, .video #hintbar .content { padding-top: var(--s-8); }
+/* The hint line along the foot (look.rcss's #hintbar): what the thing under the pointer does at the left, the screen's
+   keys at the right. */
 #page > .row { flex: 1 1 0; align-items: stretch; }
 
 /* 2:1 and wider (21:9): the campaign's screens take the window less its margins (1115 units at 21:9), and each grows
@@ -51,22 +49,27 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 }
 
 /* An objective, numbered as its pin on the map (the pins' red). */
-.objective { margin-top: var(--s-4); font-size: var(--font-text); line-height: 15dp; }
+.objective { margin-top: var(--s-4); font-size: var(--font-text); line-height: var(--leading-text); }
 .objective .num { flex: 0 0 14dp; font-weight: var(--weight-title); color: var(--c-red); }
 /* A time limit, one line at its place's right: the mission's beside OBJECTIVES (under it where the column is too narrow
    for both), an objective's beside its first line. */
 .objectives-head { flex-wrap: wrap; }
 .time-limit { flex: 0 0 auto; white-space: nowrap; }
-.objective .time-limit { margin-left: var(--s-12); line-height: 15dp; }
+.objective .time-limit { margin-left: var(--s-12); line-height: var(--leading-text); }
+/* A section's name nearer its lines than what's above: 12 over its line, its first paragraph 2 under it (the name's
+   baseline 8 over the paragraph's capitals, 17 under the last line above). */
 .section { margin-top: var(--s-12); }
-.para { margin-top: 6dp; }
+/* RmlUi wraps a line to its box's width rounded up to a whole pixel: a paragraph keeps that pixel at its right, so no
+   line runs past it (room.rcss's map text). */
+.para { margin-top: var(--gap); padding-right: 1px /* place */; }
+.section + .para { margin-top: var(--s-2); }
 /* A unit as a card, carrying what 1998's READY AREA tile does: over the mech's outline its condition (a bar, as long
    as the mech's fighting state: green at half or more, yellow down to a fifth, red under), over the pilot their health
    (six pips, a wound empties one), the outline coloured location by location for damage; beside them the callsign,
    the mech and its tons. One row, 46 units tall, 136 wide in READY AREA (the mech's name whole beside the pictures).
    Every card's lines: its name (a callsign in capitals, a thing in its own case), what it is (a unit's mech in its
    own case; a thing's facts in capitals), its numbers in capitals (tons, a price in cream, a count). */
-.card { box-sizing: border-box; height: 46dp; padding: var(--s-4) 5dp; background-color: var(--c-raised); display: flex; flex-direction: row; gap: 6dp; }
+.card { box-sizing: border-box; height: 46dp; padding: var(--pad-card); background-color: var(--c-raised); display: flex; flex-direction: row; gap: var(--inline-gap); }
 .card > * { flex: 0 0 auto; }
 .card .pics { flex: 0 0 52dp; display: flex; flex-direction: column; }
 .card .pics > * { flex: 0 0 auto; }
@@ -85,9 +88,9 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
    row kept, so its outline stands level with its neighbours'. */
 .card .pic.seat { box-sizing: border-box; background-color: var(--c-sunk); border: var(--line) var(--c-rule); }
 .card .facts { flex: 1 1 0; }
-.card .who { font-size: var(--font-text); line-height: 14dp; font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; white-space: nowrap; }
-.card .what { font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps); letter-spacing: var(--track-02); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
-.card .t { font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cream); white-space: nowrap; }
+.card .who { font-size: var(--font-text); line-height: 14dp /* place */; font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; white-space: nowrap; }
+.card .what { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-02); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
+.card .t { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cream); white-space: nowrap; }
 .card.unit .what { text-transform: none; letter-spacing: var(--track-01); }
 /* Chosen: card teal; its grey lines lighter there (#a4b0bc is 4.0:1 on it; this is 5.4). */
 .card.picked { background-color: var(--c-chosen); }
@@ -98,10 +101,10 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
    their colour after its tons, as the bar and the chat name them, cut at the card's edge if longer than the room left
    (the bar names them whole); theirs to move, so no hint, and the keys pass it by. */
 .card.empty { background-color: var(--c-sunk); }
-.card.closed { background-color: transparent; border: var(--line) var(--c-edge-closed); decorator: image(art/closed.png cover left top); }
+.card.closed { background-color: transparent; border: var(--line) var(--c-edge); decorator: image(art/closed.png cover left top); }
 .card .t.owned { display: flex; flex-direction: row; }
 .card .t.owned > .tons { flex: 0 0 auto; }
-.card .t.owned > .owner { flex: 0 1 auto; min-width: 0dp; margin-left: 6dp; overflow: hidden; text-overflow: ellipsis; text-transform: none; letter-spacing: var(--track-02); }
+.card .t.owned > .owner { flex: 0 1 auto; min-width: 0dp; margin-left: var(--inline-gap); overflow: hidden; text-overflow: ellipsis; text-transform: none; letter-spacing: var(--track-02); }
 /* A card out of reach (too dear, too heavy, picked up): dim, the reason in its last line. A card being dragged: lifted
    off its list under the pointer, edged cyan; the slot it would drop into edged cyan too. One that can't go there
    (too heavy for what's free: 1998 refuses it, says why and sounds Betty's warning): the card and the slot edged red,
@@ -111,8 +114,8 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .dragged { position: absolute; border: var(--line) var(--c-cyan); }
 .card.empty.target { border: var(--line) var(--c-cyan); }
 .dragged.refuse, .card.empty.refuse { border: var(--line) var(--c-red); }
-.dragged .why { position: absolute; left: -1dp; top: 100%; margin-top: 3dp; padding: var(--s-1) 5dp; white-space: nowrap;
-                background-color: var(--c-night); border: var(--line) var(--c-red); font-size: var(--font-data); line-height: 12dp; font-weight: var(--weight-caps);
+.dragged .why { position: absolute; left: -1dp; top: 100%; margin-top: var(--stack-gap); padding: var(--s-1) var(--pad-control); white-space: nowrap;
+                background-color: var(--c-night); border: var(--line) var(--c-red); font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps);
                 letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-red); }
 
 /* ---- The game's (the frames' style blocks, and what the live controls add) ---- */
@@ -122,8 +125,8 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
    heads' rule colour, its foot on the line the tabs' line stands on, 12 units each side (a tab's padding). */
 .status { display: flex; flex-direction: row; align-items: flex-start; height: 28dp; }
 .status > * { flex: 0 0 auto; }
-.status .eyebrow { line-height: 26dp; padding-top: 0.67dp; margin-right: var(--s-4); }
-.status .money { line-height: 26dp; }
+.status .eyebrow { line-height: var(--h-menu-in); padding-top: 0.67dp /* place */; margin-right: var(--s-4); }
+.status .money { line-height: var(--h-menu-in); }
 .status .vrule { width: 1dp; height: 28dp; margin: 0dp var(--s-12); background-color: var(--c-rule); }
 #mainmenu { margin-right: var(--s-12); }
 .tabs { display: flex; flex-direction: row; }
@@ -161,6 +164,6 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 /* A 'Mech's variant letter after its chassis, plain, as its name's own ("Raven A"; the user's, 26 Nov: the variants'
    chip without its box): on the INVENTORY's cards and INVENTORY INFORMATION's heading, and a
    lifted part's. */
-.vchip { margin-left: 0.28em; }
+.vchip { margin-left: var(--inline-gap); }
 /* A long name under a callsign in Fine (MCCampaignScreen::LetterLetters counted). */
 .card.unit .what.long { font-size: var(--font-fine); letter-spacing: 0; }

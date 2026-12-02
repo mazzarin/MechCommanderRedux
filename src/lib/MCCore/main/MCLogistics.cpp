@@ -498,19 +498,29 @@ auto MCLogistics::AttachHdArt() -> void
 
     // Each unit's icons tied to the pack's (named as their files are). Port-only (SPEC-menus.md's stage 9): the repair
     // shapes, the 1998 screens' diagrams and sold-out outlines, aren't loaded.
-    const auto attach = [this](std::span<const MCRegisteredBlock> icons, std::string_view prefix)
+    // Port-only (round 16): their frames read ahead of the remade menus' first diagrams (MCRmlArt's unit: pictures), as
+    // a load's, as the mech bar's are.
+    std::vector<MCHdArt::PacketAhead> ahead;
+    const auto attach = [this, &ahead](std::span<const MCRegisteredBlock> icons, std::string_view prefix)
     {
         for (size_t i = 0; i < icons.size(); ++i)
         {
             if (!icons[i].Empty())
             {
-                MCHdArt::Attach(icons[i].Bytes(), HdArtOwner, MCHdArt::IconShapeKey{std::format("{}{:02}", prefix, i)});
+                const MCHdArt::IconShapeKey key{std::format("{}{:02}", prefix, i)};
+                MCHdArt::Attach(icons[i].Bytes(), HdArtOwner, key);
+                ahead.push_back(MCHdArt::PacketAhead{MCHdArt::FolderOf(key)});
             }
         }
     };
 
     attach(MechIconShapes, "mi");
     attach(VehicleIconShapes, "vi1");
+
+    if (MCHdArt::Active())
+    {
+        MCHdArt::ReadPacketsAhead(ahead, MCHdArt::ReadAs::Load);
+    }
 }
 
 namespace

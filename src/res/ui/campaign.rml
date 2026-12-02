@@ -15,7 +15,7 @@
      and its copies' own bindings in either order, so a list grown shorter would have its copies past the end read. -->
 <body class="night" data-model="campaign" data-class-mp="mp" data-class-keyscarry="keysCarry" data-class-tips="tab == 0"
       data-class-chatB="mp &amp;&amp; chatOpen" data-class-chatBmin="mp &amp;&amp; !chatOpen">
-    <div id="topbar" class="bar">
+    <div id="topbar" class="bar" data-page-top="">
         <div class="stage16">
             <div class="content">
                 <div class="row gap4 tabs-row">
@@ -47,7 +47,7 @@
                                 <div class="scroller reading" id="orders-text">
                                     <div class="split">
                                         <div>
-                                            <div class="row bottom section objectives-head" data-if="objectives.size > 0 || timeLimit != ''"><div class="eyebrow grow"><span data-if="objectives.size > 0">Objectives</span></div><div class="data grey caps time-limit" id="time-limit" data-if="timeLimit != ''">Time limit <span class="cream">{{timeLimit}}</span></div></div>
+                                            <div class="row bottom section objectives-head" data-label="" data-if="objectives.size > 0 || timeLimit != ''"><div class="eyebrow grow"><span data-if="objectives.size > 0">Objectives</span></div><div class="data grey caps time-limit" id="time-limit" data-if="timeLimit != ''">Time limit <span class="cream">{{timeLimit}}</span></div></div>
                                             <div class="objective row top" data-for="line : objectives"><div class="num">{{line.num}}</div><div class="grow">{{line.text}}</div><div class="data grey caps time-limit" data-if="line.limit != ''">Time limit <span class="cream">{{line.limit}}</span></div></div>
                                             <div class="row top section fire-row" data-if="fire.size > 0">
                                                 <div class="eyebrow fire-label">Fire support</div>
@@ -55,9 +55,9 @@
                                             </div>
                                         </div>
                                         <div>
-                                            <div class="eyebrow section" data-if="orders.size > 0">Orders</div>
+                                            <div class="eyebrow section" data-label="" data-if="orders.size > 0">Orders</div>
                                             <p class="text grey para" data-for="line : orders">{{line.text}}</p>
-                                            <div class="eyebrow section" data-if="warnings.size > 0">{{warningsHead}}</div>
+                                            <div class="eyebrow section" data-label="" data-if="warnings.size > 0">{{warningsHead}}</div>
                                             <p class="text grey para" data-for="line : warnings">{{line.text}}</p>
                                         </div>
                                     </div>
@@ -97,10 +97,10 @@
                         </div>
                     </div>
                 </div>
-                <div id="bf-bottom">
+                <div id="bf-bottom" data-first-lines="">
                     <div id="bf-bl">
                         <div id="bf-ready">
-                            <div class="colhead"><div class="heading caps grow">Ready area</div></div>
+                            <div class="colhead" data-label=""><div class="heading caps grow">Ready area</div></div>
                             <div class="ready-box">
                                 <div class="scroll-box">
                                     <div class="scroller">
@@ -145,9 +145,9 @@
                             <div class="u-payload" data-if="r.mech">
                                 <div class="phead"><div class="label grow">Payload</div><div><span class="cream">{{r.payNow}}</span><span class="of"> of {{r.payOf}}</span></div></div>
                                 <div class="meter"><div class="meter-fill" data-style-width="r.payShare"></div></div>
-                                <div class="plist"><div class="scroll-box"><div class="scroller">
-                                    <div data-for="p, k : r.groups" data-attr-class="k &lt; r.groups.size ? 'pgroup ' + p.range : 'pgroup'"><div class="pline sub"><div>{{p.name}}</div></div><div class="pline" data-for="l : p.lines"><div class="bul"></div><div class="grow">{{l.name}}</div><div class="dmg" data-if="l.state != ''">{{l.state}}</div></div></div>
-                                </div><div class="fade"></div></div></div>
+                                <div class="plist"><div class="scroll-box"><div class="scroller lines">
+                                    <div data-for="p, k : r.groups" data-attr-class="k &lt; r.groups.size ? 'pgroup ' + p.range : 'pgroup'"><div class="pline sub"><div>{{p.name}}</div></div><div class="pline" data-for="l : p.lines"><div class="bul"></div><div class="grow name" data-class-damaged="l.state != ''">{{l.name}}</div></div></div>
+                                </div></div></div>
                             </div>
                         </div>
                     </div>
@@ -162,9 +162,9 @@
             </div>
 
             <!-- PURCHASING and the MECH BAY -->
-            <div id="lg" data-if="tab == 1 || tab == 2">
+            <div id="lg" data-if="tab == 1 || tab == 2" data-first-lines="">
                 <div id="lg-left">
-                    <div class="colhead"><div class="heading caps">Inventory</div><div class="grow"></div><div class="data grey caps nowrap">{{stockCount}}</div></div>
+                    <div class="colhead" data-label=""><div class="heading caps">Inventory</div><div class="grow"></div><div class="data grey caps nowrap">{{stockCount}}</div></div>
                     <div class="kinds" data-if="tab == 1"><div class="switch small subtabs many" id="kinds" data-hint="What both lists show"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div></div>
                     <div class="kinds" data-if="tab == 2"><div class="switch small subtabs many" id="stock-kinds" data-hint="What the inventory shows"><div class="on">Mechs</div><div>MechWarriors</div><div>Components</div><div>Vehicles</div></div></div>
                     <div class="listbox" id="inventory">
@@ -216,7 +216,7 @@
 
                 <!-- PURCHASING: the store, a row each (1998's purchase block), the picked row's BUY. -->
                 <div class="lg-right" id="lg-right" data-if="tab == 1">
-                    <div class="colhead"><div class="heading caps">Store</div><div class="grow"></div><div class="data grey caps nowrap">{{storeCount}}</div></div>
+                    <div class="colhead" data-label=""><div class="heading caps">Store</div><div class="grow"></div><div class="data grey caps nowrap">{{storeCount}}</div></div>
                     <div class="listbox" id="store">
                         <div class="scroll-box">
                             <div class="scroller">
@@ -229,7 +229,7 @@
                                          data-hint="Pick" data-hint-right="Buy">
                                         <div class="s-left">
                                             <div class="s-top">
-                                                <div class="s-name" data-class-part-name="g.part">{{g.who}}</div>
+                                                <div class="s-title"><div class="s-name" data-class-part-name="g.part">{{g.who}}</div><div class="s-name s-letter" data-if="g.letter != ''">{{g.letter}}</div></div>
                                                 <div class="s-sub" data-if="g.warrior">{{g.what}}</div>
                                                 <div class="switch small" data-if="g.variants.size &gt; 1" data-attr-id="'variants' + i" data-hint="Variant"><div data-for="v, j : g.variants" data-class-on="j &lt; g.variants.size ? v.on : false" data-class-off="j &lt; g.variants.size ? v.off : false">{{v.letter}}</div></div>
                                                 <div class="grow"></div>
@@ -267,7 +267,7 @@
 
                 <!-- The MECH BAY: the force, a row each (1998's repair block); the picked row the one worked on. -->
                 <div class="lg-right" id="lg-force" data-if="tab == 2">
-                    <div class="colhead"><div class="heading caps">Force</div></div>
+                    <div class="colhead" data-label=""><div class="heading caps">Force</div></div>
                     <div class="listbox" id="units">
                         <div class="scroll-box">
                             <div class="scroller">
@@ -287,8 +287,8 @@
                                         <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-diagram" data-style-decorator="r.diagram"></div></div>
                                         <div class="u-repairs" data-if="r.mech" data-class-mp="mp">
                                             <div class="u-buttons" data-if="r.buttons">
-                                                <div class="button priced refit" data-class-dark="!r.canRefit" data-hint="Refit all"><div>Refit all</div><div class="price" data-if="r.refitPrice != ''">{{r.refitPrice}}</div></div>
-                                                <div class="button priced repair" data-class-dark="!r.canRepair" data-hint="Repair all"><div>Repair all</div><div class="price" data-if="r.repairPrice != ''">{{r.repairPrice}}</div></div>
+                                                <div class="button priced refit" data-class-dark="!r.canRefit" data-class-unpriced="r.refitPrice == ''" data-hint="Refit all"><div>Refit all</div><div class="price" data-if="r.refitPrice != ''">{{r.refitPrice}}</div></div>
+                                                <div class="button priced repair" data-class-dark="!r.canRepair" data-class-unpriced="r.repairPrice == ''" data-hint="Repair all"><div>Repair all</div><div class="price" data-if="r.repairPrice != ''">{{r.repairPrice}}</div></div>
                                             </div>
                                             <div class="u-bars">
                                                 <div class="rep"><div class="uline"><div class="label">Armor</div><div>{{r.armorNow}}</div><div class="grow"></div><div class="cost">{{r.armorCost}}</div></div>
@@ -308,10 +308,10 @@
                                         <div class="u-payload" data-if="r.mech">
                                             <div class="phead"><div class="label grow">Payload</div><div><span class="cream">{{r.payNow}}</span><span class="of"> of {{r.payOf}}</span></div></div>
                                             <div class="meter"><div class="meter-fill" data-style-width="r.payShare"></div></div>
-                                            <div class="plist"><div class="scroll-box"><div class="scroller">
-                                                <div data-for="p, k : r.groups" data-attr-class="k &lt; r.groups.size ? 'pgroup ' + p.range : 'pgroup'"><div class="pline sub"><div>{{p.name}}</div></div><div class="pline" data-for="l, n : p.lines" data-attr-id="n &lt; p.lines.size &amp;&amp; r.picked ? (l.fit &gt;= 0 ? 'fit' + l.fit : '') : ''" data-class-fit="n &lt; p.lines.size ? r.picked &amp;&amp; l.fit &gt;= 0 : false" data-class-picked="n &lt; p.lines.size ? l.picked : false" data-attr-data-hint="r.picked ? 'Pick' : ''" data-attr-data-hint-right="r.picked ? 'Take out' : ''"><div class="bul"></div><div class="grow">{{l.name}}</div><div class="dmg" data-if="l.state != ''">{{l.state}}</div><div class="t" data-if="l.state == ''">{{l.tons}}</div></div></div>
+                                            <div class="plist"><div class="scroll-box"><div class="scroller lines">
+                                                <div data-for="p, k : r.groups" data-attr-class="k &lt; r.groups.size ? 'pgroup ' + p.range : 'pgroup'"><div class="pline sub"><div>{{p.name}}</div></div><div class="pline" data-for="l, n : p.lines" data-attr-id="n &lt; p.lines.size &amp;&amp; r.picked ? (l.fit &gt;= 0 ? 'fit' + l.fit : '') : ''" data-class-fit="n &lt; p.lines.size ? r.picked &amp;&amp; l.fit &gt;= 0 : false" data-class-picked="n &lt; p.lines.size ? l.picked : false" data-attr-data-hint="r.picked ? 'Pick' : ''" data-attr-data-hint-right="r.picked ? 'Take out' : ''"><div class="bul"></div><div class="grow name" data-class-damaged="l.state != ''">{{l.name}}</div><div class="t">{{l.tons}}</div></div></div>
                                                 <div class="pgroup" data-if="r.free != ''"><div class="pline open" data-class-target="r.target"><div class="grow free">{{r.free}}</div></div></div>
-                                            </div><div class="fade"></div></div></div>
+                                            </div></div></div>
                                         </div>
                                     </div>
                                 </div>
@@ -326,12 +326,12 @@
     <div id="hintbar" data-if="tab != 0">
         <div class="stage16">
             <div class="content">
-                <div class="hints row"><div class="mouse-hints grow"></div>
-                    <div class="bar-actions" data-if="tab == 2 &amp;&amp; forceRepairs">
+                <div class="hints row" data-class-lg-cols="tab == 2 &amp;&amp; forceRepairs"><div class="hint-part lg-left"><div class="mouse-hints"></div></div>
+                    <div class="hint-part lg-right"><div class="bar-actions" data-if="tab == 2 &amp;&amp; forceRepairs">
                         <div class="button small" id="refit-force" data-class-dark="!canRefitForce" data-hint="Refit force">Refit force<span class="price" data-if="refitForcePrice != ''">{{refitForcePrice}}</span></div>
                         <div class="button small" id="repair-force" data-class-dark="!canRepairForce" data-hint="Repair force">Repair force<span class="price" data-if="repairForcePrice != ''">{{repairForcePrice}}</span></div>
                     </div>
-                    <div class="keys"></div></div>
+                    <div class="keys"></div></div></div>
             </div>
         </div>
     </div>

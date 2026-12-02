@@ -347,6 +347,352 @@ namespace
         const Rml::Vector2i size = context.GetDimensions();
         return MCArea{0.0f, 0.0f, static_cast<float>(size.x), static_cast<float>(size.y)};
     }
+
+    /// <summary>Saira Semi Condensed's capitals' height, of its size (its OS/2 table's sCapHeight: 688 of 1000).</summary>
+    constexpr float CapHeight = 0.688f;
+    /// <summary>A top bar: the page's first things lie <see cref="MCRmlChecks::PageTop"/> under its foot.</summary>
+    constexpr const char* PageTopAttribute = "data-page-top";
+    /// <summary>A box whose columns' first lines lie in line.</summary>
+    constexpr const char* FirstLinesAttribute = "data-first-lines";
+    /// <summary>A label naming what lies under it.</summary>
+    constexpr const char* LabelAttribute = "data-label";
+    /// <summary>The hint line's bar and its row.</summary>
+    constexpr const char* HintBarId = "hintbar";
+    constexpr const char* HintsClass = "hints";
+    /// <summary>A label with nothing drawn this many units under it names nothing shown.</summary>
+    constexpr float LabelReach = 32.0f;
+
+    /// <summary>Something drawn: a line of words (its capitals' top to its baseline), a ground, a frame's side.</summary>
+    struct MCMark
+    {
+        MCArea Area;
+        /// <summary>The element drawing it: a line's element, a ground's or a frame's.</summary>
+        Rml::Element* Owner = nullptr;
+    };
+
+    /// <summary>Whether <paramref name="element"/> is <paramref name="root"/> or lies inside it.</summary>
+    bool InsideOf(Rml::Element* element, Rml::Element& root)
+    {
+        for (; element != nullptr; element = element->GetParentNode())
+        {
+            if (element == &root)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether two areas share some of their width.</summary>
+    bool Across(const MCArea& one, const MCArea& other)
+    {
+        return one.Left < other.Right - Slack && other.Left < one.Right - Slack;
+    }
+
+    /// <summary>A text's lines of words, each from its capitals' top to its baseline.</summary>
+    std::vector<MCArea> LinesOf(Rml::ElementText& text)
+    {
+        std::vector<MCArea> lines;
+        // RmlUi sets the face at the font size cut to whole pixels.
+        const float capitals = std::floor(text.GetParentNode()->GetComputedValues().font_size()) * CapHeight;
+        const Rml::Vector2f origin = text.GetAbsoluteOffset(Rml::BoxArea::Border);
+
+        for (const Rml::ElementText::Line& line : text.GetLines())
+        {
+            if (line.text.find_first_not_of(" \t\r\n") == std::string::npos)
+            {
+                continue;
+            }
+
+            const float left = origin.x + line.position.x;
+            const float baseline = origin.y + line.position.y;
+            lines.push_back(MCArea{left, baseline - capitals, left + static_cast<float>(line.width), baseline});
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// What <paramref name="element"/> and all it holds draw, as far as <paramref name="clip"/> shows it: its lines of
+    /// words, its ground (a colour or a decorator), each side of its frame as a line of its own.
+    /// </summary>
+    void MarksOf(Rml::Element& element, const MCArea& clip, std::vector<MCMark>& found)
+    {
+        if (!element.IsVisible())
+        {
+            return;
+        }
+
+        const auto add = [&](const MCArea& area, Rml::Element* owner)
+        {
+            if (const MCArea shown = area.Meet(clip); !shown.Empty())
+            {
+                found.push_back(MCMark{shown, owner});
+            }
+        };
+
+        if (auto* text = dynamic_cast<Rml::ElementText*>(&element); text != nullptr)
+        {
+            for (const MCArea& line : LinesOf(*text))
+            {
+                add(line, text->GetParentNode());
+            }
+
+            return;
+        }
+
+        const Rml::Style::ComputedValues& values = element.GetComputedValues();
+        const MCArea border = AreaOf(element, Rml::BoxArea::Border);
+
+        if (values.background_color().alpha > 0 || values.has_decorator())
+        {
+            add(border, &element);
+        }
+
+        if (values.border_top_width() > 0.0f && values.border_top_color().alpha > 0)
+        {
+            add(MCArea{border.Left, border.Top, border.Right, border.Top + values.border_top_width()}, &element);
+        }
+
+        if (values.border_bottom_width() > 0.0f && values.border_bottom_color().alpha > 0)
+        {
+            add(MCArea{border.Left, border.Bottom - values.border_bottom_width(), border.Right, border.Bottom},
+                &element);
+        }
+
+        if (values.border_left_width() > 0.0f && values.border_left_color().alpha > 0)
+        {
+            add(MCArea{border.Left, border.Top, border.Left + values.border_left_width(), border.Bottom}, &element);
+        }
+
+        if (values.border_right_width() > 0.0f && values.border_right_color().alpha > 0)
+        {
+            add(MCArea{border.Right - values.border_right_width(), border.Top, border.Right, border.Bottom}, &element);
+        }
+
+        const MCArea inner = Clips(element) ? clip.Meet(AreaOf(element, Rml::BoxArea::Padding)) : clip;
+
+        for (int i = 0; i < element.GetNumChildren(); ++i)
+        {
+            MarksOf(*element.GetChild(i), inner, found);
+        }
+    }
+
+    /// <summary>Every shown element in <paramref name="element"/> carrying <paramref name="attribute"/>.</summary>
+    void Carrying(Rml::Element& element, const char* attribute, std::vector<Rml::Element*>& found)
+    {
+        if (!element.IsVisible())
+        {
+            return;
+        }
+
+        if (element.HasAttribute(attribute))
+        {
+            found.push_back(&element);
+        }
+
+        for (int i = 0; i < element.GetNumChildren(); ++i)
+        {
+            Carrying(*element.GetChild(i), attribute, found);
+        }
+    }
+
+    /// <summary>What shows round <paramref name="element"/>: the window as its clipping ancestors cut it.</summary>
+    MCArea ClipOf(Rml::Element& element, const MCArea& window)
+    {
+        MCArea clip = window;
+
+        for (Rml::Element* parent = element.GetParentNode(); parent != nullptr; parent = parent->GetParentNode())
+        {
+            if (Clips(*parent))
+            {
+                clip = clip.Meet(AreaOf(*parent, Rml::BoxArea::Padding));
+            }
+        }
+
+        return clip;
+    }
+
+    /// <summary>Every line of words <paramref name="element"/> shows within <paramref name="clip"/>, in order.</summary>
+    void LinesIn(Rml::Element& element, const MCArea& clip, std::vector<MCArea>& found)
+    {
+        if (!element.IsVisible())
+        {
+            return;
+        }
+
+        if (auto* text = dynamic_cast<Rml::ElementText*>(&element); text != nullptr)
+        {
+            std::ranges::copy_if(LinesOf(*text), std::back_inserter(found),
+                                 [&](const MCArea& line) { return !line.Meet(clip).Empty(); });
+            return;
+        }
+
+        const MCArea inner = Clips(element) ? clip.Meet(AreaOf(element, Rml::BoxArea::Padding)) : clip;
+
+        for (int i = 0; i < element.GetNumChildren(); ++i)
+        {
+            LinesIn(*element.GetChild(i), inner, found);
+        }
+    }
+
+    /// <summary>The page top's problems: the first thing under each marked bar not PageTop under its foot.</summary>
+    void CheckPageTops(Rml::Element& document, const std::vector<MCMark>& marks, float unit, std::string& wrong)
+    {
+        std::vector<Rml::Element*> bars;
+        Carrying(document, PageTopAttribute, bars);
+
+        for (Rml::Element* bar : bars)
+        {
+            const MCArea area = AreaOf(*bar, Rml::BoxArea::Border);
+            std::optional<float> first;
+
+            for (const MCMark& mark : marks)
+            {
+                if (!InsideOf(mark.Owner, *bar) && mark.Area.Top >= area.Bottom - Slack && Across(mark.Area, area))
+                {
+                    first = std::min(first.value_or(mark.Area.Top), mark.Area.Top);
+                }
+            }
+
+            if (const float gap = first ? (*first - area.Bottom) / unit : MCRmlChecks::PageTop;
+                std::abs(gap - MCRmlChecks::PageTop) > MCRmlChecks::RhythmSlack)
+            {
+                wrong += std::format("the first thing under {} lies {:.2f} units under it, not {:g}; ", NameOf(*bar),
+                                     gap, MCRmlChecks::PageTop);
+            }
+        }
+    }
+
+    /// <summary>The hint line's problems: a row of #hintbar's whose middle isn't HintMiddle over the window's foot.</summary>
+    void CheckHintLine(Rml::ElementDocument& document, const MCArea& window, float unit, std::string& wrong)
+    {
+        Rml::Element* bar = document.GetElementById(HintBarId);
+
+        if (bar == nullptr || !bar->IsVisible(true))
+        {
+            return;
+        }
+
+        Rml::ElementList rows;
+        bar->GetElementsByClassName(rows, HintsClass);
+
+        for (Rml::Element* row : rows)
+        {
+            if (!row->IsVisible(true))
+            {
+                continue;
+            }
+
+            const MCArea area = AreaOf(*row, Rml::BoxArea::Border);
+
+            if (const float middle = (window.Bottom - (area.Top + area.Bottom) / 2.0f) / unit;
+                std::abs(middle - MCRmlChecks::HintMiddle) > MCRmlChecks::RhythmSlack)
+            {
+                wrong += std::format("{}'s middle lies {:.2f} units over the window's foot, not {:g}; ", NameOf(*row),
+                                     middle, MCRmlChecks::HintMiddle);
+            }
+        }
+    }
+
+    /// <summary>The first lines' problems: a marked box's columns' first lines' capitals not in line.</summary>
+    void CheckFirstLines(Rml::Element& document, const MCArea& window, float unit, std::string& wrong)
+    {
+        std::vector<Rml::Element*> boxes;
+        Carrying(document, FirstLinesAttribute, boxes);
+
+        for (Rml::Element* box : boxes)
+        {
+            std::vector<float> tops;
+
+            for (int i = 0; i < box->GetNumChildren(); ++i)
+            {
+                Rml::Element& column = *box->GetChild(i);
+                std::vector<MCArea> lines;
+
+                if (!Placed(column))
+                {
+                    LinesIn(column, ClipOf(column, window), lines);
+                }
+
+                if (!lines.empty())
+                {
+                    tops.push_back(lines.front().Top);
+                }
+            }
+
+            if (tops.size() > 1)
+            {
+                const auto [low, high] = std::ranges::minmax(tops);
+
+                if ((high - low) / unit > MCRmlChecks::RhythmSlack)
+                {
+                    wrong += std::format("{}'s columns' first lines lie {:.2f} units apart; ", NameOf(*box),
+                                         (high - low) / unit);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The labels' problems: a marked label shown nearer what's over it than its share of what it names. One with nothing
+    /// drawn within <see cref="LabelReach"/> under it names nothing shown (an empty list, lines scrolled away).
+    /// </summary>
+    void CheckLabels(Rml::Element& document, const std::vector<MCMark>& marks, const MCArea& window, float unit,
+                     std::string& wrong)
+    {
+        std::vector<Rml::Element*> labels;
+        Carrying(document, LabelAttribute, labels);
+
+        for (Rml::Element* label : labels)
+        {
+            std::vector<MCArea> lines;
+            LinesIn(*label, ClipOf(*label, window), lines);
+
+            if (lines.empty())
+            {
+                continue;
+            }
+
+            const float capitals = std::ranges::min(lines, {}, &MCArea::Top).Top;
+            const float baseline = std::ranges::max(lines, {}, &MCArea::Bottom).Bottom;
+            const MCArea area = AreaOf(*label, Rml::BoxArea::Border);
+            std::optional<float> over;
+            std::optional<float> under;
+
+            for (const MCMark& mark : marks)
+            {
+                // Its own, beside it, or a ground or a side running past it.
+                if (InsideOf(mark.Owner, *label) || !Across(mark.Area, area) ||
+                    (mark.Area.Top < capitals && mark.Area.Bottom > baseline))
+                {
+                    continue;
+                }
+
+                if (mark.Area.Bottom <= capitals + Slack)
+                {
+                    over = std::max(over.value_or(mark.Area.Bottom), mark.Area.Bottom);
+                }
+                else if (mark.Area.Top >= baseline - Slack)
+                {
+                    under = std::min(under.value_or(mark.Area.Top), mark.Area.Top);
+                }
+            }
+
+            if (over && under)
+            {
+                const float above = (capitals - *over) / unit;
+                const float below = (*under - baseline) / unit;
+
+                if (below <= LabelReach && below > MCRmlChecks::LabelShare * above + MCRmlChecks::RhythmSlack)
+                {
+                    wrong += std::format("{} lies {:.2f} units under what's over it and {:.2f} over what it names; ",
+                                         NameOf(*label), above, below);
+                }
+            }
+        }
+    }
 }
 
 namespace MCRmlChecks
@@ -398,5 +744,23 @@ namespace MCRmlChecks
         }
 
         return failing;
+    }
+
+    std::string RhythmProblems(Rml::Context& context, float unit)
+    {
+        std::string wrong;
+        const MCArea window = WindowOf(context);
+
+        for (Rml::ElementDocument& document : ShownDocuments(context))
+        {
+            std::vector<MCMark> marks;
+            MarksOf(document, window, marks);
+            CheckPageTops(document, marks, unit, wrong);
+            CheckHintLine(document, window, unit, wrong);
+            CheckFirstLines(document, window, unit, wrong);
+            CheckLabels(document, marks, window, unit, wrong);
+        }
+
+        return wrong;
     }
 }

@@ -37,6 +37,11 @@ public:
     static constexpr uint32_t OffClickSound = 0x33;
     /// <summary>A refusal (<see cref="Refuse"/>).</summary>
     static constexpr uint32_t RefuseSound = 0x46;
+    /// <summary>
+    /// A key's hint's turn to go when its hint line is too short for all it says (round 16), 1 first (ENTER, then SPACE:
+    /// MCRmlScreen::ShowKeys); the mouse's hints go after every such key's, the rest stay (<see cref="Fit"/>).
+    /// </summary>
+    static constexpr const char* DropAttribute = "data-drop";
 
     /// <summary>What plays a sound (the game's: MCSoundSystem; a test's records them).</summary>
     using MCSound = std::function<void(uint32_t sample)>;
@@ -65,6 +70,11 @@ public:
     /// kept up.
     /// </summary>
     void Update(Rml::Context& context);
+    /// <summary>
+    /// After the context's update: each shown hint line too short for all it says drops hints by their turns, and takes
+    /// them back once there's room, its document laid out again then, so nothing drawn overlaps (round 16).
+    /// </summary>
+    void Fit(Rml::Context& context);
 
     /// <summary>The mouse moved: the focus's ring goes until the next key (RmlUi's <c>:focus-visible</c>).</summary>
     void MouseMoved(Rml::Context& context);
@@ -93,6 +103,8 @@ private:
     void OnClick(Rml::Event& event);
     void OnKeyDown(Rml::Event& event);
     void OnMouseDown(Rml::Event& event);
+    /// <summary>The wheel over a list of whole lines: a line a notch, RmlUi's own scroll skipped.</summary>
+    void OnWheel(Rml::Event& event);
     /// <summary>Moves a switch's or stepper's choice by <paramref name="step"/>, with its sound; whether it moved.</summary>
     bool Step(Rml::Element& control, int step);
     /// <summary>
@@ -108,6 +120,8 @@ private:
     bool _KeepPlayed = false;
     std::vector<uint32_t> _Played;
     std::unique_ptr<MCListener> _Listener;
+    /// <summary>The wheel's turn over a list of whole lines not yet a line (a trackpad's small turns), down positive.</summary>
+    float _WheelTurn = 0.0f;
     /// <summary>
     /// A document attached, and the elements of it the frame keeps up, found once when it's attached (they're its own
     /// markup's: none is a list's row nor made by a screen's code), all watched: one RmlUi frees is passed over.
@@ -121,6 +135,8 @@ private:
         std::vector<Rml::ObserverPtr<Rml::Element>> Fades;
         std::vector<Rml::ObserverPtr<Rml::Element>> Boxes;
         std::vector<Rml::ObserverPtr<Rml::Element>> Hints;
+        /// <summary>Its hint lines, each the mouse's hints, any buttons and the keys' (<see cref="Fit"/>).</summary>
+        std::vector<Rml::ObserverPtr<Rml::Element>> Lines;
     };
 
     /// <summary>

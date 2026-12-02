@@ -57,4 +57,24 @@ namespace MCRmlChecks
 
     /// <summary>The texts that fail (<see cref="MCText::Passes"/>), one a line; empty: none.</summary>
     std::string Illegible(Rml::Context& context, float unit);
+
+    /// <summary>The design system's page top (SPEC-design-system.md, "Page rules"): a top bar's foot to the first
+    /// thing under it, in units.</summary>
+    inline constexpr float PageTop = 8.0f;
+    /// <summary>The hint line's middle over the window's foot, in units: its 13-unit row 5 over it.</summary>
+    inline constexpr float HintMiddle = 11.5f;
+    /// <summary>How far a place may lie from its rule, in units: the face's own rounding at the players' windows.</summary>
+    inline constexpr float RhythmSlack = 0.75f;
+    /// <summary>A label's room down to what it names, at most this share of its room up to what's over it.</summary>
+    inline constexpr float LabelShare = 0.6f;
+
+    /// <summary>
+    /// What breaks the page rules (SPEC-design-system.md, "Page rules") on the context's shown documents, at
+    /// <paramref name="unit"/> pixels a unit, measured to what is drawn (a line by its capitals and its baseline, a
+    /// ground, a frame's side): under a bar marked <c>data-page-top</c>, the first thing <see cref="PageTop"/> under its
+    /// foot; #hintbar's row (<c>.hints</c>) its middle <see cref="HintMiddle"/> over the window's foot; in a box marked
+    /// <c>data-first-lines</c>, its columns' first lines' capitals in line; a label marked <c>data-label</c> nearer what
+    /// it names than what's over it (<see cref="LabelShare"/>). Empty: nothing.
+    /// </summary>
+    std::string RhythmProblems(Rml::Context& context, float unit);
 }

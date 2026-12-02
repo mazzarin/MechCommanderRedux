@@ -137,7 +137,8 @@ namespace
             RunFrames(SettleFrames);
             const std::string where = std::format("{} at {}x{}: ", name, window.Width, window.Height);
             CHECK_EQ(where + MCRmlChecks::BoxProblems(layer.Context()) +
-                         MCRmlChecks::Illegible(layer.Context(), layer.Unit()),
+                         MCRmlChecks::Illegible(layer.Context(), layer.Unit()) +
+                         MCRmlChecks::RhythmProblems(layer.Context(), layer.Unit()),
                      where);
 
             MCScreenInput::SaveWindowShot(std::format("update_{}_{}x{}", name, window.Width, window.Height));

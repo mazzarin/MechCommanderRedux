@@ -12,6 +12,8 @@ namespace
     /// </summary>
     constexpr std::array<std::array<uint8_t, 3>, 4> IconFade = {
         {{242, 241, 240}, {245, 244, 243}, {239, 238, 237}, {19, 19, 19}}};
+    /// <summary>The diagram shapes' pixels <see cref="IconFade"/> replaces, in its columns' order.</summary>
+    constexpr std::array<uint8_t, 3> FadedColors = {0xea, 0xe8, 0xe7};
 
     /// <summary>The damage state of a diagram location from its armor left (-1 = undamaged).</summary>
     int32_t DiagramState(int32_t percent, uint8_t internals)
@@ -64,12 +66,9 @@ namespace
             {
                 for (size_t color = 0; color < 256; ++color)
                 {
-                    tables[fade][color] = static_cast<uint8_t>(color);
+                    tables[fade][color] =
+                        MCLogistics::DiagramColor(static_cast<int32_t>(fade), static_cast<uint8_t>(color));
                 }
-
-                tables[fade][0xe7] = IconFade[fade][2];
-                tables[fade][0xe8] = IconFade[fade][1];
-                tables[fade][0xea] = IconFade[fade][0];
             }
 
             MCRenderer::RegisterData(std::span(tables[0].data(), sizeof(tables)), MCDataKind::Tables);
@@ -404,4 +403,15 @@ auto MCLogistics::DrawBodyLoc(std::span<const uint8_t> shapes, int32_t location,
                               int32_t xPos, int32_t yPos) -> void
 {
     DrawDiagram(shapes, location, state, port, xPos, yPos);
+}
+
+auto MCLogistics::DiagramColor(int32_t state, uint8_t color) -> uint8_t
+{
+    if (state < 0 || static_cast<size_t>(state) >= IconFade.size())
+    {
+        return color;
+    }
+
+    const auto faded = std::ranges::find(FadedColors, color);
+    return faded == FadedColors.end() ? color : IconFade[static_cast<size_t>(state)][faded - FadedColors.begin()];
 }

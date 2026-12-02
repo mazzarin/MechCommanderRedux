@@ -3,7 +3,7 @@
    a line each, at the left; the version, its download and what the update is doing at the right; BACK, then SKIP and
    INSTALL (STOP while it downloads, RESTART once it's in). */
 body.painting { background-color: var(--c-stone); decorator: image(art/main_menu.png cover center center); }
-#frame { padding-top: 90dp; }
+#frame { padding-top: 90dp /* place */; }
 #update { height: 346dp; display: flex; flex-direction: column; }
 #update > * { flex: 0 0 auto; }
 #update > .grow { flex: 1 1 0; }
@@ -14,23 +14,21 @@ body.painting { background-color: var(--c-stone); decorator: image(art/main_menu
 #notes { flex: 2 1 0; display: flex; flex-direction: column; }
 #notes > * { flex: 0 0 auto; }
 #notes > .scroll-box { flex: 1 1 0; }
-.note { display: flex; flex-direction: row; gap: var(--s-8); padding: var(--s-2) 14dp var(--s-2) 0; font-size: var(--font-text); line-height: 15dp; }
+.note { display: flex; flex-direction: row; gap: var(--s-8); padding: var(--s-2) var(--s-16) var(--s-2) 0; font-size: var(--font-text); line-height: var(--leading-text); }
 .note > * { flex: 0 0 auto; }
 .note > .grow { flex: 1 1 0; white-space: normal; }
-.note .dot { width: 3dp; height: 3dp; margin-top: 6dp; background-color: var(--c-cyan); }
+.note .dot { width: 3dp; height: 3dp; margin-top: 6dp /* place */; background-color: var(--c-cyan); }
 #facts { flex: 0 0 212dp; box-sizing: border-box; padding-left: var(--s-12); border-left: var(--line) var(--c-rule); display: flex; flex-direction: column; }
 #facts > * { flex: 0 0 auto; }
-.fact { height: 16dp; display: flex; flex-direction: row; font-size: var(--font-text); line-height: 16dp; white-space: nowrap; }
+.fact { height: 16dp; display: flex; flex-direction: row; font-size: var(--font-text); line-height: var(--h-row); white-space: nowrap; }
 .fact > * { flex: 0 0 auto; }
 .fact .label { flex: 0 0 72dp; font-size: var(--font-data); font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); }
 .fact.hidden { display: none; }
-.status { margin-top: var(--s-12); font-size: var(--font-text); line-height: 16dp; white-space: normal; }
-.status .meter { margin-top: 6dp; }
+.status { margin-top: var(--s-12); font-size: var(--font-text); line-height: var(--leading-prose); white-space: normal; }
+.status .meter { margin-top: var(--gap); }
 .meter.hidden { display: none; }
 .meter-fill.cream { background-color: var(--c-cream); }
 #foot { padding-top: var(--s-8); border-top: var(--line) var(--c-rule); gap: var(--s-8); }
 #foot > * { flex: 0 0 auto; }
 #foot > .grow { flex: 1 1 0; }
 #foot > .button.hidden { display: none; }
-#hintbar { position: absolute; left: 0; right: 0; bottom: 0; height: 40dp; }
-#hintbar .content { padding-top: 14dp; }

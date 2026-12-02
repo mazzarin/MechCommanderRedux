@@ -228,7 +228,8 @@ namespace
     /// </summary>
     std::string Problems(const MCRmlLayer& layer)
     {
-        return MCRmlChecks::BoxProblems(layer.Context()) + MCRmlChecks::Illegible(layer.Context(), layer.Unit());
+        return MCRmlChecks::BoxProblems(layer.Context()) + MCRmlChecks::Illegible(layer.Context(), layer.Unit()) +
+               MCRmlChecks::RhythmProblems(layer.Context(), layer.Unit());
     }
 
     /// <summary><paramref name="words"/> in lower case (a section's name in a picture's name).</summary>

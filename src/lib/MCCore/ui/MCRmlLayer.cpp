@@ -544,6 +544,7 @@ void MCRmlLayer::Update()
 {
     _Kit.Update(_Context);
     _Context.Update();
+    _Kit.Fit(_Context);
 }
 
 void MCRmlLayer::Tend()

@@ -613,25 +613,25 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     // No internet (before the list answers), then RETRY: the games, one picked.
     list.Drop("The Internet connection appears to be offline.");
     REQUIRE(SettleUntil([&] { return screen.Seen().Empty == "No internet connection."; }));
-    CheckMenusFrames("internet offline", {0x2e46c6bc, 0xd6fc2c53, 0x79c3cd13});
+    CheckMenusFrames("internet offline", {0x4eb52af5, 0x8694b039, 0x2e48181b});
     screen.PressRetry();
     REQUIRE(SettleUntil([&] { return list.Opened.size() == 2; }));
     list.Send(EveryKindOfGame(37, 12));
     REQUIRE(SettleUntil(CountsAre("37 online, 12 in games")));
     screen.PickKey("K7QF");
     Settle();
-    CheckMenusFrames("internet", {0xe38cbf31, 0x3f0f1fa1, 0xb19b6e36});
+    CheckMenusFrames("internet", {0x29d09f6c, 0xd219b0f8, 0x5ce76ce0});
 
     // From the keys: the focus's ring on the game picked.
     RealKey(SDL_SCANCODE_DOWN);
     RealKey(SDL_SCANCODE_UP);
     Settle();
-    CheckMenusFrames("internet keys", {0xa4c37791, 0xe694f691, 0xbffea786});
+    CheckMenusFrames("internet keys", {0x833fbc4c, 0xcd6a6a88, 0x883eeb50});
 
     screen.PressHost();
     Settle();
     REQUIRE(screen.HostWindow());
-    CheckMenusFrames("internet host", {0xe9621c38, 0x67ab4f1a, 0x7ac9541f});
+    CheckMenusFrames("internet host", {0x3abba834, 0xabbda481, 0x14f2a61c});
     screen.HostWindow()->Hide();
     Settle();
 
@@ -640,18 +640,18 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     screen.PressJoin();
     Settle();
     REQUIRE_EQ(DialogHeading(), "Needs version 0.7.0");
-    CheckMenusFrames("internet join update", {0x10eea01a, 0xc82c60ab, 0x01100bef});
+    CheckMenusFrames("internet join update", {0x2b51bea9, 0x05bf3d1e, 0x68bef571});
     PressDialogCancel();
 
     MCRmlDialogs::Message("No game has the code M3VD.");
     Settle();
-    CheckMenusFrames("internet message", {0x2904193a, 0xa414c6a5, 0xc40230d9});
+    CheckMenusFrames("internet message", {0xed4f78a1, 0x65c637fa, 0xe0d3bca7});
     PressDialogOk();
 
     // No games: "No open games." alone, the week's busiest hours heard but not drawn.
     list.Send(EmptyListingBusySaturday());
     REQUIRE(SettleUntil(CountsAre("3 online, 0 in games")));
-    CheckMenusFrames("internet empty", {0x9a167d35, 0xf9ae3824, 0x6a5accf3});
+    CheckMenusFrames("internet empty", {0xfc137aeb, 0x0aaf809f, 0x44f1d3e8});
     CHECK_EQ(MenusProblems(), "");
 
     // LAN: no games on this network, then its HOST GAME's window.
@@ -664,11 +664,11 @@ TEST_CASE_ISOLATED("game: INTERNET and LAN draw their frames, and lay out and re
     MCGamesScreen& lan = *MCTestGuest::Games(MCGamesWhere::Lan);
     lan.SetPlayerName("Commander");
     REQUIRE(SettleUntil([&] { return lan.Seen().Empty == "No games on this network."; }));
-    CheckMenusFrames("lan", {0xa7bc2948, 0x5b0cb422, 0xa26f13b2});
+    CheckMenusFrames("lan", {0xf8e1cbed, 0x81d789d6, 0xfe4fce05});
     lan.PressHost();
     Settle();
     REQUIRE(lan.HostWindow());
-    CheckMenusFrames("lan host", {0x12daea3c, 0x7c6849dd, 0x391dfa31});
+    CheckMenusFrames("lan host", {0x2f707058, 0x79043d66, 0x7df8ec06});
 }
 
 /// <summary>

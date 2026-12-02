@@ -12,10 +12,10 @@
     <div class="stage16">
         <div id="prefs" class="content">
             <div id="sheet">
-                <div id="head" class="row bottom">
+                <div id="head" class="row bottom" data-page-top="">
                     <div class="grow"><div class="title caps">Preferences</div></div>
                 </div>
-                <div id="body">
+                <div id="body" data-first-lines="">
                     <div class="tabs side-tabs" id="sections"></div>
                     <div class="scroll-box"><div class="scroller" id="rows"></div><div class="fade"></div></div>
                 </div>

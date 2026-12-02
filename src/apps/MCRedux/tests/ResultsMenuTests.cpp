@@ -137,7 +137,8 @@ namespace
     /// </summary>
     std::string Problems(const MCRmlLayer& layer)
     {
-        return MCRmlChecks::BoxProblems(layer.Context()) + MCRmlChecks::Illegible(layer.Context(), layer.Unit());
+        return MCRmlChecks::BoxProblems(layer.Context()) + MCRmlChecks::Illegible(layer.Context(), layer.Unit()) +
+               MCRmlChecks::RhythmProblems(layer.Context(), layer.Unit());
     }
 
     /// <summary>A mouse event at window pixel (<paramref name="x"/>, <paramref name="y"/>) as SDL sends it, then a frame.</summary>

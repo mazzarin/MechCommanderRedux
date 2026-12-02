@@ -2,7 +2,7 @@
    the painting, a panel at its window's place: the mission's name, what it asks (its objectives and the orders' first
    lines) and its map, the load's progress along the foot; nothing to press. In a match the players under the map,
    each lit green once in, the match starting when the last is in. */
-#frame { padding-top: 90dp; }
+#frame { padding-top: 90dp /* place */; }
 #loading { height: 346dp; display: flex; flex-direction: column; }
 #loading > * { flex: 0 0 auto; }
 #loading > .load-body { flex: 1 1 0; }
@@ -12,27 +12,27 @@
 .objectives-head { margin-bottom: var(--s-2); flex-wrap: wrap; }
 /* A time limit, one line at its place's right: the mission's beside OBJECTIVES, an objective's beside its first line. */
 .time-limit { flex: 0 0 auto; white-space: nowrap; margin-left: var(--s-12); }
-.obj-line .time-limit { margin-left: 6dp; line-height: 15dp; }
-.obj-line { display: flex; flex-direction: row; gap: 6dp; padding: var(--s-2) 0; font-size: var(--font-text); line-height: 15dp; }
+.obj-line .time-limit { margin-left: var(--inline-gap); line-height: var(--leading-text); }
+.obj-line { display: flex; flex-direction: row; gap: var(--inline-gap); padding: var(--s-2) 0; font-size: var(--font-text); line-height: var(--leading-text); }
 .obj-line > * { flex: 0 0 auto; }
 .obj-line > .grow { flex: 1 1 0; }
 .obj-line .n { width: 12dp; font-weight: var(--weight-caps); color: var(--c-cyan); }
-.orders { margin-top: 10dp; font-size: var(--font-text); line-height: 16dp; color: var(--c-frame); }
+.orders { margin-top: var(--gap); font-size: var(--font-text); line-height: var(--leading-prose); color: var(--c-frame); }
 .orders p { margin-bottom: var(--s-8); }
 .load-side { width: 236dp; box-sizing: border-box; padding-left: var(--s-12); border-left: var(--line) var(--c-rule); display: flex; flex-direction: column; }
 .load-side > * { flex: 0 0 auto; }
 .load-side > .load-map { flex: 1 1 0; }
 .load-side .list-head { margin-top: var(--s-8); }
 .load-side .list-head .first { padding-left: 0; }
-.load-row { display: flex; flex-direction: row; align-items: center; gap: var(--s-8); height: 18dp; font-size: var(--font-text); line-height: 18dp; border-bottom: var(--line) var(--c-rule-row); }
+.load-row { display: flex; flex-direction: row; align-items: center; gap: var(--s-8); height: 18dp; font-size: var(--font-text); line-height: var(--h-list-row); border-bottom: var(--line) var(--c-rule-row); }
 .load-row > * { flex: 0 0 auto; }
 .load-row .who.grow { flex: 1 1 0; width: auto; }
-.load-row .light { box-sizing: border-box; width: 6dp; height: 6dp; border-radius: 3dp; border: var(--line) var(--c-dim); }
+.load-row .light { box-sizing: border-box; width: 6dp; height: 6dp; border-radius: 3dp /* place */; border: var(--line) var(--c-dim); }
 .load-row .light.ready { background-color: var(--c-green); border-color: var(--c-green); }
 .load-row .pc { width: 48dp; font-size: var(--font-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; text-align: right; }
 .meter-fill.cream { background-color: var(--c-cream); }
 #progress { margin-top: var(--s-8); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); display: flex; flex-direction: row; align-items: center; gap: var(--s-12); }
 #progress > * { flex: 0 0 auto; }
 #progress > .meter { flex: 1 1 0; }
-#progress .what { font-size: var(--font-data); line-height: 20dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
-#progress .pc { width: 36dp; font-size: var(--font-text); line-height: 20dp; font-weight: var(--weight-caps); text-align: right; }
+#progress .what { font-size: var(--font-data); line-height: var(--h-button); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
+#progress .pc { width: 36dp; font-size: var(--font-text); line-height: var(--h-button); font-weight: var(--weight-caps); text-align: right; }

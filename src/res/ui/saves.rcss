@@ -5,7 +5,7 @@
 /* The main menu's painting placed whole over the stone (until it's in, the stone alone). */
 .painting { decorator: image(art/main_menu.png cover center center); }
 
-#frame { padding-top: 90dp; }
+#frame { padding-top: 90dp /* place */; }
 #load { height: 346dp; display: flex; flex-direction: column; }
 #load > * { flex: 0 0 auto; }
 #load > .grow { flex: 1 1 0; }
@@ -36,16 +36,14 @@
 /* The picked save: its mission (on two lines when it's long), its campaign, its place in it, then its mission's map. */
 #pick-heading { white-space: normal; word-break: break-word; }
 #pick-campaign { margin-bottom: var(--s-8); }
-.fact { height: 16dp; display: flex; flex-direction: row; font-size: var(--font-text); line-height: 16dp; white-space: nowrap; }
+.fact { height: 16dp; display: flex; flex-direction: row; font-size: var(--font-text); line-height: var(--h-row); white-space: nowrap; }
 .fact .label { flex: 0 0 72dp; font-size: var(--font-data); font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); }
 #pick .savemap { flex: 1 1 0; margin-top: var(--s-8); }
 
 #foot { padding-top: var(--s-8); border-top: var(--line) var(--c-rule); }
-#foot .name-label { line-height: 20dp; }
+#foot .name-label { line-height: var(--h-button); }
 #foot .field { width: 128dp; }
 
-#hintbar { position: absolute; left: 0; right: 0; bottom: 0; height: 40dp; }
-#hintbar .hints { margin-top: 14dp; }
 /* A window's own hint line over the screen's, in the well, so the screen's keys don't show through it. */
 .window-body #hintbar { background-color: var(--c-well); }
 
@@ -60,8 +58,8 @@
    under it, the way back at the left and the answer at the right (the frames' dialog.rcss). */
 .dialog { width: 320dp; display: flex; flex-direction: column; }
 .dialog > * { flex: 0 0 auto; }
-.dialog .say { font-size: var(--font-text); line-height: 16dp; color: var(--c-frame); }
-.dialog .say p { display: block; margin-bottom: 6dp; }
-.dialog .foot { margin-top: 10dp; padding-top: var(--s-8); border-top: var(--line) var(--c-rule); gap: var(--s-8); }
+.dialog .say { font-size: var(--font-text); line-height: var(--leading-prose); color: var(--c-frame); }
+.dialog .say p { display: block; margin-bottom: var(--gap); }
+.dialog .foot { margin-top: var(--gap); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); gap: var(--s-8); }
 .dialog .foot > * { flex: 0 0 auto; }
 .dialog .foot > .grow { flex: 1 1 0; }

@@ -1168,9 +1168,9 @@ TEST_CASE_ISOLATED("game: LOAD GAME, its DELETE question and SAVE GAME draw the 
     };
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
-        {"load", {0xe5aaf808, 0xc4be997c, 0x913d6904}},
-        {"delete", {0x67d165b2, 0x81302887, 0x2ac6be1b}},
-        {"save", {0xe8dcc1a2, 0x4e2b322f, 0x9fe7fa9a}},
+        {"load", {0x0ecd4154, 0xcf045353, 0x127ea482}},
+        {"delete", {0x48c1f918, 0xb33ad7f2, 0xe5901b43}},
+        {"save", {0x87193fe8, 0x9d88c4cf, 0x94b9fa16}},
     }};
 
     const auto drawEach = [&display](const MCDrawn& drawn)
@@ -1254,6 +1254,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME and SAVE GAME lay out and read at every wind
             const std::string where = std::format("{} {}x{}: ", what, window.Width, window.Height);
             CHECK_EQ(where + MCRmlChecks::BoxProblems(menus.Menus().Context()), where);
             CHECK_EQ(where + MCRmlChecks::Illegible(menus.Menus().Context(), unit), where);
+            CHECK_EQ(where + MCRmlChecks::RhythmProblems(menus.Menus().Context(), unit), where);
         }
     };
 

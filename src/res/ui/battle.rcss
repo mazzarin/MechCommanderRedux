@@ -32,7 +32,7 @@ body.over-battle { background-color: transparent; }
    right; the battle's five numbers in a strip; at the left the objectives and the salvage, at the right every pilot
    who dropped, a row each (twelve fit): kills, rank (cream when promoted) and the four skills, what each gained in
    cream on its number and its meter. */
-#results { padding-top: var(--s-16); padding-bottom: 34dp; }
+#results { padding-top: var(--s-16); padding-bottom: 34dp /* place */; }
 #results > * { flex: 0 0 auto; }
 #results > .panel { flex: 1 1 0; display: flex; flex-direction: column; }
 #results .panel > * { flex: 0 0 auto; }
@@ -42,10 +42,10 @@ body.over-battle { background-color: transparent; }
 .earned { text-align: right; }
 .earned .title { color: var(--c-cream); }
 
-.battle { display: flex; flex-direction: row; gap: var(--s-16); padding-bottom: 6dp; border-bottom: var(--line) var(--c-rule); margin-bottom: var(--s-8); }
+.battle { display: flex; flex-direction: row; gap: var(--s-16); padding-bottom: var(--gap); border-bottom: var(--line) var(--c-rule); margin-bottom: var(--s-8); }
 .battle > .fig { flex: 1 1 0; }
-.fig .n { font-size: var(--font-heading); line-height: 18dp; font-weight: var(--weight-title); }
-.fig .what { font-size: var(--font-fine-8); line-height: 11dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
+.fig .n { font-size: var(--font-heading); line-height: var(--leading-heading); font-weight: var(--weight-title); }
+.fig .what { font-size: var(--font-fine); line-height: var(--leading-fine); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); white-space: nowrap; }
 
 .result-body { display: flex; flex-direction: row; align-items: stretch; gap: var(--s-16); }
 .result-body > * { flex: 0 0 auto; }
@@ -58,14 +58,14 @@ body.over-battle { background-color: transparent; }
 .solo > .outcome > * { flex: 0 0 auto; }
 .solo > .pilots { flex: 0 1 481dp; }
 
-.obj { display: flex; flex-direction: row; align-items: flex-start; gap: 6dp; padding: 3dp 0; font-size: var(--font-text); line-height: 15dp; }
+.obj { display: flex; flex-direction: row; align-items: flex-start; gap: var(--inline-gap); padding: var(--stack-gap) 0; font-size: var(--font-text); line-height: var(--leading-text); }
 .obj > * { flex: 0 0 auto; }
 .obj > .grow { flex: 1 1 0; }
-.obj .mark { width: 10dp; height: 10dp; margin-top: 2.5dp; }
+.obj .mark { width: 10dp; height: 10dp; margin-top: 2.5dp /* place */; }
 .obj.open { color: var(--c-grey); }
-.obj .rp { font-size: var(--font-data); line-height: 15dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); color: var(--c-cream); }
+.obj .rp { font-size: var(--font-data); line-height: var(--leading-text); font-weight: var(--weight-caps); letter-spacing: var(--track-06); color: var(--c-cream); }
 .obj.failed .rp { color: var(--c-grey); }
-.obj-head { margin-top: var(--s-4); font-size: var(--font-fine-8); line-height: 12dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
+.obj-head { margin-top: var(--s-4); font-size: var(--font-fine); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
 .section { margin-top: var(--s-12); }
 
 /* The pilots: a row each, the face, the callsign (a wounded or killed pilot's state beside it), the mech, then kills,
@@ -73,18 +73,18 @@ body.over-battle { background-color: transparent; }
 .pilot-head, .pilot-row { display: flex; flex-direction: row; align-items: center; white-space: nowrap; }
 .pilot-head > *, .pilot-row > * { flex: 0 0 auto; }
 .pilot-head { height: 16dp; border-bottom: var(--line) var(--c-rule); }
-.pilot-head div { font-size: var(--font-fine-8); line-height: 16dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
+.pilot-head div { font-size: var(--font-fine); line-height: var(--h-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
 .pilot-row { height: 20dp; border-bottom: var(--line) var(--c-rule-row); }
-.pilot-row .face { width: 15dp; height: 20dp; margin-right: 6dp; }
+.pilot-row .face { width: 15dp; height: 20dp; margin-right: var(--inline-gap); }
 .pilot-row .p-status { font-weight: var(--weight-caps); }
 .pilot-head > .p-name, .pilot-row > .p-name { flex: 1 1 0; overflow: hidden; }
-.p-name { font-size: var(--font-text); line-height: 20dp; font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; }
-.p-status { margin-left: 6dp; font-size: var(--font-fine-8); letter-spacing: var(--track-06); }
-.p-mech { width: 72dp; font-size: var(--font-data); line-height: 20dp; color: var(--c-grey); }
-.p-kills { box-sizing: border-box; width: 32dp; padding-right: var(--s-8); font-size: var(--font-text); line-height: 20dp; font-weight: var(--weight-caps); text-align: right; }
-.p-rank { width: 58dp; font-size: var(--font-data); line-height: 20dp; font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; }
+.p-name { font-size: var(--font-text); line-height: var(--h-button); font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; }
+.p-status { margin-left: var(--inline-gap); font-size: var(--font-fine); letter-spacing: var(--track-06); }
+.p-mech { width: 72dp; font-size: var(--font-data); line-height: var(--h-button); color: var(--c-grey); }
+.p-kills { box-sizing: border-box; width: 32dp; padding-right: var(--s-8); font-size: var(--font-text); line-height: var(--h-button); font-weight: var(--weight-caps); text-align: right; }
+.p-rank { width: 58dp; font-size: var(--font-data); line-height: var(--h-button); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; }
 .p-skill { box-sizing: border-box; width: 46dp; padding-left: var(--s-4); }
-.p-skill .v { font-size: var(--font-data); line-height: 13dp; font-weight: var(--weight-caps); }
+.p-skill .v { font-size: var(--font-data); line-height: 13dp /* place */; font-weight: var(--weight-caps); }
 .meter.thin { height: 2dp; margin-top: var(--s-1); }
 .meter-gain { position: absolute; top: 0; bottom: 0; background-color: var(--c-cream); }
 .pilot-row.gone .p-name, .pilot-row.gone .p-kills, .pilot-row.gone .p-rank, .pilot-row.gone .v { color: var(--c-grey); }
@@ -96,15 +96,15 @@ body.over-battle { background-color: transparent; }
 /* Its rail in the gap beside it, so its rows stay as wide as the objectives over them (the user's, 26 Nov). */
 .salvage-box > .scroller.long { right: -8dp; }
 .salvage-box > .fade { right: 0; }
-.salvage-row { display: flex; flex-direction: row; align-items: center; gap: var(--s-8); height: 26dp; border-bottom: var(--line) var(--c-rule-row); font-size: var(--font-text); line-height: 26dp; }
+.salvage-row { display: flex; flex-direction: row; align-items: center; gap: var(--s-8); height: 26dp; border-bottom: var(--line) var(--c-rule-row); font-size: var(--font-text); line-height: 26dp /* place */; }
 .salvage-row > * { flex: 0 0 auto; }
 .salvage-row > .grow { flex: 1 1 0; }
 .salvage-row .pic { width: 30dp; height: 24dp; }
 .salvage-row .t { font-size: var(--font-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
-.none { font-size: var(--font-text); line-height: 15dp; color: var(--c-grey); }
+.none { font-size: var(--font-text); line-height: var(--leading-text); color: var(--c-grey); }
 
 /* Multiplayer: the commanders by kills, the best pilot; every pilot by kills in the list at the right. */
-.place { display: flex; flex-direction: row; height: 18dp; font-size: var(--font-text); line-height: 18dp; border-bottom: var(--line) var(--c-rule-row); }
+.place { display: flex; flex-direction: row; height: 18dp; font-size: var(--font-text); line-height: var(--h-list-row); border-bottom: var(--line) var(--c-rule-row); }
 .place > * { flex: 0 0 auto; }
 .place > .grow { flex: 1 1 0; }
 .place .at { width: 18dp; color: var(--c-cyan); font-weight: var(--weight-caps); }
@@ -132,18 +132,14 @@ body.over-battle { background-color: transparent; }
     .result-body { gap: var(--s-12); }
     .outcome { width: 170dp; }
     .p-mech { width: 56dp; }
-    .p-kills { width: 32dp; padding-right: 6dp; }
+    .p-kills { width: 32dp; padding-right: var(--inline-gap); }
     .p-rank { width: 50dp; }
-    .p-skill { width: 40dp; padding-left: 3dp; }
+    .p-skill { width: 40dp; padding-left: var(--inline-gap); }
     .solo > .pilots { flex-basis: 433dp; }
     .c-mech { width: 96dp; }
     .c-who { width: 72dp; }
     .c-n { width: 36dp; }
 }
-
-/* The hint line along the window's foot, over the battlefield. */
-#hintbar { position: absolute; left: 0; right: 0; bottom: 0; height: 34dp; }
-#hintbar .content { padding-top: var(--s-8); }
 
 /* ---- At the mission's interface size ---- */
 

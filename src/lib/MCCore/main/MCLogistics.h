@@ -238,6 +238,11 @@ public:
     /// </summary>
     static void DrawBodyLoc(std::span<const uint8_t> shapes, int32_t location, int32_t state, MCLogPort& port,
                             int32_t xPos, int32_t yPos);
+    /// <summary>
+    /// Port-only: the colour a body diagram's pixel of colour <paramref name="color"/> shows in damage state
+    /// <paramref name="state"/> (-1: unhurt, its own), as DrawBodyLoc recolours it (the remade menus' HD diagrams too).
+    /// </summary>
+    static uint8_t DiagramColor(int32_t state, uint8_t color);
 
     /// <summary>Makes the multiplayer lists and drop slots and reads the net mech/warrior/vehicle lists.</summary>
     void InitializeMultiplayer();

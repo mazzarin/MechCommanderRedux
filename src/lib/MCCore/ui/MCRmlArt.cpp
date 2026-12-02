@@ -14,7 +14,9 @@
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdArt.h"
 #include "sprite/MCShapeFile.h"
+#include "sprite/MCSpriteMath.h"
 #include "ui/MCRmlSystem.h"
+#include "vfx/MCAgShape.h"
 #include "vfx/MCVfxFunctions.h"
 
 #include <RmlUi/Core/ComputedValues.h>
@@ -270,11 +272,10 @@ namespace
     }
 
     /// <summary>
-    /// The HD copy of <paramref name="picture"/> shaped <paramref name="shape"/> from its <paramref name="colors"/>, in
-    /// RGBA8, its key pixels left out; none when they don't make one. Any thread.
+    /// An HD frame's <paramref name="colors"/> (premultiplied, as <paramref name="shape"/> says) in RGBA8; empty when they
+    /// don't make its size. Any thread.
     /// </summary>
-    std::optional<MCRmlRecorder::MCLoaded> MakeHdCopy(const MCArtPicture& picture, const MCHdShape& shape,
-                                                      std::span<const uint8_t> colors)
+    std::vector<uint8_t> DecodedColors(const MCHdShape& shape, std::span<const uint8_t> colors)
     {
         const size_t bytes = static_cast<size_t>(shape.Width) * static_cast<size_t>(shape.Height) * PixelBytes;
         std::vector<uint8_t> rgba;
@@ -289,6 +290,23 @@ namespace
         }
 
         if (rgba.size() != bytes)
+        {
+            rgba.clear();
+        }
+
+        return rgba;
+    }
+
+    /// <summary>
+    /// The HD copy of <paramref name="picture"/> shaped <paramref name="shape"/> from its <paramref name="colors"/>, in
+    /// RGBA8, its key pixels left out; none when they don't make one. Any thread.
+    /// </summary>
+    std::optional<MCRmlRecorder::MCLoaded> MakeHdCopy(const MCArtPicture& picture, const MCHdShape& shape,
+                                                      std::span<const uint8_t> colors)
+    {
+        std::vector<uint8_t> rgba = DecodedColors(shape, colors);
+
+        if (rgba.empty())
         {
             return std::nullopt;
         }
@@ -543,6 +561,12 @@ namespace
         return *state < 0 ? Unhurt : static_cast<char>(FirstFade + *state);
     }
 
+    /// <summary>A location's damage state (-1 unhurt) from its mark in a <c>unit:</c> source (StateMark's).</summary>
+    int32_t MarkState(char mark)
+    {
+        return mark == Unhurt ? -1 : mark - FirstFade;
+    }
+
     /// <summary>
     /// The icon shapes the outlines are drawn from: logistics', or in a mission the art it kept from logistics
     /// (MCMission::KeptLogisticsArt: the results' salvage and best pilot); none without either.
@@ -563,7 +587,152 @@ namespace
         return nullptr;
     }
 
-    /// <summary>The outline a <c>unit:</c> source names, drawn as 1998's tile draws it, in the logistics' colours.</summary>
+    /// <summary>The share each channel gives a colour's brightness, as the draw shader's Corrected weighs them.</summary>
+    constexpr std::array<float, 3> Luma = {0.299f, 0.587f, 0.114f};
+    constexpr float ByteMax = 255.0f;
+    /// <summary>An HD frame's index picture: two bytes a 1998 pixel, its index and whether it has one.</summary>
+    constexpr size_t IndexBytes = 2;
+    constexpr uint8_t HasIndex = 255;
+
+    /// <summary>The brightness of <paramref name="rgb"/>'s first three bytes, 0 to 1.</summary>
+    float LumaOf(const uint8_t* rgb)
+    {
+        return (Luma[0] * rgb[0] + Luma[1] * rgb[1] + Luma[2] * rgb[2]) / ByteMax;
+    }
+
+    /// <summary>
+    /// Port-only (round 16): the outline drawn from the pack's HD body diagrams (tools/upscale/body_diagrams.py, the
+    /// icon shapes logistics ties to the pack), each location's frame where 1998's tile draws its shape, recoloured for
+    /// its state as the draw shader recolours an HD frame through a table (a changed index takes its new colour at the
+    /// HD colour's brightness: the 1998 screens' and the mech bar's diagrams alike); none unless every location drawn
+    /// has a frame, all at one scale. The game's thread's.
+    /// </summary>
+    std::optional<MCRmlRecorder::MCLoaded> HdUnit(std::span<const uint8_t> table, std::string_view states,
+                                                  const std::array<SDL_Color, ColorCount>& colors)
+    {
+        if (!MCHdArt::Active() || !MCHdArt::Attached(table))
+        {
+            return std::nullopt;
+        }
+
+        int32_t scale = 0;
+        std::vector<uint8_t> drawn;
+
+        for (size_t location = 0; location < states.size(); ++location)
+        {
+            const char mark = states[location];
+
+            if (mark == NoLocation)
+            {
+                continue;
+            }
+
+            const int32_t frame = static_cast<int32_t>(location);
+            const MCFrameBounds bounds = MCShapeFrameBounds(table, frame);
+            const std::shared_ptr<const MCHdArt::Frame> hd =
+                MCHdArt::Find(table, frame, static_cast<int32_t>(bounds.Width), static_cast<int32_t>(bounds.Height));
+
+            if (hd == nullptr || hd->Scale < 1 || (scale != 0 && hd->Scale != scale))
+            {
+                return std::nullopt;
+            }
+
+            if (scale == 0)
+            {
+                scale = hd->Scale;
+                drawn.assign(static_cast<size_t>(OutlineWidth * scale) * static_cast<size_t>(OutlineHeight * scale) *
+                                 PixelBytes,
+                             0);
+            }
+
+            // Its colours now: the cache's may change with the next frame found.
+            const std::vector<uint8_t> rgba =
+                DecodedColors({hd->Width, hd->Height, scale, hd->Format}, MCHdArt::ColorsOf(*hd));
+            const int32_t state = MarkState(mark);
+            const bool recolor = state >= 0 && !MCAgShapeIsAlpha(table, frame);
+            const int32_t across = hd->OriginalWidth();
+
+            if (rgba.empty() ||
+                (recolor && hd->Indices.size() <
+                                static_cast<size_t>(across) * static_cast<size_t>(hd->OriginalHeight()) * IndexBytes))
+            {
+                return std::nullopt;
+            }
+
+            // Placed as 1998's tile draws the shape: its box from the hot spot at the block's corner.
+            const int32_t left = static_cast<int32_t>(std::lround(bounds.MinX * static_cast<float>(scale)));
+            const int32_t top = static_cast<int32_t>(std::lround(bounds.MinY * static_cast<float>(scale)));
+
+            for (int32_t y = 0; y < hd->Height; ++y)
+            {
+                for (int32_t x = 0; x < hd->Width; ++x)
+                {
+                    const int32_t toX = left + x;
+                    const int32_t toY = top + y;
+                    const uint8_t* from =
+                        &rgba[(static_cast<size_t>(y) * static_cast<size_t>(hd->Width) + static_cast<size_t>(x)) *
+                              PixelBytes];
+
+                    if (toX < 0 || toY < 0 || toX >= OutlineWidth * scale || toY >= OutlineHeight * scale ||
+                        from[3] == 0)
+                    {
+                        continue;
+                    }
+
+                    std::array<float, PixelBytes> color = {from[0] / ByteMax, from[1] / ByteMax, from[2] / ByteMax,
+                                                           from[3] / ByteMax};
+                    const uint8_t* index = &hd->Indices[(static_cast<size_t>(y / scale) * static_cast<size_t>(across) +
+                                                         static_cast<size_t>(x / scale)) *
+                                                        IndexBytes];
+
+                    if (recolor && index[1] == HasIndex)
+                    {
+                        if (const uint8_t shown = MCLogistics::DiagramColor(state, index[0]); shown != index[0])
+                        {
+                            const SDL_Color& then = colors[index[0]];
+                            const SDL_Color& now = colors[shown];
+                            const std::array<uint8_t, 3> thenRgb = {then.r, then.g, then.b};
+                            const float brightness =
+                                LumaOf(from) / std::max(color[3] * LumaOf(thenRgb.data()), 1.0f / ByteMax);
+                            const std::array<uint8_t, 3> nowRgb = {now.r, now.g, now.b};
+
+                            for (size_t c = 0; c < nowRgb.size(); ++c)
+                            {
+                                color[c] = std::clamp(nowRgb[c] / ByteMax * brightness, 0.0f, 1.0f) * color[3];
+                            }
+                        }
+                    }
+
+                    // Over what's drawn (premultiplied): a later location over an earlier, as the tile draws them.
+                    uint8_t* to = &drawn[(static_cast<size_t>(toY) * static_cast<size_t>(OutlineWidth * scale) +
+                                          static_cast<size_t>(toX)) *
+                                         PixelBytes];
+
+                    for (size_t c = 0; c < PixelBytes; ++c)
+                    {
+                        const float over = color[c] + to[c] / ByteMax * (1.0f - color[3]);
+                        to[c] = static_cast<uint8_t>(std::lround(std::clamp(over, 0.0f, 1.0f) * ByteMax));
+                    }
+                }
+            }
+        }
+
+        if (scale == 0)
+        {
+            return std::nullopt;
+        }
+
+        return MCRmlRecorder::MCLoaded{
+            .Texture = MCRmlRecorder::MakeTexture(OutlineWidth * scale, OutlineHeight * scale, std::move(drawn), true),
+            .Width = OutlineWidth,
+            .Height = OutlineHeight,
+        };
+    }
+
+    /// <summary>
+    /// The outline a <c>unit:</c> source names, drawn as 1998's tile draws it, in the logistics' colours: from the pack's
+    /// HD diagrams when it has them.
+    /// </summary>
     std::expected<MCRmlRecorder::MCLoaded, std::string> LoadUnit(std::string_view source)
     {
         const std::string_view rest = source.substr(MCRmlArt::UnitScheme.size());
@@ -600,6 +769,11 @@ namespace
                                                colors ? std::string("its shapes aren't loaded") : colors.error()));
         }
 
+        if (std::optional<MCRmlRecorder::MCLoaded> hd = HdUnit(table, states, *colors); hd.has_value())
+        {
+            return std::move(*hd);
+        }
+
         MCLogPort port;
         port.Init(OutlineWidth, OutlineHeight);
         VfxPaneWipe(port.Frame(), OutlineGround);
@@ -613,7 +787,7 @@ namespace
                 continue;
             }
 
-            const int32_t state = mark == Unhurt ? -1 : mark - FirstFade;
+            const int32_t state = MarkState(mark);
             MCLogistics::DrawBodyLoc(table, static_cast<int32_t>(location), state, port, 0, 0);
         }
 

@@ -19,7 +19,7 @@
 #player .info > .grow { flex: 1 1 0; }
 #player .label { margin-top: var(--s-2); }
 #player .time { margin-bottom: var(--s-4); }
-#player .controls { margin-top: 6dp; align-items: center; }
+#player .controls { margin-top: var(--gap); align-items: center; }
 #player .controls > * { flex: 0 0 auto; }
 #player .controls > .grow { flex: 1 1 0; }
 .video #hintbar { background-color: var(--c-night); }

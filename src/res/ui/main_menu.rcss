@@ -31,7 +31,7 @@
     padding: 0 var(--s-12);
     border-width: 0;
     font-size: var(--font-heading);
-    line-height: 28dp;
+    line-height: var(--h-menu);
     font-weight: var(--weight-caps);
     text-transform: uppercase;
     letter-spacing: var(--track-04);
@@ -42,10 +42,10 @@
 .choice:hover, .choice:active { background-color: var(--c-command); }
 .choice.picked { background-color: var(--c-chosen); }
 /* A choice with a line under it: where it stands (the save it continues, a campaign's mission). */
-.choice.two { height: 40dp; padding-top: var(--s-4); line-height: 18dp; }
+.choice.two { height: 40dp; padding-top: var(--s-4); line-height: var(--leading-heading); }
 .choice .line {
     font-size: var(--font-data);
-    line-height: 13dp;
+    line-height: 13dp /* place */;
     font-weight: var(--weight-text);
     text-transform: none;
     letter-spacing: 0;
@@ -54,10 +54,10 @@
 .choice:hover .line, .choice.picked .line { color: var(--c-white); }
 .divider { height: 1dp; margin: var(--s-8) var(--s-12); background-color: var(--c-rule); }
 /* Between missions, RETURN TO GAME and SAVE GAME above: closer, so QUIT stays in the panel. */
-.divider.tight { margin: 3dp var(--s-12); }
+.divider.tight { margin: var(--stack-gap) var(--s-12); }
 
 /* A submenu's name, as a screen's: what it belongs to in cyan above it. */
-.subhead { padding: 0 var(--s-12) 6dp var(--s-12); margin: 0 0 var(--s-8) 0; border-bottom: var(--line) var(--c-rule); }
+.subhead { padding: 0 var(--s-12) var(--name-gap) var(--s-12); margin: 0 0 var(--s-8) 0; border-bottom: var(--line) var(--c-rule); }
 /* The picked choice's actions at the panel's foot, as wide as their words: the way back at the left, the main action at
    the right under the others. */
 .actions { padding: 0 var(--s-12); }

@@ -117,7 +117,7 @@ public:
         std::string Picture{MCCampaignScreen::NoPicture};
         std::string Who;
         std::string What;
-        /// <summary>An owned 'Mech's variant letter, plain after its chassis (Who); none on the store's cards.</summary>
+        /// <summary>A 'Mech's variant letter, after its chassis (Who): an owned one's, and the store row's shown one's.</summary>
         std::string Letter;
         /// <summary>A store 'Mech's variants, as pips under its picture (none for anything else).</summary>
         std::vector<MCVariantRow> Variants;

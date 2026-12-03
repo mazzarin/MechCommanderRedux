@@ -474,6 +474,34 @@ int32_t UpdateDisplay(bool screenShot, bool staticNoise, int32_t noiseChance, bo
     MCRenderer::ResetOpTables();
     // Port-only: the HD pictures read ahead kept, before the frame's draws look for them.
     MCHdArt::KeepReadAhead();
+    // SCRATCH probe (hd-audio-cold, never merge): with MC_PROBE_APP (the match probe's), notes the game's thread's first uses in play of
+    // 0.25 ms or more in the frame log, each with its kind, time, bytes and what it was for, and the rest's count.
+    if (std::getenv("MC_PROBE_APP") != nullptr)
+    {
+        constexpr double NotedMs = 0.25;
+        size_t small = 0;
+        double smallMs = 0.0;
+
+        for (const MCFirstUse& use : MCFirstUses::Take())
+        {
+            if (use.Ms >= NotedMs)
+            {
+                MCFrameLog::Note(std::format("first use: {} {:.2f} ms {} B {}", MCFirstUses::KindName(use.Kind), use.Ms,
+                                             use.Bytes, use.What));
+            }
+            else
+            {
+                ++small;
+                smallMs += use.Ms;
+            }
+        }
+
+        if (small > 0)
+        {
+            MCFrameLog::Note(std::format("first uses under 0.25 ms: {} ({:.2f} ms)", small, smallMs));
+        }
+    }
+
     // Port-only (lib/MCFirstUse.h): the frame its first uses in play are noted in.
     MCFirstUses::NextFrame();
 

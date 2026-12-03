@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "MCMenusPictures.h"
 #include "MCTestGuest.h"
+#include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "fakes/MCManualClock.h"
@@ -2744,48 +2745,6 @@ namespace
     constexpr std::string_view LongestPlayerName = "WOLFHOUND LEADER";
     /// <summary>The teammate's MechWarrior in netwars.rsp's list (not the store's first, COMMANDER's own).</summary>
     constexpr uint8_t MatePilot = 5;
-
-    /// <summary>
-    /// A match's force of <paramref name="mechs"/> 'Mechs, as a player makes it (a match starts with none): each the
-    /// store's first, and the store's first MechWarrior, bought at PURCHASING, then at the 'MECH BAY the 'Mech sent
-    /// into the force from the INVENTORY (its right button) and given the MechWarrior. They wait in BRIEFING's READY AREA.
-    /// </summary>
-    void FieldMechs(MCCampaignScreen& screen, size_t mechs)
-    {
-        MCLogisticsTabs& tabs = screen.Logistics();
-
-        for (size_t bought = 0; bought < mechs; ++bought)
-        {
-            screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
-
-            for (const MCLogisticsTabs::MCKind kind :
-                 {MCLogisticsTabs::MCKind::Mechs, MCLogisticsTabs::MCKind::MechWarriors})
-            {
-                tabs.ChooseKind(kind);
-                MCTestGame::RunFrame(FlowFrame);
-                REQUIRE(!tabs.StoreGoods().empty());
-                tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
-                tabs.PressDeal();
-                REQUIRE(tabs.DealOpen());
-                tabs.DealConfirm();
-                MCTestGame::RunFrame(FlowFrame);
-            }
-
-            screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
-            tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
-            MCTestGame::RunFrame(FlowFrame);
-            REQUIRE(!tabs.StoredCards().empty());
-            tabs.Send(MCLogisticsTabs::MCPlace::Stored, 0);
-            MCTestGame::RunFrame(FlowFrame);
-            tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
-            MCTestGame::RunFrame(FlowFrame);
-            REQUIRE(!tabs.StockGoods().empty());
-            tabs.Send(MCLogisticsTabs::MCPlace::Stock, 0);
-            MCTestGame::RunFrame(FlowFrame);
-        }
-
-        REQUIRE_EQ(MCDeploy::ReadyUnits().size(), mechs);
-    }
 }
 
 /// <summary>
@@ -2809,7 +2768,7 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their sl
     MCCampaignScreen& screen = PlanMatch(ann, TeammateDeployPort, InnerSphereTeam, bob);
     const std::shared_ptr<MCFidpPlayer> him = MultiPlayer()->SessionManager->GetPlayer(bob.Id());
     REQUIRE(him != nullptr);
-    FieldMechs(screen, 2);
+    MCRemadeTest::FieldMechs(screen, 2);
     screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
     MCTestGame::RunFrame(FlowFrame);
     const auto slotId = [](size_t slot) { return std::format("slot{}", slot); };
@@ -4827,7 +4786,7 @@ TEST_CASE_ISOLATED("game: a match's other players hear of every unit that leaves
     MCCampaignScreen& screen = PlanMatch(ann, DropLeftPort);
     MCLogisticsTabs& tabs = screen.Logistics();
     ResourcePoints = RepairPoints;
-    FieldMechs(screen, 2);
+    MCRemadeTest::FieldMechs(screen, 2);
     ann.Watch(MCMPMessageType::RemoveForce);
     const auto removed = [&ann]
     {
@@ -4910,7 +4869,7 @@ TEST_CASE_ISOLATED("game: a match's ready player can't open PURCHASING or the ME
     MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
     MCCampaignScreen& screen = PlanMatch(ann, ReadyLockPort);
     ResourcePoints = RepairPoints;
-    FieldMechs(screen, 1);
+    MCRemadeTest::FieldMechs(screen, 1);
     const std::shared_ptr<MCLogPart> mech = MCDeploy::ReadyUnits()[0];
     const size_t slot = DeployByRightButton(screen, mech);
     Rml::Element& tabRow = ElementOf(screen, "tabs");
@@ -4980,7 +4939,7 @@ TEST_CASE_ISOLATED("game: a match's BEGIN MISSION waits for a unit the keys carr
     MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
     MCCampaignScreen& screen = PlanMatch(ann, CarriedBeginPort);
     ResourcePoints = RepairPoints;
-    FieldMechs(screen, 2);
+    MCRemadeTest::FieldMechs(screen, 2);
     DeployByRightButton(screen, MCDeploy::ReadyUnits()[0]);
     const std::shared_ptr<MCLogPart> second = MCDeploy::ReadyUnits()[0];
     // Room for the second too: only the lock keeps it out.

@@ -5,6 +5,8 @@
 #include "TestGame.h"
 #include "gui/MCScreenFlow.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCDeploy.h"
+#include "logistics/MCLogisticsTabs.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPrefsScreen.h"
 #include "ui/MCRmlDialog.h"
@@ -231,5 +233,49 @@ namespace MCRemadeTest
         screen.ChooseTab(tab);
         MCTestGame::RunFrame(FrameSeconds);
         return screen;
+    }
+
+    /// <summary>
+    /// A match's force of <paramref name="mechs"/> 'Mechs, as a player makes it (a match starts with none): each the
+    /// store's first, and the store's first MechWarrior, bought at PURCHASING, then at the 'MECH BAY the 'Mech sent
+    /// into the force from the INVENTORY (its right button) and given the MechWarrior. They wait in BRIEFING's READY AREA.
+    /// </summary>
+    inline void FieldMechs(MCCampaignScreen& screen, size_t mechs)
+    {
+        // A player's frame: the cards and windows fade by it.
+        constexpr float FlowFrame = 1.0f / 60.0f;
+        MCLogisticsTabs& tabs = screen.Logistics();
+
+        for (size_t bought = 0; bought < mechs; ++bought)
+        {
+            screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+
+            for (const MCLogisticsTabs::MCKind kind :
+                 {MCLogisticsTabs::MCKind::Mechs, MCLogisticsTabs::MCKind::MechWarriors})
+            {
+                tabs.ChooseKind(kind);
+                MCTestGame::RunFrame(FlowFrame);
+                REQUIRE(!tabs.StoreGoods().empty());
+                tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
+                tabs.PressDeal();
+                REQUIRE(tabs.DealOpen());
+                tabs.DealConfirm();
+                MCTestGame::RunFrame(FlowFrame);
+            }
+
+            screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+            tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+            MCTestGame::RunFrame(FlowFrame);
+            REQUIRE(!tabs.StoredCards().empty());
+            tabs.Send(MCLogisticsTabs::MCPlace::Stored, 0);
+            MCTestGame::RunFrame(FlowFrame);
+            tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+            MCTestGame::RunFrame(FlowFrame);
+            REQUIRE(!tabs.StockGoods().empty());
+            tabs.Send(MCLogisticsTabs::MCPlace::Stock, 0);
+            MCTestGame::RunFrame(FlowFrame);
+        }
+
+        REQUIRE_EQ(MCDeploy::ReadyUnits().size(), mechs);
     }
 }

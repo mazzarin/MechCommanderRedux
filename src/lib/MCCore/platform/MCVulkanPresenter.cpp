@@ -3034,7 +3034,7 @@ std::expected<void, std::string> MCVulkanPresenter::ComposeUnshown(const MCFrame
         return std::unexpected(Joined(std::move(errors), SdlError("SDL_AcquireGPUCommandBuffer")));
     }
 
-    auto ran = RunPlanned(*commands, planned);
+    auto ran = RunPlanned(*commands, planned, frame);
     Recycle(planned);
 
     if (!ran)

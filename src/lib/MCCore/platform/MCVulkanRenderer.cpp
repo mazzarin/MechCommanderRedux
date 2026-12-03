@@ -9497,6 +9497,32 @@ std::expected<void, std::string> MCVulkanRenderer::Run(SDL_GPUCommandBuffer& com
         return keys;
     };
 
+    // Port-only (SPEC-kept-forest.md): the kept view's colours, indices and stands made at `width` by `height`; when one
+    // can't be, none are kept and the view holds no overlays.
+    const auto makeView = [this](uint32_t width, uint32_t height)
+    {
+        KeptGround& kept = _KeptGround;
+        constexpr SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+
+        for (auto made : {EnsureTexture(kept.ViewColors, MCHolder::GpuTargets, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                        usage, width, height),
+                          EnsureTexture(kept.ViewIndices, MCHolder::GpuTargets, IndexFormat, usage, width, height),
+                          EnsureTexture(kept.ViewStands, MCHolder::GpuTargets, StandsFormat, usage, width, height)})
+        {
+            if (!made)
+            {
+                SDL_Log("MCVulkanRenderer: the overlays aren't kept (%ux%u): %s", width, height, made.error().c_str());
+                Release(kept.ViewColors);
+                Release(kept.ViewIndices);
+                Release(kept.ViewStands);
+                kept.ViewOverlays.clear();
+                return false;
+            }
+        }
+
+        return true;
+    };
+
     // Port-only (SPEC-kept-forest.md, part 1): brings the kept view up to date for terrain layer `draw` on `surface`,
     // once its kept ground is (`plan`; `held`: whether the view held the last frame's), in a render pass of its own:
     // the ground laid as the surface's pass lays it, its overlays drawn over it, then (part 2) its standing trees, in
@@ -9638,22 +9664,9 @@ std::expected<void, std::string> MCVulkanRenderer::Run(SDL_GPUCommandBuffer& com
         // Port-only (SPEC-kept-wrap.md): moved, it moved with the kept ground (its origin), so only its parts are drawn.
         if (whole || !parts.empty())
         {
-            constexpr SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-
-            for (auto made : {EnsureTexture(kept.ViewColors, MCHolder::GpuTargets, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-                                            usage, width, height),
-                              EnsureTexture(kept.ViewIndices, MCHolder::GpuTargets, IndexFormat, usage, width, height),
-                              EnsureTexture(kept.ViewStands, MCHolder::GpuTargets, StandsFormat, usage, width, height)})
+            if (!makeView(width, height))
             {
-                if (!made)
-                {
-                    SDL_Log("MCVulkanRenderer: the overlays aren't kept: %s", made.error().c_str());
-                    Release(kept.ViewColors);
-                    Release(kept.ViewIndices);
-                    Release(kept.ViewStands);
-                    kept.ViewOverlays.clear();
-                    return;
-                }
+                return;
             }
 
             // A pass with the stands (a version 2 forest frame folds its index pass in), without the glints.
@@ -10029,6 +10042,14 @@ std::expected<void, std::string> MCVulkanRenderer::Run(SDL_GPUCommandBuffer& com
                     kept.Held = false;
                     return false;
                 }
+            }
+
+            // Port-only (SPEC-memory.md's first view): drawn whole, its view (keepView's, drawn whole with it) made with
+            // it, so the first view, drawn before play with the ground alone, makes it, not play's first frame with an
+            // overlay or a tree. A view that can't be made is the view's loss alone (keepView makes it again).
+            if (plan.Whole && _KeepsOverlays)
+            {
+                makeView(size[0], size[1]);
             }
 
             // Drawn whole over nothing; else kept but where drawn again. Port-only (SPEC-pan-water.md): the weights and

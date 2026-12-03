@@ -59,7 +59,8 @@ namespace MCMcoSeats
     /// <summary>
     /// SPEC-mco-hosting.md's "The chat": <paramref name="text"/> (UTF-8), a line to all in the internet game's room,
     /// said in its MCO room too from this game's seat there (MCMcoRooms::SayBoth); nothing in a battle, or without a
-    /// seat.
+    /// seat. Port-only (hotfix 0.8.1): with no internet game, in a match MCO's room started (MCMcoRooms::InMatch),
+    /// before GO, said in that room (MCMcoRooms::Say).
     /// </summary>
     void Said(std::string_view text);
     /// <summary>A guest: the host <paramref name="fromId"/> passes on a line of its MCO room (McoChat), put in the chat.</summary>

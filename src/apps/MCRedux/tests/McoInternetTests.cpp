@@ -465,6 +465,23 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
         [&] { return mco.LastFieldsFrom("room_poll", screen.PlayerName())["redux_process_running"] == "1"; }));
     CHECK_EQ(bobs.Game.Joined().size(), size_t{1});
     CHECK_EQ(RoomPlace(), "Internet");
+
+    // Port-only (hotfix 0.8.1; the tester's note): a line to all in the match's chat is said in MCO's room too, from
+    // the game's own seat, where a base Redux host on its READY ROOM (no chat) reads it; a team's line isn't.
+    const auto inMco = [&](std::string_view text)
+    {
+        return std::ranges::any_of(
+            mco.MessagesIn(SolarisId), [&](const Json& line)
+            { return line.value("username", "") == screen.PlayerName() && line.value("message", "") == text; });
+    };
+
+    MCChatView::Say("to my team", true);
+    MCChatView::Say("on my way", false);
+    CHECK(SettleUntil([&] { return inMco("on my way"); }));
+    CHECK(!inMco("to my team"));
+    CHECK_EQ(std::ranges::count_if(MCChatView::Read(*GlobalLog()->Chat),
+                                   [](const MCChatView::MCLine& line) { return line.Text == "on my way"; }),
+             1);
     Shot("mco internet 7 match");
 
     // BOB's game leaving: back to INTERNET, in BOB's room, the match closed played.

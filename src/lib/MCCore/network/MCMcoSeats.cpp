@@ -1519,6 +1519,19 @@ void MCMcoSeats::Said(std::string_view text)
 {
     const std::shared_ptr<MCMultiPlayer> game = InternetGame();
 
+    // Port-only (hotfix 0.8.1; the tester's note): no internet game, but a match MCO's room started
+    // (MCMcoRooms::InMatch), in its room before GO: the line is said in MCO's room too, from this game's seat there,
+    // as MCO's launcher's chat says it, where a base Redux host on its READY ROOM (no chat) reads it. Each game says
+    // only its own lines; MCO's room's lines aren't brought back into the match (but once, at its start:
+    // CarryRoomChat).
+    if (const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+        game == nullptr && match != nullptr && !match->InMission && !match->PrepareScenarioReceived &&
+        MCMcoRooms::Available() && MCMcoRooms::InMatch())
+    {
+        MCMcoRooms::Now().Say(std::string(text));
+        return;
+    }
+
     // In the room only: a battle's chat stays in the game.
     if (game == nullptr || game->InMission || game->PrepareScenarioReceived)
     {

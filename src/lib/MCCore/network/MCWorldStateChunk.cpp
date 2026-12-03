@@ -2,6 +2,7 @@
 #include "network/MCWorldStateChunk.h"
 #include "ai/MCMoveGeometry.h"
 #include "lib/MCFatal.h"
+#include "network/MCMultiPlayer.h"
 #include "object/MCGameObject.h"
 
 void MCWorldStateChunk::BuildMine(int32_t tileRow, int32_t tileCol, int32_t teamId, int32_t mineState,
@@ -186,7 +187,8 @@ bool MCWorldStateChunk::Unpack()
         case PilotKillStat:
         {
             Param2 = rest & 7;
-            Param1 = (packed >> 7) & 0x1f;
+            // Port-only (Redux HD): six bits, for MCMatchFeature::ManyUnits's movers past 32 (1998's took five).
+            Param1 = static_cast<int32_t>((packed >> 7) & MCMultiPlayer::MoverIndexBits);
             break;
         }
 

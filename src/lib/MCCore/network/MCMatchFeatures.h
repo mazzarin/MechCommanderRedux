@@ -39,8 +39,14 @@ namespace MCMatchFeature
     /// which no player orders; the server runs them by their brains, and the others see them by its updates.
     /// </summary>
     inline constexpr uint32_t ComputerUnits = 4;
+    /// <summary>
+    /// More units than 1998's messages number (MCMultiPlayer::MaxMovers1998): the roster up to MCMultiPlayer::MaxMovers,
+    /// their updates in the wide mover update (network/MCWideMoverMessages.h), the start flags, fire and critical hits
+    /// past 24 as 1998's messages go on to them, and the chunks' roster indexes in six bits.
+    /// </summary>
+    inline constexpr uint32_t ManyUnits = 8;
     /// <summary>Every feature this build has.</summary>
-    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits;
+    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -61,6 +67,7 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::ManyTurrets, .Word = "ManyTurrets", .Shown = "TURRETS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::RogueTurrets, .Word = "RogueTurrets", .Shown = "TURRETS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::ComputerUnits, .Word = "ComputerUnits", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::ManyUnits, .Word = "ManyUnits", .Shown = "UNITS"},
 };
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>

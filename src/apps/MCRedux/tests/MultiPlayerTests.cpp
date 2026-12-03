@@ -4,6 +4,7 @@
 #include "fakes/MCLoopbackTransport.h"
 #include "TestGame.h"
 #include "ai/MCScenarioMap.h"
+#include "ai/MCTacticalOrder.h"
 #include "MCScratchFolder.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "lib/MCFastFileSet.h"
@@ -23,6 +24,7 @@
 #include "network/MCGameDataHash.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
+#include "network/MCWideMoverMessages.h"
 #include "network/MCWideTurretMessages.h"
 #include "object/MCArtilleryChunk.h"
 #include "object/MCCommander.h"
@@ -37,6 +39,7 @@
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectTypeManager.h"
+#include "object/MCStatusChunk.h"
 #include "object/MCTurret.h"
 #include "object/MCTurretType.h"
 #include "object/MCWeaponFireChunk.h"
@@ -968,6 +971,291 @@ TEST_CASE("network: a client in a match with many turrets aims and fires them pa
     Deliver(serverId, std::span(fires.front()).first(fires.front().size() - 1));
     CHECK_EQ(roster.back()->WeaponFireChunks[1].size(), 1u);
     MasterComponentList = savedComponents;
+}
+
+/// <summary>
+/// Port-only (Redux HD): the wide mover update carries each mover's move chunk, status chunk and order id, as 1998's
+/// MoverUpdate does, from a roster index on: in as few messages as a link carries (56 movers to one), split evenly,
+/// each numbered as an update of its own. The weapon fire and critical hit updates go a page of 24 movers to a message,
+/// so a roster of 24 is 1998's one message; the start-scenario message's flags past 24 follow the mission's name.
+/// </summary>
+TEST_CASE("network: the wide mover update carries every mover's chunks and order id, in messages a link carries")
+{
+    // ManyUnits's 64 movers: two messages of 32, numbered 9 and 10.
+    std::vector<MCMoverState> movers(MCMultiPlayer::MaxMovers);
+
+    for (size_t i = 0; i < movers.size(); ++i)
+    {
+        movers[i].Move = 0x10000000u + static_cast<uint32_t>(i);
+        movers[i].Status = 0x20000000u + static_cast<uint32_t>(i) * 3;
+        movers[i].Order = static_cast<uint8_t>(i * 5);
+    }
+
+    const std::vector<std::vector<uint8_t>> updates = MCWideMoverUpdates(9, movers);
+    REQUIRE_EQ(updates.size(), 2u);
+    std::vector<MCMoverState> read;
+
+    for (size_t i = 0; i < updates.size(); ++i)
+    {
+        CHECK(updates[i].size() <= MCMultiPlayer::MaxWireMessage);
+        CHECK_EQ(LinkupHeaderOf(updates[i]), PlainHeader(MCMPMessageType::WideMoverUpdate));
+        const std::optional<MCWideMoverUpdate> update = MCReadWideMoverUpdate(updates[i]);
+        REQUIRE(update.has_value());
+        CHECK_EQ(update->Sequence, 9 + i);
+        CHECK_EQ(update->First, std::ssize(read));
+        CHECK_EQ(update->Movers.size(), movers.size() / 2);
+        read.insert(read.end(), update->Movers.begin(), update->Movers.end());
+    }
+
+    CHECK(read == movers);
+
+    // As many as a message holds fill one; one more makes two, split evenly.
+    constexpr size_t moverBytes = 9;
+    const std::span<const MCMoverState> all(movers);
+    const std::vector<std::vector<uint8_t>> full = MCWideMoverUpdates(0, all.first(MCWideMoverUpdateCapacity));
+    REQUIRE_EQ(full.size(), 1u);
+    CHECK_EQ(full.front().size(), sizeof(MCMPWideMoverUpdateMessage) + MCWideMoverUpdateCapacity * moverBytes);
+    CHECK(full.front().size() + moverBytes > MCMultiPlayer::MaxWireMessage);
+    const std::vector<std::vector<uint8_t>> split = MCWideMoverUpdates(0, all.first(MCWideMoverUpdateCapacity + 1));
+    REQUIRE_EQ(split.size(), 2u);
+    CHECK_EQ(MCReadWideMoverUpdate(split[0])->Movers.size(), 29u);
+    CHECK_EQ(MCReadWideMoverUpdate(split[1])->First, 29);
+    CHECK_EQ(MCReadWideMoverUpdate(split[1])->Movers.size(), 28u);
+    CHECK(MCWideMoverUpdates(0, {}).empty());
+
+    // Short: under its head; a byte short of its movers.
+    CHECK(!MCReadWideMoverUpdate(std::span(updates[0]).first(sizeof(MCMPWideMoverUpdateMessage) - 1)).has_value());
+    CHECK(!MCReadWideMoverUpdate(std::span(updates[0]).first(updates[0].size() - 1)).has_value());
+
+    // The weapon fire and critical hit updates' pages.
+    const std::vector<MCMoverPage> pages1998 = {{.First = 0, .Count = 24}};
+    const std::vector<MCMoverPage> pages35 = {{.First = 0, .Count = 24}, {.First = 24, .Count = 11}};
+    const MCMoverPage lastOf64{.First = 48, .Count = 16};
+    CHECK(MCMoverPages(0).empty());
+    CHECK(MCMoverPages(MCMultiPlayer::MaxMovers1998) == pages1998);
+    CHECK(MCMoverPages(35) == pages35);
+    CHECK_EQ(MCMoverPages(MCMultiPlayer::MaxMovers).size(), 3u);
+    CHECK(MCMoverPages(MCMultiPlayer::MaxMovers).back() == lastOf64);
+
+    // The start's flags past 24: what follows the name's end; none when nothing does, or the name has no end.
+    MCMPStartScenarioMessage start{};
+    start.Header = GuaranteedHeader(MCMPMessageType::StartScenario);
+    const std::span<uint8_t> head = LinkupBytes(start);
+    std::vector<uint8_t> message(head.begin(), head.end());
+    constexpr std::string_view name = "mp0304t";
+    message.insert(message.end(), name.begin(), name.end());
+    CHECK(MCStartFlagsPast1998(message).empty());
+    message.push_back(0);
+    CHECK(MCStartFlagsPast1998(message).empty());
+    const std::vector<uint8_t> past = {1, 0, 0, 1, 1};
+    message.insert(message.end(), past.begin(), past.end());
+    CHECK(std::ranges::equal(MCStartFlagsPast1998(message), past));
+}
+
+namespace
+{
+    /// <summary>A mover for the roster of a match with many units.</summary>
+    std::shared_ptr<FakeMover> RosterMech(MCMultiPlayer& game)
+    {
+        const auto mover = std::make_shared<FakeMover>();
+        mover->ObjectClass = MCObjectClass::BattleMech;
+        game.AddToMoverRoster(mover);
+        return mover;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): in a match whose map needs MCMatchFeature::ManyUnits, the roster takes movers past 1998's 24,
+/// and a client gives each what the server says of it: its chunks and order id from the wide mover update (an older one
+/// dropped, and one naming movers past the roster), its weapon fire from 1998's update paged from the 25th, and its
+/// pilot's escape by ejecting from the start-scenario message's flags after the mission's name.
+/// </summary>
+TEST_CASE("network: a client in a match with many units updates, fires and starts the movers past 1998's 24")
+{
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    constexpr uint32_t serverId = 1;
+    game.ServerID = serverId;
+    const MCFeaturesInForce features(MCMatchFeature::ManyUnits);
+    constexpr int32_t movers = 40;
+    std::vector<std::shared_ptr<FakeMover>> roster;
+
+    for (int32_t i = 0; i < movers; ++i)
+    {
+        roster.push_back(RosterMech(game));
+    }
+
+    CHECK_EQ(game.NumMovers, movers);
+    CHECK_EQ(roster.back()->NetRosterIndex, movers - 1);
+    game.MoverUpdateSequence = 4;
+
+    // Update 6, in one message.
+    constexpr uint32_t moveBase = 0x100;
+    constexpr uint32_t statusBase = 0x200;
+    std::vector<MCMoverState> states(movers);
+
+    for (size_t i = 0; i < states.size(); ++i)
+    {
+        states[i].Move = moveBase + static_cast<uint32_t>(i);
+        states[i].Status = statusBase + static_cast<uint32_t>(i);
+        states[i].Order = static_cast<uint8_t>(i);
+    }
+
+    const std::vector<std::vector<uint8_t>> updates = MCWideMoverUpdates(6, states);
+    REQUIRE_EQ(updates.size(), 1u);
+    Deliver(serverId, updates.front());
+    CHECK_CALLED_WITH(roster.front()->MoveChunks, moveBase);
+    CHECK_CALLED_WITH(roster.back()->MoveChunks, moveBase + movers - 1);
+    // Two updates (4 and 5) were missed: the status is two updates old.
+    CHECK_CALLED_WITH(roster.back()->StatusChunks, 2, statusBase + movers - 1);
+    CHECK_EQ(roster.back()->FakePilot->LastTacOrderId, movers - 1);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 7);
+
+    // Update 5 arrives late, and update 8 names a mover past the roster: both dropped.
+    Deliver(serverId, MCWideMoverUpdates(5, states).front());
+    states.emplace_back();
+    Deliver(serverId, MCWideMoverUpdates(8, states).front());
+    CHECK_CALLED(roster.back()->MoveChunks, 1);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 7);
+
+    // Weapon fire for the page from the 25th: mover 30's shot.
+    constexpr size_t fireCounts = 10;
+    constexpr size_t fireChunks = 0x22;
+    constexpr uint32_t shot = 0x2a00;
+    std::vector<uint8_t> fire =
+        Message(MCMPMessageType::MoverWeaponFireUpdate,
+                {0, 0, 0, 0, 0, 0, MCMultiPlayer::MaxMovers1998, movers - MCMultiPlayer::MaxMovers1998});
+    fire.resize(fireChunks, 0);
+    fire[fireCounts + 30 - MCMultiPlayer::MaxMovers1998] = 1;
+    PutWord(fire, shot);
+    HandleAppMoverWeaponFireUpdate(serverId, fire);
+    CHECK_EQ(roster[30]->NumWeaponFireChunks[1], 1);
+    CHECK_EQ(roster[30]->WeaponFireChunks[1][0], shot);
+    CHECK_EQ(roster[30 - MCMultiPlayer::MaxMovers1998]->NumWeaponFireChunks[1], 0);
+
+    // The start: mover 0's and mover 39's pilots escape by ejecting, mover 38's doesn't.
+    roster[movers - 2]->FakePilot->EscapesThruEjection = 1;
+    MCMPStartScenarioMessage start{};
+    start.Header = GuaranteedHeader(MCMPMessageType::StartScenario);
+    start.MoverFlags[0] = 1;
+    const std::span<uint8_t> head = LinkupBytes(start);
+    std::vector<uint8_t> message(head.begin(), head.end());
+    constexpr std::string_view name = "mp0304t";
+    message.insert(message.end(), name.begin(), name.end());
+    message.push_back(0);
+    message.resize(message.size() + movers - MCMultiPlayer::MaxMovers1998, 0);
+    message.back() = 1;
+    game.InMission = false;
+    HandleAppStartScenario(serverId, message);
+    CHECK(game.InMission);
+    CHECK_EQ(roster.front()->FakePilot->EscapesThruEjection, 1);
+    CHECK_EQ(roster[1]->FakePilot->EscapesThruEjection, 0);
+    CHECK_EQ(roster[movers - 2]->FakePilot->EscapesThruEjection, 0);
+    CHECK_EQ(roster.back()->FakePilot->EscapesThruEjection, 1);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the chunks of a match whose map needs MCMatchFeature::ManyUnits name a mover by six bits of
+/// its roster index: a shot keeps the sixth at bit 31 and a hit at bit 27, which no chunk of 1998's sets, the low five
+/// where 1998's have them; a status's target, a pilot's kill and an order's target sit at their word's top as before,
+/// read in six bits. A mover under 32 packs as 1998's did.
+/// </summary>
+TEST_CASE("network: the chunks name movers from 32 to 63 in six bits, and those under 32 as 1998's did")
+{
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    const MCFeaturesInForce features(MCMatchFeature::ManyUnits);
+    std::vector<std::shared_ptr<FakeMover>> roster;
+
+    for (int32_t i = 0; i < MCMultiPlayer::MaxMovers; ++i)
+    {
+        roster.push_back(RosterMech(game));
+    }
+
+    // A turret attacker whose weapon is a laser, then a missile launcher.
+    const std::vector<MCMasterComponent> savedComponents = MasterComponentList;
+    MasterComponentList.assign(2, MCMasterComponent{});
+    MasterComponentList[0].Form = MCComponentForm::WeaponEnergy;
+    MasterComponentList[1].Form = MCComponentForm::WeaponMissile;
+    const auto turretType = std::make_shared<MCTurretType>();
+    turretType->WeaponType = 0;
+    const auto attacker = std::make_shared<MCTurret>();
+    attacker->ObjectClass = MCObjectClass::Turret;
+    attacker->ObjType = turretType;
+
+    // Weapon 7 hits mover 37 (32 + 5) in location 3, from the right; then mover 31, the last 1998's chunks name.
+    MCWeaponFireChunk fire;
+    fire.Init();
+    fire.BuildMoverTarget(*roster[37], 7, 1, 100.0f, 0, 0, 0, 3);
+    MCWeaponFireChunk received = RoundTrip(fire, *attacker);
+    CHECK_EQ(fire.Data, 0u | (7u << 2) | (1u << 7) | (5u << 8) | (5u << 13) | (3u << 17) | (1u << 31));
+    CHECK(received.EqualTo(fire) != 0);
+    CHECK_EQ(received.TargetId, 37);
+    fire.Init();
+    fire.BuildMoverTarget(*roster[31], 7, 1, 100.0f, 0, 0, 0, 3);
+    received = RoundTrip(fire, *attacker);
+    CHECK_EQ(fire.Data, 0u | (7u << 2) | (1u << 7) | (31u << 8) | (5u << 13) | (3u << 17));
+    CHECK_EQ(received.TargetId, 31);
+
+    // The missile launcher's 9 missiles at mover 63: the counts below the target, the sixth bit still at the top.
+    turretType->WeaponType = 1;
+    fire.Init();
+    fire.BuildMoverTarget(*roster[63], 7, 1, 0.0f, 9, 7, 3, 3);
+    received = RoundTrip(fire, *attacker);
+    CHECK_EQ(fire.Data,
+             0u | (7u << 2) | (1u << 7) | (3u << 8) | (7u << 12) | (9u << 16) | (31u << 20) | (5u << 25) | (1u << 31));
+    CHECK(received.EqualTo(fire) != 0);
+    CHECK_EQ(received.TargetId, 63);
+    MasterComponentList = savedComponents;
+
+    // A hit on mover 45 (32 + 13).
+    MCWeaponHitChunk hit = EmptyWeaponHitChunk();
+    hit.TargetType = 0;
+    hit.TargetId = 45;
+    hit.Cause = -2;
+    hit.Damage = 12.25f;
+    hit.HitLocation = 4;
+    hit.EntryAngle = 2;
+    hit.Pack();
+    CHECK_EQ(hit.Data, 0u | (49u << 2) | (13u << 12) | (5u << 17) | (6u << 20) | (2u << 24) | (1u << 27));
+    MCWeaponHitChunk hitReceived = EmptyWeaponHitChunk();
+    hitReceived.Data = hit.Data;
+    hitReceived.Unpack();
+    CHECK(hitReceived.EqualTo(hit) != 0);
+    CHECK_EQ(hitReceived.TargetId, 45);
+
+    // A status whose target is mover 50 (the check's error a global, which only an unpack clears).
+    MCStatusChunk status;
+    status.BodyState = 2;
+    status.TargetType = 1;
+    status.TargetId = 50;
+    StatusChunkUnpackErr = 0;
+    status.Pack();
+    CHECK_EQ(StatusChunkUnpackErr, 0);
+    CHECK_EQ(status.Data, 2u | (1u << 5) | (50u << 8));
+    MCStatusChunk statusReceived;
+    statusReceived.Data = status.Data;
+    statusReceived.Unpack();
+    CHECK_EQ(StatusChunkUnpackErr, 0);
+    CHECK_EQ(statusReceived.TargetId, 50);
+
+    // Mover 60's pilot's kill.
+    MCWorldStateChunk kill;
+    kill.BuildPilotKillStat(60, 4, MCMultiPlayer::MaxMovers);
+    const MCWorldStateChunk killed = RoundTrip(kill);
+    CHECK_EQ(kill.Data, 9u | (4u << 4) | (60u << 7));
+    CHECK_EQ(killed.Param1, 60);
+
+    // An order to attack mover 40.
+    MCTacticalOrder order;
+    order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 1);
+    order.Target = roster[40];
+    order.Pack();
+    MCTacticalOrder orderReceived;
+    orderReceived.Data[0] = order.Data[0];
+    orderReceived.Data[1] = order.Data[1];
+    orderReceived.Unpack();
+    CHECK(LockObject(orderReceived.Target) == roster[40]);
 }
 
 /// <summary>

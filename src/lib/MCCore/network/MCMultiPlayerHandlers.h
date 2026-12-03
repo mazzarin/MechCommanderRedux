@@ -59,6 +59,11 @@ void HandleAppPlayerMoverGroup(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppPlayerArtillery(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Gives each rostered mover its move and status chunks and order id (drops out-of-order updates).</summary>
 void HandleAppMoverUpdate(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD): a client gives each mover a wide mover update names (MCMPWideMoverUpdateMessage) its move and
+/// status chunks and order id, as 1998's update; older ones, short ones and ones past the roster are dropped.
+/// </summary>
+void HandleAppWideMoverUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Sets each rostered turret's target from the server's turret update (drops out-of-order updates).</summary>
 void HandleAppTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Hands each mover its weapon-fire chunks from the server's update.</summary>

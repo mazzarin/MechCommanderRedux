@@ -503,8 +503,27 @@ class MCMultiPlayer
 public:
     /// <summary>The movers one machine controls: a mover group message packs them into 12 bits.</summary>
     static constexpr int32_t MaxLocalMovers = 12;
-    /// <summary>The synchronised movers: the start-scenario message has a flag byte for each of 24.</summary>
-    static constexpr int32_t MaxMovers = 24;
+    /// <summary>
+    /// The synchronised movers 1998's messages number: the start-scenario message has a flag byte for each of 24, and
+    /// the weapon fire and critical hit updates a count byte each (from a first mover they name).
+    /// </summary>
+    static constexpr int32_t MaxMovers1998 = 24;
+    /// <summary>
+    /// Port-only (Redux HD): the synchronised movers of a match whose map needs MCMatchFeature::ManyUnits. Its bound is
+    /// the weapon fire chunk's (object/MCWeaponFireChunk.h): a shot at a missile's target fills bits 0-30, leaving bit 31
+    /// for the sixth bit of the target's roster index. The rest number more: a weapon hit's index has bits 27-31 spare,
+    /// the status chunk's, an order's and a pilot's kill's sit at their word's top; the start flags go on after the
+    /// mission's name, the fire and critical hits in pages of <see cref="MaxMovers1998"/>, the mover update in the wide
+    /// mover update (network/MCWideMoverMessages.h).
+    /// </summary>
+    static constexpr int32_t MaxMovers = 64;
+    /// <summary>
+    /// Port-only (Redux HD): the bits of a mover's roster index where a chunk or message names one (six, for
+    /// <see cref="MaxMovers"/>); 1998's readers took five, which hold every index of a roster of 24.
+    /// </summary>
+    static constexpr uint32_t MoverIndexBits = MaxMovers - 1;
+    /// <summary>The bits of a mover's roster index 1998's chunks hold where they name one.</summary>
+    static constexpr uint32_t MoverIndexBits1998 = 0x1f;
     /// <summary>
     /// The synchronised turrets 1998's turret messages number: a turret weapon-fire entry holds the roster index in 6
     /// bits. Port-only (Redux HD): a match whose map needs MCMatchFeature::ManyTurrets sends the wide turret messages
@@ -565,7 +584,10 @@ public:
     /// <summary>Adds a mover this machine controls (at most 12); stores its index in the mover.</summary>
     void AddToLocalMovers(std::shared_ptr<MCMover> mover);
 
-    /// <summary>Adds a mover to the synchronised roster (at most 24); stores its index in the mover.</summary>
+    /// <summary>
+    /// Adds a mover to the synchronised roster (at most <see cref="MaxMovers1998"/>; port-only (Redux HD): at most
+    /// <see cref="MaxMovers"/> in a match whose map needs MCMatchFeature::ManyUnits); stores its index in the mover.
+    /// </summary>
     void AddToMoverRoster(std::shared_ptr<MCMover> mover);
 
     /// <summary>Adds a mover to player <paramref name="playerNumber"/>'s roster (first free of 12 slots).</summary>

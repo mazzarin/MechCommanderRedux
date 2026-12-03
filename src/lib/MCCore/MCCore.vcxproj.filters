@@ -835,6 +835,9 @@
     <ClCompile Include="network\MCRoomEnd.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCWideMoverMessages.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCWideTurretMessages.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -2317,6 +2320,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCRoomEnd.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCWideMoverMessages.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCWideTurretMessages.h">

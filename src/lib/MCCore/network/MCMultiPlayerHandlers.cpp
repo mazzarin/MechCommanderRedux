@@ -6,6 +6,7 @@
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCRoomEnd.h"
+#include "network/MCWideMoverMessages.h"
 #include "network/MCWideTurretMessages.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
@@ -118,6 +119,57 @@ namespace
     void Dropped(std::string_view what, uint32_t fromID)
     {
         SDL_Log("MCMultiPlayer: dropped %.*s from player %u", static_cast<int>(what.size()), what.data(), fromID);
+    }
+
+    /// <summary>
+    /// Gives the movers from roster index <paramref name="first"/> on (a client's) what a mover update says of them:
+    /// each its move chunk, then each its status chunk (<paramref name="updateAge"/> updates after the last one taken),
+    /// then each pilot its order id. A roster slot whose mover is gone is skipped (the original went on through the
+    /// null).
+    /// </summary>
+    void HandOutMoverStates(const MCMultiPlayer& game, int32_t first, int32_t updateAge,
+                            std::span<const MCMoverState> movers)
+    {
+        for (size_t i = 0; i < movers.size(); i++)
+        {
+            const std::shared_ptr<MCMover> mover = game.RosterMover(first + static_cast<int32_t>(i));
+            Assert(mover != nullptr, 0, " handleAppMoveUpdate: No Mover ");
+
+            if (mover != nullptr)
+            {
+                mover->HandleMoveChunk(movers[i].Move);
+            }
+        }
+
+        for (size_t i = 0; i < movers.size(); i++)
+        {
+            if (const std::shared_ptr<MCMover> mover = game.RosterMover(first + static_cast<int32_t>(i)))
+            {
+                mover->HandleStatusChunk(updateAge, movers[i].Status);
+            }
+        }
+
+        for (size_t i = 0; i < movers.size(); i++)
+        {
+            if (const std::shared_ptr<MCMover> mover = game.RosterMover(first + static_cast<int32_t>(i));
+                mover != nullptr && mover->GetPilot() != nullptr)
+            {
+                mover->GetPilot()->UpdateClientOrderQueue(movers[i].Order);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sets roster mover <paramref name="index"/>'s pilot's escape by ejecting from its <paramref name="flag"/> in the
+    /// start-scenario message.
+    /// </summary>
+    void SetEscapeFlag(const MCMultiPlayer& game, int32_t index, uint8_t flag)
+    {
+        if (const std::shared_ptr<MCMover> mover = game.RosterMover(index);
+            mover != nullptr && mover->GetPilot() != nullptr)
+        {
+            mover->GetPilot()->EscapesThruEjection = (flag & 1) != 0 ? 1 : 0;
+        }
     }
 
     /// <summary>
@@ -513,11 +565,16 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
 
     for (int32_t i = 0; i < std::min(game.NumMovers, static_cast<int32_t>(start.MoverFlags.size())); i++)
     {
-        if (const std::shared_ptr<MCMover> mover = game.RosterMover(i);
-            mover != nullptr && mover->GetPilot() != nullptr)
-        {
-            mover->GetPilot()->EscapesThruEjection = (start.MoverFlags[static_cast<size_t>(i)] & 1) != 0 ? 1 : 0;
-        }
+        SetEscapeFlag(game, i, start.MoverFlags[static_cast<size_t>(i)]);
+    }
+
+    // Port-only (Redux HD): the flags of the movers past 1998's 24 (MCMatchFeature::ManyUnits), after the name.
+    const std::span<const uint8_t> pastFlags = MCStartFlagsPast1998(msg);
+
+    for (size_t i = 0; i < pastFlags.size() && MCMultiPlayer::MaxMovers1998 + static_cast<int32_t>(i) < game.NumMovers;
+         i++)
+    {
+        SetEscapeFlag(game, MCMultiPlayer::MaxMovers1998 + static_cast<int32_t>(i), pastFlags[i]);
     }
 
     game.InMission = true;
@@ -873,39 +930,49 @@ void HandleAppMoverUpdate(uint32_t, std::span<const uint8_t> msg)
     {
         const size_t statusOffset = 4 + static_cast<size_t>(game.NumMovers) * 4;
         const size_t orderOffset = statusOffset + static_cast<size_t>(game.NumMovers) * 4;
+        std::vector<MCMoverState> movers(static_cast<size_t>(std::max(game.NumMovers, 0)));
 
-        // A roster slot whose mover is gone is skipped (the original went on through the null).
-        for (int32_t i = 0; i < game.NumMovers; i++)
+        for (size_t i = 0; i < movers.size(); i++)
         {
-            const std::shared_ptr<MCMover> mover = game.RosterMover(i);
-            Assert(mover != nullptr, 0, " handleAppMoveUpdate: No Mover ");
-
-            if (mover != nullptr)
-            {
-                mover->HandleMoveChunk(Get<uint32_t>(msg, 4 + static_cast<size_t>(i) * 4));
-            }
+            movers[i] = {.Move = Get<uint32_t>(msg, 4 + i * 4),
+                         .Status = Get<uint32_t>(msg, statusOffset + i * 4),
+                         .Order = ByteAt(msg, orderOffset + i)};
         }
 
-        for (int32_t i = 0; i < game.NumMovers; i++)
-        {
-            if (const std::shared_ptr<MCMover> mover = game.RosterMover(i))
-            {
-                mover->HandleStatusChunk(sequence - game.MoverUpdateSequence,
-                                         Get<uint32_t>(msg, statusOffset + static_cast<size_t>(i) * 4));
-            }
-        }
-
-        for (int32_t i = 0; i < game.NumMovers; i++)
-        {
-            if (const std::shared_ptr<MCMover> mover = game.RosterMover(i);
-                mover != nullptr && mover->GetPilot() != nullptr)
-            {
-                mover->GetPilot()->UpdateClientOrderQueue(ByteAt(msg, orderOffset + static_cast<size_t>(i)));
-            }
-        }
+        HandOutMoverStates(game, 0, sequence - game.MoverUpdateSequence, movers);
     }
 
     game.MoverUpdateSequence = static_cast<uint16_t>(sequence + 1);
+}
+
+void HandleAppWideMoverUpdate(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    MCMultiPlayer& game = Game();
+    const std::optional<MCWideMoverUpdate> update = MCReadWideMoverUpdate(msg);
+
+    if (!update.has_value())
+    {
+        Dropped("a wide mover update shorter than its movers", fromID);
+        return;
+    }
+
+    if (!InMultiplayerMission() || update->Sequence < game.MoverUpdateSequence)
+    {
+        return;
+    }
+
+    if (update->First + std::ssize(update->Movers) > game.NumMovers)
+    {
+        Dropped("a wide mover update past the roster", fromID);
+        return;
+    }
+
+    if (!game.IsServer)
+    {
+        HandOutMoverStates(game, update->First, update->Sequence - game.MoverUpdateSequence, update->Movers);
+    }
+
+    game.MoverUpdateSequence = static_cast<uint16_t>(update->Sequence + 1);
 }
 
 void HandleAppTurretUpdate(uint32_t, std::span<const uint8_t> msg)
@@ -1602,6 +1669,7 @@ namespace
             case MCMPMessageType::TurretWeaponFireUpdate:
             case MCMPMessageType::WideTurretUpdate:
             case MCMPMessageType::WideTurretFire:
+            case MCMPMessageType::WideMoverUpdate:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -1784,6 +1852,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::WideTurretFire:
         {
             HandleAppWideTurretFire(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::WideMoverUpdate:
+        {
+            HandleAppWideMoverUpdate(fromID, bytes);
             break;
         }
 

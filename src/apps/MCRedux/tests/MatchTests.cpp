@@ -119,7 +119,8 @@ namespace
     /// <summary>
     /// What a game sees a map's computer units do, frame by frame from the battle's start: the ones that went more than a
     /// tile from where they started, and the shots they fired (a weapon's recycle started, by the server's own fire or,
-    /// in a guest's game, the server's fire it replays).
+    /// in a guest's game, the server's fire it replays); by roster index, so a match with more units than 1998's
+    /// messages number (MCMatchFeature::ManyUnits) shows those past its 24 apart.
     /// </summary>
     struct MCComputerWatch
     {
@@ -129,6 +130,13 @@ namespace
         std::set<int32_t> Moved;
         std::set<int32_t> Fired;
         int32_t Shots = 0;
+
+        /// <summary>How many of <paramref name="units"/> (roster indexes) are past 1998's 24.</summary>
+        static size_t Past1998(const std::set<int32_t>& units)
+        {
+            return static_cast<size_t>(
+                std::ranges::count_if(units, [](int32_t index) { return index >= MCMultiPlayer::MaxMovers1998; }));
+        }
 
         void Begin()
         {
@@ -148,7 +156,7 @@ namespace
             {
                 if ((unit->GetPosition() - Start[unit->PartId]).Magnitude() > MCTerrain::MetersPerVertex)
                 {
-                    Moved.insert(unit->PartId);
+                    Moved.insert(unit->NetRosterIndex);
                 }
 
                 for (int32_t weapon = unit->NumOther; weapon < unit->NumOther + unit->NumWeapons; ++weapon)
@@ -159,7 +167,7 @@ namespace
                     if (count && ready != seen)
                     {
                         ++Shots;
-                        Fired.insert(unit->PartId);
+                        Fired.insert(unit->NetRosterIndex);
                     }
 
                     seen = ready;
@@ -167,7 +175,10 @@ namespace
             }
         }
 
-        std::string Said() const { return std::format("{} {} {}", Moved.size(), Fired.size(), Shots); }
+        std::string Said() const
+        {
+            return std::format("{} {} {} {} {}", Moved.size(), Fired.size(), Shots, Past1998(Moved), Past1998(Fired));
+        }
     };
 
     MCComputerWatch Watch;
@@ -431,8 +442,11 @@ namespace
 
         if (!Watch.Start.empty())
         {
-            std::cout << std::format("  the map's computer units: {} of {} moved, {} fired {} shots\n",
-                                     Watch.Moved.size(), Watch.Start.size(), Watch.Fired.size(), Watch.Shots);
+            std::cout << std::format(
+                "  the map's computer units: {} of {} moved, {} fired {} shots; past 1998's 24, {} "
+                "moved and {} fired\n",
+                Watch.Moved.size(), Watch.Start.size(), Watch.Fired.size(), Watch.Shots,
+                MCComputerWatch::Past1998(Watch.Moved), MCComputerWatch::Past1998(Watch.Fired));
         }
 
         return end;
@@ -529,13 +543,27 @@ namespace
         size_t moved = 0;
         size_t fired = 0;
         int32_t shots = 0;
+        size_t movedPast = 0;
+        size_t firedPast = 0;
         std::ifstream theirs(file);
-        REQUIRE(theirs >> moved >> fired >> shots);
-        std::cout << std::format("  the guest's game saw {} of them move, {} fire {} shots\n", moved, fired, shots);
+        REQUIRE(theirs >> moved >> fired >> shots >> movedPast >> firedPast);
+        std::cout << std::format(
+            "  the guest's game saw {} of them move, {} fire {} shots; past 1998's 24, {} move and "
+            "{} fire\n",
+            moved, fired, shots, movedPast, firedPast);
         CHECK(!Watch.Moved.empty());
         CHECK(!Watch.Fired.empty());
         CHECK(moved > 0);
         CHECK(fired > 0);
+
+        // More units than 1998's messages number: both games saw those past its 24 move and fire.
+        if (MultiPlayer()->NumMovers > MCMultiPlayer::MaxMovers1998)
+        {
+            CHECK(MCComputerWatch::Past1998(Watch.Moved) > 0);
+            CHECK(MCComputerWatch::Past1998(Watch.Fired) > 0);
+            CHECK(movedPast > 0);
+            CHECK(firedPast > 0);
+        }
     }
 
     /// <summary>

@@ -376,9 +376,13 @@ void MCMultiPlayer::AddToLocalMovers(std::shared_ptr<MCMover> mover)
 
 void MCMultiPlayer::AddToMoverRoster(std::shared_ptr<MCMover> mover)
 {
-    if (NumMovers == MaxMovers)
+    // Port-only (Redux HD): as many as the match's messages number.
+    const bool many = MCMatchHas(MCMatchFeature::ManyUnits);
+
+    if (NumMovers == (many ? MaxMovers : MaxMovers1998))
     {
-        Fatal(0, " Too many movers for multiplay ");
+        Fatal(NumMovers, many ? " Too many movers for the wide mover messages "
+                              : " Too many movers for multiplay: a map with more than 24 needs ManyUnits ");
     }
 
     MoverRoster[NumMovers] = mover;

@@ -145,7 +145,14 @@ enum class MCMPMessageType : uint16_t
     /// Port-only (Redux HD): the turret weapon fire of such a match (<c>MCMPWideTurretFireMessage</c>): each firing
     /// turret's 16-bit roster index and number of chunks, then the chunks, in as many messages as it takes.
     /// </summary>
-    WideTurretFire = 62
+    WideTurretFire = 62,
+    /// <summary>
+    /// Port-only (Redux HD): the mover update of a match whose map needs MCMatchFeature::ManyUnits
+    /// (<c>MCMPWideMoverUpdateMessage</c>): 1998's MoverUpdate for the movers from a roster index on, as many as a
+    /// message holds, each message numbered as an update of its own. Sent only in such a match, so every game in it
+    /// knows it.
+    /// </summary>
+    WideMoverUpdate = 63
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -563,6 +570,22 @@ struct MCMPWideTurretFireEntry
 };
 
 static_assert(sizeof(MCMPWideTurretFireEntry) == 3);
+
+/// <summary>
+/// Port-only (Redux HD): a wide mover update's head (MCMPMessageType::WideMoverUpdate, plain): then, as 1998's
+/// MoverUpdate has them for every mover, the move chunks of the <see cref="Count"/> movers from roster index
+/// <see cref="First"/> on (a word each), their status chunks (a word each) and their pilots' order ids (a byte each).
+/// </summary>
+struct MCMPWideMoverUpdateMessage
+{
+    uint16_t Header = 0;
+    /// <summary>The message's number (receivers drop older ones, as 1998's update's).</summary>
+    uint16_t Sequence = 0;
+    uint8_t First = 0;
+    uint8_t Count = 0;
+};
+
+static_assert(sizeof(MCMPWideMoverUpdateMessage) == 6);
 
 #pragma pack(pop)
 

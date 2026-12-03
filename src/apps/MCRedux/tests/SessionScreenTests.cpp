@@ -3450,20 +3450,6 @@ namespace
         return true;
     }
 
-    /// <summary>The player of the session named <paramref name="name"/>, if one is.</summary>
-    std::shared_ptr<MCFidpPlayer> PlayerNamed(std::string_view name)
-    {
-        for (const auto& player : MultiPlayer()->SessionManager->GetPlayers(nullptr))
-        {
-            if (player != nullptr && player->Name == name)
-            {
-                return player;
-            }
-        }
-
-        return nullptr;
-    }
-
     /// <summary>Whether the room's chat has a line holding <paramref name="text"/>.</summary>
     bool ChatSays(std::string_view text)
     {
@@ -3491,13 +3477,13 @@ namespace
         REQUIRE(SettleLong(
             [&]
             {
-                const auto ann = PlayerNamed("ANN");
-                const auto cat = PlayerNamed("CAT");
+                const auto ann = MCTestGuest::PlayerNamed("ANN");
+                const auto cat = MCTestGuest::PlayerNamed("CAT");
                 return ann != nullptr && cat != nullptr && MCTestGuest::RoomShows(ann->Id) &&
                        MCTestGuest::RoomShows(cat->Id);
             }));
-        const uint32_t ann = PlayerNamed("ANN")->Id;
-        const uint32_t cat = PlayerNamed("CAT")->Id;
+        const uint32_t ann = MCTestGuest::PlayerNamed("ANN")->Id;
+        const uint32_t cat = MCTestGuest::PlayerNamed("CAT")->Id;
         // The test's CAT doesn't join the group the inquiries go to as ANN's game does (as the host's setup reaches it:
         // the mission waits for that, or ANN would never be asked).
         REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, cat));
@@ -3554,42 +3540,20 @@ TEST_CASE_ISOLATED(
     {
         explicit HostProcess(const std::filesystem::path& folder)
             : Folder(folder)
-            , End(MCTest::StartPeer(MCTest::CurrentTestName(),
-                                    {{std::string(RolloverRoleOption), "host"},
-                                     {std::string(RolloverFolderOption), MCFileSystem::ToUtf8(folder)}}))
+            , Game("BOB", {{std::string(RolloverRoleOption), "host"},
+                           {std::string(RolloverFolderOption), MCFileSystem::ToUtf8(folder)}})
         {
         }
 
-        ~HostProcess()
-        {
-            Seen();
-
-            if (End.valid())
-            {
-                Passed();
-            }
-        }
+        ~HostProcess() { Seen(); }
 
         HostProcess(const HostProcess&) = delete;
         HostProcess& operator=(const HostProcess&) = delete;
 
         void Seen() const { std::ofstream(Folder / SeenSignal).put('1'); }
 
-        /// <summary>Whether its test passed (once it has ended), printing what it said when it didn't.</summary>
-        bool Passed()
-        {
-            const MCTest::PeerResult result = End.get();
-
-            if (!result.first)
-            {
-                std::cout << "  the room's host's process:\n" << result.second;
-            }
-
-            return result.first;
-        }
-
         std::filesystem::path Folder;
-        std::future<MCTest::PeerResult> End;
+        MCTestGuest::PeerProcess Game;
     } bob(folder.Path());
 
     REQUIRE(MCTestGame::StartLogistics());
@@ -3623,7 +3587,7 @@ TEST_CASE_ISOLATED(
                    GlobalLog()->Room.PointsText[0] == "12000" && !GlobalLog()->Room.MissionName.empty();
         }));
     const std::string missionName = GlobalLog()->Room.MissionName;
-    const std::shared_ptr<MCFidpPlayer> host = PlayerNamed("BOB");
+    const std::shared_ptr<MCFidpPlayer> host = MCTestGuest::PlayerNamed("BOB");
     REQUIRE(host != nullptr);
     const uint32_t bobId = host->Id;
     CHECK(GlobalLog()->Room.Team1Players[0] == bobId);
@@ -3659,7 +3623,7 @@ TEST_CASE_ISOLATED(
     CHECK(MCMenuScreens::Top() != MCMenuScreens::Room());
     CHECK(manager.SessionLocked());
     CHECK_EQ(manager.DirectPlay->SetSessionDesc(manager.CurrentSession()->SessionDesc, 0), uint32_t{DP_OK});
-    CHECK(bob.Passed());
+    CHECK(bob.Game.Passed());
 
     // The room's messages (SPEC-menus.md's stage 9, step 2): what CAT's game was sent from ANN's, its chat and then its
     // taking the room over, in the same order and bytes as the 1998 session screen sent them (recorded from it before

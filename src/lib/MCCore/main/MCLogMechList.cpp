@@ -43,6 +43,24 @@ auto MCLogMechList::GetMechIndex(std::shared_ptr<const MCLogMech> mech) const ->
     return found != Mechs.end() ? static_cast<int32_t>(found - Mechs.begin()) : -1;
 }
 
+auto MCLogMechList::ProfileOrStandard(std::string_view fileName) -> std::string
+{
+    // A mech profile's name: "PM", the chassis, then the version ("PM205100").
+    constexpr size_t ChassisEnd = 5;
+    constexpr std::string_view StandardVersion = "100";
+    MCFitIniFile file;
+
+    if (fileName.size() != ChassisEnd + StandardVersion.size() ||
+        file.Open(GamePath(ProfilePath, fileName, ".fit")) == 0)
+    {
+        return std::string(fileName);
+    }
+
+    const std::string standard = std::format("{}{}", fileName.substr(0, ChassisEnd), StandardVersion);
+    SDL_Log("Logistics: no mech profile %s; %s in its place", std::string(fileName).c_str(), standard.c_str());
+    return standard;
+}
+
 auto MCLogMechList::AddMech(std::string_view fileName, bool required, bool sorted, bool widgets)
     -> std::shared_ptr<MCLogMech>
 {

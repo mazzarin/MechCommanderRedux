@@ -3,6 +3,7 @@
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "linkup/MCFidpPlayer.h"
 #include "linkup/MCLinkupMessages.h"
 #include "linkup/MCSessionManager.h"
 #include "gui/MCGuiEvent.h"
@@ -1281,6 +1282,55 @@ namespace MCTestGuest
         }
     }
 
+    /// <summary>
+    /// Another game of the running test's, in a process of its own (MCTest::StartPeer: the same test, told its role by the
+    /// options), waited for as this goes.
+    /// </summary>
+    class PeerProcess
+    {
+    public:
+        /// <param name="who">Whose game it is, over what it printed when its test failed.</param>
+        /// <param name="options">The options that tell the test its role.</param>
+        PeerProcess(std::string_view who, std::vector<std::pair<std::string, std::string>> options)
+            : _Who(who), _End(MCTest::StartPeer(MCTest::CurrentTestName(), std::move(options)))
+        {
+        }
+
+        ~PeerProcess()
+        {
+            if (_End.valid())
+            {
+                Passed();
+            }
+        }
+
+        PeerProcess(const PeerProcess&) = delete;
+        PeerProcess& operator=(const PeerProcess&) = delete;
+
+        /// <summary>Whether it has ended.</summary>
+        bool Ended() const { return _End.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
+
+        /// <summary>
+        /// Whether its test passed (once it has ended), printing what it said when it didn't, or
+        /// <paramref name="always"/>. Asked once.
+        /// </summary>
+        bool Passed(bool always = false)
+        {
+            const auto [passed, output] = _End.get();
+
+            if (!passed || always)
+            {
+                std::cout << "  " << _Who << "'s process:\n" << output;
+            }
+
+            return passed;
+        }
+
+    private:
+        std::string _Who;
+        std::future<MCTest::PeerResult> _End;
+    };
+
     /// <summary>Runs one frame of a fifteenth of a second, giving the network a moment first.</summary>
     inline void Step()
     {
@@ -1320,6 +1370,20 @@ namespace MCTestGuest
         }
 
         return true;
+    }
+
+    /// <summary>The player of the session named <paramref name="name"/>, if one is.</summary>
+    inline std::shared_ptr<MCFidpPlayer> PlayerNamed(std::string_view name)
+    {
+        for (const auto& player : MultiPlayer()->SessionManager->GetPlayers(nullptr))
+        {
+            if (player != nullptr && player->Name == name)
+            {
+                return player;
+            }
+        }
+
+        return nullptr;
     }
 
     /// <summary>Whether the game's room shows player <paramref name="id"/>'s name (the room model's seats).</summary>

@@ -67,7 +67,8 @@ auto MCLogistics::LoadQuickStart(MCFitIniFile& file) -> void
 
             const std::string profile =
                 ReadRequiredText(file, profileKey, 0xfe, "could not read mech profile string in quickstart");
-            std::shared_ptr<MCLogMech> mech = ForceMechList->AddMech(profile, false, false, true);
+            std::shared_ptr<MCLogMech> mech =
+                ForceMechList->AddMech(MCLogMechList::ProfileOrStandard(profile), false, false, true);
             mech->Assigned = true;
 
             for (auto& lanceSlots : DeploySlots)

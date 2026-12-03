@@ -1333,7 +1333,8 @@ TEST_CASE_ISOLATED("game: a lobby's guest started from the rejoin note joins, an
     CHECK(!InSession());
     Host newBob;
     REQUIRE(newBob.Open(Port, std::string(HostName), std::string(RoomName)));
-    CHECK(SettleUntil([&] { return !newBob.Joined().empty(); }));
+    // The new host's DirectPlay counts the guest a frame or so before the guest's game is in the session: wait for both.
+    CHECK(SettleUntil([&] { return !newBob.Joined().empty() && InSession(); }));
     REQUIRE(MCTestGame::FinishChanges());
     CHECK(InSession());
     CHECK(DialogText().empty());
@@ -1377,7 +1378,8 @@ TEST_CASE_ISOLATED("game: a lobby's guest of a host typed by name waits for its 
     Settle();
     Host newBob;
     REQUIRE(newBob.Open(Port, std::string(HostName), std::string(RoomName)));
-    CHECK(SettleUntil([&] { return !newBob.Joined().empty(); }));
+    // The new host's DirectPlay counts the guest a frame or so before the guest's game is in the session: wait for both.
+    CHECK(SettleUntil([&] { return !newBob.Joined().empty() && InSession(); }));
     REQUIRE(MCTestGame::FinishChanges());
     CHECK(InSession());
 }

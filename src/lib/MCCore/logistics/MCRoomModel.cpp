@@ -100,7 +100,9 @@ namespace
     /// Port: names the players whose builds can't check their game data, who play. Port-only (hotfix 0.8.1; your pick,
     /// 2 Dec): by their game, each kind's two lines, its players as a sentence names them, then "is" or "are" (one or
     /// more), then what they play, then what it means. Base Redux (MCO's: upstream's, whose game says no rules) plays
-    /// the match without its options; an older Redux HD (one whose rules lack the data's hash) plays them.
+    /// the match without its options; an older Redux HD (one whose rules lack the data's hash) without those newer than
+    /// its game, and its gameplay files unchecked: a mission or mech file of its own starts the match rather than
+    /// stopping it (Prashant's note, your pick, 3 Dec: say what it means).
     /// </summary>
     constexpr std::string_view UncheckedFormat = "{} {} {}\n{}";
     constexpr std::string_view OnePlaying = "is";
@@ -108,7 +110,8 @@ namespace
     constexpr std::string_view ReduxPlayed = "playing Redux, not Redux HD.";
     constexpr std::string_view ReduxMeans = "Match options are off until they upgrade.";
     constexpr std::string_view OlderPlayed = "playing an older Redux HD.";
-    constexpr std::string_view OlderMeans = "Their game data can't be checked until they update.";
+    constexpr std::string_view OlderMeans =
+        "Newer match options are off, and a difference in their game data won't be caught.";
 
     /// <summary>
     /// Port-only (hotfix 0.8.1): whether player <paramref name="playerId"/>'s game is Redux HD: it said the rules it

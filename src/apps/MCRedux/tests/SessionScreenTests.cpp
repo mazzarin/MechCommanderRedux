@@ -2364,8 +2364,8 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
     GlobalLog()->Room.LoadMission(Mission);
     CHECK(SettleUntil([&] { return dialog.Text != LoadGameString(0xac, 0xfe); }));
     CHECK(dialog.IsShowing());
-    CHECK_EQ(dialog.Text,
-             std::string("Guest is playing an older Redux HD.\nTheir game data can't be checked until they update."));
+    CHECK_EQ(dialog.Text, std::string("Guest is playing an older Redux HD.\nNewer match options are off, and a "
+                                      "difference in their game data won't be caught."));
     SaveShot("data check 1 unchecked", ScreenHash());
     SaveWindowShot("unchecked 1 named");
     CHECK_EQ(guest.MissionsLoaded(), 1);
@@ -4910,10 +4910,11 @@ TEST_CASE_ISOLATED("game: the room names who plays base Redux and who an older R
     GlobalLog()->Room.LoadMission(Mission);
     CHECK(SettleUntil([&] { return dialog.Text != LoadGameString(0xac, 0xfe); }));
     CHECK(dialog.IsShowing());
-    CHECK_EQ(dialog.Text, std::string("Ann and Bob are playing Redux, not Redux HD.\n"
-                                      "Match options are off until they upgrade.\n"
-                                      "Cal is playing an older Redux HD.\n"
-                                      "Their game data can't be checked until they update."));
+    CHECK_EQ(dialog.Text,
+             std::string("Ann and Bob are playing Redux, not Redux HD.\n"
+                         "Match options are off until they upgrade.\n"
+                         "Cal is playing an older Redux HD.\n"
+                         "Newer match options are off, and a difference in their game data won't be caught."));
     SaveWindowShot("unchecked 3 two kinds");
     ClickOk();
     CHECK(SettleUntil([&]

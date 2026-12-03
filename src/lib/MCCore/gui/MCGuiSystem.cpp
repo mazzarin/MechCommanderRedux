@@ -41,6 +41,25 @@
 #include "sprite/MCWeatherPace.h"
 #include "vfx/MCVfxFunctions.h"
 #include "sprite/MCShapeFile.h"
+// Scratch probe (perf-2c targets, SCRATCH): the match played by itself and its frames timed.
+#include "ai/MCTacticalOrder.h"
+#include "camera/MCCamera.h"
+#include "gui/MCGuiGlobals.h"
+#include "iface/MCCommandParser.h"
+#include "linkup/MCSessionManager.h"
+#include "logistics/MCCampaignMenu.h"
+#include "logistics/MCDeploy.h"
+#include "logistics/MCLogisticsTabs.h"
+#include "main/MCLogPart.h"
+#include "network/MCMatchFeatures.h"
+#include "object/MCForces.h"
+#include "object/MCMover.h"
+#include "object/MCObjectQueue.h"
+#include "object/MCObjectSystem.h"
+#include "object/MCTurret.h"
+#include "object/MCTurretType.h"
+#include <fstream>
+#include <map>
 
 namespace
 {
@@ -583,6 +602,755 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
     }
 }
 
+// Scratch probe (perf-2c targets, SCRATCH, never merged): see the workspace's perf-2c-targets/probe_app.py.
+double MCProbeThreadCpuMs();
+
+namespace MCProbeApp
+{
+    using Clock = std::chrono::steady_clock;
+
+    struct MCFrameRow
+    {
+        float Second;
+        float WallMs;
+        float CpuMs;
+        int32_t Shots;
+        double StartMs;
+    };
+
+    enum class MCStep
+    {
+        Waiting,
+        Settling,
+        Fielding,
+        Briefing,
+        Deploying,
+        Beginning,
+        Loading,
+        Advancing,
+        Attacking,
+        Stopped,
+        Done
+    };
+
+    struct MCState
+    {
+        bool Read = false;
+        bool On = false;
+        std::string Prefix;
+        std::filesystem::path Signals;
+        std::chrono::microseconds Pace{0};
+        size_t Mechs = 4;
+        float AttackAt = 10.0f;
+        float StopAt = 60.0f;
+        float EndAt = 70.0f;
+        double LimitS = 600.0;
+        MCStep Step = MCStep::Waiting;
+        int32_t Wait = 0;
+        int32_t Tries = 0;
+        size_t Bought = 0;
+        int32_t Sub = 0;
+        bool SaidHosting = false;
+        bool Quitting = false;
+        std::ofstream Log;
+        Clock::time_point Started;
+        Clock::time_point FrameStart;
+        Clock::time_point LastSignalLook;
+        double CpuStart = 0.0;
+        bool Recording = false;
+        std::vector<MCFrameRow> Frames;
+        bool Contact = false;
+        float ContactSecond = -1.0f;
+        std::map<int32_t, float> TurretReady;
+        std::map<std::pair<int32_t, int32_t>, float> UnitReady;
+        int32_t Shots = 0;
+        int64_t FrameCount = 0;
+    };
+
+    MCState& State()
+    {
+        static MCState state;
+        return state;
+    }
+
+    /// <summary>MC_PROBE_HIDDEN: the window hidden, as the tests' (a guest that never takes the host's screen).</summary>
+    const bool HiddenRead = []
+    {
+        if (std::getenv("MC_PROBE_HIDDEN") != nullptr)
+        {
+            GHiddenWindow = true;
+        }
+
+        return true;
+    }();
+
+    constexpr int32_t StepFrames = 24;
+
+    double Env(const char* name, double otherwise)
+    {
+        const char* given = std::getenv(name);
+        return given != nullptr ? std::strtod(given, nullptr) : otherwise;
+    }
+
+    double SinceStartS()
+    {
+        return std::chrono::duration<double>(Clock::now() - State().Started).count();
+    }
+
+    void Say(const std::string& text)
+    {
+        MCState& state = State();
+        const float second = Scenario() != nullptr ? Scenario()->RunningTime : -1.0f;
+        state.Log << std::format("{:8.2f} s (match {:6.2f}, frame {}): {}\n", SinceStartS(), second, state.FrameCount,
+                                 text);
+        state.Log.flush();
+        SDL_Log("probe: %s", text.c_str());
+    }
+
+    void Quit(const std::string& why)
+    {
+        MCState& state = State();
+
+        if (!state.Quitting)
+        {
+            state.Quitting = true;
+            Say("quitting: " + why);
+            MCInput::PostQuitMessage(0);
+        }
+    }
+
+    bool ReadSettings()
+    {
+        MCState& state = State();
+
+        if (!state.Read)
+        {
+            state.Read = true;
+            const char* prefix = std::getenv("MC_PROBE_APP");
+            state.On = prefix != nullptr;
+
+            if (state.On)
+            {
+                state.Prefix = prefix;
+                state.Log.open(MCFileSystem::FromUtf8(state.Prefix + ".log"));
+                const char* signals = std::getenv("MC_PROBE_SIGNALS");
+                state.Signals = signals != nullptr ? MCFileSystem::FromUtf8(signals) : std::filesystem::path();
+                state.Pace = std::chrono::microseconds(static_cast<int64_t>(Env("MC_PROBE_PACE_US", 0.0)));
+                state.Mechs = static_cast<size_t>(Env("MC_PROBE_MECHS", 4.0));
+                state.EndAt = static_cast<float>(Env("MC_PROBE_END_S", 70.0));
+                state.LimitS = Env("MC_PROBE_LIMIT_S", 600.0);
+                state.Started = Clock::now();
+                state.LastSignalLook = state.Started;
+                static_cast<void>(MCProbeThreadCpuMs());
+                Say(std::format("on: pace {} us, {} mechs, end at {:.0f} s, limit {:.0f} s, signals {}",
+                                state.Pace.count(), state.Mechs, state.EndAt, state.LimitS,
+                                MCFileSystem::ToUtf8(state.Signals)));
+            }
+        }
+
+        return state.On;
+    }
+
+    bool IsComputerUnit(MCMover& mover)
+    {
+        return !MCForces::IsPlayerCommander(mover.GetCommanderId());
+    }
+
+    std::vector<std::shared_ptr<MCMover>> ComputerUnits()
+    {
+        std::vector<std::shared_ptr<MCMover>> units;
+
+        for (int32_t i = 0; i < MultiPlayer()->NumMovers; ++i)
+        {
+            if (const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(i);
+                mover != nullptr && IsComputerUnit(*mover))
+            {
+                units.push_back(mover);
+            }
+        }
+
+        return units;
+    }
+
+    std::vector<std::shared_ptr<MCMover>> Side(bool mine)
+    {
+        std::vector<std::shared_ptr<MCMover>> side;
+
+        for (int32_t i = 0; i < MultiPlayer()->NumMovers; ++i)
+        {
+            if (const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(i);
+                mover != nullptr && !IsComputerUnit(*mover) &&
+                (mover->GetCommanderId() == MultiPlayer()->CheckInId) == mine)
+            {
+                side.push_back(mover);
+            }
+        }
+
+        return side;
+    }
+
+    std::shared_ptr<MCMover> NearestComputerEnemy(MCMover& unit)
+    {
+        const MCVector3D from = unit.GetPosition();
+        std::shared_ptr<MCMover> nearest;
+
+        for (const std::shared_ptr<MCMover>& other : ComputerUnits())
+        {
+            if (other->GetTeam() != unit.GetTeam() && other->IsDisabled() == 0 &&
+                (nearest == nullptr ||
+                 (other->GetPosition() - from).Magnitude() < (nearest->GetPosition() - from).Magnitude()))
+            {
+                nearest = other;
+            }
+        }
+
+        return nearest;
+    }
+
+    std::shared_ptr<MCMover> Enemy()
+    {
+        const std::vector<std::shared_ptr<MCMover>> mine = Side(true);
+
+        if (mine.empty())
+        {
+            return nullptr;
+        }
+
+        const std::shared_ptr<MCMover> nearest = NearestComputerEnemy(*mine.front());
+        const std::vector<std::shared_ptr<MCMover>> theirs = Side(false);
+        return nearest != nullptr ? nearest : (theirs.empty() ? nullptr : theirs.front());
+    }
+
+    bool OrderMine(const MCTacticalOrder& order)
+    {
+        MCCommandParser& parser = *TacticalInterface()->CommandParser;
+        parser.ClearSubjects();
+
+        for (const std::shared_ptr<MCMover>& mover : Side(true))
+        {
+            static_cast<void>(parser.AddSubject(mover->PartId));
+        }
+
+        return parser.SendTacOrder(order, false);
+    }
+
+    void CaptureControlNear(const MCVector3D& near, std::string_view what)
+    {
+        std::set<int32_t> parts;
+        static_cast<void>(ObjectList()->FindIf(
+            [&parts](MCBaseObject& object)
+            {
+                auto* building = dynamic_cast<MCGameObject*>(&object);
+
+                if (building != nullptr &&
+                    (building->ObjectClass == MCObjectClass::Building ||
+                     building->ObjectClass == MCObjectClass::TreeBuilding) &&
+                    building->GetAlignment() == MCRenegadesAlignment && building->IsCaptureable() != 0)
+                {
+                    parts.insert(building->PartId);
+                }
+
+                return false;
+            }));
+        std::shared_ptr<MCGameObject> nearest;
+
+        for (const int32_t part : parts)
+        {
+            const auto control = std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part));
+
+            if (control != nullptr && (nearest == nullptr || (control->GetPosition() - near).Magnitude() <
+                                                                 (nearest->GetPosition() - near).Magnitude()))
+            {
+                nearest = control;
+            }
+        }
+
+        const std::vector<std::shared_ptr<MCMover>> mine = Side(true);
+
+        if (nearest == nullptr || mine.empty())
+        {
+            Say(std::format("no control to capture near {} ({} controls)", what, parts.size()));
+            return;
+        }
+
+        nearest->SetCaptured();
+        nearest->SetAlignment(mine.front()->GetAlignment());
+        nearest->SetCommanderId(mine.front()->GetCommanderId());
+        Say(std::format("captured the Renegades' turret control {} (of {}) for side {}, {:.0f} from {}", nearest->PartId,
+                        parts.size(), mine.front()->GetAlignment(), (nearest->GetPosition() - near).Magnitude(), what));
+    }
+
+    void CaptureControls()
+    {
+        const std::vector<std::shared_ptr<MCMover>> theirs = Side(false);
+
+        if (!theirs.empty())
+        {
+            CaptureControlNear(theirs.front()->GetPosition(), "the other player's first unit");
+        }
+
+        std::shared_ptr<MCTurret> deepestTurret;
+        std::shared_ptr<MCMover> deepestGuard;
+        float deepestShare = 1.0f;
+
+        for (int32_t i = 0; i < MultiPlayer()->NumTurrets; ++i)
+        {
+            const std::shared_ptr<MCTurret> turret = MultiPlayer()->RosterTurret(i);
+
+            if (turret == nullptr || turret->Destroyed || turret->GetAlignment() != MCRenegadesAlignment)
+            {
+                continue;
+            }
+
+            const float reach = turret->TypeAs<MCTurretType>().AttackRadius;
+
+            for (const std::shared_ptr<MCMover>& guard : ComputerUnits())
+            {
+                if (reach <= 0.0f || guard->GetTeam() != RenegadesTeam() || guard->IsDisabled() != 0)
+                {
+                    continue;
+                }
+
+                const float share =
+                    static_cast<float>((guard->GetPosition() - turret->GetPosition()).Magnitude()) / reach;
+
+                if (share < deepestShare)
+                {
+                    deepestShare = share;
+                    deepestTurret = turret;
+                    deepestGuard = guard;
+                }
+            }
+        }
+
+        if (deepestTurret != nullptr)
+        {
+            CaptureControlNear(deepestTurret->GetPosition(),
+                               std::format("turret {}, {:.0f} from guard {}", deepestTurret->PartId,
+                                           (deepestGuard->GetPosition() - deepestTurret->GetPosition()).Magnitude(),
+                                           deepestGuard->PartId));
+        }
+    }
+
+    /// <summary>The shots fired since the battle's start (the computer units' weapons, the turrets): contact.</summary>
+    void Watch(bool count)
+    {
+        MCState& state = State();
+
+        for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
+        {
+            for (int32_t weapon = unit->NumOther; weapon < unit->NumOther + unit->NumWeapons; ++weapon)
+            {
+                const float ready = unit->Inventory[static_cast<size_t>(weapon)].ReadyTime;
+                float& seen = state.UnitReady[{unit->PartId, weapon}];
+                state.Shots += count && ready != seen ? 1 : 0;
+                seen = ready;
+            }
+        }
+
+        for (int32_t i = 0; i < MultiPlayer()->NumTurrets; ++i)
+        {
+            if (const std::shared_ptr<MCTurret> turret = MultiPlayer()->RosterTurret(i); turret != nullptr)
+            {
+                float& seen = state.TurretReady[turret->PartId];
+                state.Shots += count && turret->ReadyTime != seen ? 1 : 0;
+                seen = turret->ReadyTime;
+            }
+        }
+
+        if (state.Shots > 0 && !state.Contact)
+        {
+            state.Contact = true;
+            state.ContactSecond = Scenario()->RunningTime;
+            Say(std::format("contact: {} shots", state.Shots));
+        }
+    }
+
+    void Follow()
+    {
+        const std::shared_ptr<MCCamera> eye = Eye();
+
+        if (eye == nullptr)
+        {
+            return;
+        }
+
+        const std::shared_ptr<MCBaseObject> followed = LockObject(eye->TargetObject);
+        const auto mover = std::dynamic_pointer_cast<MCMover>(followed);
+
+        if (mover != nullptr && mover->IsDisabled() == 0)
+        {
+            return;
+        }
+
+        for (const std::shared_ptr<MCMover>& unit : Side(true))
+        {
+            if (unit->IsDisabled() == 0)
+            {
+                eye->ChangeTarget(unit, followed == nullptr);
+                Say(std::format("the camera follows unit {}", unit->PartId));
+                return;
+            }
+        }
+    }
+
+    bool Over()
+    {
+        return Mission() != nullptr && Mission()->State == MCMissionState::Results;
+    }
+
+    void Finish()
+    {
+        MCState& state = State();
+        state.Recording = false;
+        {
+            std::ofstream frames(MCFileSystem::FromUtf8(state.Prefix + ".frames"));
+
+            for (const MCFrameRow& row : state.Frames)
+            {
+                frames << std::format("{:.4f} {:.3f} {:.3f} {} {:.3f}\n", row.Second, row.WallMs, row.CpuMs, row.Shots,
+                                      row.StartMs);
+            }
+        }
+
+        Say(std::format("done: {} frames recorded, contact at {:.2f} s, {} shots, {} units, {} computer, {} turrets, "
+                        "over {}",
+                        state.Frames.size(), state.ContactSecond, state.Shots,
+                        MultiPlayer() != nullptr ? MultiPlayer()->NumMovers : 0,
+                        MultiPlayer() != nullptr ? ComputerUnits().size() : 0,
+                        MultiPlayer() != nullptr ? MultiPlayer()->NumTurrets : 0, Over()));
+
+        if (!state.Signals.empty() && MultiPlayer() != nullptr && MultiPlayer()->IsServer)
+        {
+            std::ofstream(state.Signals / "host-ended").put('1');
+        }
+
+        Quit("the battle's end");
+    }
+
+    void FieldStep(MCCampaignScreen& screen)
+    {
+        MCState& state = State();
+        MCLogisticsTabs& tabs = screen.Logistics();
+
+        switch (state.Sub)
+        {
+            case 0:
+                screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+                tabs.ChooseKind(MCLogisticsTabs::MCKind::Mechs);
+                break;
+            case 1:
+            case 3:
+                if (tabs.StoreGoods().empty())
+                {
+                    Quit(std::format("the store is empty at step {}", state.Sub));
+                    return;
+                }
+
+                tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
+                tabs.PressDeal();
+
+                if (!tabs.DealOpen())
+                {
+                    Quit(std::format("no deal at step {}", state.Sub));
+                    return;
+                }
+
+                tabs.DealConfirm();
+                break;
+            case 2:
+                tabs.ChooseKind(MCLogisticsTabs::MCKind::MechWarriors);
+                break;
+            case 4:
+                screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+                tabs.ChooseStock(MCLogisticsTabs::MCStock::Mechs);
+                break;
+            case 5:
+                if (tabs.StoredCards().empty())
+                {
+                    Quit("no stored mech");
+                    return;
+                }
+
+                tabs.Send(MCLogisticsTabs::MCPlace::Stored, 0);
+                break;
+            case 6:
+                tabs.ChooseStock(MCLogisticsTabs::MCStock::MechWarriors);
+                break;
+            case 7:
+                if (tabs.StockGoods().empty())
+                {
+                    Quit("no MechWarrior in stock");
+                    return;
+                }
+
+                tabs.Send(MCLogisticsTabs::MCPlace::Stock, 0);
+                state.Bought++;
+                Say(std::format("mech {} fielded", state.Bought));
+                state.Sub = -1;
+                break;
+            default:
+                break;
+        }
+
+        state.Sub++;
+    }
+
+    void Drive()
+    {
+        MCState& state = State();
+
+        if (state.Quitting)
+        {
+            return;
+        }
+
+        if (SinceStartS() > state.LimitS)
+        {
+            Quit(std::format("the limit, at step {}", static_cast<int>(state.Step)));
+            return;
+        }
+
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (!state.SaidHosting && !state.Signals.empty() && game != nullptr && game->IsHost &&
+            game->SessionManager != nullptr && !game->SessionManager->GetPlayers(nullptr).empty() &&
+            !MCScreenChange::Running())
+        {
+            state.SaidHosting = true;
+            std::ofstream(state.Signals / "hosting").put('1');
+            Say("hosting");
+        }
+
+        if (!state.Signals.empty() && (game == nullptr || !game->IsServer) &&
+            Clock::now() - state.LastSignalLook > std::chrono::seconds(1))
+        {
+            state.LastSignalLook = Clock::now();
+            std::error_code error;
+
+            if (std::filesystem::exists(state.Signals / "host-ended", error))
+            {
+                if (state.Recording)
+                {
+                    Finish();
+                }
+
+                Quit("the host ended");
+                return;
+            }
+        }
+
+        if (state.Wait > 0)
+        {
+            --state.Wait;
+            return;
+        }
+
+        switch (state.Step)
+        {
+            case MCStep::Waiting:
+                if (MCCampaignMenu::Shown() && !MCScreenChange::Running() && !MCScreenFlow::Waiting())
+                {
+                    Say("the mech bay");
+                    state.Step = MCStep::Settling;
+                    state.Wait = StepFrames * 4;
+                }
+
+                break;
+            case MCStep::Settling:
+                if (!MCCampaignMenu::Screen().has_value())
+                {
+                    state.Step = MCStep::Waiting;
+                    break;
+                }
+
+                state.Step = MCDeploy::CanBegin() ? MCStep::Briefing : MCStep::Fielding;
+                Say(MCDeploy::CanBegin() ? "the map's force is in the drop" : "fielding");
+                break;
+            case MCStep::Fielding:
+                FieldStep(MCCampaignMenu::Screen()->get());
+                state.Wait = StepFrames;
+
+                if (state.Bought >= state.Mechs)
+                {
+                    state.Step = MCStep::Briefing;
+                }
+
+                break;
+            case MCStep::Briefing:
+                MCCampaignMenu::Screen()->get().ChooseTab(MCCampaignScreen::MCTab::Briefing);
+                state.Step = MCStep::Deploying;
+                state.Wait = StepFrames;
+                break;
+            case MCStep::Deploying:
+            {
+                const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+                int32_t sent = 0;
+
+                for (const std::shared_ptr<MCLogPart>& unit : ready)
+                {
+                    sent += MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None &&
+                                    MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None
+                                ? 1
+                                : 0;
+                }
+
+                Say(std::format("{} of {} ready units sent to the drop", sent, ready.size()));
+                state.Step = MCStep::Beginning;
+                state.Wait = StepFrames;
+                break;
+            }
+            case MCStep::Beginning:
+                if (MCDeploy::CanBegin())
+                {
+                    MCCampaignMenu::Screen()->get().PressBegin();
+                    Say("BEGIN pressed");
+                    state.Step = MCStep::Loading;
+                }
+                else if (++state.Tries > 20)
+                {
+                    Quit("can't begin");
+                }
+                else
+                {
+                    state.Wait = StepFrames;
+                }
+
+                break;
+            case MCStep::Loading:
+                if (game != nullptr && game->InMission && Scenario() != nullptr && !Scenario()->StartingUp && Turn > 1)
+                {
+                    Say(std::format("the battle: {} units, {} computer, {} turrets, mine {}, theirs {}",
+                                    game->NumMovers, ComputerUnits().size(), game->NumTurrets, Side(true).size(),
+                                    Side(false).size()));
+                    Watch(false);
+                    state.Recording = true;
+                    Follow();
+                    const std::shared_ptr<MCMover> enemy = Enemy();
+
+                    if (enemy != nullptr)
+                    {
+                        const MCWayPathPoint point{enemy->GetPosition(), true};
+                        MCTacticalOrder advance;
+                        advance.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+                        advance.InitWayPath(std::span(&point, 1));
+                        advance.MoveParams.Wait = 0;
+                        Say(std::format("advance on unit {}: {}", enemy->PartId, OrderMine(advance)));
+                    }
+
+                    state.Step = MCStep::Advancing;
+                }
+
+                break;
+            case MCStep::Advancing:
+                if (Over())
+                {
+                    Finish();
+                }
+                else if (Scenario()->RunningTime >= state.AttackAt)
+                {
+                    if (const std::shared_ptr<MCMover> enemy = Enemy(); enemy != nullptr)
+                    {
+                        MCTacticalOrder attack;
+                        attack.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+                        attack.Target = enemy;
+                        attack.AttackParams.Type = 1;
+                        attack.AttackParams.Range = -4;
+                        Say(std::format("attack unit {}: {}", enemy->PartId, OrderMine(attack)));
+                    }
+
+                    if (game->IsServer && RenegadesTeam() != nullptr)
+                    {
+                        CaptureControls();
+                    }
+
+                    state.Step = MCStep::Attacking;
+                }
+
+                break;
+            case MCStep::Attacking:
+                if (Over())
+                {
+                    Finish();
+                }
+                else if (Scenario()->RunningTime >= state.StopAt)
+                {
+                    MCTacticalOrder stop;
+                    stop.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
+                    Say(std::format("stop: {}", OrderMine(stop)));
+                    state.Step = MCStep::Stopped;
+                }
+
+                break;
+            case MCStep::Stopped:
+                if (Over() || Scenario()->RunningTime >= state.EndAt)
+                {
+                    Finish();
+                    state.Step = MCStep::Done;
+                }
+
+                break;
+            case MCStep::Done:
+                break;
+        }
+
+        if (state.Recording && state.FrameCount % 60 == 0)
+        {
+            Follow();
+        }
+    }
+
+    void FrameStart()
+    {
+        if (!ReadSettings())
+        {
+            return;
+        }
+
+        MCState& state = State();
+        state.FrameStart = Clock::now();
+        state.CpuStart = MCProbeThreadCpuMs();
+        state.FrameCount++;
+    }
+
+    void FrameEnd()
+    {
+        if (!ReadSettings())
+        {
+            return;
+        }
+
+        MCState& state = State();
+        const double wallMs = std::chrono::duration<double, std::milli>(Clock::now() - state.FrameStart).count();
+        const double cpuMs = MCProbeThreadCpuMs() - state.CpuStart;
+
+        if (state.Recording && Scenario() != nullptr && MultiPlayer() != nullptr)
+        {
+            state.Frames.push_back(
+                {Scenario()->RunningTime, static_cast<float>(wallMs), static_cast<float>(cpuMs), state.Shots,
+                 std::chrono::duration<double, std::milli>(state.FrameStart - state.Started).count()});
+
+            if (!state.Contact)
+            {
+                Watch(true);
+            }
+        }
+
+        Drive();
+
+        if (state.Pace.count() > 0)
+        {
+            const auto until = state.FrameStart + state.Pace;
+            const auto now = Clock::now();
+
+            if (until > now)
+            {
+                SDL_DelayPrecise(static_cast<Uint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(until - now).count()));
+            }
+        }
+    }
+}
+
 auto MCGuiSystem::Run() -> void
 {
     for (int32_t i = 0; i < ScreenWindow()->NumberOfChildren(); i++)
@@ -600,6 +1368,7 @@ auto MCGuiSystem::Run() -> void
     {
         PerfStartTime = MCPort::PerformanceCounter();
         MCFrameLog::NextFrame(MCFrameLog::Enabled() && _Display != nullptr ? FrameLogRefresh(*_Display) : 0.0, GVSync);
+        MCProbeApp::FrameStart();
         // Port-only (HD weather's snow): whether the last frame threw the weather's pieces.
         const bool drewWeather = MCWeather::TakeSnowDrawn();
 
@@ -694,6 +1463,7 @@ auto MCGuiSystem::Run() -> void
             HoldUnheldFrame(*_Display);
         }
 
+        MCProbeApp::FrameEnd();
         PerfStopTime = MCPort::PerformanceCounter();
 
         // The frame's length (MCFrameCounts: OB-062).

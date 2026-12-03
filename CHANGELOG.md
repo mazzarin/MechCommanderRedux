@@ -10,6 +10,31 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.8.1
+
+- Three of 1998's unreleased match maps: Achilles, Big Base Tango and Backwoods Deathmatch.
+- Improved scrolling (including touch)
+- Alt+Enter switches full screen on every screen.
+- Fix for the cursor in Original Cinema.
+- Fix for the map panel closing on Alt+Tab.
+- Fix for a crash after an error message.
+- Multiplayer fixes.
+
+- All new menus. Every screen is remade and set for the future.
+- Most screens support fast keyboard navigation.
+- CONTINUE on the main menu puts you straight back into your latest game, and CAMPAIGNS shows how far you are in each.
+- Pause in a battle changes your settings without leaving the mission.
+- Multiplayer improvements - including MCO integration
+- Community multiplayer maps by RizZen, Erratic Cheese, Harv and Belt Pirates Planetary, Safire, RoniN, Ronin-Prime,
+  Big-T, Vereth, RoadDogg, Raven The Monk, Onionbag, LnWolf666, JEST3R, GS-ShanghaiWolf, Crazybolt and others
+- A repaired mech walks out of its repair bay by itself (Single player only for now)
+- Various fixes
+
+For those updating from 0.6.8 or earlier, this is a two-part update: INSTALL downloads version 0.8.1, then press UPDATE
+on the main menu for the new HD art (7.8 GB, or 4.8 GB for the smaller set), and RESTART when it's done.
+- Remade HD art
+- Substantial performance improvements
+
 ## 0.8.0
 
 - All new menus. Every screen is remade and set for the future.

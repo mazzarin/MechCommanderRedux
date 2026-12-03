@@ -21,13 +21,17 @@
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCMechGameSystem.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
+#include "object/MCTurret.h"
+#include "object/MCTurretType.h"
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
 #include "terrain/MCTerrain.h"
@@ -38,10 +42,12 @@
 namespace
 {
     /// <summary>The test's own options: the guest's role (the folder the two games share), another map than the default
-    /// and another port (runs beside each other: the workspace's tools/fan-maps/match_test.py).</summary>
+    /// and another port (runs beside each other: the workspace's tools/fan-maps/match_test.py), and how many 'Mechs each
+    /// player fields (a map whose own units outgun the default's two).</summary>
     constexpr std::string_view GuestFolderOption = "match-guest-folder";
     constexpr std::string_view MapOption = "match-map";
     constexpr std::string_view PortOption = "match-port";
+    constexpr std::string_view MechsOption = "match-mechs";
     constexpr std::string_view DefaultMap = "ARENA";
     constexpr std::string_view DefaultPort = "29031";
 
@@ -57,6 +63,8 @@ namespace
     constexpr std::string_view GuestPlacesFile = "guest-places";
     /// <summary>What the guest's game saw the map's computer units do (MCComputerWatch).</summary>
     constexpr std::string_view GuestComputerFile = "guest-computer";
+    /// <summary>Whom the guest's game saw the turrets and the Renegades' guards fire at (MCRenegadesWatch).</summary>
+    constexpr std::string_view GuestRenegadesFile = "guest-renegades";
 
     /// <summary>How long a game waits for the other, which boots and loads beside it on a loaded machine.</summary>
     constexpr std::chrono::seconds PeerWait{90};
@@ -81,8 +89,31 @@ namespace
     constexpr float MovingApartTiles = 4.0f;
     /// <summary>The window --shots draws the briefing at.</summary>
     constexpr MCMenusPictures::MCWindowSize ShotWindow{1920, 1080};
-    /// <summary>The 'Mechs each player buys and drops.</summary>
+    /// <summary>The 'Mechs each player buys and drops, unless --match-mechs says otherwise.</summary>
     constexpr size_t Mechs = 2;
+
+    /// <summary>The 'Mechs each player buys and drops: --match-mechs (1 to a drop zone's 4), else <see cref="Mechs"/>.</summary>
+    size_t MechsFielded()
+    {
+        constexpr size_t MostMechs = 4;
+        const std::optional<std::string_view> given = MCTest::Option(MechsOption);
+
+        if (!given.has_value())
+        {
+            return Mechs;
+        }
+
+        size_t mechs = 0;
+        const auto [end, error] = std::from_chars(given->data(), given->data() + given->size(), mechs);
+
+        if (error != std::errc() || end != given->data() + given->size() || mechs == 0 || mechs > MostMechs)
+        {
+            FAIL(std::format("--{} takes 1 to {} 'Mechs, not \"{}\"", MechsOption, MostMechs, *given));
+        }
+
+        return mechs;
+    }
+
     /// <summary>The match's players: the host and the guest.</summary>
     constexpr size_t Players = 2;
 
@@ -115,6 +146,123 @@ namespace
 
         return units;
     }
+
+    /// <summary>The sides a shot's shooter and target are counted by: the two teams', the Renegades', and anything else.</summary>
+    constexpr std::array<int32_t, 3> ShotSides = {1, -1, MCRenegadesAlignment};
+    constexpr size_t InnerSphereShots = 0;
+    constexpr size_t ClanShots = 1;
+    constexpr size_t RenegadeShots = 2;
+    constexpr size_t OtherSide = ShotSides.size();
+    constexpr size_t ShotSideCount = ShotSides.size() + 1;
+    static_assert(ShotSides[InnerSphereShots] == 1 && ShotSides[ClanShots] == -1 &&
+                  ShotSides[RenegadeShots] == MCRenegadesAlignment);
+
+    /// <summary>The index in <see cref="ShotSides"/> of <paramref name="object"/>'s side; <see cref="OtherSide"/> for none.</summary>
+    size_t ShotSideOf(const std::shared_ptr<MCGameObject>& object)
+    {
+        if (object == nullptr)
+        {
+            return OtherSide;
+        }
+
+        const auto side = std::ranges::find(ShotSides, object->GetAlignment());
+        return side != ShotSides.end() ? static_cast<size_t>(std::distance(ShotSides.begin(), side)) : OtherSide;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whom a game sees shot at, on a map with the Renegades (MCMatchFeature::Renegades), frame by
+    /// frame from the battle's start: each turret's shots (its weapon's recycle started) by the turret's side and its
+    /// target's, and the Renegades' guards' (their pilots' last targets), by their target's side.
+    /// </summary>
+    struct MCRenegadesWatch
+    {
+        bool Watching = false;
+        std::map<int32_t, float> TurretReady;
+        std::array<std::array<int32_t, ShotSideCount>, ShotSideCount> TurretShots{};
+        std::array<int32_t, ShotSideCount> GuardShots{};
+
+        void Begin()
+        {
+            Watching = RenegadesTeam() != nullptr;
+            Look(false);
+        }
+
+        void Look(bool count)
+        {
+            if (!Watching)
+            {
+                return;
+            }
+
+            for (int32_t i = 0; i < MultiPlayer()->NumTurrets; ++i)
+            {
+                const std::shared_ptr<MCTurret> turret = MultiPlayer()->RosterTurret(i);
+
+                if (turret == nullptr)
+                {
+                    continue;
+                }
+
+                float& seen = TurretReady[turret->PartId];
+
+                if (count && turret->ReadyTime != seen)
+                {
+                    ++TurretShots[ShotSideOf(turret)][ShotSideOf(LockObject(turret->Target))];
+                }
+
+                seen = turret->ReadyTime;
+            }
+        }
+
+        /// <summary>A guard of the Renegades (<paramref name="unit"/>) fired: counted by its pilot's last target.</summary>
+        void GuardFired(MCMover& unit)
+        {
+            if (Watching && unit.GetAlignment() == MCRenegadesAlignment)
+            {
+                const std::shared_ptr<MCMechWarrior> pilot = unit.GetPilot();
+                ++GuardShots[ShotSideOf(pilot != nullptr ? LockObject(pilot->LastTarget) : nullptr)];
+            }
+        }
+
+        std::string Said() const
+        {
+            std::string said;
+
+            for (const std::array<int32_t, ShotSideCount>& row : TurretShots)
+            {
+                for (const int32_t shots : row)
+                {
+                    said += std::format("{} ", shots);
+                }
+            }
+
+            for (const int32_t shots : GuardShots)
+            {
+                said += std::format("{} ", shots);
+            }
+
+            return said;
+        }
+
+        std::string Described() const
+        {
+            const auto at = [](const std::array<int32_t, ShotSideCount>& row)
+            {
+                return std::format("{} at the Inner Sphere's, {} at the Clans', {} at the Renegades', {} at none",
+                                   row[InnerSphereShots], row[ClanShots], row[RenegadeShots], row[OtherSide]);
+            };
+
+            return std::format("turrets of the Inner Sphere: {}; of the Clans: {}; of the Renegades: {}; the "
+                               "Renegades' guards: {}",
+                               at(TurretShots[InnerSphereShots]), at(TurretShots[ClanShots]),
+                               at(TurretShots[RenegadeShots]), at(GuardShots));
+        }
+    };
+
+    MCRenegadesWatch RenegadesWatch;
+
+    /// <summary>Port-only (Redux HD): whether the match's map has the Renegades (MCMatchFeature::Renegades).</summary>
+    bool RenegadesMatch = false;
 
     /// <summary>
     /// What a game sees a map's computer units do, frame by frame from the battle's start: the ones that went more than a
@@ -168,6 +316,7 @@ namespace
                     {
                         ++Shots;
                         Fired.insert(unit->NetRosterIndex);
+                        RenegadesWatch.GuardFired(*unit);
                     }
 
                     seen = ready;
@@ -199,6 +348,7 @@ namespace
         if (Watch.Watching && MultiPlayer() != nullptr && MultiPlayer()->InMission && Scenario() != nullptr)
         {
             Watch.Look(true);
+            RenegadesWatch.Look(true);
         }
     }
 
@@ -301,7 +451,7 @@ namespace
         // A map may bring each side's force, already in the drop.
         if (!MCDeploy::CanBegin())
         {
-            MCRemadeTest::FieldMechs(screen, Mechs);
+            MCRemadeTest::FieldMechs(screen, MechsFielded());
         }
 
         screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
@@ -349,26 +499,147 @@ namespace
                [seconds] { return Over() || Scenario()->RunningTime >= seconds; });
     }
 
+    /// <summary>The map's computer unit against <paramref name="unit"/>'s team nearest it, standing; null for none.</summary>
+    std::shared_ptr<MCMover> NearestComputerEnemy(MCMover& unit)
+    {
+        const MCVector3D from = unit.GetPosition();
+        std::shared_ptr<MCMover> nearest;
+
+        for (const std::shared_ptr<MCMover>& other : ComputerUnits())
+        {
+            if (other->GetTeam() != unit.GetTeam() && other->IsDisabled() == 0 &&
+                (nearest == nullptr ||
+                 (other->GetPosition() - from).Magnitude() < (nearest->GetPosition() - from).Magnitude()))
+            {
+                nearest = other;
+            }
+        }
+
+        return nearest;
+    }
+
     /// <summary>
     /// The unit this game's player attacks: the nearest of the map's computer units against it, where the map has some
     /// (they fight back), or else the other player's first.
     /// </summary>
     std::shared_ptr<MCMover> Enemy()
     {
-        const MCVector3D from = Side(true).front()->GetPosition();
-        std::shared_ptr<MCMover> nearest;
+        const std::shared_ptr<MCMover> nearest = NearestComputerEnemy(*Side(true).front());
+        return nearest != nullptr ? nearest : Side(false).front();
+    }
 
-        for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
-        {
-            if (unit->GetTeam() != Side(true).front()->GetTeam() &&
-                (nearest == nullptr ||
-                 (unit->GetPosition() - from).Magnitude() < (nearest->GetPosition() - from).Magnitude()))
+    /// <summary>Port-only (Redux HD): how many of the Renegades' guards stand (not disabled).</summary>
+    int32_t RenegadesStanding()
+    {
+        return static_cast<int32_t>(
+            std::ranges::count_if(ComputerUnits(), [](const std::shared_ptr<MCMover>& unit)
+                                  { return unit->GetTeam() == RenegadesTeam() && unit->IsDisabled() == 0; }));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the server captures for this game's player the Renegades' turret control nearest
+    /// <paramref name="near"/> (<paramref name="what"/>), as a capture order ends (MCTacticalOrder: the building captured,
+    /// on the capturer's side and commander). The map's script then turns that control's turrets to the side, in every
+    /// game.
+    /// </summary>
+    void CaptureControlNear(const MCVector3D& near, std::string_view what)
+    {
+        // The Renegades' controls: a script puts them on the Renegades' side, captureable.
+        std::set<int32_t> parts;
+        static_cast<void>(ObjectList()->FindIf(
+            [&parts](MCBaseObject& object)
             {
-                nearest = unit;
+                auto* building = dynamic_cast<MCGameObject*>(&object);
+
+                if (building != nullptr &&
+                    (building->ObjectClass == MCObjectClass::Building ||
+                     building->ObjectClass == MCObjectClass::TreeBuilding) &&
+                    building->GetAlignment() == MCRenegadesAlignment && building->IsCaptureable() != 0)
+                {
+                    parts.insert(building->PartId);
+                }
+
+                return false;
+            }));
+        REQUIRE(!parts.empty());
+        std::shared_ptr<MCGameObject> nearest;
+
+        for (const int32_t part : parts)
+        {
+            const auto control = std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part));
+
+            if (control != nullptr && (nearest == nullptr || (control->GetPosition() - near).Magnitude() <
+                                                                 (nearest->GetPosition() - near).Magnitude()))
+            {
+                nearest = control;
             }
         }
 
-        return nearest != nullptr ? nearest : Side(false).front();
+        REQUIRE(nearest != nullptr);
+        const std::shared_ptr<MCMover> mine = Side(true).front();
+        nearest->SetCaptured();
+        nearest->SetAlignment(mine->GetAlignment());
+        nearest->SetCommanderId(mine->GetCommanderId());
+        std::cout << std::format("  captured the Renegades' turret control {} (of {}) for side {}, {:.0f} from {}\n",
+                                 nearest->PartId, parts.size(), mine->GetAlignment(),
+                                 (nearest->GetPosition() - near).Magnitude(), what);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the Renegades' turret with one of their guards deepest in its reach (its type's attack
+    /// radius), and that guard; nulls for none.
+    /// </summary>
+    std::pair<std::shared_ptr<MCTurret>, std::shared_ptr<MCMover>> TurretOverGuard()
+    {
+        std::pair<std::shared_ptr<MCTurret>, std::shared_ptr<MCMover>> deepest;
+        // A guard's distance as a share of the turret's reach: under 1, in it.
+        float deepestShare = 1.0f;
+
+        for (int32_t i = 0; i < MultiPlayer()->NumTurrets; ++i)
+        {
+            const std::shared_ptr<MCTurret> turret = MultiPlayer()->RosterTurret(i);
+
+            if (turret == nullptr || turret->Destroyed || turret->GetAlignment() != MCRenegadesAlignment)
+            {
+                continue;
+            }
+
+            const float reach = turret->TypeAs<MCTurretType>().AttackRadius;
+
+            for (const std::shared_ptr<MCMover>& guard : ComputerUnits())
+            {
+                if (reach <= 0.0f || guard->GetTeam() != RenegadesTeam() || guard->IsDisabled() != 0)
+                {
+                    continue;
+                }
+
+                const float share =
+                    static_cast<float>((guard->GetPosition() - turret->GetPosition()).Magnitude()) / reach;
+
+                if (share < deepestShare)
+                {
+                    deepestShare = share;
+                    deepest = {turret, guard};
+                }
+            }
+        }
+
+        return deepest;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the server captures two of the Renegades' turret controls for this game's player, as a player
+    /// takes a control to turn its turrets on an enemy: the one nearest the other player's units, and the one nearest the
+    /// turret with a guard deepest in its reach (a map's control has the turrets nearest it).
+    /// </summary>
+    void CaptureControls()
+    {
+        CaptureControlNear(Side(false).front()->GetPosition(), "the other player's first unit");
+        const auto [turret, guard] = TurretOverGuard();
+        REQUIRE(turret != nullptr);
+        CaptureControlNear(turret->GetPosition(),
+                           std::format("turret {}, {:.0f} from guard {}", turret->PartId,
+                                       (guard->GetPosition() - turret->GetPosition()).Magnitude(), guard->PartId));
     }
 
     /// <summary>
@@ -385,10 +656,12 @@ namespace
         std::cout << std::format("  {} units, {} of them the map's computer units\n", start.size(),
                                  ComputerUnits().size());
         Watch.Begin();
+        RenegadesWatch.Begin();
+        RenegadesMatch = RenegadesWatch.Watching;
 
         if (!MCTest::Option(MapOption).has_value())
         {
-            REQUIRE_EQ(Side(true).size(), Mechs);
+            REQUIRE_EQ(Side(true).size(), MechsFielded());
         }
 
         const std::shared_ptr<MCMover> enemy = Enemy();
@@ -404,10 +677,19 @@ namespace
         {
             MCTacticalOrder attack;
             attack.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
-            attack.Target = enemy;
+            // Port-only (Redux HD): the Renegades' guards walk their patrols: the nearest as the attack goes in.
+            attack.Target = RenegadesMatch ? Enemy() : enemy;
             attack.AttackParams.Type = 1;
             attack.AttackParams.Range = OptimalRange;
             OrderMine(attack);
+
+            // Port-only (Redux HD): on a map with the Renegades, the server captures turret controls as the attack goes
+            // in, for the battle's rest.
+            if (RenegadesMatch && MultiPlayer()->IsServer)
+            {
+                CaptureControls();
+            }
+
             PlayToSecond(BattleSeconds);
         }
 
@@ -419,9 +701,17 @@ namespace
             PlayToSecond(BattleSeconds + StandingSeconds);
         }
 
+        if (RenegadesMatch)
+        {
+            std::cout << std::format("  the Renegades' guards: {} of {} moved, {} fired {} shots; shots seen: {}\n",
+                                     Watch.Moved.size(), Watch.Start.size(), Watch.Fired.size(), Watch.Shots,
+                                     RenegadesWatch.Described());
+        }
+
         if (Over())
         {
-            std::cout << std::format("  the match ended in battle, result {}\n", ScenarioResult);
+            std::cout << std::format("  the match ended in battle at its second {:.0f}, result {}\n",
+                                     Scenario()->RunningTime, ScenarioResult);
             return {};
         }
 
@@ -469,13 +759,19 @@ namespace
         PlayTo("the results", [] { return Over() && Mission()->ResultsUp(); });
         const auto results = MCRemadeTest::OnTop<MCResultsScreen>(MCRemadeTest::MCLayer::Mission);
         REQUIRE(results != nullptr);
-        CHECK_EQ(results->Places().size(), Players);
+        // Port-only (Redux HD): and the Renegades' line, where the map has them.
+        CHECK_EQ(results->Places().size(), Players + (RenegadesMatch ? 1 : 0));
+        CHECK_EQ(std::ranges::count_if(results->Places(), [](const MCResultsScreen::MCPlaceRow& place)
+                                       { return place.Name == MCRenegadesName; }),
+                 RenegadesMatch ? 1 : 0);
         std::string places;
 
         for (const MCResultsScreen::MCPlaceRow& place : results->Places())
         {
-            places += std::format("{} {} {}\n", place.At, place.Name, place.Kills);
+            places += std::format("{} {} {} {}\n", place.At, place.Name, place.Kills, place.Side);
         }
+
+        std::cout << std::format("  the results:\n{}", places);
 
         results->MoveOn();
         PlayTo("the LAN games", [] { return MCTestGuest::OnLan(); });
@@ -495,6 +791,12 @@ namespace
         IntoTheBattle();
         const std::vector<MCUnit> end = Battle();
 
+        // Port-only (Redux HD): what it saw of the Renegades, however the battle ended (they may end it).
+        if (RenegadesMatch)
+        {
+            Say(folder / GuestRenegadesFile, RenegadesWatch.Said());
+        }
+
         if (!Over())
         {
             std::string units;
@@ -505,6 +807,7 @@ namespace
             }
 
             Say(folder / GuestComputerFile, Watch.Said());
+
             Say(folder / GuestUnitsFile, units);
         }
 
@@ -567,6 +870,51 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD): that a game (<paramref name="who"/>'s) saw the turrets and the Renegades' guards fight as the
+    /// Renegades do: theirs at both teams' units and never at each other; the turrets the host captured for its side,
+    /// the Inner Sphere (team 1), at the guest's and at the guards; a team's turrets never at their own team.
+    /// </summary>
+    void CheckRenegadesShots(std::string_view who, const MCRenegadesWatch& watch)
+    {
+        MCTest::Scope scope(std::format("{}'s game: {}", who, watch.Described()));
+        const std::array<int32_t, ShotSideCount>& renegadeTurrets = watch.TurretShots[RenegadeShots];
+        CHECK(renegadeTurrets[InnerSphereShots] > 0);
+        CHECK(renegadeTurrets[ClanShots] > 0);
+        CHECK_EQ(renegadeTurrets[RenegadeShots], 0);
+        CHECK(watch.GuardShots[InnerSphereShots] > 0);
+        CHECK(watch.GuardShots[ClanShots] > 0);
+        CHECK_EQ(watch.GuardShots[RenegadeShots], 0);
+        CHECK(watch.TurretShots[InnerSphereShots][ClanShots] > 0);
+        CHECK(watch.TurretShots[InnerSphereShots][RenegadeShots] > 0);
+        CHECK_EQ(watch.TurretShots[InnerSphereShots][InnerSphereShots], 0);
+        CHECK_EQ(watch.TurretShots[ClanShots][ClanShots], 0);
+    }
+
+    /// <summary>Port-only (Redux HD): both games' <see cref="CheckRenegadesShots"/>, the guest's from <paramref name="file"/>.</summary>
+    void CompareRenegades(const std::filesystem::path& file)
+    {
+        MCRenegadesWatch theirs;
+        std::ifstream said(file);
+
+        for (std::array<int32_t, ShotSideCount>& row : theirs.TurretShots)
+        {
+            for (int32_t& shots : row)
+            {
+                REQUIRE(said >> shots);
+            }
+        }
+
+        for (int32_t& shots : theirs.GuardShots)
+        {
+            REQUIRE(said >> shots);
+        }
+
+        std::cout << std::format("  the guest's game saw: {}\n", theirs.Described());
+        CheckRenegadesShots(HostName, RenegadesWatch);
+        CheckRenegadesShots(GuestName, theirs);
+    }
+
+    /// <summary>
     /// Destroys <paramref name="units"/> as weapon fire from this game's first unit does, on the server, which sends the
     /// hits to the other game.
     /// </summary>
@@ -613,10 +961,19 @@ namespace
             Destroy(guards);
         }
 
+        // Port-only (Redux HD): the Renegades are no player's side: the script ends the match with guards standing.
+        const int32_t standing = RenegadesStanding();
         const float until = Scenario()->RunningTime + ScriptEndSeconds;
         PlayTo("the script's end", [until] { return Over() || Scenario()->RunningTime >= until; });
         std::cout << (Over() ? std::format("  the script ended the match, result {}\n", ScenarioResult)
                              : std::string("  the script went on with a side gone: the test ends the match\n"));
+
+        if (RenegadesMatch)
+        {
+            std::cout << std::format("  {} of the Renegades' guards stood as the guest's side fell\n", standing);
+            CHECK(standing > 0);
+            CHECK(Over());
+        }
 
         if (!Over())
         {
@@ -644,7 +1001,10 @@ TEST_CASE_ISOLATED("logistics: a mech version the game never had is its mech's s
 /// Two games play a LAN match, the guest's this test in its role: the host's room on the loopback, the map's data
 /// checked on both, each player's 'Mechs bought and dropped, the load, a minute's battle (the units sent at each
 /// other's, standing at its end in the same places on both), the guest's units destroyed and the match ended, the same
-/// results on both, and each back at the LAN games.
+/// results on both, and each back at the LAN games. Port-only (Redux HD): on a map with the Renegades
+/// (MCMatchFeature::Renegades, --match-map), both games see their turrets and guards fire at both teams and never at each
+/// other, turret controls the host captures turn their turrets on the guest's side and the guards, the match end with
+/// guards standing, and the Renegades' line in the results.
 /// </summary>
 TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the results and back")
 {
@@ -719,8 +1079,24 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
                 CompareComputerUnits(folder.Path() / GuestComputerFile);
             }
 
+            if (RenegadesMatch)
+            {
+                CompareRenegades(folder.Path() / GuestRenegadesFile);
+            }
+
             EndTheMatch();
         }
+    }
+    else if (RenegadesMatch)
+    {
+        // Port-only (Redux HD): the Renegades ended the battle, a players' team gone to their guards and turrets: the
+        // script ended the match with guards standing.
+        const int32_t standing = RenegadesStanding();
+        std::cout << std::format("  {} of the Renegades' guards stand\n", standing);
+        CHECK(standing > 0);
+        const std::filesystem::path guestSaw = folder.Path() / GuestRenegadesFile;
+        PlayTo("the guest's shots seen", [&guestSaw] { return std::filesystem::exists(guestSaw); });
+        CompareRenegades(guestSaw);
     }
 
     const std::string places = Leave();

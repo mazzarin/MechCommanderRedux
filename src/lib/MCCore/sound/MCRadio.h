@@ -3,6 +3,7 @@
 class MCMechWarrior;
 class MCPacketFile;
 class MCSoundSystem;
+struct MCHdMovieHold;
 
 /// <summary>
 /// The pilots' radio messages, in the order of <c>data\sound\radio.csv</c> (whose first column gives the names). The
@@ -129,6 +130,12 @@ public:
     /// the load, about 70 KB each), so a message's video opens from memory in play.
     /// </summary>
     std::map<char, std::vector<uint8_t>> Movies;
+    /// <summary>
+    /// Port-only (the first-use rule): their HD frames, by the same codes, when the pack has them: read whole and their
+    /// first frames decoded on a thread of their own from the radio's making (MCHdMovie::HoldAhead), waited for at the
+    /// load's end (about 1 MB a pilot), so a message's HD video opens from memory and shows its first frame at once.
+    /// </summary>
+    std::map<char, std::shared_ptr<const MCHdMovieHold>> HdMovies;
     /// <summary>Whether the radio plays.</summary>
     bool Enabled = true;
 
@@ -136,7 +143,10 @@ private:
     /// <summary>The game path of the pilot's video for movie code <paramref name="code"/>.</summary>
     std::string VideoPath(char code) const;
 
-    /// <summary>Reads every video of the pilot the table's messages can show into <see cref="Movies"/>.</summary>
+    /// <summary>
+    /// Reads every video of the pilot the table's messages can show into <see cref="Movies"/>, and has their HD frames
+    /// held (<see cref="HdMovies"/>).
+    /// </summary>
     void ReadMovies(const MCRadioMessageTable& table);
 
     /// <summary>The sound system the radio plays through.</summary>

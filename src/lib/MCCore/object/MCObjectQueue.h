@@ -68,5 +68,17 @@ public:
     static int32_t ObjectsInList;
 
 private:
+    /// <summary>Hashes a list's name, held or viewed.</summary>
+    struct MCNameHash
+    {
+        using is_transparent = void;
+        size_t operator()(std::string_view name) const { return std::hash<std::string_view>{}(name); }
+    };
+
     std::vector<std::shared_ptr<MCObjectList>> _Lists;
+    /// <summary>
+    /// Port-only (Redux HD): each name's first list in <see cref="_Lists"/>, for <see cref="FindList"/>: a part's
+    /// look-up reads its block's two lists, and a map's blocks make hundreds.
+    /// </summary>
+    std::unordered_map<std::string, std::shared_ptr<MCObjectList>, MCNameHash, std::equal_to<>> _ListsByName;
 };

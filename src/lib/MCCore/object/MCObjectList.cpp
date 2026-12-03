@@ -382,9 +382,11 @@ auto MCObjectList::FindObject(MCVector3D position, float& distance) -> std::shar
 
 auto MCObjectList::FindPart(int32_t partId) const -> std::shared_ptr<MCBaseObject>
 {
-    for (std::shared_ptr<MCBaseObject> object : *this)
+    // Port-only (Redux HD): read in place, past the empty slots, with only the one found held: a script's or a
+    // brain's look-up of a turret walks the first list's hundreds.
+    for (const std::shared_ptr<MCBaseObject>& object : _Objects)
     {
-        if (object->PartId == partId)
+        if (object != nullptr && object->PartId == partId)
         {
             return object;
         }

@@ -17,6 +17,9 @@ MCObjectQueue::MCObjectQueue()
 
 MCObjectQueue::~MCObjectQueue()
 {
+    // The names' index lets its lists go first, so each goes as the loop below lets it go.
+    _ListsByName.clear();
+
     // First to last, as the original emptied it. A list the object system still shares goes empty.
     while (!_Lists.empty())
     {
@@ -28,20 +31,15 @@ MCObjectQueue::~MCObjectQueue()
 
 auto MCObjectQueue::AddList(std::shared_ptr<MCObjectList> list) -> std::shared_ptr<MCObjectList>
 {
+    // A name's first list stays its own.
+    _ListsByName.try_emplace(list->Name(), list);
     return _Lists.emplace_back(std::move(list));
 }
 
 auto MCObjectQueue::FindList(std::string_view name) const -> std::shared_ptr<MCObjectList>
 {
-    for (const std::shared_ptr<MCObjectList>& list : _Lists)
-    {
-        if (list->Name() == name)
-        {
-            return list;
-        }
-    }
-
-    return nullptr;
+    const auto found = _ListsByName.find(name);
+    return found != _ListsByName.end() ? found->second : nullptr;
 }
 
 auto MCObjectQueue::FindOrAddList(std::string_view name) -> std::shared_ptr<MCObjectList>
@@ -63,6 +61,19 @@ auto MCObjectQueue::DeleteList(MCObjectList& list) -> void
         // Out of the queue before its objects go.
         std::shared_ptr<MCObjectList> owned = std::move(*position);
         _Lists.erase(position);
+
+        // Its name goes to the next list of that name, if any.
+        if (const auto named = _ListsByName.find(owned->Name()); named != _ListsByName.end() && named->second == owned)
+        {
+            _ListsByName.erase(named);
+            const auto next = std::ranges::find(_Lists, owned->Name(), &MCObjectList::Name);
+
+            if (next != _Lists.end())
+            {
+                _ListsByName.try_emplace((*next)->Name(), *next);
+            }
+        }
+
         owned->Clear();
     }
 }

@@ -147,6 +147,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** MULTIPLAYER offers INTERNET and LAN: the connection screen's modem and serial and its IPX or TCP
   question are gone. LAN opens the local network's games straight away. INTERNET lists the open games and joins a
   friend's by its code, with no addresses or ports. CANCEL goes back a step, and a game's EXIT back to the games.
+- **Redux HD.** A player's name is never the computer's account name, the original's default: LAN and INTERNET start
+  with the name entered before, or ask for one before hosting or joining.
 - **Redux HD.** When the host's game leaves (it drops, quits, or EXITs the room), another player's game takes the room
   or the match over: the chat says who is now the host, and everyone's picks stay. With no game able to take over (only
   older builds left), the room or match ends as before.

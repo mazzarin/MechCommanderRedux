@@ -61,7 +61,7 @@
                     <div class="button" id="back" data-hint="Back">Back</div>
                     <div class="grow"></div>
                     <div class="label">Player name</div>
-                    <input type="text" class="field" id="name" data-value="player_name" maxlength="16"/>
+                    <input type="text" class="field" id="name" data-value="player_name" maxlength="16" placeholder="Type your name"/>
                     <div class="button" id="host" data-class-off="!can_host" style="margin-left: var(--s-8);" data-hint="Host">Host game</div>
                     <div class="button main" id="join" data-class-off="!can_join" data-hint="Join">Join game</div>
                 </div>

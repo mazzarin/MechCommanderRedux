@@ -878,6 +878,8 @@ namespace
 {
     /// <summary>The name buffers on the multiplayer screens hold 63 characters.</summary>
     constexpr uint32_t NameBufferSize = 0x3f;
+    /// <summary>The name a lobby's start plays under with none given or entered before.</summary>
+    constexpr std::string_view NoPlayerName = "Player";
 }
 
 auto SavedPlayerName() -> std::optional<std::string>
@@ -894,25 +896,24 @@ auto SavedPlayerName() -> std::optional<std::string>
     return std::nullopt;
 }
 
-auto MyGetUserName() -> std::optional<std::string>
+auto LaunchPlayerName() -> std::string
 {
-    // The name last entered on the multiplayer screens, else the logged-in user's name.
-    if (std::optional<std::string> saved = SavedPlayerName(); saved.has_value())
+    // Port-only (Redux HD): the original fell back to the logged-in user's name (GetUserNameA), which then played under
+    // the computer's account name and was kept as the name entered.
+    if (!LobbyLaunchArgs.PlayerName.empty())
     {
-        return saved;
+        return LobbyLaunchArgs.PlayerName;
     }
 
-    // Port fix: RegQueryValueExA set the size to the one it needed before failing, and GetUserNameA was then given
-    // that larger size for the same buffer. The port keeps the buffer's size.
-    // GetUserNameA failed when the name and its terminator didn't fit.
-    std::optional<std::string> name = MCPort::GetUserName();
-
-    if (!name.has_value() || name->size() + 1 > NameBufferSize)
+    // One entered before that is a name (a LAN box left blank kept none, or spaces).
+    if (std::optional<std::string> saved = SavedPlayerName();
+        saved.has_value() &&
+        std::ranges::any_of(*saved, [](char c) { return std::isspace(static_cast<unsigned char>(c)) == 0; }))
     {
-        return std::nullopt;
+        return *saved;
     }
 
-    return name;
+    return std::string(NoPlayerName);
 }
 
 auto CancelBool(int32_t) -> void

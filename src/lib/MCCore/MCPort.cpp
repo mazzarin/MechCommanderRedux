@@ -170,18 +170,4 @@ namespace MCPort
         return std::format("{:02}:{:02}:{:02}", time.wHour % 100, time.wMinute % 100, time.wSecond % 100);
     }
 
-    std::optional<std::string> GetUserName()
-    {
-        for (const std::string variable : {"USERNAME", "USER"})
-        {
-            const std::string name = SDL_getenv(variable.c_str()) != nullptr ? SDL_getenv(variable.c_str()) : "";
-
-            if (!name.empty())
-            {
-                return name;
-            }
-        }
-
-        return std::nullopt;
-    }
 }

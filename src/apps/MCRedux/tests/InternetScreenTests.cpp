@@ -433,9 +433,9 @@ TEST_CASE_ISOLATED("game: MULTIPLAYER offers INTERNET, with how many are online,
 }
 
 /// <summary>
-/// INTERNET never starts with the computer's account name, the original's default (LAN keeps it), so the account name
-/// never goes online: with no name entered before, its box is empty and has the focus, and HOST GAME and JOIN GAME wait
-/// for a name (spaces aren't one); a name entered before is the one it starts with.
+/// INTERNET never starts with the computer's account name, the original's default, so the account name never goes
+/// online: with no name entered before, its box is empty and has the focus, and HOST GAME and JOIN GAME wait for a name
+/// (spaces aren't one); a name entered before is the one it starts with.
 /// </summary>
 TEST_CASE_ISOLATED("game: INTERNET starts with the name entered before, never the computer's account name, and waits "
                    "for one to host or join")
@@ -488,6 +488,79 @@ TEST_CASE_ISOLATED("game: INTERNET starts with the name entered before, never th
     // A name entered before: INTERNET starts with it.
     SaveUserName("Falcon");
     CHECK_EQ(openInternet().PlayerName(), std::string("Falcon"));
+}
+
+/// <summary>
+/// LAN starts as INTERNET does, never with the computer's account name: the original's default there, which HOST GAME
+/// then kept as the name entered, so INTERNET took it online. With no name entered before, its box is empty, asks for
+/// one and has the focus, and HOST GAME and JOIN GAME wait for a name; a name entered before is the one it starts with.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: LAN starts with the name entered before, never the computer's account name, and waits for one "
+    "to host or join")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    // No name entered before (the worker's user folder may hold an earlier test's).
+    SaveUserName("");
+    const auto openLan = []() -> MCGamesScreen&
+    {
+        MCTestGuest::OpenLan();
+        const MCGuiHandle<MCGamesScreen> screen = MCTestGuest::Games(MCGamesWhere::Lan);
+        REQUIRE(screen);
+        return *screen;
+    };
+
+    MCGamesScreen& screen = openLan();
+    CHECK(screen.PlayerName().empty());
+    CHECK(!screen.Seen().CanHost);
+    const Rml::Element* focused = screen.Layer().Context().GetFocusElement();
+    REQUIRE(focused != nullptr);
+    CHECK_EQ(focused->GetId(), std::string("name"));
+    CHECK_EQ(focused->GetAttribute<Rml::String>("placeholder", ""), std::string("Type your name"));
+    CHECK(focused->IsPseudoClassSet("placeholder-shown"));
+    SaveWindowShot("lan no name");
+
+    screen.SetPlayerName("   ");
+    Settle();
+    CHECK(!screen.Seen().CanHost);
+    screen.SetPlayerName("Commander");
+    Settle();
+    CHECK(screen.Seen().CanHost);
+
+    // A name entered before: LAN starts with it.
+    SaveUserName("Falcon");
+    CHECK_EQ(openLan().PlayerName(), std::string("Falcon"));
+}
+
+/// <summary>
+/// A launcher's start plays under the launcher's name (<c>-player</c>), else the one entered before, else "Player":
+/// never the computer's account name, the original's default there.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's start plays under its name, else the one entered before, else Player, never the "
+                   "computer's account name")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCLobbyLaunchArgs before = LobbyLaunchArgs;
+    LobbyLaunchArgs.PlayerName.clear();
+    SaveUserName("");
+    CHECK_EQ(LaunchPlayerName(), std::string("Player"));
+    SaveUserName("   ");
+    CHECK_EQ(LaunchPlayerName(), std::string("Player"));
+    SaveUserName("Falcon");
+    CHECK_EQ(LaunchPlayerName(), std::string("Falcon"));
+    LobbyLaunchArgs.PlayerName = "Hawk";
+    CHECK_EQ(LaunchPlayerName(), std::string("Hawk"));
+    LobbyLaunchArgs = before;
 }
 
 /// <summary>

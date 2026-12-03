@@ -23,6 +23,6 @@ void EnsureRegistryVersion();
 
 /// <summary>
 /// Remembers <paramref name="name"/> as the multiplayer player name (registry value "Player Name", read back by
-/// <c>MyGetUserName</c>).
+/// <c>SavedPlayerName</c>).
 /// </summary>
 void SaveUserName(std::string_view name);

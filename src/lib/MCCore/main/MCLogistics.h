@@ -769,16 +769,17 @@ private:
 };
 
 /// <summary>
-/// The player's name for the multiplayer screens: the name last entered (the registry's "Player Name"), else the
-/// logged-in user's; none when neither is known or fits 63 characters.
-/// </summary>
-std::optional<std::string> MyGetUserName();
-
-/// <summary>
-/// Port-only (Redux HD): the name last entered on the multiplayer screens alone, never the logged-in user's (INTERNET's
-/// start, so the computer's account name never goes online); none when none was entered or it doesn't fit 63 characters.
+/// The name last entered on the multiplayer screens (the registry's "Player Name"), or a launcher's: what LAN and INTERNET
+/// start with. Port-only (Redux HD): never the logged-in user's, the original's default, so the computer's account name
+/// never shows in a game; none when none was entered or it doesn't fit 63 characters.
 /// </summary>
 std::optional<std::string> SavedPlayerName();
+
+/// <summary>
+/// Port-only (Redux HD): the name a lobby's start plays under: the launcher's (<c>-player</c>), else the one last
+/// entered, else "Player"; never the computer's account name.
+/// </summary>
+std::string LaunchPlayerName();
 
 /// <summary>A dialog's answer: cancels (and quits a game launched from a lobby).</summary>
 void CancelBool(int32_t answer);

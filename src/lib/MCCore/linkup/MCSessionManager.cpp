@@ -689,9 +689,13 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
 
     DirectPlay = std::make_unique<MCDirectPlay>();
 
-    std::string playerName =
-        !LobbyLaunchArgs.PlayerName.empty() ? LobbyLaunchArgs.PlayerName : MyGetUserName().value_or("Player");
-    SaveUserName(playerName);
+    std::string playerName = LaunchPlayerName();
+
+    // A launcher's name is kept as the one entered (the original's); a start without one keeps what was entered.
+    if (!LobbyLaunchArgs.PlayerName.empty())
+    {
+        SaveUserName(playerName);
+    }
 
     if (LobbyLaunchArgs.IsHost)
     {

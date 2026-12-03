@@ -136,17 +136,12 @@ namespace
     }
 
     /// <summary>
-    /// The player's name as a games screen opens: LAN's the one remembered, else the computer's account name (as the
-    /// original), else "Player"; INTERNET's only the one remembered, never the account name, so it never goes online.
+    /// The player's name as a games screen opens: the one remembered, else none. Port-only (Redux HD): never the
+    /// computer's account name, the original's LAN default, which then went online as the name entered.
     /// </summary>
-    std::string RememberedName(MCGamesWhere where)
+    std::string RememberedName()
     {
-        if (where == MCGamesWhere::Internet)
-        {
-            return SavedPlayerName().value_or(std::string());
-        }
-
-        return MyGetUserName().value_or(std::string(NoPlayerName));
+        return SavedPlayerName().value_or(std::string());
     }
 
     /// <summary>The games list's rows as laid out, by position (RmlUi's data-for keeps its template hidden).</summary>
@@ -566,8 +561,8 @@ MCOptionalRef<Rml::Element> MCGamesScreen::FirstFocus(Rml::ElementDocument& docu
         return say != nullptr && say->IsVisible(true) ? MCOptionalRef<Rml::Element>(*say) : std::nullopt;
     }
 
-    // INTERNET with no name yet: its box, which HOST GAME and JOIN GAME wait on.
-    if (_Where == MCGamesWhere::Internet && !Named(_PlayerName))
+    // No name yet: its box, which HOST GAME and JOIN GAME wait on.
+    if (!Named(_PlayerName))
     {
         Rml::Element* name = document.GetElementById(NameId);
         return name != nullptr ? MCOptionalRef<Rml::Element>(*name) : std::nullopt;
@@ -594,7 +589,7 @@ void MCGamesScreen::OnShow()
 {
     SDL_Log("%s: shown", Place().c_str());
     MCRmlDialogs::SetPlace(Place());
-    _PlayerName = RememberedName(_Where);
+    _PlayerName = RememberedName();
     _List.SetGuestName(_PlayerName);
     _Code.clear();
     _PickedKey.reset();
@@ -1081,8 +1076,8 @@ void MCGamesScreen::ShowButtons()
     const MCGamesState state = _List.State();
     const std::optional<MCListedGame> picked = Picked();
     const bool joinable = picked.has_value() && ActionOf(*picked) != MCPickAction::None;
-    // INTERNET's HOST GAME and JOIN GAME wait for a name (it starts with none, never the computer's account name).
-    const bool named = _Where == MCGamesWhere::Lan || Named(_PlayerName);
+    // HOST GAME and JOIN GAME wait for a name (a screen starts with none, never the computer's account name).
+    const bool named = Named(_PlayerName);
     // Port-only (the WIP 15 review): a code being typed wins over the pick: JOIN GAME waits for the whole code (Enter in
     // CODE presses it), never the picked game's join under a code half typed.
     const bool canJoin = named && !_Join.Pending() && (TypingCode() ? TypedCode().has_value() : joinable);

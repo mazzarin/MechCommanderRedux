@@ -69,12 +69,6 @@ namespace MCPort
     std::string StrTime();
 
     /// <summary>
-    /// <c>GetUserNameA</c>: the logged-in user's name (the <c>USERNAME</c> or <c>USER</c> environment variable), none
-    /// when neither is set.
-    /// </summary>
-    std::optional<std::string> GetUserName();
-
-    /// <summary>
     /// The original's <c>rand</c>: the next value of the current context's <c>MCRandom</c> (the CRT's generator,
     /// <c>MCCrtRandom</c>, in the game), in [0, 0x7fff].
     /// </summary>

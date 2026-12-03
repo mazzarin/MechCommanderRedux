@@ -408,7 +408,7 @@ namespace
     /// <summary>The name this game takes in the room (as SetupLobbyConnection takes it).</summary>
     std::string PlayerName()
     {
-        return !LobbyLaunchArgs.PlayerName.empty() ? LobbyLaunchArgs.PlayerName : MyGetUserName().value_or("Player");
+        return LaunchPlayerName();
     }
 
     /// <summary>

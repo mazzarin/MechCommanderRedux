@@ -2327,6 +2327,9 @@ std::expected<void, std::string> MCVulkanPresenter::Present(const MCFrame& frame
     return Outcome(std::move(errors));
 }
 
+// Scratch probe (perf-2c targets, SCRATCH): the game thread's waits in present.acquire, in all (ms).
+double MCProbeGpuWaitMs = 0.0;
+
 std::expected<void, std::string> MCVulkanPresenter::ShowFrame(SDL_GPUCommandBuffer& commands, const ShownLayout& layout)
 {
     SDL_GPUTexture* swapchain = nullptr;
@@ -2349,6 +2352,8 @@ std::expected<void, std::string> MCVulkanPresenter::ShowFrame(SDL_GPUCommandBuff
             {
                 Ms = static_cast<float>(static_cast<double>(SDL_GetPerformanceCounter() - Start) * 1000.0 /
                                         static_cast<double>(SDL_GetPerformanceFrequency()));
+                // Scratch probe (perf-2c targets, SCRATCH): the waits for the GPU and the swapchain, in all.
+                MCProbeGpuWaitMs += static_cast<double>(Ms);
             }
         } waited{_LastImageWaitMs, waitStart};
 

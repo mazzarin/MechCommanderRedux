@@ -28,6 +28,8 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
+#include "sprite/MCSceneLights.h"
+#include "sprite/MCWeather.h"
 #include "ui/MCRmlDialog.h"
 
 #include <filesystem>
@@ -1197,4 +1199,53 @@ TEST_CASE_ISOLATED("game: an internet host whose other players are MechCommander
     REQUIRE(mcoRoom.has_value());
     CHECK_EQ(mcoRoom->RoomId, roomId);
     IsMPlayerGame = false;
+}
+
+/// <summary>
+/// Port-only (hotfix 0.8.1; you: "So B. Then the room has a chance to change and re invite"): a game MCO's relay
+/// carried that the host refuses at the door (its game can't play a row the host chose) is told why in the MCO room
+/// where its player waits, from the host's seat there: each row by its MATCH OPTIONS name, and the game that plays them,
+/// Redux HD for base Redux's (no join card), a newer Redux HD for a Redux HD game's.
+/// </summary>
+TEST_CASE_ISOLATED("game: a game MechCommander Online's relay carried, refused at the door, is told why in MCO's room")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+    screen.SetPlayerName("Hawkeye");
+    const std::string player = screen.PlayerName();
+    HostFrom(screen);
+    const std::string roomId = OwnMcoRoom(standIns.Mco);
+    REQUIRE(!roomId.empty());
+    REQUIRE(MultiPlayer() != nullptr);
+    MCMultiPlayer& game = *MultiPlayer();
+    game.MatchOptions = MCMatchOptions{.Weather = MCWeatherKind::Snow, .TimeOfDay = MCTimeOfDay::Night};
+    const auto saidInMco = [&](std::string_view text)
+    {
+        return std::ranges::any_of(
+            standIns.Mco.MessagesIn(roomId), [&](const Json& line)
+            { return line.value("username", "") == player && line.value("message", "") == text; });
+    };
+
+    // Prashant's base Redux: both rows.
+    game.SayRefusedInMco("Prashant", {});
+    CHECK(SettleUntil(
+        [&] { return saidInMco("Prashant can't join: this match's WEATHER and TIME OF DAY need Redux HD."); }));
+
+    // Ann's Redux HD without the weather: the one row, a newer Redux HD.
+    game.SayRefusedInMco("Ann", MCJoinCard(MCMatchRule::Supported & ~MCMatchRule::WeatherRules));
+    CHECK(SettleUntil([&] { return saidInMco("Ann can't join: this match's WEATHER needs a newer Redux HD."); }));
+
+    // Nothing refused, nothing said.
+    const size_t said = standIns.Mco.MessagesIn(roomId).size();
+    game.SayRefusedInMco("Cal", MCJoinCard(MCMatchRule::Supported));
+    Settle();
+    CHECK_EQ(standIns.Mco.MessagesIn(roomId).size(), said);
 }

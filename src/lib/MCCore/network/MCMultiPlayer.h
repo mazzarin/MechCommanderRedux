@@ -664,6 +664,19 @@ public:
     std::optional<std::string> RefusalFor(uint32_t rules) const;
 
     /// <summary>
+    /// Port, the host: the MATCH OPTIONS rows a game joining with <paramref name="rules"/> can't play (MCOptionsRefusing
+    /// among the room's players), by their names; none: it comes in.
+    /// </summary>
+    std::vector<std::string_view> RowsRefusing(uint32_t rules) const;
+
+    /// <summary>
+    /// Port-only (hotfix 0.8.1; you: "So B. Then the room has a chance to change and re invite"), the host: why player
+    /// <paramref name="name"/>'s game, which MCO's relay carried, was refused at the door (its join card
+    /// <paramref name="data"/>, if any), said in the MCO room where its player waits (MCMcoSeats::Said).
+    /// </summary>
+    void SayRefusedInMco(std::string_view name, std::span<const uint8_t> data) const;
+
+    /// <summary>
     /// Port, the host: its say on player <paramref name="name"/> joining with <paramref name="data"/> (its join card, if
     /// any; MCSessionManager::Admission): <see cref="RefusalFor"/> its rules (none without a card), and a refusal said in
     /// the host's chat.

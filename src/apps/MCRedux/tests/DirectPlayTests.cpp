@@ -1623,3 +1623,69 @@ TEST_CASE("directplay: an internet game takes one guest over its links and one t
     CHECK_EQ(destroyed->SystemType(), uint32_t{DPSYS_DESTROYPLAYERORGROUP});
     CHECK_EQ(destroyed->As<DPMSG_DESTROYPLAYERORGROUP>().dpId, mcoPlayer);
 }
+
+/// <summary>
+/// Port-only (hotfix 0.8.1; MCO's launcher can start Redux HD): a Redux HD game come through MechCommander Online's
+/// relay, carried into an internet game's network, brings its join card to the host's door as it would over the game's
+/// own links: its rules, the data's hash among them, so the host checks its game data (MCMultiPlayer::LearnRules keys
+/// a player's rules by its id, whatever way it came; CheckFileReport then hears its hash).
+/// </summary>
+TEST_CASE("directplay: a Redux HD game come through MCO's relay brings its join card to the host's door")
+{
+    constexpr uint16_t gamePort = 28882;
+    constexpr int relaySearchAttempts = 60;
+    MCTestContextScope scope;
+    MCFakeSignalBoard board;
+    board.Host("K7QG", "this game");
+    const auto ice = std::make_shared<MCIceTransport>(board.Endpoint("this game"));
+    auto split = std::make_unique<MCFakeSplitNet>(std::make_unique<MCSocketTransport>(), ice);
+    MCFakeSplitNet& net = *split;
+    scope.Context().SetNet(std::move(split));
+
+    net.OpenOnInternet(true);
+    MCDirectPlay host;
+    REQUIRE_EQ(Connect(host, std::format("K7QG:{}", gamePort)), DP_OK);
+    REQUIRE_EQ(Host(host, "On both", 6, GameSessionFlags, MultiPlayerAppGuid), DP_OK);
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> asked;
+    host.SetAdmission(
+        [&asked](std::string_view name, std::span<const uint8_t> data, uint32_t) -> std::optional<std::string>
+        {
+            asked.emplace_back(std::string(name), std::vector<uint8_t>(data.begin(), data.end()));
+            return std::nullopt;
+        });
+    uint32_t hostPlayer = 0;
+    REQUIRE_EQ(NewPlayer(host, "Commander", hostPlayer), DP_OK);
+
+    MCFakeMcoRelay::MCRelay relay;
+    auto hostBridge =
+        MCMcoBridge::MCHost::Start(relay.Dial(), "host-ticket", gamePort, [ice] { return ice->Carry(); }, {});
+    REQUIRE(hostBridge.has_value());
+    auto guestBridge = MCMcoBridge::MCGuest::Start(relay.Dial(), "join-ticket", {});
+    REQUIRE(guestBridge.has_value());
+
+    // The Redux HD game MCO's launcher started: on this computer's sockets, joining the guest bridge's address, its
+    // player with this build's join card.
+    net.OpenOnInternet(false);
+    MCDirectPlay mcoGuest;
+    REQUIRE_EQ(Connect(mcoGuest, std::format("127.0.0.1:{}", (*guestBridge)->Port())), DP_OK);
+    const std::vector<DPSESSIONDESC2> found =
+        Enumerate(mcoGuest, host, DPENUMSESSIONS_AVAILABLE, relaySearchAttempts, MultiPlayerAppGuid);
+    REQUIRE_EQ(found.size(), size_t{1});
+    DPSESSIONDESC2 join = found[0];
+    REQUIRE_EQ(WithHostRunning(host, [&] { return mcoGuest.Open(join, DPOPEN_JOIN | DPOPEN_RETURNSTATUS); }), DP_OK);
+    CHECK((*hostBridge)->Carried().Through);
+    const std::vector<uint8_t> card = MCJoinCard(MCMatchRule::Supported);
+    uint32_t mcoPlayer = 0;
+    REQUIRE_EQ(
+        WithHostRunning(
+            host,
+            [&] { return mcoGuest.CreatePlayer(mcoPlayer, DPNAME{std::string("Prashant"), std::nullopt}, card, 0); }),
+        DP_OK);
+
+    const auto prashant =
+        std::ranges::find(asked, std::string("Prashant"), &std::pair<std::string, std::vector<uint8_t>>::first);
+    REQUIRE(prashant != asked.end());
+    CHECK(prashant->second == card);
+    CHECK(MCJoinCardRules(prashant->second) == std::optional(MCMatchRule::Supported));
+    CHECK((MCMatchRule::Supported & MCMatchRule::DataHashV2) != 0);
+}

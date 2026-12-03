@@ -3429,6 +3429,15 @@ TEST_CASE_ISOLATED("game: a LAN room refuses at the door a joiner whose game can
     REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(dan.Id()) && sentTime(dan, MCTimeOfDay::Night, false); }));
     CHECK(GlobalLog()->Room.Team2Players[0] == ann.Id());
     CHECK_EQ(window.Seen(ArtilleryRow).Line, std::string("Tell ANN and DAN to upgrade."));
+
+    // Port-only (hotfix 0.8.1; you: "Then the room has a chance to change and re invite"): the host sets every row back,
+    // and CAL's game, refused before, comes in.
+    choose(MCMatchOptions{});
+    Settle();
+    Guest calAgain("CAL");
+    REQUIRE(calAgain.Join(*manager.DirectPlay, JoinHostAddress));
+    CHECK(calAgain.Refusal().empty());
+    CHECK(SettleUntil([&] { return MCTestGuest::RoomShows(calAgain.Id()); }));
 }
 
 namespace

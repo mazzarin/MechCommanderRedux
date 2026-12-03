@@ -171,7 +171,15 @@ int32_t MCMultiPlayer::Start()
         }
 
         const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-        return game != nullptr ? game->AdmitJoiner(name, data) : std::nullopt;
+        std::optional<std::string> refusal = game != nullptr ? game->AdmitJoiner(name, data) : std::nullopt;
+
+        // Port-only (hotfix 0.8.1): a game MCO's relay carried is told why in MCO's room, where its player waits.
+        if (refusal.has_value() && MCMcoSeats::JoinName(ip).has_value())
+        {
+            game->SayRefusedInMco(name, data);
+        }
+
+        return refusal;
     };
 
     // Port-only (Redux HD; SPEC-mco-hosting.md's "LET IN and the match"): MCO's players join under MCO's match's name.
@@ -959,6 +967,16 @@ namespace
     constexpr std::string_view RefusedFormat = "YOUR GAME DOESN'T HAVE THIS MATCH'S {}. UPDATE YOUR GAME TO JOIN.";
     /// <summary>The host's chat line for a game it refused (MCMultiPlayer::AdmitJoiner): the name twice, the options.</summary>
     constexpr std::string_view CantJoinFormat = "{} CAN'T JOIN: {}'S GAME DOESN'T HAVE THIS MATCH'S {}.";
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): the line said in MCO's room for a game MCO's relay carried that the host refused
+    /// (MCMultiPlayer::SayRefusedInMco): its player's name, the rows as a sentence names them, "needs" or "need" (one
+    /// row or more), and the game that plays them: Redux HD, or a newer one for a Redux HD game (one with a join card).
+    /// </summary>
+    constexpr std::string_view McoRefusedFormat = "{} can't join: this match's {} {} {}.";
+    constexpr std::string_view OneRowNeeds = "needs";
+    constexpr std::string_view RowsNeed = "need";
+    constexpr std::string_view ReduxHdNeeded = "Redux HD";
+    constexpr std::string_view NewerReduxHdNeeded = "a newer Redux HD";
 }
 
 std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was)
@@ -1110,10 +1128,10 @@ std::vector<uint32_t> MCMultiPlayer::PlayersWithout(uint32_t rule) const
     return MCPlayersWithout(rule, OtherPlayers(*SessionManager), PlayerRules);
 }
 
-std::optional<std::string> MCMultiPlayer::RefusalFor(uint32_t rules) const
+std::vector<std::string_view> MCMultiPlayer::RowsRefusing(uint32_t rules) const
 {
     // The joiner isn't in the session yet: the session's players are the room's.
-    std::vector<std::string> names;
+    std::vector<std::string_view> names;
 
     for (const MCMatchOption option :
          MCOptionsRefusing(MatchOptions, GMechBraking != 0, AgreedRules(MCMatchRule::Supported), rules))
@@ -1121,7 +1139,32 @@ std::optional<std::string> MCMultiPlayer::RefusalFor(uint32_t rules) const
         names.emplace_back(MCCapabilityOf(option).Name);
     }
 
+    return names;
+}
+
+std::optional<std::string> MCMultiPlayer::RefusalFor(uint32_t rules) const
+{
+    const std::vector<std::string_view> rows = RowsRefusing(rules);
+    const std::vector<std::string> names(rows.begin(), rows.end());
     return names.empty() ? std::nullopt : std::optional(MCNamesJoined(names));
+}
+
+void MCMultiPlayer::SayRefusedInMco(std::string_view name, std::span<const uint8_t> data) const
+{
+    const std::optional<uint32_t> rules = MCJoinCardRules(data);
+    const std::vector<std::string_view> rows = RowsRefusing(rules.value_or(0));
+
+    if (rows.empty())
+    {
+        return;
+    }
+
+    const std::string named = MCNamedInSentence(
+        rows, [](std::string_view) { return true; }, [](std::string_view row) { return std::string(row); });
+    const std::string line = std::format(McoRefusedFormat, name, named, rows.size() == 1 ? OneRowNeeds : RowsNeed,
+                                         rules.has_value() ? NewerReduxHdNeeded : ReduxHdNeeded);
+    SDL_Log("MultiPlayer: MCO's room told: %s", line.c_str());
+    MCMcoSeats::Said(line);
 }
 
 std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std::span<const uint8_t> data) const

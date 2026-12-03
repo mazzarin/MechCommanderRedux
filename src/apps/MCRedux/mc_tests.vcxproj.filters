@@ -221,6 +221,9 @@
     <ClCompile Include="tests\MainMenuTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MatchTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\McoApiTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

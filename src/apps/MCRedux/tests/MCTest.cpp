@@ -200,6 +200,11 @@ namespace
     /// <summary>The runner's own option: this process runs only the selected tests that share a process (the ones
     /// run beside the isolated tests' workers).</summary>
     constexpr std::string_view InProcessOption = "--in-process";
+    /// <summary>The runner's own option: the seconds after which this process ends as failed, whatever it's at (a
+    /// peer's, which nothing else would stop).</summary>
+    constexpr std::string_view EndAfterOption = "--end-after";
+    /// <summary>The most a peer's process runs: past every wait of its test together, on a loaded machine.</summary>
+    constexpr std::chrono::seconds PeerLife{600};
 
     /// <summary>What starts the line a test's end prints, by whether it passed, and what ends it after its time.</summary>
     constexpr std::string_view PassedMark = "[   OK ] ";
@@ -499,6 +504,28 @@ namespace
         return run;
     }
 
+    /// <summary>An option's whole number from one up; none when <paramref name="text"/> isn't one.</summary>
+    std::optional<int32_t> CountOf(std::string_view text)
+    {
+        int32_t count = 0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), count);
+        return error == std::errc() && end == text.data() + text.size() && count >= 1 ? std::optional(count)
+                                                                                      : std::nullopt;
+    }
+
+    /// <summary>Ends this process as failed once <paramref name="life"/> is over, whatever it's at then.</summary>
+    void EndAfter(std::chrono::seconds life)
+    {
+        std::thread(
+            [life]
+            {
+                std::this_thread::sleep_for(life);
+                std::cout << std::format("  ended after its {} seconds\n", life.count()) << std::flush;
+                std::_Exit(1);
+            })
+            .detach();
+    }
+
     /// <summary>
     /// Makes <paramref name="folder"/> (UTF-8) this process's temporary folder (what temp_directory_path gives).
     /// </summary>
@@ -596,7 +623,8 @@ std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
         command += std::format(" --{} {}", key, Quoted(value));
     }
 
-    command += std::format(" {} {}", TempFolderOption, Quoted(MCFileSystem::ToUtf8(folder)));
+    command += std::format(" {} {} {} {}", TempFolderOption, Quoted(MCFileSystem::ToUtf8(folder)), EndAfterOption,
+                           PeerLife.count());
 #ifdef _WIN32
     // cmd.exe drops the first and last quote of a command that starts with one.
     command = "\"" + command + "\"";
@@ -674,14 +702,27 @@ int main(int argc, char** argv)
         }
         else if (arg == JobsOption && i + 1 < argc)
         {
-            const std::string_view given = arguments[++i];
-            const auto [end, error] = std::from_chars(given.data(), given.data() + given.size(), jobs);
+            const std::optional<int32_t> given = CountOf(arguments[++i]);
 
-            if (error != std::errc() || end != given.data() + given.size() || jobs < 1)
+            if (!given.has_value())
             {
-                std::cerr << JobsOption << " takes a number of tests to run at once, not \"" << given << "\"\n";
+                std::cerr << JobsOption << " takes a number of tests to run at once, not \"" << arguments[i] << "\"\n";
                 return 1;
             }
+
+            jobs = *given;
+        }
+        else if (arg == EndAfterOption && i + 1 < argc)
+        {
+            const std::optional<int32_t> given = CountOf(arguments[++i]);
+
+            if (!given.has_value())
+            {
+                std::cerr << EndAfterOption << " takes a number of seconds, not \"" << arguments[i] << "\"\n";
+                return 1;
+            }
+
+            EndAfter(std::chrono::seconds(*given));
         }
         else if (arg == TempFolderOption && i + 1 < argc)
         {

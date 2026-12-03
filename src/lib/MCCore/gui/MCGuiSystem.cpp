@@ -608,6 +608,9 @@ double MCProbeThreadCpuMs();
 extern double MCProbeGpuWaitMs;
 // The same file: the game thread's waits for the render thread (present.wait), in all.
 extern double MCProbeRenderWaitMs;
+// platform/MCInput.cpp: the mouse moves and the presses the hold kept from the game, in all.
+extern int64_t MCProbeHeldMoves;
+extern int64_t MCProbeHeldPresses;
 
 namespace MCProbeApp
 {
@@ -676,7 +679,13 @@ namespace MCProbeApp
         int32_t Shots = 0;
         int64_t FrameCount = 0;
         int32_t Followed = -1;
+        int64_t CameraOffFrames = 0;
+        float CameraFarthest = 0.0f;
+        int32_t CameraLoggedSecond = -1;
     };
+
+    /// <summary>A camera this far (m) from the unit it follows has been moved off it.</summary>
+    constexpr float CameraOff = 30.0f;
 
     MCState& State()
     {
@@ -981,6 +990,49 @@ namespace MCProbeApp
         }
     }
 
+    /// <summary>The game's cursor parked in the view's middle, where it scrolls nothing (the benchmark's ParkMouse).</summary>
+    void ParkCursor()
+    {
+        if (const std::shared_ptr<MCDisplay> display = MCInput::Display(); display != nullptr)
+        {
+            const SDL_Rect view = display->View();
+            MCInput::SetCursorPos(view.x + view.w / 2, view.y + view.h / 2);
+            const MCPoint cursor = MCInput::GetCursorPos();
+            Say(std::format("the cursor parked at {}, {}", cursor.x, cursor.y));
+        }
+    }
+
+    /// <summary>The camera against the unit it follows: off it by more than CameraOff, counted and logged.</summary>
+    void CheckCamera()
+    {
+        MCState& state = State();
+        const std::shared_ptr<MCCamera> eye = Eye();
+        const auto followed = std::dynamic_pointer_cast<MCMover>(
+            state.Followed >= 0 ? ObjectList()->FindObjectFromPart(state.Followed) : nullptr);
+
+        if (eye == nullptr || followed == nullptr)
+        {
+            return;
+        }
+
+        const MCVector3D at = followed->GetPosition();
+        const float off = std::hypot(eye->Position.X - at.X, eye->Position.Y - at.Y);
+        state.CameraFarthest = std::max(state.CameraFarthest, off);
+
+        if (off > CameraOff)
+        {
+            state.CameraOffFrames++;
+            const auto second = static_cast<int32_t>(Scenario()->RunningTime);
+
+            if (second != state.CameraLoggedSecond)
+            {
+                state.CameraLoggedSecond = second;
+                Say(std::format("the camera is {:.0f} m off unit {} (its target {})", off, state.Followed,
+                                eye->TargetObject.lock() != nullptr ? "set" : "dropped"));
+            }
+        }
+    }
+
     void Follow()
     {
         const std::shared_ptr<MCCamera> eye = Eye();
@@ -1037,6 +1089,10 @@ namespace MCProbeApp
                         MultiPlayer() != nullptr ? MultiPlayer()->NumMovers : 0,
                         MultiPlayer() != nullptr ? ComputerUnits().size() : 0,
                         MultiPlayer() != nullptr ? MultiPlayer()->NumTurrets : 0, Over()));
+
+        Say(std::format("untouched? the hold kept {} mouse moves and {} presses from the game; the camera was over {:.0f} m "
+                        "off its unit in {} frames, {:.0f} m at most",
+                        MCProbeHeldMoves, MCProbeHeldPresses, CameraOff, state.CameraOffFrames, state.CameraFarthest));
 
         if (!state.Signals.empty() && MultiPlayer() != nullptr && MultiPlayer()->IsServer)
         {
@@ -1250,6 +1306,7 @@ namespace MCProbeApp
                                     Side(false).size()));
                     Watch(false);
                     state.Recording = true;
+                    ParkCursor();
                     Follow();
                     const std::shared_ptr<MCMover> enemy = Enemy();
 
@@ -1364,6 +1421,8 @@ namespace MCProbeApp
             {
                 Watch(true);
             }
+
+            CheckCamera();
         }
 
         Drive();

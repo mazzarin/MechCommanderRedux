@@ -754,6 +754,11 @@ namespace
     }
 }
 
+// Scratch probe (perf-2c targets, SCRATCH): the mouse moves and the presses (keys, buttons, the wheel, text) the hold kept
+// from the game, in all.
+int64_t MCProbeHeldMoves = 0;
+int64_t MCProbeHeldPresses = 0;
+
 namespace MCInput
 {
     void Attach(std::weak_ptr<MCDisplay> attached)
@@ -1150,6 +1155,13 @@ namespace MCInput
         // Port-only (Redux HD): held, the mouse and keys reach nothing but Escape's own (HoldInput).
         if (input.Held)
         {
+            // Scratch probe (perf-2c targets, SCRATCH): what the hold kept from the game.
+            MCProbeHeldMoves += event.type == SDL_EVENT_MOUSE_MOTION ? 1 : 0;
+            MCProbeHeldPresses += event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+                                          event.type == SDL_EVENT_MOUSE_WHEEL || event.type == SDL_EVENT_TEXT_INPUT
+                                      ? 1
+                                      : 0;
+
             switch (event.type)
             {
                 case SDL_EVENT_KEY_DOWN:

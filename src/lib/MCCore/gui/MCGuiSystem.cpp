@@ -604,6 +604,8 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
 
 // Scratch probe (perf-2c targets, SCRATCH, never merged): see the workspace's perf-2c-targets/probe_app.py.
 double MCProbeThreadCpuMs();
+// platform/MCVulkanPresenter.cpp: the game thread's waits for the GPU and the swapchain (present.acquire), in all.
+extern double MCProbeGpuWaitMs;
 
 namespace MCProbeApp
 {
@@ -616,6 +618,7 @@ namespace MCProbeApp
         float CpuMs;
         int32_t Shots;
         double StartMs;
+        float GpuWaitMs;
     };
 
     enum class MCStep
@@ -647,6 +650,7 @@ namespace MCProbeApp
         double LimitS = 600.0;
         MCStep Step = MCStep::Waiting;
         int32_t Wait = 0;
+        Clock::time_point WaitUntil;
         int32_t Tries = 0;
         size_t Bought = 0;
         int32_t Sub = 0;
@@ -657,6 +661,8 @@ namespace MCProbeApp
         Clock::time_point FrameStart;
         Clock::time_point LastSignalLook;
         double CpuStart = 0.0;
+        double GpuWaitStart = 0.0;
+        double BriefingS = 0.0;
         bool Recording = false;
         std::vector<MCFrameRow> Frames;
         bool Contact = false;
@@ -665,6 +671,7 @@ namespace MCProbeApp
         std::map<std::pair<int32_t, int32_t>, float> UnitReady;
         int32_t Shots = 0;
         int64_t FrameCount = 0;
+        int32_t Followed = -1;
     };
 
     MCState& State()
@@ -684,7 +691,8 @@ namespace MCProbeApp
         return true;
     }();
 
-    constexpr int32_t StepFrames = 24;
+    /// <summary>A step's wait: as long as 24 frames at 240 Hz, whatever the game's pace.</summary>
+    constexpr std::chrono::milliseconds StepWait{100};
 
     double Env(const char* name, double otherwise)
     {
@@ -739,11 +747,14 @@ namespace MCProbeApp
                 state.Mechs = static_cast<size_t>(Env("MC_PROBE_MECHS", 4.0));
                 state.EndAt = static_cast<float>(Env("MC_PROBE_END_S", 70.0));
                 state.LimitS = Env("MC_PROBE_LIMIT_S", 600.0);
+                state.BriefingS = Env("MC_PROBE_BRIEFING_S", 0.0);
+                // The player's mouse and keys held off the game, as the benchmark holds them (Escape quits).
+                MCInput::HoldInput(true, [] { Quit("Escape"); });
                 state.Started = Clock::now();
                 state.LastSignalLook = state.Started;
                 static_cast<void>(MCProbeThreadCpuMs());
-                Say(std::format("on: pace {} us, {} mechs, end at {:.0f} s, limit {:.0f} s, signals {}",
-                                state.Pace.count(), state.Mechs, state.EndAt, state.LimitS,
+                Say(std::format("on: pace {} us, {} mechs, briefing {:.0f} s, end at {:.0f} s, limit {:.0f} s, signals {}",
+                                state.Pace.count(), state.Mechs, state.BriefingS, state.EndAt, state.LimitS,
                                 MCFileSystem::ToUtf8(state.Signals)));
             }
         }
@@ -975,10 +986,12 @@ namespace MCProbeApp
             return;
         }
 
-        const std::shared_ptr<MCBaseObject> followed = LockObject(eye->TargetObject);
-        const auto mover = std::dynamic_pointer_cast<MCMover>(followed);
+        // The unit followed, by its part (the camera's own target reads back empty in a match).
+        MCState& state = State();
+        const auto followed = std::dynamic_pointer_cast<MCMover>(
+            state.Followed >= 0 ? ObjectList()->FindObjectFromPart(state.Followed) : nullptr);
 
-        if (mover != nullptr && mover->IsDisabled() == 0)
+        if (followed != nullptr && followed->IsDisabled() == 0)
         {
             return;
         }
@@ -987,7 +1000,8 @@ namespace MCProbeApp
         {
             if (unit->IsDisabled() == 0)
             {
-                eye->ChangeTarget(unit, followed == nullptr);
+                eye->ChangeTarget(unit, state.Followed < 0);
+                state.Followed = unit->PartId;
                 Say(std::format("the camera follows unit {}", unit->PartId));
                 return;
             }
@@ -1008,8 +1022,8 @@ namespace MCProbeApp
 
             for (const MCFrameRow& row : state.Frames)
             {
-                frames << std::format("{:.4f} {:.3f} {:.3f} {} {:.3f}\n", row.Second, row.WallMs, row.CpuMs, row.Shots,
-                                      row.StartMs);
+                frames << std::format("{:.4f} {:.3f} {:.3f} {} {:.3f} {:.3f}\n", row.Second, row.WallMs, row.CpuMs,
+                                      row.Shots, row.StartMs, row.GpuWaitMs);
             }
         }
 
@@ -1142,7 +1156,12 @@ namespace MCProbeApp
 
         if (state.Wait > 0)
         {
-            --state.Wait;
+            state.WaitUntil = Clock::now() + StepWait * state.Wait;
+            state.Wait = 0;
+        }
+
+        if (Clock::now() < state.WaitUntil)
+        {
             return;
         }
 
@@ -1153,7 +1172,7 @@ namespace MCProbeApp
                 {
                     Say("the mech bay");
                     state.Step = MCStep::Settling;
-                    state.Wait = StepFrames * 4;
+                    state.Wait = 4;
                 }
 
                 break;
@@ -1169,7 +1188,7 @@ namespace MCProbeApp
                 break;
             case MCStep::Fielding:
                 FieldStep(MCCampaignMenu::Screen()->get());
-                state.Wait = StepFrames;
+                state.Wait = 1;
 
                 if (state.Bought >= state.Mechs)
                 {
@@ -1180,7 +1199,7 @@ namespace MCProbeApp
             case MCStep::Briefing:
                 MCCampaignMenu::Screen()->get().ChooseTab(MCCampaignScreen::MCTab::Briefing);
                 state.Step = MCStep::Deploying;
-                state.Wait = StepFrames;
+                state.Wait = 1;
                 break;
             case MCStep::Deploying:
             {
@@ -1195,9 +1214,11 @@ namespace MCProbeApp
                                 : 0;
                 }
 
-                Say(std::format("{} of {} ready units sent to the drop", sent, ready.size()));
+                Say(std::format("{} of {} ready units sent to the drop; BEGIN in {:.0f} s", sent, ready.size(),
+                                state.BriefingS));
                 state.Step = MCStep::Beginning;
-                state.Wait = StepFrames;
+                // A player's time at the briefing, which the HD art's hold and fill use (MC_PROBE_BRIEFING_S).
+                state.Wait = 1 + static_cast<int32_t>(state.BriefingS * 10.0);
                 break;
             }
             case MCStep::Beginning:
@@ -1213,7 +1234,7 @@ namespace MCProbeApp
                 }
                 else
                 {
-                    state.Wait = StepFrames;
+                    state.Wait = 1;
                 }
 
                 break;
@@ -1310,6 +1331,7 @@ namespace MCProbeApp
         MCState& state = State();
         state.FrameStart = Clock::now();
         state.CpuStart = MCProbeThreadCpuMs();
+        state.GpuWaitStart = MCProbeGpuWaitMs;
         state.FrameCount++;
     }
 
@@ -1323,12 +1345,14 @@ namespace MCProbeApp
         MCState& state = State();
         const double wallMs = std::chrono::duration<double, std::milli>(Clock::now() - state.FrameStart).count();
         const double cpuMs = MCProbeThreadCpuMs() - state.CpuStart;
+        const double gpuWaitMs = MCProbeGpuWaitMs - state.GpuWaitStart;
 
         if (state.Recording && Scenario() != nullptr && MultiPlayer() != nullptr)
         {
             state.Frames.push_back(
                 {Scenario()->RunningTime, static_cast<float>(wallMs), static_cast<float>(cpuMs), state.Shots,
-                 std::chrono::duration<double, std::milli>(state.FrameStart - state.Started).count()});
+                 std::chrono::duration<double, std::milli>(state.FrameStart - state.Started).count(),
+                 static_cast<float>(gpuWaitMs)});
 
             if (!state.Contact)
             {

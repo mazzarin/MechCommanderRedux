@@ -11,6 +11,7 @@
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMainMenuModel.h"
@@ -40,6 +41,9 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
+
+#include <cstdio>
+#include <cstdlib>
 
 // Port-only (SPEC-menus.md's stage 7): the main menu remade, its submenus CAMPAIGNS, SOLO MISSIONS and MULTIPLAYER in
 // its panel, from the keys and the mouse, drawn the same on every machine and laid out at every players' window.
@@ -1287,4 +1291,64 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the mouse")
     CHECK(QuitQuestion() == nullptr);
     CHECK(OnMainMenu());
     CHECK(!Mission()->GameOver);
+}
+
+namespace
+{
+    /// <summary>The fatal error test's option giving its game's part, and that part's name.</summary>
+    constexpr std::string_view FatalRoleOption = "fatal-role";
+    constexpr std::string_view FatalRole = "game";
+    /// <summary>The fatal error its game raises, and what it prints once the process has destroyed its statics.</summary>
+    constexpr std::string_view FatalText = "the fatal error test's own";
+    constexpr const char* StaticsEnded = "mc_tests: the statics are destroyed\n";
+
+    /// <summary>
+    /// The fatal error test's game: a mark for the process's end, then the main menu, and a fatal error. The mark is
+    /// registered before the menus and their art are made, so it prints after their statics are destroyed, and only if
+    /// none of them crashed.
+    /// </summary>
+    void RaiseFatalOverMenus()
+    {
+        const int registered = std::atexit(
+            []
+            {
+                std::fputs(StaticsEnded, stdout);
+                std::fflush(stdout);
+            });
+        REQUIRE_EQ(registered, 0);
+        REQUIRE(MCTestGame::StartLogistics());
+        RunWhileChanging();
+        REQUIRE(OnMainMenu());
+        FatalMsg(FatalText);
+    }
+}
+
+/// <summary>
+/// Port-only (hotfix 0.8.1): a fatal error with the menus up ends the game with its error, exit code 1, and no crash
+/// after. 0.8.0's exit destroyed the menus' holder after the art's own statics, made after it on first use, and the
+/// menus' stop cleared the art's freed maps (a crash after the error's OK; found loading mp0304, 2 Dec).
+/// </summary>
+TEST_CASE_ISOLATED("game: a fatal error with the menus up ends the game with its error, not a crash after it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (MCTest::Option(FatalRoleOption) == FatalRole)
+    {
+        RaiseFatalOverMenus();
+        return;
+    }
+
+    const auto [passed, output] =
+        MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(FatalRoleOption), std::string(FatalRole)}}).get();
+    CHECK(!passed);
+    CHECK(output.contains(FatalText));
+    CHECK(output.contains(StaticsEnded));
+
+    if (!output.contains(StaticsEnded))
+    {
+        std::cout << "  the game's process:\n" << output;
+    }
 }

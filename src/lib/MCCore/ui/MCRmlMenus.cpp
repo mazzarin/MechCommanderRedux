@@ -48,11 +48,17 @@ namespace
     /// <summary>Whether RmlUi is started (it is one per program).</summary>
     bool RmlStarted = false;
 
-    /// <summary>The game's own (Start), on the game's thread.</summary>
+    /// <summary>
+    /// The game's own (Start), on the game's thread. Port-only (hotfix 0.8.1): never destroyed as the process ends. A
+    /// quit stops the menus first (Stop, MCRmlFlow); a fatal error's exit would destroy them after the art's own
+    /// statics, made after this holder on first use, and their Shutdown would clear the art's freed maps
+    /// (MCRmlArt::Forget): a crash after the error's OK. Nor should a fatal error, on whatever thread raised it, take
+    /// RmlUi down.
+    /// </summary>
     std::unique_ptr<MCRmlMenus>& GameMenus()
     {
-        static std::unique_ptr<MCRmlMenus> menus;
-        return menus;
+        static auto* const menus = new std::unique_ptr<MCRmlMenus>();
+        return *menus;
     }
 
     /// <summary>The face's three files under the <c>ui</c> folder, and the weight each is (SPEC-menus.md, "Letters").</summary>

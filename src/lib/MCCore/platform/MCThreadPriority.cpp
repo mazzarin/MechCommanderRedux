@@ -55,3 +55,40 @@ bool MCSetCurrentThreadPriority(MCThreadPriority like, bool below)
     return true;
 #endif
 }
+
+// Scratch probe (perf-2c targets, SCRATCH, never merged): the calling thread's CPU time, in ms.
+#ifdef _WIN32
+#include <intrin.h>
+
+double MCProbeThreadCpuMs()
+{
+    // QueryThreadCycleTime counts the TSC's ticks while the thread runs: ms by the TSC's rate, measured once.
+    static const double ticksPerMs = []
+    {
+        LARGE_INTEGER frequency{};
+        LARGE_INTEGER before{};
+        LARGE_INTEGER after{};
+        QueryPerformanceFrequency(&frequency);
+        QueryPerformanceCounter(&before);
+        const unsigned long long tscBefore = __rdtsc();
+        Sleep(200);
+        const unsigned long long tscAfter = __rdtsc();
+        QueryPerformanceCounter(&after);
+        const double ms =
+            static_cast<double>(after.QuadPart - before.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart);
+        return static_cast<double>(tscAfter - tscBefore) / ms;
+    }();
+    ULONG64 cycles = 0;
+    QueryThreadCycleTime(GetCurrentThread(), &cycles);
+    return static_cast<double>(cycles) / ticksPerMs;
+}
+#else
+#include <ctime>
+
+double MCProbeThreadCpuMs()
+{
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
+}
+#endif

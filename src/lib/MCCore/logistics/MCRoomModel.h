@@ -189,6 +189,11 @@ public:
     /// the room; one shown before it was up is shown it again once it is.
     /// </summary>
     std::set<uint32_t> ShownReady;
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): the players the host was told it can't check the game data of (an older build's, MCO's
+    /// own game's), told once a room (opened afresh: Activate), not again at each map.
+    /// </summary>
+    std::set<uint32_t> ToldUnchecked;
     /// <summary>Port-only (the personal build): when (the game clock) the host first saw each player in the session.</summary>
     std::map<uint32_t, uint32_t> SeenSince;
     /// <summary>

@@ -36,6 +36,12 @@ public:
     /// <summary>The lines put in <paramref name="model"/> as the list <paramref name="name"/> (game, name, colour, text, team).</summary>
     void Bind(MCRmlModel& model, std::string name);
 
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): the chat's last <paramref name="count"/> lines put in <paramref name="model"/> as the
+    /// list <paramref name="name"/> too (BRIEFING's strip, under its two lines), so a strip never makes the whole history.
+    /// </summary>
+    void BindLast(MCRmlModel& model, std::string name, size_t count);
+
     /// <summary>The chat's lines read again when it has new ones, <paramref name="model"/> told when they changed.</summary>
     void Show(MCRmlModel& model);
 
@@ -97,6 +103,10 @@ private:
     static std::string ChatBytesOf(std::string_view typed, bool name);
     std::string _Name;
     std::vector<MCLine> _Lines;
+    /// <summary>Port-only (hotfix 0.8.1): the last lines' list (<see cref="BindLast"/>): its name, its lines, how many.</summary>
+    std::string _LastName;
+    std::vector<MCLine> _Last;
+    size_t _LastCount = 0;
     /// <summary>The chat's count of lines added when last read.</summary>
     size_t _Seen = 0;
     /// <summary>The chat <see cref="NewRoom"/> last asked of (none before the first ask), and its clears then.</summary>

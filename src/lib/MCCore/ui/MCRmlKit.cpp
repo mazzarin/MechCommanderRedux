@@ -9,6 +9,7 @@
 #include <RmlUi/Core/EventListener.h>
 #include <RmlUi/Core/Input.h>
 #include <RmlUi/Core/StringUtilities.h>
+#include <RmlUi/Core/SystemInterface.h>
 
 #include <cmath>
 
@@ -104,6 +105,28 @@ namespace
     constexpr const char* ValueParameter = "value";
     /// <summary>How far a scrolled list may be from its foot and still be at it (RmlUi's layout is floats).</summary>
     constexpr float ScrollSlack = 0.5f;
+    /// <summary>The mouse's right button, in RmlUi's events.</summary>
+    constexpr int RightButton = 1;
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): a chat's lines in its box (look.rcss's .chat), kept on the newest line unless the player
+    /// has scrolled up; the chat that holds them, and its line box (a text box marked data-line).
+    /// </summary>
+    constexpr const char* ChatLinesClass = "chat-lines";
+    constexpr const char* ChatBoxClass = "chat-box";
+    constexpr const char* ChatClass = "chat";
+    constexpr const char* LineAttribute = "data-line";
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): what an element puts on the clipboard (a chat's line), by its right-click, Enter or
+    /// Ctrl+C (Command+C on the Mac) while it has the keys' focus; and the class it shows for a moment after.
+    /// </summary>
+    constexpr const char* CopyAttribute = "data-copy";
+    constexpr const char* CopiedClass = "copied";
+    /// <summary>How long a copied line shows it was copied, in seconds.</summary>
+    constexpr double CopiedSeconds = 1.0;
+    /// <summary>The modifiers of a key event, as RmlUi's parameters name them.</summary>
+    constexpr const char* CtrlParameter = "ctrl_key";
+    constexpr const char* MetaParameter = "meta_key";
+    constexpr const char* AltParameter = "alt_key";
     /// <summary>A hint line's overflow, in pixels, below which it fits: a layout's rounding.</summary>
     constexpr float FitSlack = 0.5f;
 
@@ -185,6 +208,63 @@ namespace
         return watched;
     }
 
+    /// <summary>Port-only (hotfix 0.8.1): <paramref name="document"/>'s chats' lines, each watched, its foot not yet seen.</summary>
+    std::vector<MCRmlKit::MCChat> ChatsOf(Rml::ElementDocument& document)
+    {
+        Rml::ElementList found;
+        document.QuerySelectorAll(found, std::format(".{} > .{}", ChatBoxClass, ChatLinesClass));
+        std::vector<MCRmlKit::MCChat> chats;
+        std::ranges::transform(found, std::back_inserter(chats),
+                               [](Rml::Element* lines) { return MCRmlKit::MCChat{.Lines = lines->GetObserverPtr()}; });
+        return chats;
+    }
+
+    /// <summary>Port-only (hotfix 0.8.1): the chat <paramref name="element"/> is in (look.rcss's .chat), its lines; none outside one.</summary>
+    Rml::Element* ChatLinesAround(Rml::Element& element)
+    {
+        Rml::Element* chat = Up(&element, ChatClass);
+        return chat != nullptr ? chat->QuerySelector(std::format(".{} > .{}", ChatBoxClass, ChatLinesClass)) : nullptr;
+    }
+
+    /// <summary>The line shown after (<paramref name="later"/>) or before <paramref name="line"/> in its chat; none at an end.</summary>
+    Rml::Element* LineBeside(Rml::Element& line, bool later)
+    {
+        Rml::Element* next = later ? line.GetNextSibling() : line.GetPreviousSibling();
+
+        while (next != nullptr && !next->IsVisible())
+        {
+            next = later ? next->GetNextSibling() : next->GetPreviousSibling();
+        }
+
+        return next;
+    }
+
+    /// <summary>The newest of <paramref name="lines"/>' lines shown whole in its room (its last one when none is).</summary>
+    Rml::Element* NewestLineShown(Rml::Element& lines)
+    {
+        const float foot = lines.GetAbsoluteTop() + lines.GetClientTop() + lines.GetClientHeight();
+        Rml::Element* newest = nullptr;
+
+        for (int child = lines.GetNumChildren() - 1; child >= 0; --child)
+        {
+            Rml::Element* line = lines.GetChild(child);
+
+            if (!line->IsVisible())
+            {
+                continue;
+            }
+
+            newest = newest != nullptr ? newest : line;
+
+            if (line->GetAbsoluteTop() + line->GetBox().GetSize(Rml::BoxArea::Border).y <= foot + ScrollSlack)
+            {
+                return line;
+            }
+        }
+
+        return newest;
+    }
+
     /// <summary>Sets a length property in window pixels, only when it changes (a change lays the document out again).</summary>
     // Each set only when it changes: a property set dirties the element's layout, and its draws are made again.
     void SetPixels(Rml::Element& element, Rml::PropertyId id, float value)
@@ -201,6 +281,26 @@ namespace
     bool Longer(Rml::Element& list)
     {
         return list.GetScrollHeight() > list.GetClientHeight() + ScrollSlack;
+    }
+
+    /// <summary>The nearest of <paramref name="element"/> and its ancestors that copies (<see cref="CopyAttribute"/>).</summary>
+    Rml::Element* Copying(Rml::Element* element)
+    {
+        for (; element != nullptr; element = element->GetParentNode())
+        {
+            if (element->HasAttribute(CopyAttribute))
+            {
+                return element;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /// <summary>The foot a scrolled list can go to (its scroll top there).</summary>
+    float FootOf(Rml::Element& list)
+    {
+        return std::max(list.GetScrollHeight() - list.GetClientHeight(), 0.0f);
     }
 
     /// <summary>A hint line's hints dropped for room, as the line would have them.</summary>
@@ -501,10 +601,24 @@ namespace
 class MCRmlKit::MCListener final : public Rml::EventListener
 {
 public:
-    explicit MCListener(MCRmlKit& kit) : _Kit(kit) {}
+    /// <param name="chatKeys">
+    /// Port-only (hotfix 0.8.1): the listener to the keys on their way down, a chat's alone (OnChatKey): its own, so a
+    /// key at the document itself (its target and both ways' listeners) goes to each handler once.
+    /// </param>
+    MCListener(MCRmlKit& kit, bool chatKeys) : _Kit(kit), _ChatKeys(chatKeys) {}
 
     void ProcessEvent(Rml::Event& event) override
     {
+        if (_ChatKeys)
+        {
+            if (event == Rml::EventId::Keydown)
+            {
+                _Kit.OnChatKey(event);
+            }
+
+            return;
+        }
+
         if (event == Rml::EventId::Click)
         {
             _Kit.OnClick(event);
@@ -525,9 +639,13 @@ public:
 
 private:
     MCRmlKit& _Kit;
+    bool _ChatKeys;
 };
 
-MCRmlKit::MCRmlKit(MCSound sound) : _Sound(std::move(sound)), _Listener(std::make_unique<MCListener>(*this))
+MCRmlKit::MCRmlKit(MCSound sound)
+    : _Sound(std::move(sound))
+    , _Listener(std::make_unique<MCListener>(*this, false))
+    , _ChatKeys(std::make_unique<MCListener>(*this, true))
 {
 }
 
@@ -563,6 +681,8 @@ void MCRmlKit::Attach(Rml::ElementDocument& document)
     // click (RmlUi's disabled: its parent does): its press, on its way down.
     document.AddEventListener(Rml::EventId::Click, _Listener.get(), true);
     document.AddEventListener(Rml::EventId::Keydown, _Listener.get(), false);
+    // Port-only (hotfix 0.8.1): a chat's keys on their way down, before its line box's own (OnChatKey).
+    document.AddEventListener(Rml::EventId::Keydown, _ChatKeys.get(), true);
     document.AddEventListener(Rml::EventId::Mousedown, _Listener.get(), true);
     // The wheel on its way up: a list of whole lines takes it before RmlUi's own scroll, which a stopped event skips.
     document.AddEventListener(Rml::EventId::Mousescroll, _Listener.get(), false);
@@ -593,7 +713,8 @@ void MCRmlKit::Attach(Rml::ElementDocument& document)
                                     .Fades = Watched(document, FadeClass),
                                     .Boxes = Watched(document, ScrollBoxClass),
                                     .Hints = Watched(document, HintsClass),
-                                    .Lines = Watched(document, HintLineClass)});
+                                    .Lines = Watched(document, HintLineClass),
+                                    .Chats = ChatsOf(document)});
 }
 
 void MCRmlKit::Detach(Rml::ElementDocument& document)
@@ -607,7 +728,9 @@ void MCRmlKit::Detach(Rml::ElementDocument& document)
 
     document.RemoveEventListener(Rml::EventId::Click, _Listener.get(), true);
     document.RemoveEventListener(Rml::EventId::Keydown, _Listener.get(), false);
+    document.RemoveEventListener(Rml::EventId::Keydown, _ChatKeys.get(), true);
     document.RemoveEventListener(Rml::EventId::Mousedown, _Listener.get(), true);
+    document.RemoveEventListener(Rml::EventId::Mousescroll, _Listener.get(), false);
     _Documents.erase(found);
 }
 
@@ -929,22 +1052,95 @@ void MCRmlKit::OnClick(Rml::Event& event)
 
 void MCRmlKit::OnMouseDown(Rml::Event& event)
 {
+    const int button = event.GetParameter<int>("button", LeftButton);
+
     // A held text box (the room's points on a locked map): the refusal of something off, as a held switch's click.
     if (Rml::Element* field = Up(event.GetTargetElement(), FieldClass);
-        field != nullptr && field->IsClassSet(OffClass) && event.GetParameter<int>("button", LeftButton) == LeftButton)
+        field != nullptr && field->IsClassSet(OffClass) && button == LeftButton)
     {
         Play(OffClickSound);
     }
+
+    // Port-only (hotfix 0.8.1): a right-click on what copies (a chat's line) copies it, as the room's cards take
+    // REMOVE.
+    if (Rml::Element* copying = Copying(event.GetTargetElement()); copying != nullptr && button == RightButton)
+    {
+        Copy(*copying);
+    }
+}
+
+bool MCRmlKit::Copy(Rml::Element& element)
+{
+    const Rml::String text = element.GetAttribute<Rml::String>(CopyAttribute, "");
+    Rml::SystemInterface* system = Rml::GetSystemInterface();
+
+    if (text.empty() || system == nullptr)
+    {
+        return false;
+    }
+
+    system->SetClipboardText(text);
+    element.SetClass(CopiedClass, true);
+    std::erase_if(_Copied, [&element](const MCCopied& copied) { return copied.Element.get() == &element; });
+    _Copied.push_back(MCCopied{.Element = element.GetObserverPtr(), .Until = system->GetElapsedTime() + CopiedSeconds});
+    Play(PressSound);
+    return true;
+}
+
+void MCRmlKit::Stick(MCChat& chat)
+{
+    Rml::Element* list = chat.Lines.get();
+
+    // A chat not shown (BRIEFING's closed, or none on this side of the screen) starts at its newest line once shown.
+    if (list == nullptr || !list->IsVisible(true))
+    {
+        chat.Foot.reset();
+        return;
+    }
+
+    // At the foot it was left at (or not yet seen: a chat just shown starts at its newest line), it stays at the foot
+    // as lines come; scrolled up (the wheel, a drag, the keys, the rail), it stays where the player put it. A box grown
+    // taller (a bigger window) clamps the scroll to its nearer foot: still at the foot.
+    const float top = list->GetScrollTop();
+
+    if (!chat.Foot.has_value() || top >= std::min(*chat.Foot, FootOf(*list)) - ScrollSlack)
+    {
+        if (const float foot = FootOf(*list); std::abs(foot - top) > ScrollSlack)
+        {
+            list->SetScrollTop(foot);
+        }
+    }
+
+    chat.Foot = FootOf(*list);
 }
 
 void MCRmlKit::Fit(Rml::Context& context)
 {
-    for (const MCAttached& attached : _Documents)
+    for (MCAttached& attached : _Documents)
     {
         // Only documents are attached (Attach); as Update, the context's own shown ones.
         Rml::ElementDocument* document = static_cast<Rml::ElementDocument*>(attached.Document.get());
 
-        if (document == nullptr || document->GetContext() != &context || !document->IsVisible())
+        if (document == nullptr || document->GetContext() != &context)
+        {
+            continue;
+        }
+
+        // Port-only (hotfix 0.8.1): each chat on its newest line, laid out with this frame's lines, unless scrolled up;
+        // a hidden screen's starts there again when it shows.
+        for (MCChat& chat : attached.Chats)
+        {
+            if (document->IsVisible())
+            {
+                Stick(chat);
+            }
+            else
+            {
+                chat.Foot.reset();
+            }
+        }
+
+        if (!document->IsVisible())
         {
             continue;
         }
@@ -989,6 +1185,61 @@ void MCRmlKit::OnWheel(Rml::Event& event)
     }
 }
 
+void MCRmlKit::OnChatKey(Rml::Event& event)
+{
+    const auto key = static_cast<Rml::Input::KeyIdentifier>(event.GetParameter<int>("key_identifier", 0));
+    Rml::Element* target = event.GetTargetElement();
+    Rml::Element* lines = target != nullptr ? ChatLinesAround(*target) : nullptr;
+
+    if (lines == nullptr)
+    {
+        return;
+    }
+
+    const bool box = target->HasAttribute(LineAttribute);
+    const bool line = target->GetParentNode() == lines;
+    Rml::Element* next = nullptr;
+
+    // Page Up and Page Down: the lines a page, from the line box (RmlUi's text box keeps them, its one line a page) or
+    // a line.
+    if ((key == Rml::Input::KI_PRIOR || key == Rml::Input::KI_NEXT) && (box || line))
+    {
+        const float height = lines->GetComputedValues().line_height().value;
+        const float page = std::max(lines->GetClientHeight() - height, height);
+        ScrollBy(*lines, key == Rml::Input::KI_PRIOR ? -page : page);
+        event.StopPropagation();
+        return;
+    }
+
+    // Up from the line box: the newest line shown; Up and Down a line at a time in the lines, Down from the newest back
+    // to the box. RmlUi's own arrows never go into a scrolled box, nor to what isn't a Tab stop (the lines aren't).
+    if (box && key == Rml::Input::KI_UP)
+    {
+        next = NewestLineShown(*lines);
+    }
+    else if (line && (key == Rml::Input::KI_UP || key == Rml::Input::KI_DOWN))
+    {
+        next = LineBeside(*target, key == Rml::Input::KI_DOWN);
+
+        if (next == nullptr && key == Rml::Input::KI_DOWN)
+        {
+            next = Up(target, ChatClass)->QuerySelector(std::format("[{}]", LineAttribute));
+        }
+        else if (next == nullptr)
+        {
+            // The oldest line: it stays.
+            event.StopPropagation();
+            return;
+        }
+    }
+
+    if (next != nullptr && next->Focus(true))
+    {
+        next->ScrollIntoView(Rml::ScrollAlignment::Nearest);
+        event.StopPropagation();
+    }
+}
+
 void MCRmlKit::OnKeyDown(Rml::Event& event)
 {
     const auto key = static_cast<Rml::Input::KeyIdentifier>(event.GetParameter<int>("key_identifier", 0));
@@ -1014,6 +1265,20 @@ void MCRmlKit::OnKeyDown(Rml::Event& event)
     // A text to read with the focus takes Up, Down, Page Up and Page Down, but an arrow at its end.
     if (target->IsClassSet(ReadingClass) && target->IsClassSet(LongClass) && ScrollText(*target, key))
     {
+        event.StopPropagation();
+        return;
+    }
+
+    // Port-only (hotfix 0.8.1): what copies (a chat's line) with the focus copies on Enter, or on Ctrl+C (Command+C on
+    // the Mac), as a text box's selection does.
+    const bool shortcut =
+        event.GetParameter<int>(CtrlParameter, 0) != 0 || event.GetParameter<int>(MetaParameter, 0) != 0;
+
+    if (target->HasAttribute(CopyAttribute) &&
+        (key == Rml::Input::KI_RETURN || key == Rml::Input::KI_NUMPADENTER || (key == Rml::Input::KI_C && shortcut)) &&
+        event.GetParameter<int>(AltParameter, 0) == 0)
+    {
+        Copy(*target);
         event.StopPropagation();
         return;
     }
@@ -1071,6 +1336,29 @@ void MCRmlKit::Update(Rml::Context& context)
 
     // A document RmlUi freed without a detach is gone from the list (its element's watch says so).
     std::erase_if(_Documents, [](const MCAttached& attached) { return !attached.Document; });
+
+    // Port-only (hotfix 0.8.1): a copied line's mark gone after its moment.
+    if (Rml::SystemInterface* system = Rml::GetSystemInterface(); system != nullptr && !_Copied.empty())
+    {
+        const double now = system->GetElapsedTime();
+        std::erase_if(_Copied,
+                      [now](const MCCopied& copied)
+                      {
+                          Rml::Element* element = copied.Element.get();
+
+                          if (element != nullptr && now < copied.Until)
+                          {
+                              return false;
+                          }
+
+                          if (element != nullptr)
+                          {
+                              element->SetClass(CopiedClass, false);
+                          }
+
+                          return true;
+                      });
+    }
 
     for (const MCAttached& attached : _Documents)
     {

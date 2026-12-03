@@ -1,10 +1,13 @@
 #include "stdafx.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlKit.h"
+#include "platform/MCInput.h"
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Input.h>
+
+#include <bitset>
 
 namespace
 {
@@ -45,6 +48,12 @@ namespace
     /// shown or not (a key let go as the screens change still counts).
     /// </summary>
     std::array<bool, Keys.size()> TheHeld{};
+
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): the keys whose press the layers left to the game (Alt+Enter's full screen switch), by
+    /// SDL's scancode, so their letting go goes there too: the game's key state never keeps one held.
+    /// </summary>
+    std::bitset<SDL_SCANCODE_COUNT> TheGames{};
 
     /// <summary>Where SDL's key <paramref name="key"/> is in <see cref="Keys"/>; none for a key the menus don't use.</summary>
     std::optional<size_t> KeyAt(SDL_Keycode key)
@@ -173,6 +182,36 @@ namespace
     int Pixel(float point, float density)
     {
         return static_cast<int>(std::floor(point * density));
+    }
+
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): whether a finger on <paramref name="touch"/> touches the screen itself (a touch
+    /// screen's), not a trackpad (the Mac's, whose fingers move the pointer and the wheel).
+    /// </summary>
+    bool OnTheScreen(SDL_TouchID touch)
+    {
+        return SDL_GetTouchDeviceType(touch) == SDL_TOUCH_DEVICE_DIRECT;
+    }
+
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): a finger as RmlUi takes it, at its place (SDL's, across the window from 0 to 1) in the
+    /// window's pixels, the menus' <paramref name="window"/>.
+    /// </summary>
+    Rml::Touch TouchOf(const SDL_TouchFingerEvent& finger, Rml::Vector2i window)
+    {
+        return Rml::Touch{.identifier = static_cast<Rml::TouchId>(finger.fingerID),
+                          .position = Rml::Vector2f(finger.x * static_cast<float>(window.x),
+                                                    finger.y * static_cast<float>(window.y))};
+    }
+
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): Alt+Enter, the game's switch between full screen and a window (gui/MCGuiInput.cpp's
+    /// WindowProc), on every screen: the menus leave it to the game, and never press a button with it.
+    /// </summary>
+    bool SwitchesFullScreen(const SDL_KeyboardEvent& key)
+    {
+        return (key.key == SDLK_RETURN || key.key == SDLK_KP_ENTER) && (key.mod & SDL_KMOD_ALT) != 0 &&
+               (key.mod & SDL_KMOD_CTRL) == 0;
     }
 
     /// <summary>
@@ -369,8 +408,46 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
 
     switch (event.type)
     {
+        // Port-only (hotfix 0.8.1): a finger on a touch screen scrolls what it drags (a list, the chat) and taps as a
+        // click, RmlUi's touch; the mouse SDL makes of it goes no further.
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_MOTION:
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_CANCELED:
+        {
+            if (!OnTheScreen(event.tfinger.touchID))
+            {
+                return false;
+            }
+
+            const Rml::Touch touch = TouchOf(event.tfinger, _Context.GetDimensions());
+            _Kit.MouseMoved(_Context);
+
+            switch (event.type)
+            {
+                case SDL_EVENT_FINGER_DOWN:
+                    _Context.ProcessTouchStart(Rml::TouchList{touch}, modifiers);
+                    break;
+                case SDL_EVENT_FINGER_MOTION:
+                    _Context.ProcessTouchMove(Rml::TouchList{touch}, modifiers);
+                    break;
+                case SDL_EVENT_FINGER_UP:
+                    _Context.ProcessTouchEnd(Rml::TouchList{touch}, modifiers);
+                    break;
+                default:
+                    _Context.ProcessTouchCancel(Rml::TouchList{touch});
+                    break;
+            }
+
+            return true;
+        }
         case SDL_EVENT_MOUSE_MOTION:
         {
+            if (event.motion.which == SDL_TOUCH_MOUSEID)
+            {
+                return true;
+            }
+
             const float density = PixelsPerPoint(event.motion.windowID);
             _Kit.MouseMoved(_Context);
             _Context.ProcessMouseMove(Pixel(event.motion.x, density), Pixel(event.motion.y, density), modifiers);
@@ -379,6 +456,11 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
         {
+            if (event.button.which == SDL_TOUCH_MOUSEID)
+            {
+                return true;
+            }
+
             const float density = PixelsPerPoint(event.button.windowID);
             _Context.ProcessMouseMove(Pixel(event.button.x, density), Pixel(event.button.y, density), modifiers);
 
@@ -410,6 +492,12 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
         }
         case SDL_EVENT_KEY_DOWN:
         {
+            if (SwitchesFullScreen(event.key))
+            {
+                TheGames.set(event.key.scancode);
+                return false;
+            }
+
             // A screen waiting for a key (CONTROLS' PRESS A KEY) has it first, whatever it is.
             if (GiveRawKey(*this, event.key))
             {
@@ -498,8 +586,14 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
         }
         case SDL_EVENT_KEY_UP:
         {
-            // A modifier let go alone is a binding too (CONTROLS' ALT).
-            if (GiveRawKey(*this, event.key))
+            if (event.key.scancode < SDL_SCANCODE_COUNT && TheGames.test(event.key.scancode))
+            {
+                TheGames.reset(event.key.scancode);
+                return false;
+            }
+
+            // A modifier let go alone is a binding too (CONTROLS' ALT); not one SDL let go as the focus went (Alt+Tab).
+            if (!MCInput::KeyUpAfterFocusLost(event) && GiveRawKey(*this, event.key))
             {
                 return true;
             }

@@ -307,6 +307,14 @@ namespace MCInput
     void SetEventLayer(std::function<bool(const SDL_Event&)> layer, std::function<MCLayerShows()> shows = {});
 
     /// <summary>
+    /// Port-only (hotfix 0.8.1): whether <paramref name="event"/> is a key let go that SDL made up as the window lost the
+    /// keyboard (Alt+Tab: SDL lets go of every held key before it says the focus went): one that comes while the game
+    /// still has the focus as last told and SDL's keyboard focus is gone. It only lets the key go: no key-up reaches the
+    /// game or a menu's binding (an Alt+Tab never shows or hides the battle's tactical map).
+    /// </summary>
+    bool KeyUpAfterFocusLost(const SDL_Event& event);
+
+    /// <summary>
     /// Port-only: whether the layer over the game shows a screen now (<see cref="SetEventLayer"/>, asked now, not as the
     /// pump last asked): its screens are drawn over the frame, and a cursor the game drew into it would be under them
     /// (<see cref="SetDrawnCursor"/>).
@@ -345,6 +353,9 @@ namespace MCInput
     /// lacks).
     /// </summary>
     int LayoutCharacter(uint16_t code);
+
+    /// <summary>A key message's lParam bit 30: the key was down already (a held key's repeat, or any key-up).</summary>
+    constexpr int32_t KeyWasDown = 1 << 30;
 
     /// <summary>The lParam of a key message.</summary>
     /// <param name="scan">The key's scan code.</param>

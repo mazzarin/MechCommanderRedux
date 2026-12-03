@@ -922,7 +922,10 @@ auto MCMission::Run() -> int32_t
 
                 std::string movieName = GamePath(CDmoviePath, Movies[static_cast<size_t>(movie)], ".smk");
                 // MCX.EXE: when movie 1 (the opening) isn't installed, it scans drives C: to Z: for a CD-ROM holding
-                // \data\movies\opening.smk. The port reads movies from the install only.
+                // \data\movies\opening.smk. The port reads movies from the install only. Port-only (hotfix 0.8.1): no
+                // cursor over a movie, ORIGINAL CINEMA's from the main menu as the start's intro (whose cursor isn't shown
+                // yet): the movie's palette would colour it (the cursor is made from the palette on screen).
+                GuiSystem().SetCursorVisible(false);
                 GuiSystem().StartSmackerMovie(movieName);
                 State = MCMissionState::MoviePlaying;
                 _PlayingLogisticsMusic = 0;

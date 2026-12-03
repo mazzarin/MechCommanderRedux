@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "logistics/MCLogChat.h"
-#include "gui/MCGuiSystem.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -11,12 +10,13 @@ namespace
 {
     /// <summary>The sayer of a line from a player no longer in the session (OB-162).</summary>
     constexpr std::string_view UnknownSender = "?";
-}
-
-auto MCLogChat::SetHistoryArea(int32_t width, int32_t height) -> void
-{
-    HistoryWidth = width;
-    HistoryHeight = height;
+    /// <summary>
+    /// OB-271 (fixed): the name's colour code of a sayer the room hasn't numbered yet: none of the players'
+    /// colours (MCLogistics::PlayerColors), so the remade chat shows the name as no player's (MCChatView::Read).
+    /// </summary>
+    constexpr int32_t UnnumberedColour = 0;
+    /// <summary>Between a name and its text in a line of MCO's room, as MCMcoSeats words it ("Clanner: text").</summary>
+    constexpr std::string_view McoNameEnd = ": ";
 }
 
 auto MCLogChat::HandleNetworkMessage(uint32_t fromPlayerId, std::span<const uint8_t> message) -> void
@@ -44,11 +44,17 @@ auto MCLogChat::ProcessChatString(uint32_t fromPlayerId, std::string_view text, 
     // Port-only (Redux HD): the name boxes take any letter (UTF-8), the chat's text is 1998's bytes: the line's bytes
     // hold the name as those bytes can (each converted once, never the name's UTF-8 read as 1998's bytes), the name
     // itself kept beside them, as the team cards show it.
+    // OB-271 (fixed): a sayer the room hasn't numbered yet (-1) has no colour of the players' (the original read before
+    // them).
     const int32_t playerNumber = player != nullptr ? player->PlayerNumber : 0;
-    Append(HistoryLine{.Text = std::format("%fc{}{}: %fc{}{}", GlobalLog()->PlayerColors[playerNumber],
-                                           MCChatView::AsChatBytes(name), textColor, text),
-                       .Kind = kind,
-                       .Sender = std::move(name)});
+    const std::array<int32_t, 6>& colours = GlobalLog()->PlayerColors;
+    const int32_t nameColour = playerNumber >= 0 && static_cast<size_t>(playerNumber) < colours.size()
+                                   ? colours[static_cast<size_t>(playerNumber)]
+                                   : UnnumberedColour;
+    Append(
+        HistoryLine{.Text = std::format("%fc{}{}: %fc{}{}", nameColour, MCChatView::AsChatBytes(name), textColor, text),
+                    .Kind = kind,
+                    .Sender = std::move(name)});
 }
 
 auto MCLogChat::AddLine(std::string_view line, std::optional<MCChatKind> kind) -> void
@@ -56,25 +62,32 @@ auto MCLogChat::AddLine(std::string_view line, std::optional<MCChatKind> kind) -
     Append(HistoryLine{.Text = std::string(line), .Kind = kind});
 }
 
+auto MCLogChat::AddMcoLine(std::string_view line) -> void
+{
+    const size_t nameEnd = line.find(McoNameEnd);
+
+    if (nameEnd == 0 || nameEnd == line.npos || nameEnd + McoNameEnd.size() >= line.size())
+    {
+        AddLine(line);
+        return;
+    }
+
+    Append(
+        HistoryLine{.Text = std::string(line), .Sender = MCChatView::AsUtf8(line.substr(0, nameEnd)), .FromMco = true});
+}
+
 auto MCLogChat::Append(HistoryLine line) -> void
 {
     // The original moved the history picture up by the text's height, wiped the strip along the bottom and wrote the
-    // text there; the history keeps the line and draws it so each frame.
-    line.Used = GuiSystem().TextFormatter.Process(line.Text, std::nullopt, HistoryWidth, 0);
+    // text there, so it kept what the pane held. Port-only (hotfix 0.8.1): the remade chat scrolls back through the
+    // last MostLines.
     Lines.push_back(std::move(line));
     LinesAdded++;
 
-    // A line whose strip moved off the top shows nothing any more.
-    int32_t above = 0;
-    size_t first = Lines.size();
-
-    while (first > 0 && above < HistoryHeight)
+    if (Lines.size() > MostLines)
     {
-        first--;
-        above += Lines[first].Used;
+        Lines.erase(Lines.begin(), Lines.begin() + static_cast<std::ptrdiff_t>(Lines.size() - MostLines));
     }
-
-    Lines.erase(Lines.begin(), Lines.begin() + static_cast<std::ptrdiff_t>(first));
 }
 
 auto MCLogChat::Clear() -> void

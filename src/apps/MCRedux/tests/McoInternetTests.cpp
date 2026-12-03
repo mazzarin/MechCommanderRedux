@@ -446,15 +446,16 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
     mco.StartMatch(SolarisId);
     REQUIRE(SettleUntil([] { return InRoom(); }));
 
-    // The room's chat goes on in the match's (the session screen's and the briefing's), as INTERNET showed it.
+    // The room's chat goes on in the match's (the session screen's and the briefing's), as INTERNET showed it: MCO's
+    // own line the game's, BOB's line his, named (hotfix 0.8.1).
     Rows carried;
 
     for (const MCChatView::MCLine& line : MCChatView::Read(*GlobalLog()->Chat))
     {
-        carried.push_back(line.Text);
+        carried.push_back(line.Game ? line.Text : std::format("{} said {}", line.Name, line.Text));
     }
 
-    CHECK((carried == Rows{"Hawkeye joined the room.", "BOB: gl hf"}));
+    CHECK((carried == Rows{"Hawkeye joined the room.", "BOB said gl hf"}));
     REQUIRE(MultiPlayer() != nullptr);
     CHECK(MultiPlayer()->SessionManager->CurrentSession() != nullptr);
     CHECK_EQ(MCMcoRooms::Now().Seen().Match, MCMcoMatchStage::Playing);

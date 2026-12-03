@@ -62,9 +62,9 @@
                         <div class="heading caps nowrap" data-if="in_room">{{room_name}}</div>
                         <div class="data grey caps" data-if="in_room">{{room_line}}</div>
                         <div id="room-talk" class="chat" data-if="in_room">
-                            <div class="chat-lines">
-                                <div class="chat-line" data-for="line : room_chat" data-class-game="line.event"><span class="name" data-if="!line.event">{{line.name}}</span><span data-if="!line.event">: </span>{{line.text}}</div>
-                            </div>
+                            <div class="chat-box"><div class="chat-lines">
+                                <div class="chat-line" data-for="line : room_chat" data-class-game="line.event" data-attr-data-copy="line.event ? line.text : (line.name + ': ' + line.text)" data-hint-right="Copy"><span class="name" data-if="!line.event">{{line.name}}</span><span data-if="!line.event">: </span>{{line.text}}</div>
+                            </div></div>
                             <div class="chat-say"><input type="text" class="field" id="room-say" maxlength="255" data-line=""/></div>
                         </div>
                         <div data-if="picked >= 0 &amp;&amp; !in_room">

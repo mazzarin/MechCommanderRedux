@@ -95,6 +95,16 @@ public:
     /// <summary>The kit's listener on a document (an Rml::EventListener).</summary>
     class MCListener;
 
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): a chat's lines (look.rcss's .chat), and where their foot was when last laid out:
+    /// none before they were first seen.
+    /// </summary>
+    struct MCChat
+    {
+        Rml::ObserverPtr<Rml::Element> Lines;
+        std::optional<float> Foot;
+    };
+
 private:
     friend class MCListener;
 
@@ -102,6 +112,12 @@ private:
     /// <summary>A click or a press in an attached document, on its way down; a keydown, on its way up.</summary>
     void OnClick(Rml::Event& event);
     void OnKeyDown(Rml::Event& event);
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): a keydown in a chat (look.rcss's .chat), on its way down, before its line box's own:
+    /// Page Up and Page Down scroll its lines a page; Up from the box goes into the lines, Up and Down a line at a time,
+    /// Down from the newest back to the box.
+    /// </summary>
+    void OnChatKey(Rml::Event& event);
     void OnMouseDown(Rml::Event& event);
     /// <summary>The wheel over a list of whole lines: a line a notch, RmlUi's own scroll skipped.</summary>
     void OnWheel(Rml::Event& event);
@@ -114,14 +130,35 @@ private:
     bool StepSlider(Rml::Element& steps, int step);
     /// <summary>Makes <paramref name="choice"/> the choice of <paramref name="control"/>, its look and its change event.</summary>
     void Choose(Rml::Element& control, int choice, bool tell);
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): <paramref name="element"/>'s text to copy (its data-copy) on the clipboard, the element
+    /// marked copied for a moment, with a button's press; whether it had any.
+    /// </summary>
+    bool Copy(Rml::Element& element);
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): <paramref name="chat"/> kept at its foot as lines come, unless the player scrolled it
+    /// up from there (its foot as last laid out).
+    /// </summary>
+    void Stick(MCChat& chat);
 
     MCSound _Sound;
     /// <summary>Port-only, for the tests (<see cref="KeepPlayed"/>): off in the game, so the list doesn't grow.</summary>
     bool _KeepPlayed = false;
     std::vector<uint32_t> _Played;
     std::unique_ptr<MCListener> _Listener;
+    /// <summary>Port-only (hotfix 0.8.1): the listener to a chat's keys on their way down (<see cref="OnChatKey"/>).</summary>
+    std::unique_ptr<MCListener> _ChatKeys;
     /// <summary>The wheel's turn over a list of whole lines not yet a line (a trackpad's small turns), down positive.</summary>
     float _WheelTurn = 0.0f;
+
+    /// <summary>Port-only (hotfix 0.8.1): an element marked copied (<see cref="Copy"/>), until when (RmlUi's clock).</summary>
+    struct MCCopied
+    {
+        Rml::ObserverPtr<Rml::Element> Element;
+        double Until = 0.0;
+    };
+
+    std::vector<MCCopied> _Copied;
     /// <summary>
     /// A document attached, and the elements of it the frame keeps up, found once when it's attached (they're its own
     /// markup's: none is a list's row nor made by a screen's code), all watched: one RmlUi frees is passed over.
@@ -137,6 +174,8 @@ private:
         std::vector<Rml::ObserverPtr<Rml::Element>> Hints;
         /// <summary>Its hint lines, each the mouse's hints, any buttons and the keys' (<see cref="Fit"/>).</summary>
         std::vector<Rml::ObserverPtr<Rml::Element>> Lines;
+        /// <summary>Port-only (hotfix 0.8.1): its chats' lines, each kept on its newest line (<see cref="Stick"/>).</summary>
+        std::vector<MCChat> Chats;
     };
 
     /// <summary>

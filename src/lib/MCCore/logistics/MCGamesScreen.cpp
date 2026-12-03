@@ -207,7 +207,7 @@ namespace
         {
             if (const std::string bytes = MCChatView::AsChatBytes(line); !bytes.empty())
             {
-                logistics->Chat->AddLine(bytes);
+                logistics->Chat->AddMcoLine(bytes);
             }
         }
     }

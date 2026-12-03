@@ -139,8 +139,7 @@
 .options-foot > * { flex: 0 0 auto; }
 .options-foot > .grow { flex: 1 1 0; }
 
-/* The chat: the newest line at its foot; TEAM off until the player is on a team. */
-#talk > .chat-lines { flex: 1 1 0; }
+/* The chat: the newest line at its foot (look.rcss's .chat); TEAM off until the player is on a team. */
 .switch > .off { color: var(--c-dim); }
 
 /* Along the bottom: LEAVE, then a guest's line saying whom the room waits for, or the host's BEGIN PLANNING (off until

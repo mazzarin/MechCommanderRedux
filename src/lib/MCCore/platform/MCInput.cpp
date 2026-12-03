@@ -607,7 +607,7 @@ namespace
         return keycodeCharacter(SDL_GetKeyFromScancode(key.scancode, key.mod, false));
     }
 
-    void handleKey(const SDL_KeyboardEvent& key)
+    void handleKey(const SDL_KeyboardEvent& key, bool onlyState)
     {
         MCInputState& input = state();
         bool numLock = (key.mod & SDL_KMOD_NUM) != 0;
@@ -628,6 +628,12 @@ namespace
         if (sided != 0)
         {
             setKey(sided, down);
+        }
+
+        // Port-only (hotfix 0.8.1): a key-up SDL made up as the focus went lets the key go, and says nothing more.
+        if (onlyState)
+        {
+            return;
         }
 
         bool system = (altDown && !ctrlDown) || vk == VK_F10 || vk == VK_MENU;
@@ -1126,6 +1132,11 @@ namespace MCInput
         state().DoubleClickTime = milliseconds;
     }
 
+    bool KeyUpAfterFocusLost(const SDL_Event& event)
+    {
+        return event.type == SDL_EVENT_KEY_UP && state().Active && SDL_GetKeyboardFocus() == nullptr;
+    }
+
     void HandleEvent(const SDL_Event& event)
     {
         MCInputState& input = state();
@@ -1203,7 +1214,7 @@ namespace MCInput
             }
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP:
-                handleKey(event.key);
+                handleKey(event.key, KeyUpAfterFocusLost(event));
                 break;
             case SDL_EVENT_TEXT_INPUT:
             {
@@ -1729,7 +1740,7 @@ namespace MCInput
 
         if (previousDown)
         {
-            value |= 1u << 30;
+            value |= static_cast<uint32_t>(KeyWasDown);
         }
 
         if (releasing)

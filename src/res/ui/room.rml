@@ -118,9 +118,9 @@
                     <div class="opt" data-for="opt : opts"><div class="opt-name">{{opt.name}}</div><div class="grow"></div><div class="opt-value" data-class-grey="opt.off">{{opt.value}}</div></div>
                 </div>
                 <div id="talk" class="chat">
-                    <div class="chat-lines">
-                        <div class="chat-line" data-for="line : chat" data-class-game="line.game" data-class-team="line.team"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span data-if="!line.game">: </span>{{line.text}}</div>
-                    </div>
+                    <div class="chat-box"><div class="chat-lines">
+                        <div class="chat-line" data-for="line : chat" data-class-game="line.game" data-class-team="line.team" data-attr-data-copy="line.game ? line.text : (line.name + ': ' + line.text)" data-hint-right="Copy"><span data-if="!line.game" data-attr-class="'name ' + line.colour">{{line.name}}</span><span data-if="!line.game">: </span>{{line.text}}</div>
+                    </div></div>
                     <div class="chat-say">
                         <div class="switch small" id="to" data-hint="Who reads it"><div data-class-off="!can_team_chat" data-class-held="!can_team_chat">Team</div><div>All</div></div>
                         <input type="text" class="field" id="say" maxlength="255" data-line=""/>

@@ -987,9 +987,10 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
         return 0;
     }
 
-    // Alt+Enter switches between full screen and a window (not during a movie).
-    if (message == WM_SYSKEYDOWN && wParam == VK_RETURN && AllowMagicWindowSwitching && gui.DisplayReady() &&
-        gui.SmackerWindow == nullptr)
+    // Alt+Enter switches between full screen and a window (not during a movie). Port-only (hotfix 0.8.1): once a press,
+    // not again at each of a held Enter's repeats.
+    if (message == WM_SYSKEYDOWN && wParam == VK_RETURN && (lParam & MCInput::KeyWasDown) == 0 &&
+        AllowMagicWindowSwitching && gui.DisplayReady() && gui.SmackerWindow == nullptr)
     {
         if (GFullScreen != 0)
         {

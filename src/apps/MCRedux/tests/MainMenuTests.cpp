@@ -1246,10 +1246,26 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the mouse")
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
-    // ORIGINAL CINEMA: the intro movie, none here: the main menu again.
-    Click(MCMainPanel::Main, "cinema");
-    REQUIRE(MCTestGuest::SettleUntil(OnMainMenu));
+    // ORIGINAL CINEMA: the intro movie, none here: the main menu again. Port-only (hotfix 0.8.1): no cursor while its
+    // movies play, as the start's intro; the main menu's back.
+    ClickOn(MCMainPanel::Main, "cinema");
+    bool moviesPlayed = false;
+    bool cursorOverMovie = false;
+    REQUIRE(MCTestGuest::SettleUntil(
+        [&]
+        {
+            if (Mission()->State == MCMissionState::MoviePlaying)
+            {
+                moviesPlayed = true;
+                cursorOverMovie = cursorOverMovie || !GuiSystem().CursorHidden;
+            }
+
+            return OnMainMenu();
+        }));
+    CHECK(moviesPlayed);
+    CHECK(!cursorOverMovie);
     CHECK(Mission()->State == MCMissionState::Logistics);
+    CHECK(!GuiSystem().CursorHidden);
 
     // UPDATE, once an update waits: its screen, and back.
     CHECK(!Visible(MCMainPanel::Main, "update"));

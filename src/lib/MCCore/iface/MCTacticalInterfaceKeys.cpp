@@ -17,6 +17,7 @@
 #include "object/MCMoverGroup.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
+#include "platform/MCInput.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
 
@@ -192,6 +193,16 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
     key = WithModifiers(key, event);
     auto is = [this, key](MCKeyCommand command) { return key == Key(command); };
 
+    // Port-only (hotfix 0.8.1): SHOW MAP (HOLD) shows or hides the tactical map as its key is let go only when nothing
+    // else was pressed while it was held (Alt+Enter's full screen, Alt+Tab, Alt+M's page leave the map as it was), and
+    // only from its own first press, not a held key's repeats after another key.
+    const bool holdKeyAgain = is(MCKeyCommand::HoldTacticalMap) && (event.LParam & MCInput::KeyWasDown) != 0;
+
+    if (!is(MCKeyCommand::HoldTacticalMap))
+    {
+        TacMapShown = false;
+    }
+
     if (Scenario() != nullptr)
     {
         if ((event.CtrlKey != 0 && (scanCode == 0x1d || scanCode == 0x11d)) || is(MCKeyCommand::ForcedOrder) ||
@@ -243,7 +254,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         }
         else if (is(MCKeyCommand::HoldTacticalMap))
         {
-            TacMapShown = true;
+            TacMapShown = TacMapShown || !holdKeyAgain;
         }
         else if (is(MCKeyCommand::TacticalMapZoomIn) || is(MCKeyCommand::TacticalMapZoomInAlternate))
         {
@@ -552,6 +563,8 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
         if (static_cast<int16_t>(key) == static_cast<int16_t>(Key(MCKeyCommand::HoldTacticalMap)) && TacMapShown)
         {
             tacMap->HideMe(tacMap->IsHidden() == 0);
+            // Port-only (hotfix 0.8.1): once a press.
+            TacMapShown = false;
         }
 
         if (const int32_t artillery = ArtilleryKey(*this, key); artillery >= 0)

@@ -646,7 +646,7 @@ namespace
             return;
         }
 
-        logistics->Chat->AddLine(bytes);
+        logistics->Chat->AddMcoLine(bytes);
         MCMPMcoChatMessage message = MCMcoSeats::ChatMessage(bytes);
 
         for (const uint32_t guest : GuestsOf(manager))
@@ -1544,7 +1544,7 @@ void MCMcoSeats::HostSaidChat(uint32_t fromId, std::span<const uint8_t> bytes)
 
     if (const std::optional<std::string> line = ChatSaidIn(bytes))
     {
-        logistics->Chat->AddLine(*line);
+        logistics->Chat->AddMcoLine(*line);
     }
     else
     {

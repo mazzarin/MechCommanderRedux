@@ -2833,3 +2833,147 @@ TEST_CASE_ISOLATED("tool: --rml-probe pictures and times the RmlUi probe screen"
     GHdArt = 0;
     MCHdArt::SetPackFolder({});
 }
+
+/// <summary>
+/// Port-only (hotfix 0.8.1; the first tester's report): Alt+Enter, either Enter, is the game's switch between full
+/// screen and a window on every screen: the menus leave it to the game (gui/MCGuiInput.cpp's WindowProc), its letting go
+/// too, and press no button with it; Enter alone still presses the button with the keys' focus.
+/// </summary>
+TEST_CASE_ISOLATED("menus: Alt+Enter is left to the game's full screen switch and presses no button")
+{
+    MCHeadlessProbe probe(1280, 720);
+    REQUIRE_EQ(probe.Error, "");
+    probe.Frames();
+    MCRmlProbe& screen = *probe.Probe;
+    probe.Document().GetElementById("window")->Focus(true);
+    probe.Frames(1);
+
+    // Each Enter's press and its letting go, the game's: its key state never keeps it held, whether Alt is let go
+    // first or after.
+    const auto key = [](uint32_t type, std::pair<SDL_Keycode, SDL_Scancode> enter, SDL_Keymod held)
+    {
+        SDL_Event event = KeyEvent(type, enter.first, held);
+        event.key.scancode = enter.second;
+        return event;
+    };
+
+    for (const std::pair<SDL_Keycode, SDL_Scancode> enter :
+         {std::pair{SDLK_RETURN, SDL_SCANCODE_RETURN}, std::pair{SDLK_KP_ENTER, SDL_SCANCODE_KP_ENTER}})
+    {
+        const MCTest::Scope scope{std::format("key {}", enter.first)};
+        CHECK(!probe.Menus->HandleEvent(key(SDL_EVENT_KEY_DOWN, enter, SDL_KMOD_LALT)));
+        CHECK(!probe.Menus->HandleEvent(key(SDL_EVENT_KEY_UP, enter, SDL_KMOD_LALT)));
+        CHECK(!probe.Menus->HandleEvent(key(SDL_EVENT_KEY_DOWN, enter, SDL_KMOD_LALT)));
+        CHECK(!probe.Menus->HandleEvent(key(SDL_EVENT_KEY_UP, enter, SDL_KMOD_NONE)));
+        probe.Frames(1);
+        CHECK(!static_cast<bool>(screen.Window()));
+        CHECK_EQ(probe.Focused(), "window");
+    }
+
+    // A plain Enter, the menus': its press and its letting go.
+    const std::pair enter{SDLK_RETURN, SDL_SCANCODE_RETURN};
+    CHECK(probe.Menus->HandleEvent(key(SDL_EVENT_KEY_DOWN, enter, SDL_KMOD_NONE)));
+    CHECK(probe.Menus->HandleEvent(key(SDL_EVENT_KEY_UP, enter, SDL_KMOD_NONE)));
+    probe.Frames(1);
+    CHECK(static_cast<bool>(screen.Window()));
+}
+
+/// <summary>
+/// Port-only (hotfix 0.8.1; the first tester's touch screen): a finger on a touch screen dragged up a list scrolls it
+/// as far as the finger went and picks nothing; a tap picks the row under it (RmlUi's touch); the mouse SDL makes of a
+/// touch goes no further. A finger on a trackpad (not on the screen: the Mac's) is the mouse's and the wheel's, not the
+/// menus'.
+/// </summary>
+TEST_CASE_ISOLATED("menus: a finger dragged on a list scrolls it and a tap picks a row")
+{
+    // SDL's own touch screen for the mouse (its video's: the dummy driver's, no window needed): a touch device on the
+    // screen, as a touch screen's is.
+    REQUIRE(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_VIDEO));
+    REQUIRE(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1"));
+    REQUIRE_EQ(SDL_GetTouchDeviceType(SDL_MOUSE_TOUCHID), SDL_TOUCH_DEVICE_DIRECT);
+    constexpr int32_t Width = 1280;
+    constexpr int32_t Height = 720;
+    constexpr int Games = 40;
+    constexpr int Steps = 6;
+    constexpr int DraggedRows = 3;
+    constexpr SDL_FingerID Finger = 1;
+    // A trackpad's: no touch device SDL knows (none of the tests').
+    constexpr SDL_TouchID Trackpad = 0x7ac;
+    // How far the list may be from the finger's travel (RmlUi's layout is floats).
+    constexpr float Slack = 1.0f;
+    MCHeadlessProbe probe(Width, Height);
+    REQUIRE_EQ(probe.Error, "");
+    MCRmlProbe& screen = *probe.Probe;
+    screen.SetGames(MCRmlProbe::SampleGames(Games));
+    probe.Frames();
+    const std::vector<Rml::Element*> rows = probe.Rows();
+    REQUIRE(rows.size() == static_cast<size_t>(Games));
+    Rml::Element& list = *probe.Document().GetElementById("list");
+    REQUIRE(list.GetScrollHeight() > list.GetClientHeight());
+    REQUIRE_EQ(list.GetScrollTop(), 0.0f);
+    const int picked = screen.Picked();
+
+    const auto finger = [&](uint32_t type, Rml::Vector2f at, SDL_TouchID touch = SDL_MOUSE_TOUCHID)
+    {
+        SDL_Event event{};
+        event.type = type;
+        event.tfinger.touchID = touch;
+        event.tfinger.fingerID = Finger;
+        event.tfinger.x = at.x / static_cast<float>(Width);
+        event.tfinger.y = at.y / static_cast<float>(Height);
+        const bool taken = probe.Menus->HandleEvent(event);
+        probe.Frames(1);
+        return taken;
+    };
+
+    // Dragged up three rows' height, in steps: the list as far, nothing picked.
+    const float rowStep = rows[1]->GetAbsoluteTop() - rows[0]->GetAbsoluteTop();
+    const float drag = rowStep * DraggedRows;
+    const Rml::Vector2f start = MiddleOf(*rows[DraggedRows + 1]);
+    CHECK(finger(SDL_EVENT_FINGER_DOWN, start));
+
+    for (int step = 1; step <= Steps; ++step)
+    {
+        CHECK(finger(SDL_EVENT_FINGER_MOTION, start - Rml::Vector2f(0.0f, drag * static_cast<float>(step) / Steps)));
+    }
+
+    CHECK(finger(SDL_EVENT_FINGER_UP, start - Rml::Vector2f(0.0f, drag)));
+    CHECK(std::abs(list.GetScrollTop() - drag) <= Slack);
+    CHECK_EQ(screen.Picked(), picked);
+
+    // A tap: the row under it picked.
+    constexpr int Tapped = 6;
+    const Rml::Vector2f tap = MiddleOf(*rows[Tapped]);
+    CHECK(finger(SDL_EVENT_FINGER_DOWN, tap));
+    CHECK(finger(SDL_EVENT_FINGER_UP, tap));
+    CHECK_EQ(screen.Picked(), Tapped);
+
+    // The mouse SDL makes of a touch: taken, nothing done with it.
+    const Rml::Vector2f other = MiddleOf(*rows[Tapped + 2]);
+
+    for (const bool down : {true, false})
+    {
+        SDL_Event button{};
+        button.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        button.button.which = SDL_TOUCH_MOUSEID;
+        button.button.button = SDL_BUTTON_LEFT;
+        button.button.down = down;
+        button.button.x = other.x;
+        button.button.y = other.y;
+        CHECK(probe.Menus->HandleEvent(button));
+        probe.Frames(1);
+    }
+
+    CHECK_EQ(screen.Picked(), Tapped);
+
+    // A trackpad's finger: not the menus'; the list stays.
+    const float top = list.GetScrollTop();
+    CHECK(!finger(SDL_EVENT_FINGER_DOWN, start, Trackpad));
+    CHECK(!finger(SDL_EVENT_FINGER_MOTION, start - Rml::Vector2f(0.0f, drag), Trackpad));
+    CHECK(!finger(SDL_EVENT_FINGER_UP, start - Rml::Vector2f(0.0f, drag), Trackpad));
+    CHECK_EQ(list.GetScrollTop(), top);
+    CHECK(SDL_ResetHint(SDL_HINT_MOUSE_TOUCH_EVENTS));
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    CHECK(SDL_ResetHint(SDL_HINT_VIDEO_DRIVER));
+}

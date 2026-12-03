@@ -53,6 +53,8 @@ namespace
     /// in the left column): its line's boxes and TEAM/ALL switches, kept as one; LESS and MORE in each.
     /// </summary>
     constexpr std::array<const char*, 2> SayIds = {"say-brief", "say-lg"};
+    /// <summary>Port-only (hotfix 0.8.1): the lines the chat's strip shows while the chat is small (campaign.rml).</summary>
+    constexpr size_t ChatStripLines = 2;
     constexpr std::array<const char*, 2> ToIds = {"to-brief", "to-lg"};
     constexpr std::array<const char*, 4> ChatToggleIds = {"chat-less-brief", "chat-more-brief", "chat-less-lg",
                                                           "chat-more-lg"};
@@ -441,6 +443,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("readyCount", _ReadyCount);
     model.Value("playerCount", _PlayerCount);
     _Chat.Bind(model, "chat");
+    _Chat.BindLast(model, "chat_last", ChatStripLines);
     model.Value("say", _Say);
     _Logistics->Bind(model);
 }

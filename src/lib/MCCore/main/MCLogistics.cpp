@@ -82,13 +82,6 @@ namespace
     /// </summary>
     constexpr std::string_view InternetCodeFormat = "Friends can join with code {}.";
 
-    /// <summary>The chat's history, in pixels (its lines' wrapped heights times the width), as the original's.</summary>
-    constexpr int32_t ChatHistorySize = 100000;
-    /// <summary>
-    /// The chat's history's width: the 1998 chat windows' history pane's content (0xb8 wide, less its 13-pixel slider),
-    /// which set the history's area.
-    /// </summary>
-    constexpr int32_t ChatHistoryWidth = 0xb8 - 13;
 }
 
 auto GlobalLog() -> std::shared_ptr<MCLogistics>
@@ -269,10 +262,8 @@ auto MCLogistics::Start() -> void
 
     if (InDemo == 0)
     {
-        // The chat (the remade screens' chat views show it), its history the 1998 chat windows' (which kept the lines
-        // that fit it, wrapped to its width).
-        Chat = std::make_shared<MCLogChat>(ChatHistorySize);
-        Chat->SetHistoryArea(ChatHistoryWidth, ChatHistorySize / ChatHistoryWidth);
+        // The chat (the remade screens' chat views show it).
+        Chat = std::make_shared<MCLogChat>();
     }
 
     // Port-only: the frame log's parts of the menus' start (the screens, then the art), as the way back times them.

@@ -96,8 +96,29 @@ namespace
     /// </summary>
     constexpr std::string_view LackingText = "Your copy of {} isn't the release's.";
     constexpr std::string_view LackingSeparator = ", ";
-    /// <summary>Port: names the players whose builds can't check their game data (older ones), who play.</summary>
-    constexpr std::string_view UncheckedText = "Can't check these players' game data: {}. Tell them to upgrade.";
+    /// <summary>
+    /// Port: names the players whose builds can't check their game data, who play. Port-only (hotfix 0.8.1; your pick,
+    /// 2 Dec): by their game, each kind's two lines, its players as a sentence names them, then "is" or "are" (one or
+    /// more), then what they play, then what it means. Base Redux (MCO's: upstream's, whose game says no rules) plays
+    /// the match without its options; an older Redux HD (one whose rules lack the data's hash) plays them.
+    /// </summary>
+    constexpr std::string_view UncheckedFormat = "{} {} {}\n{}";
+    constexpr std::string_view OnePlaying = "is";
+    constexpr std::string_view ManyPlaying = "are";
+    constexpr std::string_view ReduxPlayed = "playing Redux, not Redux HD.";
+    constexpr std::string_view ReduxMeans = "Match options are off until they upgrade.";
+    constexpr std::string_view OlderPlayed = "playing an older Redux HD.";
+    constexpr std::string_view OlderMeans = "Their game data can't be checked until they update.";
+
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): whether player <paramref name="playerId"/>'s game is Redux HD: it said the rules it
+    /// plays by (every Redux HD release does, from 0.5.0; base Redux never does).
+    /// </summary>
+    bool PlaysReduxHd(uint32_t playerId)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return game != nullptr && game->PlayerRules.contains(playerId);
+    }
 
     MCRoomModel& Room()
     {
@@ -660,8 +681,15 @@ auto MCRoomModel::Activate(bool refresh) -> void
     PingUntil = MCPort::Milliseconds() + PingMs;
     Pinging = true;
     CanStart = false;
-    // Port-only (Redux HD): a room opened afresh says no LET IN's failure of before.
+    // Port-only (Redux HD): a room opened afresh says no LET IN's failure of before; port-only (hotfix 0.8.1): and tells
+    // the host again whose game data it can't check.
     _LetInPressed = false;
+
+    if (!refresh)
+    {
+        ToldUnchecked.clear();
+    }
+
     // The view's tabs and buttons a new room's (SPEC-menus.md's stage 2: EXIT goes back one screen, as Escape does), and
     // its names hidden, each at its row.
     ToView([](MCRoomView& view) { view.Opening(); });
@@ -1757,10 +1785,40 @@ auto MCRoomModel::FilesAnswered() -> void
     if (allHave)
     {
         // Port: a player whose build can't check its game data (an older one) plays, as before; the host is told whose,
-        // and its OK goes on to the load.
-        if (const std::string unchecked = named(Status::Unchecked); !unchecked.empty())
+        // and its OK goes on to the load. Port-only (hotfix 0.8.1): each player once in the room, not at every map.
+        const auto untold = [this](const MCSeat& seat)
+        { return seat.Files == Status::Unchecked && !ToldUnchecked.contains(seat.Id); };
+        std::string unchecked;
+
+        for (const bool reduxHd : {false, true})
         {
-            ShowDialog(std::format(UncheckedText, unchecked), nullptr, "bh_okay.tga", "bg_okay.tga", MPLoadWorked);
+            const auto these = [&untold, reduxHd](const MCSeat& seat)
+            { return untold(seat) && PlaysReduxHd(seat.Id) == reduxHd; };
+            const auto count = std::ranges::count_if(Seats, these);
+
+            if (count == 0)
+            {
+                continue;
+            }
+
+            const std::string names =
+                MCNamedInSentence(Seats, these, [](const MCSeat& seat) -> const std::string& { return seat.Name; });
+            unchecked += (unchecked.empty() ? "" : "\n") +
+                         std::format(UncheckedFormat, names, count == 1 ? OnePlaying : ManyPlaying,
+                                     reduxHd ? OlderPlayed : ReduxPlayed, reduxHd ? OlderMeans : ReduxMeans);
+        }
+
+        if (!unchecked.empty())
+        {
+            for (const MCSeat& seat : Seats)
+            {
+                if (untold(seat))
+                {
+                    ToldUnchecked.insert(seat.Id);
+                }
+            }
+
+            ShowDialog(unchecked, nullptr, "bh_okay.tga", "bg_okay.tga", MPLoadWorked);
             CheckGoodToGo();
             return;
         }

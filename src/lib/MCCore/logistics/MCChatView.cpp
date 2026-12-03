@@ -18,6 +18,11 @@ namespace
                                                                                      "cyan",   "green", "white"};
     /// <summary>A line of the chat's that no player said (a join, a leave, the code): grey.</summary>
     constexpr std::string_view GameColour = "grey";
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): the name of a sayer in MCO's room who isn't in the match's session (a player waiting
+    /// there), as INTERNET's MCO room shows its names.
+    /// </summary>
+    constexpr std::string_view McoColour = "white";
     /// <summary>The chat's colour codes (SMUTI's): "%fc" and a digit.</summary>
     constexpr std::string_view ColourCode = "%fc";
     /// <summary>Between a player's name and their text in a line (MCLogChat::ProcessChatString's).</summary>
@@ -367,12 +372,43 @@ namespace
                    ? std::optional(static_cast<int32_t>(found - logistics->PlayerColors.begin()))
                    : std::nullopt;
     }
+
+    /// <summary>
+    /// Port-only (hotfix 0.8.1): the colour of <paramref name="name"/>, a sayer in MCO's room: the session's player of
+    /// that name's, when they're in the match; MCO's own otherwise.
+    /// </summary>
+    std::string McoNameColour(std::string_view name)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game != nullptr && game->SessionManager != nullptr)
+        {
+            for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
+            {
+                if (player != nullptr && player->Name == name)
+                {
+                    return MCChatView::ColourOf(player->PlayerNumber);
+                }
+            }
+        }
+
+        return std::string(McoColour);
+    }
 }
 
 void MCChatView::Bind(MCRmlModel& model, std::string name)
 {
     _Name = std::move(name);
     model.List(_Name, _Lines, std::pair{"game", &MCLine::Game}, std::pair{"name", &MCLine::Name},
+               std::pair{"colour", &MCLine::Colour}, std::pair{"text", &MCLine::Text},
+               std::pair{"team", &MCLine::Team});
+}
+
+void MCChatView::BindLast(MCRmlModel& model, std::string name, size_t count)
+{
+    _LastName = std::move(name);
+    _LastCount = count;
+    model.List(_LastName, _Last, std::pair{"game", &MCLine::Game}, std::pair{"name", &MCLine::Name},
                std::pair{"colour", &MCLine::Colour}, std::pair{"text", &MCLine::Text},
                std::pair{"team", &MCLine::Team});
 }
@@ -397,6 +433,20 @@ void MCChatView::Show(MCRmlModel& model)
 
     _Lines = std::move(lines);
     model.Changed(_Name);
+
+    if (_LastName.empty())
+    {
+        return;
+    }
+
+    std::vector<MCLine> last(_Lines.end() - static_cast<std::ptrdiff_t>(std::min(_LastCount, _Lines.size())),
+                             _Lines.end());
+
+    if (last != _Last)
+    {
+        _Last = std::move(last);
+        model.Changed(_LastName);
+    }
 }
 
 void MCChatView::Forget()
@@ -431,10 +481,26 @@ std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
     for (const MCLogChat::HistoryLine& history : chat.Lines)
     {
         const std::string_view text = history.Text;
+
+        // Port-only (hotfix 0.8.1): a line of MCO's room, "name: text" (MCLogChat::AddMcoLine), its sayer's.
+        if (history.FromMco && history.Sender.has_value())
+        {
+            const size_t said = text.find(NameEnd);
+            lines.push_back(MCLine{.Name = *history.Sender,
+                                   .Colour = McoNameColour(*history.Sender),
+                                   .Text = AsUtf8(Uncoded(text.substr(said + NameEnd.size())))});
+            continue;
+        }
+
         const size_t split = text.find(nameEnd);
         const bool said = text.starts_with(ColourCode) && text.size() > ColourCode.size() && split != text.npos &&
                           split + nameEnd.size() < text.size();
-        const std::optional<int32_t> number = said ? NumberOfColour(text[ColourCode.size()]) : std::nullopt;
+        // Port-only (hotfix 0.8.1): a player's line whose sayer the room hadn't numbered (no player's colour) is still
+        // theirs, the name in no player's colour.
+        const std::optional<int32_t> number = !said ? std::nullopt
+                                              : history.Sender.has_value()
+                                                  ? std::optional(NumberOfColour(text[ColourCode.size()]).value_or(-1))
+                                                  : NumberOfColour(text[ColourCode.size()]);
 
         if (!said || !number.has_value())
         {

@@ -29,6 +29,7 @@
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCUpdateScreen.h"
 #include "main/MCWeaponBans.h"
+#include "logistics/MCChatView.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMenuDialog.h"
 #include "main/MCGameContext.h"
@@ -51,6 +52,7 @@
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlMenus.h"
+#include "ui/MCRmlSystem.h"
 
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Context.h>
@@ -2298,6 +2300,8 @@ namespace
 /// with MCMatchRule::DataHashV2 sends the hash in its file report). A guest with the same data gets the mission as
 /// before; one whose data differ (here its own gamesys.fit) is named and the mission is called off, as for a player
 /// without the file; one whose build sends no hash (an older one: the original's first four bytes) is named, and plays.
+/// Hotfix 0.8.1 (the first tester's report): such a player is named once in a room, not at every pick, as playing an
+/// older Redux HD.
 /// </summary>
 TEST_CASE_ISOLATED("game: the session screen names a guest whose game data differ, and one whose game can't check them")
 {
@@ -2360,12 +2364,21 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
     GlobalLog()->Room.LoadMission(Mission);
     CHECK(SettleUntil([&] { return dialog.Text != LoadGameString(0xac, 0xfe); }));
     CHECK(dialog.IsShowing());
-    CHECK_EQ(dialog.Text, std::string("Can't check these players' game data: Guest. Tell them to upgrade."));
+    CHECK_EQ(dialog.Text,
+             std::string("Guest is playing an older Redux HD.\nTheir game data can't be checked until they update."));
     SaveShot("data check 1 unchecked", ScreenHash());
+    SaveWindowShot("unchecked 1 named");
     CHECK_EQ(guest.MissionsLoaded(), 1);
     ClickOk();
     CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 2; }));
     CHECK(!dialog.IsShowing());
+
+    // The map picked again: the guest was named in this room, so the mission loads without asking.
+    GlobalLog()->Room.LoadMission(Mission);
+    CHECK(SettleUntil([&] { return guest.MissionsLoaded() == 3; }));
+    CHECK(!dialog.IsShowing());
+    CHECK(!MCRmlDialogs::Shown());
+    SaveWindowShot("unchecked 2 picked again");
 
     // Without the file, as before: the original's text.
     guest.SendRules(hostId, MCMatchRule::Supported);
@@ -2376,7 +2389,7 @@ TEST_CASE_ISOLATED("game: the session screen names a guest whose game data diffe
     CHECK_EQ(dialog.Text, LoadGameString(0xab, 0xfe) + "Guest");
     ClickOk();
     Settle();
-    CHECK_EQ(guest.MissionsLoaded(), 2);
+    CHECK_EQ(guest.MissionsLoaded(), 3);
 }
 
 /// <summary>
@@ -4570,4 +4583,330 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP lists the fan maps after 1998's, named, cre
     CHECK_EQ(room.MissionName, std::string("Capture Base"));
     CHECK_EQ(room.Team1Points, 600'000);
     CHECK_EQ(room.Team2Points, 600'000);
+}
+
+namespace
+{
+    /// <summary>The chat history test's and the chat's sayers test's, so they can run beside the others (--jobs).</summary>
+    constexpr std::string_view ChatHistoryHostAddress = "127.0.0.1:28953";
+    constexpr std::string_view ChatSayersHostAddress = "127.0.0.1:28957";
+
+    /// <summary>The room's chat's lines, in their box (look.rcss's .chat).</summary>
+    Rml::Element& ChatLinesOf(const MCRoomScreen& room)
+    {
+        Rml::Element* lines = room.Document()->get().QuerySelector("#talk .chat-box > .chat-lines");
+        REQUIRE(lines != nullptr);
+        return *lines;
+    }
+
+    /// <summary>The room's chat's lines shown (RmlUi keeps the list's hidden template after them).</summary>
+    std::vector<Rml::Element*> ShownChatLines(const MCRoomScreen& room)
+    {
+        Rml::ElementList lines;
+        room.Document()->get().QuerySelectorAll(lines, "#talk .chat-line");
+        std::erase_if(lines, [](const Rml::Element* line) { return !line->IsVisible(); });
+        return lines;
+    }
+
+    float FootOf(Rml::Element& list)
+    {
+        return std::max(list.GetScrollHeight() - list.GetClientHeight(), 0.0f);
+    }
+
+    bool AtFoot(Rml::Element& list)
+    {
+        return list.GetScrollTop() >= FootOf(list) - ScrollSlack;
+    }
+
+    /// <summary>Whether <paramref name="line"/> shows whole inside <paramref name="list"/>'s room.</summary>
+    bool ShownWhole(Rml::Element& line, Rml::Element& list)
+    {
+        const float top = line.GetAbsoluteTop();
+        const float bottom = top + line.GetBox().GetSize(Rml::BoxArea::Border).y;
+        const float listTop = list.GetAbsoluteTop() + list.GetClientTop();
+        return top >= listTop - ScrollSlack && bottom <= listTop + list.GetClientHeight() + ScrollSlack;
+    }
+
+    /// <summary>Ann's line to all, as a guest's comes into the chat.</summary>
+    void AnnSays(std::string_view text)
+    {
+        const int32_t annColour = GlobalLog()->PlayerColors[1];
+        GlobalLog()->Chat->AddLine(std::format("%fc{}Ann: %fc{}{}", annColour, AllTextCode, text));
+    }
+
+    std::string EveningLine(int number)
+    {
+        return std::format("Line {} of the evening, said to keep the chat busy.", number);
+    }
+}
+
+/// <summary>
+/// Port-only (hotfix 0.8.1; the first tester's report: "the chat doesn't scroll", "copying chat lines and middle-mouse
+/// scrolling"): the room's chat keeps a longer history than 1998's pane, shows its newest line, and stays on it as
+/// lines come unless the player has scrolled up: the wheel, a finger, the keys (Page Up and Page Down from the line
+/// box; Up from it into the lines, a line at a time). A line copies by a right-click, Enter or Ctrl+C on it: its sayer's
+/// name and text on the clipboard, the line filled a moment.
+/// </summary>
+TEST_CASE_ISOLATED("game: the room's chat scrolls back through its history and copies a line")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(ChatHistoryHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Chat history", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    MCRoomScreen& room = *RoomScreen();
+    MCRmlSystem::KeepClipboardHere(true);
+    constexpr int Filled = 60;
+    int said = 0;
+
+    for (; said < Filled; ++said)
+    {
+        AnnSays(EveningLine(said + 1));
+    }
+
+    room.Say("Map in a minute.", false);
+    Settle();
+
+    // Filled: the newest line shown whole at the foot, the older ones above it.
+    Rml::Element& lines = ChatLinesOf(room);
+    REQUIRE(lines.GetScrollHeight() > lines.GetClientHeight());
+    CHECK(AtFoot(lines));
+    REQUIRE(!ShownChatLines(room).empty());
+    CHECK(ShownWhole(*ShownChatLines(room).back(), lines));
+    SaveWindowShot("chat 1 filled");
+
+    // The wheel up over the chat: scrolled up, and held there as lines come.
+    const Rml::Vector2f middle = MiddleOf(lines);
+    PixelMove(middle.x, middle.y, 1.0f / 15.0f);
+    constexpr int32_t Notches = 3;
+    RealWheel(Notches);
+    Settle();
+    CHECK(!AtFoot(lines));
+    const float up = lines.GetScrollTop();
+    AnnSays(EveningLine(++said));
+    Settle();
+    CHECK(std::abs(lines.GetScrollTop() - up) <= ScrollSlack);
+    CHECK(!AtFoot(lines));
+    SaveWindowShot("chat 2 scrolled up");
+
+    // Page Down from the line box, to the foot: the newest line, kept as the next comes. Page Up scrolls up again.
+    Rml::Element* say = MCTestGuest::ElementOf(room, "say");
+    REQUIRE(say != nullptr);
+    MCTestGuest::RealClickOn(*say);
+    constexpr int MostPages = 10;
+
+    for (int page = 0; page < MostPages && !AtFoot(lines); ++page)
+    {
+        RealKey(SDL_SCANCODE_PAGEDOWN);
+    }
+
+    CHECK(AtFoot(lines));
+    AnnSays(EveningLine(++said));
+    Settle();
+    CHECK(AtFoot(lines));
+    CHECK(ShownWhole(*ShownChatLines(room).back(), lines));
+    RealKey(SDL_SCANCODE_PAGEUP);
+    CHECK(!AtFoot(lines));
+    RealKey(SDL_SCANCODE_PAGEDOWN);
+    CHECK(AtFoot(lines));
+    CHECK(room.Document()->get().GetContext()->GetFocusElement() == say);
+
+    // Up from the line box: the newest line, then the one before; Enter copies it, its sayer named.
+    RealKey(SDL_SCANCODE_UP);
+    Rml::Context& context = *room.Document()->get().GetContext();
+    CHECK(context.GetFocusElement() == ShownChatLines(room).back());
+    RealKey(SDL_SCANCODE_UP);
+    Rml::Element* focused = context.GetFocusElement();
+    REQUIRE(focused != nullptr);
+    REQUIRE(focused->IsClassSet("chat-line"));
+    RealKey(SDL_SCANCODE_RETURN);
+    CHECK_EQ(MCRmlSystem::ClipboardKeptHere(), "Ann: " + EveningLine(said - 1));
+    CHECK(focused->IsClassSet("copied"));
+    CHECK(SettleUntil([focused] { return !focused->IsClassSet("copied"); }));
+
+    // Ctrl+C on it: copied the same.
+    MCRmlSystem::KeepClipboardHere(true);
+    RealChord(SDL_SCANCODE_LCTRL, SDL_KMOD_LCTRL, SDL_SCANCODE_C);
+    CHECK_EQ(MCRmlSystem::ClipboardKeptHere(), "Ann: " + EveningLine(said - 1));
+    CHECK(SettleUntil([focused] { return !focused->IsClassSet("copied"); }));
+
+    // A right-click on a line: copied, filled for a moment.
+    const std::vector<Rml::Element*> shown = ShownChatLines(room);
+    constexpr size_t FromFoot = 4;
+    REQUIRE(shown.size() > FromFoot);
+    Rml::Element& clicked = *shown[shown.size() - FromFoot];
+    MCTestGuest::RealClickOn(clicked, SDL_BUTTON_RIGHT);
+    CHECK_EQ(MCRmlSystem::ClipboardKeptHere(), clicked.GetAttribute<Rml::String>("data-copy", ""));
+    CHECK(MCRmlSystem::ClipboardKeptHere().starts_with("Ann: Line "));
+    CHECK(clicked.IsClassSet("copied"));
+    SaveWindowShot("chat 3 copied");
+    CHECK(SettleUntil([&clicked] { return !clicked.IsClassSet("copied"); }));
+
+    // Down from the line with the keys to the newest, then on to the line box.
+    REQUIRE(context.GetFocusElement() == focused);
+    RealKey(SDL_SCANCODE_DOWN);
+    CHECK(context.GetFocusElement() == ShownChatLines(room).back());
+    RealKey(SDL_SCANCODE_DOWN);
+    CHECK(context.GetFocusElement() == say);
+
+    // A finger on a touch screen dragged down the chat: scrolled up as far.
+    REQUIRE(SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1"));
+    REQUIRE_EQ(SDL_GetTouchDeviceType(SDL_MOUSE_TOUCHID), SDL_TOUCH_DEVICE_DIRECT);
+    const Rml::Vector2i window = context.GetDimensions();
+    const auto finger = [&window](uint32_t type, Rml::Vector2f at)
+    {
+        SDL_Event event{};
+        event.type = type;
+        event.tfinger.touchID = SDL_MOUSE_TOUCHID;
+        event.tfinger.fingerID = 1;
+        event.tfinger.windowID = SDL_GetWindowID(&MCInput::Display()->Window());
+        event.tfinger.x = at.x / static_cast<float>(window.x);
+        event.tfinger.y = at.y / static_cast<float>(window.y);
+        MCInput::HandleEvent(event);
+        MCTestGuest::Step();
+    };
+
+    const float foot = lines.GetScrollTop();
+    constexpr float Dragged = 60.0f;
+    constexpr int Steps = 4;
+    finger(SDL_EVENT_FINGER_DOWN, middle);
+
+    for (int step = 1; step <= Steps; ++step)
+    {
+        finger(SDL_EVENT_FINGER_MOTION, middle + Rml::Vector2f(0.0f, Dragged * static_cast<float>(step) / Steps));
+    }
+
+    finger(SDL_EVENT_FINGER_UP, middle + Rml::Vector2f(0.0f, Dragged));
+    Settle();
+    CHECK(lines.GetScrollTop() <= foot - Dragged + 1.0f);
+    CHECK(SDL_ResetHint(SDL_HINT_MOUSE_TOUCH_EVENTS));
+
+    // The history: the last MostLines, the oldest gone.
+    const int more = static_cast<int>(MCLogChat::MostLines);
+
+    for (int line = 0; line < more; ++line)
+    {
+        AnnSays(EveningLine(++said));
+    }
+
+    const MCLogChat& chat = *GlobalLog()->Chat;
+    REQUIRE_EQ(chat.Lines.size(), MCLogChat::MostLines);
+    CHECK(chat.Lines.back().Text.ends_with(EveningLine(said)));
+    CHECK(chat.Lines.front().Text.ends_with(EveningLine(said - more + 1)));
+    MCRmlSystem::KeepClipboardHere(false);
+}
+
+/// <summary>
+/// Port-only (hotfix 0.8.1): who said a chat line. A line of MechCommander Online's room (its waiting players', the
+/// host passing them on) is its sayer's, as a player's line: named in the colour of the match's player of that name,
+/// or MCO's own white for one only in MCO's room; MCO's own lines (who joined) are the game's, grey. A player the room
+/// hasn't numbered yet says a line named in no player's colour (the 1998 code read before the colours).
+/// </summary>
+TEST_CASE_ISOLATED("game: the chat names MCO's sayers and a sayer the room hasn't numbered")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MultiPlayer()->SessionManager->ConnectTcp(ChatSayersHostAddress);
+    MCTestGuest::HostOnLan("Bob", "Chat sayers", 6);
+    REQUIRE(SettleUntil([] { return RoomScreenShown(); }));
+    MCRoomScreen& room = *RoomScreen();
+    const std::shared_ptr<MCFidpPlayer> host = MultiPlayer()->SessionManager->MyPlayer();
+    REQUIRE(host != nullptr);
+    room.PressJoin(host->Id, MCRoomModel::Team1);
+    Settle();
+    REQUIRE(host->PlayerNumber >= 0);
+    MCLogChat& chat = *GlobalLog()->Chat;
+    const auto last = [&chat] { return MCChatView::Read(chat).back(); };
+
+    chat.AddMcoLine(MCChatView::AsChatBytes("Bob: Ready when you are."));
+    CHECK_EQ(last(),
+             (MCChatView::MCLine{
+                 .Name = "Bob", .Colour = MCChatView::ColourOf(host->PlayerNumber), .Text = "Ready when you are."}));
+    chat.AddMcoLine(MCChatView::AsChatBytes("Clanner: Room for one more?"));
+    CHECK_EQ(last(), (MCChatView::MCLine{.Name = "Clanner", .Colour = "white", .Text = "Room for one more?"}));
+    chat.AddMcoLine(MCChatView::AsChatBytes("Clanner joined."));
+    CHECK_EQ(last(), (MCChatView::MCLine{.Game = true, .Colour = "grey", .Text = "Clanner joined."}));
+
+    const int32_t number = host->PlayerNumber;
+    host->PlayerNumber = -1;
+    chat.ProcessChatString(host->Id, "Which team?", AllTextCode);
+    host->PlayerNumber = number;
+    CHECK_EQ(last(), (MCChatView::MCLine{.Name = "Bob", .Colour = "grey", .Text = "Which team?"}));
+
+    // Shown so: Clanner's name white, not the line grey.
+    Settle();
+    const std::vector<Rml::Element*> shown = ShownChatLines(room);
+    constexpr size_t Clanner = 3;
+    REQUIRE(shown.size() >= Clanner);
+    Rml::Element& said = *shown[shown.size() - Clanner];
+    CHECK(!said.IsClassSet("game"));
+    const Rml::Element* name = said.QuerySelector(".name");
+    REQUIRE(name != nullptr);
+    CHECK(name->IsClassSet("white"));
+}
+
+/// <summary>
+/// Port-only (hotfix 0.8.1; your pick, 2 Dec): the players whose game data can't be checked named by their game, in the
+/// one dialog at the map's pick: those on base Redux (MCO's; their game says no rules), whose match plays without its
+/// options, and those on an older Redux HD (its rules without the data's hash), each kind as a sentence names them.
+/// </summary>
+TEST_CASE_ISOLATED("game: the room names who plays base Redux and who an older Redux HD, once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Address = "127.0.0.1:28880";
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    manager.ConnectTcp(Address);
+    MCTestGuest::HostOnLan("Commander", "Mixed game", 6);
+    Settle();
+    REQUIRE(manager.DirectPlay != nullptr);
+    const uint32_t hostId = manager.MyPlayer()->Id;
+    constexpr std::string_view Mission = "ARENA";
+    const std::string missionFile = GamePath(SavePath, Mission, ".mpk");
+    Guest ann("Ann");
+    Guest bob("Bob");
+    Guest cal("Cal");
+
+    for (Guest* guest : {&ann, &bob, &cal})
+    {
+        REQUIRE(guest->Join(*manager.DirectPlay, Address));
+        REQUIRE(SettleUntil([guest] { return MCTestGuest::RoomShows(guest->Id()); }));
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest->Id()));
+        guest->AnswerFiles(FirstFourBytes(missionFile));
+    }
+
+    // Ann and Bob on base Redux (no rules said); Cal on an older Redux HD.
+    cal.SendRules(hostId, MCMatchRule::Supported & ~MCMatchRule::DataHashV2);
+    Settle();
+    MCMenuDialog& dialog = *GlobalLog()->Message;
+    GlobalLog()->Room.LoadMission(Mission);
+    CHECK(SettleUntil([&] { return dialog.Text != LoadGameString(0xac, 0xfe); }));
+    CHECK(dialog.IsShowing());
+    CHECK_EQ(dialog.Text, std::string("Ann and Bob are playing Redux, not Redux HD.\n"
+                                      "Match options are off until they upgrade.\n"
+                                      "Cal is playing an older Redux HD.\n"
+                                      "Their game data can't be checked until they update."));
+    SaveWindowShot("unchecked 3 two kinds");
+    ClickOk();
+    CHECK(SettleUntil([&]
+                      { return ann.MissionsLoaded() == 1 && bob.MissionsLoaded() == 1 && cal.MissionsLoaded() == 1; }));
+    CHECK(!dialog.IsShowing());
 }

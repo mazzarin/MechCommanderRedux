@@ -1434,3 +1434,86 @@ TEST_CASE_ISOLATED("game: a multiplayer game losing the front keeps running full
     GFullScreen = 0;
     MCGameContext::Current().SetMultiPlayer(nullptr);
 }
+
+/// <summary>
+/// Port-only (hotfix 0.8.1; the first tester's report): in a mission, Alt alone shows or hides the tactical map as it's
+/// let go (SHOW MAP (HOLD)), once a press. Alt+Enter, the game's switch to full screen (once a press, not at each of a
+/// held Enter's repeats), leaves the map as it was, Alt's own repeats after the Enter too; so does Alt+Tab, whose Alt SDL
+/// lets go as the window loses the keyboard, before it says the focus went: a key-up the game then only notes.
+/// </summary>
+TEST_CASE_ISOLATED("game: in a mission Alt+Enter and Alt+Tab leave the tactical map as it was")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+    REQUIRE(map != nullptr);
+    const int32_t hidden = map->IsHidden();
+    // The switch counted, not made (the tests' window stays as it is); the key goes to the game as WindowProc gives it.
+    int switches = 0;
+    constexpr int32_t KeyWasDown = 1 << 30;
+    MCInput::SetWindowProc(
+        [&switches](uint32_t message, uint32_t wParam, int32_t lParam)
+        {
+            if (message == WM_SYSKEYDOWN && wParam == VK_RETURN)
+            {
+                switches += (lParam & KeyWasDown) == 0 ? 1 : 0;
+                return TranslateGuiMessage(message, wParam, lParam);
+            }
+
+            return WindowProc(message, wParam, lParam);
+        });
+    const auto alt = [](bool down, bool repeat = false)
+    {
+        MCScreenInput::SendKeyEvent(SDL_SCANCODE_LALT, down, down ? SDL_KMOD_LALT : SDL_KMOD_NONE, repeat);
+        MCTestGame::RunFrame(1.0f / 15.0f);
+    };
+
+    // Alt alone: the map shown or hidden as it's let go, and back.
+    alt(true);
+    alt(false);
+    CHECK(map->IsHidden() != hidden);
+    alt(true);
+    alt(false);
+    CHECK_EQ(map->IsHidden(), hidden);
+
+    // Alt+Enter: the switch, the map as it was.
+    MCScreenInput::RealChord(SDL_SCANCODE_LALT, SDL_KMOD_LALT, SDL_SCANCODE_RETURN);
+    CHECK_EQ(switches, 1);
+    CHECK_EQ(map->IsHidden(), hidden);
+
+    // Alt held through Enter and its repeats, Alt's own repeat after it, then let go: one switch, the map as it was.
+    alt(true);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_RETURN, true, SDL_KMOD_LALT);
+    MCScreenInput::SendKeyEvent(SDL_SCANCODE_RETURN, true, SDL_KMOD_LALT, true);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_RETURN, false, SDL_KMOD_LALT);
+    alt(true, true);
+    alt(false);
+    CHECK_EQ(switches, 2);
+    CHECK_EQ(map->IsHidden(), hidden);
+
+    // Alt+Tab: the window had the focus; SDL lets go of Alt with the keyboard already gone (the tests' window never has
+    // it), then says so. The key noted let go, the map as it was.
+    REQUIRE(SDL_GetKeyboardFocus() == nullptr);
+    SDL_Event focus{};
+    focus.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+    MCInput::HandleEvent(focus);
+    alt(true);
+    CHECK((MCInput::GetAsyncKeyState(VK_MENU) & 0x8000) != 0);
+    alt(false);
+    CHECK((MCInput::GetAsyncKeyState(VK_MENU) & 0x8000) == 0);
+    CHECK_EQ(map->IsHidden(), hidden);
+    focus.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    MCInput::HandleEvent(focus);
+
+    // Back in front (as WM_ACTIVATEAPP says when the window comes back; the tests' window never has the keyboard, so
+    // its focus isn't sent again): Alt alone shows or hides it again.
+    ApplicationActive = true;
+    alt(true);
+    alt(false);
+    CHECK(map->IsHidden() != hidden);
+    MCInput::SetWindowProc(WindowProc);
+}

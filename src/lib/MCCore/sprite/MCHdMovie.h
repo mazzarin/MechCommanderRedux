@@ -3,6 +3,7 @@
 #include "sprite/MCHdArt.h"
 
 struct MCSmackTag;
+struct MCHdMovieHold;
 
 /// <summary>
 /// Port-only (HD movies): how a frame's Y, U and V make its colours, as SDL's own conversion makes them
@@ -36,15 +37,40 @@ class MCHdMovie
     };
 
 public:
-    /// <summary>Opens the movie at <paramref name="path"/>, reading its header, and starts decoding it.</summary>
+    /// <summary>
+    /// Opens the movie at <paramref name="path"/>, reading its header, and starts decoding it on a thread of its own
+    /// (dav1d started there too).
+    /// </summary>
     static std::expected<std::unique_ptr<MCHdMovie>, std::string> Open(const std::filesystem::path& path);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-first-use.md: pilot videos): opens the movie <paramref name="held"/> holds, from
+    /// memory: its first frame there at once (<see cref="Ahead"/>), the rest decoded on a thread of its own (dav1d
+    /// started there too), nothing read from the disk. Refused, with the reason, when the hold failed or isn't done.
+    /// </summary>
+    static std::expected<std::unique_ptr<MCHdMovie>, std::string> Open(std::shared_ptr<const MCHdMovieHold> held);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-first-use.md: pilot videos): reads the movie at <paramref name="path"/> ahead of
+    /// its play on a thread of its own, the file whole and its first frame decoded, for <see cref="Open"/> from memory
+    /// once <see cref="FinishHolding"/> has returned. Held while the result lives (the memory ledger's HD holds).
+    /// </summary>
+    static std::shared_ptr<const MCHdMovieHold> HoldAhead(const std::filesystem::path& path);
+
+    /// <summary>
+    /// Waits till the thread has held every movie handed to <see cref="HoldAhead"/> (the end of a mission's loading),
+    /// and notes them in the frame log.
+    /// </summary>
+    static void FinishHolding();
 
     /// <summary>
     /// The HD art pack's frames for <paramref name="movie"/> (<see cref="MCHdArt::FindMovie"/>), opened from the first,
     /// when the pack has them, they are as many as the movie's, its size scaled by a whole number, and the screen is
-    /// sharp (off one they wouldn't be seen); none else (the log says why when the pack has them).
+    /// sharp (off one they wouldn't be seen); none else (the log says why when the pack has them). Port-only: from
+    /// <paramref name="held"/>, the frames read ahead (<see cref="HoldAhead"/>), once held.
     /// </summary>
-    static std::unique_ptr<MCHdMovie> Over(const MCSmackTag& movie);
+    static std::unique_ptr<MCHdMovie> Over(const MCSmackTag& movie,
+                                           std::shared_ptr<const MCHdMovieHold> held = nullptr);
 
     /// <summary>
     /// Port-only: as <see cref="Over"/>, for a movie the remade menus show as a picture of their own (the operation's
@@ -114,6 +140,15 @@ public:
 
 private:
     struct Impl;
+
+    /// <summary>Starts the thread that decodes the frames ahead (Open's, once the header is read).</summary>
+    void StartDecoding();
+    /// <summary>
+    /// Fills <paramref name="hold"/> on <see cref="HoldAhead"/>'s thread: its file read whole, its header checked and
+    /// its first frame decoded.
+    /// </summary>
+    static std::expected<void, std::string> Fill(const std::shared_ptr<MCHdMovieHold>& hold);
+
     std::unique_ptr<Impl> _Impl;
     int32_t _Width = 0;
     int32_t _Height = 0;

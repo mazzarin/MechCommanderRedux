@@ -40,7 +40,10 @@ namespace MCMemoryLedger
         HdFramesLetGo,
         /// <summary>MCHdArt's frames and pictures read ahead, waiting to be taken.</summary>
         HdReadAhead,
-        /// <summary>The HD pack's streams held as stored (MCFastFile::HoldStream).</summary>
+        /// <summary>
+        /// The HD pack's streams held as stored (MCFastFile::HoldStream), and the pilots' HD videos held ahead with their
+        /// first frames (MCHdMovie::HoldAhead).
+        /// </summary>
         HdHold,
         /// <summary>The HD pack's unpacked streams kept for their neighbours' reads (MCFastFile).</summary>
         HdKeptStreams,

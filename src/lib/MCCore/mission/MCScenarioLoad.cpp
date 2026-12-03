@@ -53,6 +53,7 @@
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCElementalActor.h"
 #include "sprite/MCHdArt.h"
+#include "sprite/MCHdMovie.h"
 #include "sprite/MCGVAppearance.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCMechStops.h"
@@ -356,6 +357,8 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     SoundSystem()->PrepareThunder();
     SoundSystem()->PrepareRain();
     MCHdAudio::FinishPreparing();
+    // Port-only: and the pilots' HD videos held ahead as their radios were made (MCRadio::HdMovies).
+    MCHdMovie::FinishHolding();
     UpdateDisplay(false, true, 30, true, 100);
 
     CameraList()->SetEye(CameraList()->ActivateAllReady());

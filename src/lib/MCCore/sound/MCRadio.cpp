@@ -15,6 +15,8 @@
 #include "platform/MCSmacker.h"
 #include "sound/MCRadioMessage.h"
 #include "sound/MCSoundSystem.h"
+#include "sprite/MCHdArt.h"
+#include "sprite/MCHdMovie.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 
@@ -210,6 +212,14 @@ void MCRadio::ReadMovies(const MCRadioMessageTable& table)
         // A video that can't be read is left to the message, which opens it from the disk as the original did (and
         // shows none when that fails too).
         const std::string path = VideoPath(info.MovieCode);
+
+        // Port-only: its HD frames, when the pack has them (none with HD art off), held ahead whatever the original's
+        // read: shown over it however it opens.
+        if (const std::optional<std::filesystem::path> hd = MCHdArt::FindMovie(path); hd.has_value())
+        {
+            HdMovies.emplace(info.MovieCode, MCHdMovie::HoldAhead(*hd));
+        }
+
         std::optional<MCDiskFile> file =
             MCDiskFile::Open(MCFileSystem::Resolve(path), MCDiskFileMode::Read, MCDiskFileReads::Direct);
 
@@ -313,6 +323,11 @@ int32_t MCRadio::PlayMessage(MCRadioMessageType msgType)
         const auto held = Movies.find(info.MovieCode);
         message->Movie =
             held != Movies.end() ? SmackOpenMemory(path, held->second) : SmackOpen(path.c_str(), 0xfe000, -1);
+
+        if (const auto hd = HdMovies.find(info.MovieCode); hd != HdMovies.end())
+        {
+            message->HdMovie = hd->second;
+        }
     }
 
     // The pilot's name first (sometimes), then the message, and the static before them.

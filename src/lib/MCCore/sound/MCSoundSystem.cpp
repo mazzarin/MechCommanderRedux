@@ -765,7 +765,7 @@ void MCSoundSystem::UpdateRadio()
 
     if (window != nullptr && CurrentMessage->Movie != nullptr && tacMap->IsHidden() == 0 &&
         tacMap->DisplayType == MCTacmapPage::Map &&
-        window->StartSmackerMovie(std::move(CurrentMessage->Movie), false) == 0)
+        window->StartSmackerMovie(std::move(CurrentMessage->Movie), false, std::move(CurrentMessage->HdMovie)) == 0)
     {
         // Shown in front of its depth (the original added it to the screen here).
         window->ShowGuiWindow(true);

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
@@ -14,6 +15,7 @@
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomScreen.h"
+#include "main/MCLogMechList.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
@@ -67,6 +69,8 @@ namespace
     /// than any 'Mech stands.</summary>
     constexpr float ShotDamage = 250.0f;
     constexpr int32_t MostShots = 4;
+    /// <summary>The window --shots draws the briefing at.</summary>
+    constexpr MCMenusPictures::MCWindowSize ShotWindow{1920, 1080};
     /// <summary>The 'Mechs each player buys and drops.</summary>
     constexpr size_t Mechs = 2;
     /// <summary>The match's players: the host and the guest.</summary>
@@ -184,9 +188,22 @@ namespace
     {
         PlayTo("the match's briefing", [] { return MCCampaignMenu::Shown(); });
         MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
-        MCRemadeTest::FieldMechs(screen, Mechs);
+
+        // A map may bring each side's force, already in the drop.
+        if (!MCDeploy::CanBegin())
+        {
+            MCRemadeTest::FieldMechs(screen, Mechs);
+        }
+
         screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
         PlayFrame();
+
+        // --shots keeps the briefing each game shows before the drop.
+        if (MCTest::Option("shots").has_value())
+        {
+            static_cast<void>(MCMenusPictures::MenusDrawnAt(
+                ShotWindow, std::format("match {} briefing", HostEnded.empty() ? HostName : GuestName)));
+        }
 
         for (const std::shared_ptr<MCLogPart>& unit : MCDeploy::ReadyUnits())
         {
@@ -230,8 +247,15 @@ namespace
     void Battle()
     {
         const std::vector<MCUnit> start = Units();
-        REQUIRE_EQ(start.size(), Mechs * 2);
-        REQUIRE_EQ(Side(true).size(), Mechs);
+        REQUIRE(!Side(true).empty());
+        REQUIRE_EQ(Side(false).size(), Side(true).size());
+        REQUIRE_EQ(start.size(), Side(true).size() * Players);
+
+        if (!MCTest::Option(MapOption).has_value())
+        {
+            REQUIRE_EQ(Side(true).size(), Mechs);
+        }
+
         const std::shared_ptr<MCMover> enemy = Side(false).front();
         const MCWayPathPoint point{enemy->GetPosition(), true};
         MCTacticalOrder advance;
@@ -389,6 +413,20 @@ namespace
             MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
         }
     }
+}
+
+/// <summary>A match map's ready-made force may name a 'Mech version the game never had (the fan map GSKothDM's Loki).</summary>
+TEST_CASE_ISOLATED("logistics: a mech version the game never had is its mech's standard one")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    CHECK_EQ(MCLogMechList::ProfileOrStandard("PM205101"), std::string("PM205100"));
+    CHECK_EQ(MCLogMechList::ProfileOrStandard("PM204101"), std::string("PM204101"));
+    CHECK_EQ(MCLogMechList::ProfileOrStandard("PM205100"), std::string("PM205100"));
 }
 
 /// <summary>

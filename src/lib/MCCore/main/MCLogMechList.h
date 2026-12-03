@@ -30,6 +30,13 @@ public:
     /// <summary>The position of <paramref name="mech"/>, or -1.</summary>
     int32_t GetMechIndex(std::shared_ptr<const MCLogMech> mech) const;
 
+    /// <summary>
+    /// The profile <paramref name="fileName"/> when the game has it, else its mech's standard version ("PM205101" is the
+    /// Loki's "PM205100"). Port fix: a match map's ready-made force may name a version the game never had, which ended the
+    /// game as the match's planning began (the fan map GSKothDM's Loki).
+    /// </summary>
+    static std::string ProfileOrStandard(std::string_view fileName);
+
     /// <summary>Adds the mech in profile <paramref name="fileName"/> under <c>ProfilePath</c>.</summary>
     std::shared_ptr<MCLogMech> AddMech(std::string_view fileName, bool required, bool sorted, bool widgets);
 

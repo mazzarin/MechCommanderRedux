@@ -324,6 +324,9 @@
     <CopyFileToFolders Include="..\..\res\ui\update.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\program-ui-trial.txt">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\fonts\OFL.txt">
       <DestinationFolders>$(OutDir)ui\fonts</DestinationFolders>
     </CopyFileToFolders>

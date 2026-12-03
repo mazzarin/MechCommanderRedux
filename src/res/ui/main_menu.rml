@@ -1,5 +1,6 @@
 <rml>
 <head>
+    <!-- The program-ui trial's build B: this file changed by the program-only update (3 Dec). -->
     <title>Main menu</title>
     <link type="text/template" href="main_menu_frame.rml"/>
 </head>

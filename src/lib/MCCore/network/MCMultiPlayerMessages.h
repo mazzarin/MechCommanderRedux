@@ -371,7 +371,10 @@ struct MCMPPlayerOrderMessage : public MCFIGuaranteedMessageHeader
     int8_t CheckInId = 0;
     /// <summary>Bit 0: queued; bit 5: the order came from a group; bits 1-4: 1 &lt;&lt; (group id + 1) per group.</summary>
     uint8_t Flags = 0;
-    /// <summary>The order's first way point, for move and jump orders (its x and y as float bits).</summary>
+    /// <summary>
+    /// The way point of an order to a point (MCTacticalOrder::IsToPoint), its x and y as float bits; any other order's
+    /// hold nothing: zeros, or an older game's leftover bytes.
+    /// </summary>
     uint32_t OrderParam1 = 0;
     uint32_t OrderParam2 = 0;
     /// <summary>TacticalOrder::Pack's two words.</summary>

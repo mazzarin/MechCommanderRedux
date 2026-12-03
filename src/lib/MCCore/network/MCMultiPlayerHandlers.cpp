@@ -607,13 +607,14 @@ void HandleAppPlayerOrder(uint32_t fromID, std::span<const uint8_t> msg)
     wayPoint.X = std::bit_cast<float>(message.OrderParam1);
     wayPoint.Y = std::bit_cast<float>(message.OrderParam2);
 
-    // The way point (sent for move and jump orders, zero otherwise), the order and its aim must be ones the game has:
-    // an aim goes straight to the target's armor tables.
+    // The order, its aim and the point it goes to must be ones the game has: an aim goes straight to the target's armor
+    // tables. The message's way point is a move or jump order's alone: for any other, an older guest's game leaves the
+    // last message's bytes there, and the packed order says all.
     const auto aimTarget = std::dynamic_pointer_cast<MCMover>(LockObject(order.Target));
     const bool aimValid =
         order.AttackParams.AimLocation == -1 || (order.AttackParams.AimLocation >= 0 && aimTarget != nullptr &&
                                                  aimTarget->IsHitLocation(order.AttackParams.AimLocation));
-    const bool wayPointValid = (message.OrderParam1 == 0 && message.OrderParam2 == 0) || OnMap(wayPoint);
+    const bool wayPointValid = !order.IsToPoint() || OnMap(wayPoint);
     const bool targetPointValid =
         order.Code != MCTacticalOrderCode::AttackPoint || OnMap(order.AttackParams.TargetPoint);
 
@@ -623,8 +624,11 @@ void HandleAppPlayerOrder(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
-    wayPoint.Z = MCTerrain::GetTerrainElevation(wayPoint);
-    order.SetWayPoint(0, wayPoint);
+    if (order.IsToPoint())
+    {
+        wayPoint.Z = MCTerrain::GetTerrainElevation(wayPoint);
+        order.SetWayPoint(0, wayPoint);
+    }
 
     // A jump-attack (method 1) becomes a jump to the target's position, as Parser::SendTacOrder does locally.
     if (order.Code == MCTacticalOrderCode::AttackObject && order.AttackParams.Method == 1)

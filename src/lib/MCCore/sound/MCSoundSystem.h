@@ -175,6 +175,12 @@ public:
     /// their own; nothing when they were for the pack in use (MCHdAudio::Prepared).
     /// </summary>
     void PrepareHdSounds();
+    /// <summary>
+    /// Port-only (the workspace's SPEC-first-use.md: music): hands every track the mission can play (its planet's, as
+    /// <see cref="PlayDigitalMusic"/> names them) to MCMusicAhead::Hold, so each is opened ahead on a thread of its own
+    /// and its play opens and reads nothing on the game's thread. None with the music or the sound off.
+    /// </summary>
+    void HoldMusicAhead();
     /// <summary>Plays radio static on its channel.</summary>
     void PlayStaticNoise();
     void StopStaticNoise();

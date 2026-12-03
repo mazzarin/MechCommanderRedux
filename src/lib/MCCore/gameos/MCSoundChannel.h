@@ -41,6 +41,11 @@ public:
     /// <summary>Makes a stream buffer of 4000 ms of the resource (at least its data size); applies volume and pan.
     /// </summary>
     void CreateStreamBuffer(std::shared_ptr<MCSoundResource> newResource);
+    /// <summary>
+    /// Port-only: the bytes of a stream of <paramref name="format"/> that <see cref="PlayStream"/> primes on the game's
+    /// thread (its first <c>STREAM_PRIME_MS</c>; a shorter ring, all of it), as MCSoundResource::OpenAhead holds them.
+    /// </summary>
+    static uint32_t PrimeBytes(const tWAVEFORMATEX& format);
     /// <summary>Stops a playing stream.</summary>
     void StopStream();
 

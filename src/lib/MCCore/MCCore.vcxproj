@@ -471,6 +471,7 @@
     <ClCompile Include="platform\MCVulkanRenderer.cpp" />
     <ClCompile Include="platform\MCVulkanShaders.cpp" />
     <ClCompile Include="sound\MCHdAudio.cpp" />
+    <ClCompile Include="sound\MCMusicAhead.cpp" />
     <ClCompile Include="sound\MCRadio.cpp" />
     <ClCompile Include="sound\MCRadioMessage.cpp" />
     <ClCompile Include="sound\MCSoundSystem.cpp" />
@@ -981,6 +982,7 @@
     <ClInclude Include="platform\MCWebSocket.h" />
     <ClInclude Include="platform\MCWin32Defs.h" />
     <ClInclude Include="sound\MCHdAudio.h" />
+    <ClInclude Include="sound\MCMusicAhead.h" />
     <ClInclude Include="sound\MCRadio.h" />
     <ClInclude Include="sound\MCRadioMessage.h" />
     <ClInclude Include="sound\MCSoundSystem.h" />

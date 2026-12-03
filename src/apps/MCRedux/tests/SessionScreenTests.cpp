@@ -4349,7 +4349,7 @@ namespace
     /// <summary>The room packet the fan maps' tests copy under fan maps' names: Capture Base's (300,000 RP a team).</summary>
     constexpr std::string_view FanMapsCopied = "CPTRBASE";
 
-    /// <summary>A test's scratch fan maps' table read in place of the app's, which is read again as it ends.</summary>
+    /// <summary>A test's scratch fan maps' table read in place of the game's, which is read again as it ends.</summary>
     class MCScratchFanMaps
     {
     public:
@@ -4363,9 +4363,9 @@ namespace
         MCScratchFanMaps& operator=(const MCScratchFanMaps&) = delete;
         ~MCScratchFanMaps()
         {
-            if (const auto back = MCFanMaps::Load(MCFanMaps::AppFile()); !back)
+            if (const auto back = MCFanMaps::Load(MCFanMaps::DataFile()); !back)
             {
-                SDL_Log("fan maps test: the app's table not read back: %s", back.error().c_str());
+                SDL_Log("fan maps test: the game's table not read back: %s", back.error().c_str());
             }
         }
 
@@ -4410,13 +4410,13 @@ namespace
 }
 
 /// <summary>
-/// Port-only (Redux HD, the fan maps): the app's fan maps table (ui/fan_maps.json, MCFanMaps) by a room packet's file,
+/// Port-only (Redux HD, the fan maps): the fan maps' table (data/savegame/fan_maps.json, MCFanMaps) by a room packet's file,
 /// as its name or a game path, case ignored: each map's name, credit line, whether CHOOSE MAP lists it and the points in
 /// place of its file's; 1998's maps by its list (every map, when no table could be read); a description's and a
 /// briefing's fixes, each a quote of the file's Latin-1 words: a line a cut leaves blank taken out, and a quote of two
 /// identical lines fixed in each. A table that isn't the table is read as none.
 /// </summary>
-TEST_CASE("fan maps: the app's table names, credits, lists and fixes the fan maps by their room packet's file")
+TEST_CASE("fan maps: the table names, credits, lists and fixes the fan maps by their room packet's file")
 {
     const MCScratchFolder folder("fanmaps", "table");
     MCScratchFanMaps table(folder.Path() / "fan_maps.json", R"json({
@@ -4488,15 +4488,20 @@ TEST_CASE("fan maps: the app's table names, credits, lists and fixes the fan map
         CHECK(!MCFanMaps::Find("ArgePla").has_value());
         CHECK(MCFanMaps::Original("ArgePla"));
     }
+
+    // An install without fan maps has no table, which is no error: the same.
+    CHECK(MCFanMaps::Load(folder.Path() / "none.json").has_value());
+    CHECK(!MCFanMaps::Find("ArgePla").has_value());
+    CHECK(MCFanMaps::Original("ArgePla"));
 }
 
 /// <summary>
 /// Port-only (Redux HD, the fan maps): CHOOSE MAP lists 1998's maps, then the fan maps (a player's own too) under their
-/// heading, each by the app's table: Belt Pirates Planetary's King of the Hill Deathmatch by its name, its credit line
+/// heading, each by their table: Belt Pirates Planetary's King of the Hill Deathmatch by its name, its credit line
 /// under its name as picked, and 600,000 RP a team in place of its file's slip (chosen, the room starts with them); an
 /// NA twin the table leaves out isn't listed. The keys go on from 1998's last map to the first fan map.
 /// </summary>
-TEST_CASE_ISOLATED("game: CHOOSE MAP lists the fan maps after 1998's, named, credited and pointed by the app's table")
+TEST_CASE_ISOLATED("game: CHOOSE MAP lists the fan maps after 1998's, named, credited and pointed by their table")
 {
     if (!MCTestGame::Available())
     {
@@ -4504,6 +4509,24 @@ TEST_CASE_ISOLATED("game: CHOOSE MAP lists the fan maps after 1998's, named, cre
     }
 
     REQUIRE(MCTestGame::StartLogistics());
+
+    // The table as a release brings it: 1998's maps are the game's own, before the copies.
+    std::string originals;
+
+    for (const std::string& file : MCFileSystem::FindFiles(GamePath(SavePath, "*", MCMatchMapExtension)))
+    {
+        originals += std::format("{}\"{}\"", originals.empty() ? "" : ", ", file);
+    }
+
+    const MCScratchFolder folder("fanmaps", "choose");
+    const MCScratchFanMaps table(folder.Path() / "fan_maps.json", std::format(R"json({{
+        "original": [{}],
+        "maps": {{
+            "gskothdm.mpk": {{"name": "King of the Hill Deathmatch", "by": "By Belt Pirates Planetary",
+                "points": [600000, 600000]}},
+            "winterna.mpk": {{"listed": false}}}}}})json",
+                                                                              originals));
+    REQUIRE(table.Read.has_value());
     MCCopiedMaps copied;
 
     for (const std::string_view file : {"GSKothDM", "winterna", "ZZMINE"})

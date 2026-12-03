@@ -1,7 +1,8 @@
 #pragma once
 
-// Port-only (Redux HD, the fan maps): the fan-made match maps the game knows, as the app's data file (ui/fan_maps.json)
-// gives them, each by its room packet's file (data/savegame/<name>.mpk): its name as the menus show it, its authors,
+// Port-only (Redux HD, the fan maps): the fan-made match maps the game knows, as the table beside them gives them
+// (data/savegame/fan_maps.json, which a release brings with the maps), each by its room packet's file
+// (data/savegame/<name>.mpk): its name as the menus show it, its authors,
 // whether CHOOSE MAP lists it (a copy of another, one that can't load and an NA twin aren't), the points the room starts
 // each team with where its file's are a slip, and the fixes its text shows with (typos, and lines cut on the user's
 // word), each a quote of the file's own words and what shows in its place. Also 1998's own room packets, which CHOOSE
@@ -47,23 +48,23 @@ namespace MCFanMaps
     };
 
     /// <summary>
-    /// The data file <paramref name="file"/> read, in place of any read before; why not when it can't be (no fan maps
-    /// then: every map as written, none of them 1998's).
+    /// The data file <paramref name="file"/> read, in place of any read before (none there: no fan maps, every map as
+    /// written and none listed apart); why not when it can't be read (the same then).
     /// </summary>
     std::expected<void, std::string> Load(const std::filesystem::path& file);
 
-    /// <summary>The app's data file (ui/fan_maps.json beside the program, or in the Mac app's resources).</summary>
-    std::filesystem::path AppFile();
+    /// <summary>The game's data file (data/savegame/fan_maps.json); an install without fan maps has none.</summary>
+    std::filesystem::path DataFile();
 
     /// <summary>
     /// The fan map whose room packet is <paramref name="file"/> (its name, with or without its <c>.mpk</c> and a game
-    /// path's folders, case ignored); none for a map not in the data file. The app's file is read on first use.
+    /// path's folders, case ignored); none for a map not in the data file. The game's file is read on first use.
     /// </summary>
     MCOptionalRef<const MCFanMap> Find(std::string_view file);
 
     /// <summary>
     /// Whether room packet <paramref name="file"/> is one of 1998's own (as <see cref="Find"/> takes it); every one is
-    /// when the data file names none of 1998's (it couldn't be read).
+    /// when the data file names none of 1998's (there is none, or it couldn't be read).
     /// </summary>
     bool Original(std::string_view file);
 

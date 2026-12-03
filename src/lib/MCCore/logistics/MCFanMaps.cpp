@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCFanMaps.h"
 #include "logistics/MCMissionNames.h"
+#include "platform/MCFileSystem.h"
 #include "platform/MCUtf8Path.h"
 
 #include <nlohmann/json.hpp>
@@ -13,9 +14,8 @@ namespace
     using MCFanMaps::MCFanMap;
     using MCFanMaps::MCFix;
 
-    /// <summary>The data file's name in the app's ui folder, and its keys.</summary>
-    constexpr std::string_view UiFolder = "ui";
-    constexpr std::string_view FileName = "fan_maps.json";
+    /// <summary>The data file, beside the maps' room packets, and its keys.</summary>
+    constexpr std::string_view GameFile = "data\\savegame\\fan_maps.json";
     constexpr const char* OriginalKey = "original";
     constexpr const char* MapsKey = "maps";
     constexpr const char* BriefingsKey = "briefings";
@@ -191,7 +191,7 @@ namespace
         return map;
     }
 
-    void ReadAppFileOnce()
+    void ReadDataFileOnce()
     {
         if (Table().Read)
         {
@@ -200,7 +200,7 @@ namespace
 
         Table().Read = true;
 
-        if (const auto read = MCFanMaps::Load(MCFanMaps::AppFile()); !read)
+        if (const auto read = MCFanMaps::Load(MCFanMaps::DataFile()); !read)
         {
             SDL_Log("MCFanMaps: %s; every map shows as written", read.error().c_str());
         }
@@ -212,6 +212,13 @@ auto MCFanMaps::Load(const std::filesystem::path& file) -> std::expected<void, s
     Table() = MCTable{.Read = true};
     const std::string where = MCFileSystem::ToUtf8(file);
     std::error_code error;
+
+    // An install without the fan maps has no table: every map as written, none listed apart.
+    if (!std::filesystem::exists(file, error) && !error)
+    {
+        return {};
+    }
+
     const std::uintmax_t size = std::filesystem::file_size(file, error);
 
     if (error || size > MostFileBytes)
@@ -276,24 +283,21 @@ auto MCFanMaps::Load(const std::filesystem::path& file) -> std::expected<void, s
     return {};
 }
 
-auto MCFanMaps::AppFile() -> std::filesystem::path
+auto MCFanMaps::DataFile() -> std::filesystem::path
 {
-    // SDL's base path is the program's folder, or the Mac app's resources (null when it can't tell).
-    const char* base = SDL_GetBasePath();
-    const std::filesystem::path folder = base != nullptr ? MCFileSystem::FromUtf8(base) : std::filesystem::path();
-    return folder / UiFolder / FileName;
+    return MCFileSystem::Resolve(GameFile);
 }
 
 auto MCFanMaps::Find(std::string_view file) -> MCOptionalRef<const MCFanMap>
 {
-    ReadAppFileOnce();
+    ReadDataFileOnce();
     const auto found = Table().Maps.find(MapKey(file));
     return found != Table().Maps.end() ? MCOptionalRef<const MCFanMap>(found->second) : std::nullopt;
 }
 
 auto MCFanMaps::Original(std::string_view file) -> bool
 {
-    ReadAppFileOnce();
+    ReadDataFileOnce();
     // A table without 1998's list (none read) can't tell them apart: every map as 1998's, none listed apart.
     return Table().Original.empty() || Table().Original.contains(MapKey(file));
 }
@@ -328,7 +332,7 @@ auto MCFanMaps::FixDescription(std::string_view file, std::vector<std::string>& 
 
 auto MCFanMaps::FixBriefing(std::string_view briefingFile, std::string text) -> std::string
 {
-    ReadAppFileOnce();
+    ReadDataFileOnce();
     const auto found = Table().Briefings.find(MCMissionNames::Lowered(briefingFile));
 
     if (found == Table().Briefings.end())

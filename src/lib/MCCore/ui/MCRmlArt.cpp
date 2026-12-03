@@ -1591,36 +1591,49 @@ namespace
 
 namespace MCRmlArt
 {
+    std::string UnitSource(bool mech, int32_t nameIndex, std::span<const std::optional<int32_t>> states)
+    {
+        std::string marks;
+
+        for (const std::optional<int32_t>& state : states)
+        {
+            marks += StateMark(state);
+        }
+
+        return std::format("{}{}/{}/{}", UnitScheme, mech ? MechKind : VehicleKind, nameIndex, marks);
+    }
+
     std::string UnitSource(const MCLogPart& part)
     {
-        std::string states;
-
         if (part.PartType == 1)
         {
             const auto& mech = static_cast<const MCLogMech&>(part);
+            std::array<std::optional<int32_t>, MechLocations> states;
 
             for (int32_t location = 0; location < MechLocations; ++location)
             {
-                states += StateMark(MCLogistics::MechBodyLocState(mech, location));
+                states[static_cast<size_t>(location)] = MCLogistics::MechBodyLocState(mech, location);
             }
 
-            return std::format("{}{}/{}/{}", UnitScheme, MechKind, mech.NameIndex, states);
+            return UnitSource(true, mech.NameIndex, states);
         }
 
         const auto& vehicle = static_cast<const MCLogVehicle&>(part);
+        std::array<std::optional<int32_t>, VehicleLocations> states;
 
         for (int32_t location = 0; location < VehicleLocations; ++location)
         {
-            states += StateMark(MCLogistics::VehicleBodyLocState(vehicle, location));
+            states[static_cast<size_t>(location)] = MCLogistics::VehicleBodyLocState(vehicle, location);
         }
 
-        return std::format("{}{}/{}/{}", UnitScheme, VehicleKind, vehicle.NameIndex, states);
+        return UnitSource(false, vehicle.NameIndex, states);
     }
 
     std::string WholeUnitSource(bool mech, int32_t nameIndex)
     {
-        const std::string states(static_cast<size_t>(mech ? MechLocations : VehicleLocations), StateMark(-1));
-        return std::format("{}{}/{}/{}", UnitScheme, mech ? MechKind : VehicleKind, nameIndex, states);
+        const std::vector<std::optional<int32_t>> states(static_cast<size_t>(mech ? MechLocations : VehicleLocations),
+                                                         -1);
+        return UnitSource(mech, nameIndex, states);
     }
 
     std::string TerrainPicture(std::string_view map)

@@ -28,10 +28,10 @@ body.over-battle { background-color: transparent; }
 
 /* ---- The results (stage 9) ---- */
 
-/* What the mission came to, laid out as 1998's: its name, MISSION SUCCESSFUL or MISSION FAILED, the RP earned at the
-   right; the battle's five numbers in a strip; at the left the objectives and the salvage, at the right every pilot
-   who dropped, a row each (twelve fit): kills, rank (cream when promoted) and the four skills, what each gained in
-   cream on its number and its meter. */
+/* Single player, 1998's screen in the remade look: a panel of its size in the window's middle; the mission's name,
+   MISSION SUCCESSFUL or MISSION FAILED, the RP earned and the ways on along the top; the battle's numbers, the
+   objectives and the salvage in wells at the left; twelve pilots' boxes at the right. A match's: its numbers in a
+   strip, the commanders and the best pilot at the left, every pilot at the right. */
 #results { padding-top: var(--s-16); padding-bottom: 34dp /* place */; }
 #results > * { flex: 0 0 auto; }
 #results > .panel { flex: 1 1 0; display: flex; flex-direction: column; }
@@ -39,6 +39,12 @@ body.over-battle { background-color: transparent; }
 #results .panel > .result-body { flex: 1 1 0; }
 #results .titlebar > * { flex: 0 0 auto; }
 #results .titlebar > .grow { flex: 1 1 0; }
+#results .titlebar { gap: var(--s-16); }
+.ways { gap: var(--s-8); margin-bottom: var(--s-2); }
+.ways > * { flex: 0 0 auto; }
+#results.solo { flex-basis: 700dp; justify-content: center; }
+#results.solo > .panel { flex: 0 1 430dp; padding: var(--s-8) var(--s-12); }
+#results.solo .titlebar { margin-bottom: 6dp /* place */; }
 .earned { text-align: right; }
 .earned .title { color: var(--c-cream); }
 
@@ -51,57 +57,67 @@ body.over-battle { background-color: transparent; }
 .result-body > * { flex: 0 0 auto; }
 .result-body > .grow { flex: 1 1 0; }
 .outcome { width: 248dp; }
-/* Single player: the pilots' table as wide as its columns (the face and the callsign's 135 units, the longest,
-   ELEMENTAL, with WOUNDED beside it; then 'Mech, kills, rank and the skills), the objectives and the salvage taking the
-   rest; where the window is too narrow for both, the callsigns give way. */
-.solo > .outcome { flex: 1 0 auto; display: flex; flex-direction: column; }
+/* Single player: the wells at the left (1998's BATTLE STATISTICS, MISSION OBJECTIVES, SALVAGE LIST), each under its
+   name, the salvage's the room left. */
+.solo .result-body { gap: var(--s-8); }
+.solo > .outcome { flex: 0 0 258dp; width: auto; display: flex; flex-direction: column; }
 .solo > .outcome > * { flex: 0 0 auto; }
-.solo > .pilots { flex: 0 1 481dp; }
+.solo > .outcome > .eyebrow { margin-bottom: var(--s-2); }
+.solo > .outcome > .well { margin-bottom: 6dp /* place */; padding: var(--s-4) var(--s-8); }
+.solo > .outcome > .well.salvage { flex: 1 1 0; margin-bottom: 0dp; display: flex; flex-direction: column; }
+#results .well { box-sizing: border-box; background-color: var(--c-deep); decorator: ninepatch(sunk, sunk-in); }
+.stat { display: flex; flex-direction: row; font-size: var(--font-data); line-height: 13dp /* place */; color: var(--c-label); }
+.stat > * { flex: 0 0 auto; }
+.stat > .grow { flex: 1 1 0; }
+.stat > .n { color: var(--c-white); font-weight: var(--weight-caps); }
 
-.obj { display: flex; flex-direction: row; align-items: flex-start; gap: var(--inline-gap); padding: var(--stack-gap) 0; font-size: var(--font-text); line-height: var(--leading-text); }
+.obj { display: flex; flex-direction: row; align-items: flex-start; gap: var(--inline-gap); padding: var(--stack-gap) 0; font-size: var(--font-data); line-height: 13dp /* place */; }
 .obj > * { flex: 0 0 auto; }
 .obj > .grow { flex: 1 1 0; }
-.obj .mark { width: 10dp; height: 10dp; margin-top: 2.5dp /* place */; }
+.obj .mark { width: 10dp; height: 10dp; margin-top: 1.5dp /* place */; }
 .obj.open { color: var(--c-grey); }
-.obj .rp { font-size: var(--font-data); line-height: var(--leading-text); font-weight: var(--weight-caps); letter-spacing: var(--track-06); color: var(--c-cream); }
+.obj .rp { font-weight: var(--weight-caps); letter-spacing: var(--track-06); color: var(--c-cream); }
 .obj.failed .rp { color: var(--c-grey); }
 .obj-head { margin-top: var(--s-4); font-size: var(--font-fine); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
 .section { margin-top: var(--s-12); }
 
-/* The pilots: a row each, the face, the callsign (a wounded or killed pilot's state beside it), the mech, then kills,
-   rank and the skills in columns, their names in cyan over them. */
-.pilot-head, .pilot-row { display: flex; flex-direction: row; align-items: center; white-space: nowrap; }
-.pilot-head > *, .pilot-row > * { flex: 0 0 auto; }
-.pilot-head { height: 16dp; border-bottom: var(--line) var(--c-rule); }
-.pilot-head div { font-size: var(--font-fine); line-height: var(--h-row); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-cyan); }
-.pilot-row { height: 20dp; border-bottom: var(--line) var(--c-rule-row); }
-.pilot-row .face { width: 15dp; height: 20dp; margin-right: var(--inline-gap); }
-.pilot-row .p-status { font-weight: var(--weight-caps); }
-.pilot-head > .p-name, .pilot-row > .p-name { flex: 1 1 0; overflow: hidden; }
-.p-name { font-size: var(--font-text); line-height: var(--h-button); font-weight: var(--weight-caps); letter-spacing: var(--track-04); text-transform: uppercase; }
-.p-status { margin-left: var(--inline-gap); font-size: var(--font-fine); letter-spacing: var(--track-06); }
-.p-mech { width: 72dp; font-size: var(--font-data); line-height: var(--h-button); color: var(--c-grey); }
-.p-kills { box-sizing: border-box; width: 32dp; padding-right: var(--s-8); font-size: var(--font-text); line-height: var(--h-button); font-weight: var(--weight-caps); text-align: right; }
-.p-rank { width: 58dp; font-size: var(--font-data); line-height: var(--h-button); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; }
-.p-skill { box-sizing: border-box; width: 46dp; padding-left: var(--s-4); }
-.p-skill .v { font-size: var(--font-data); line-height: 13dp /* place */; font-weight: var(--weight-caps); }
-.meter.thin { height: 2dp; margin-top: var(--s-1); }
-.meter-gain { position: absolute; top: 0; bottom: 0; background-color: var(--c-cream); }
-.pilot-row.gone .p-name, .pilot-row.gone .p-kills, .pilot-row.gone .p-rank, .pilot-row.gone .v { color: var(--c-grey); }
+/* The pilots' boxes, 1998's: twelve wells, two columns of six (down the first, then the second), a pilot's box in each
+   as it's counted. Its strip says their state, rank (cream when promoted) and kills; under it the battle's own card of
+   them (a tester's, 2 Dec: "I can't see mech status"): the callsign, the condition and health, the 'Mech's diagram in
+   its damage's colours, crossed once lost, and the face, a skull once killed (1998's own marks). Their skills are beside
+   it, what each gained in cream. */
+.solo > .pilots { flex: 1 1 0; position: relative; }
+.pilot-grid { position: absolute; left: 0; top: 0; right: -4dp /* the last box's gap */; bottom: -4dp; display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start; }
+.pilot-cell { box-sizing: border-box; flex: 0 0 auto; width: 50%; height: 16.66%; padding: 0 var(--s-4) var(--s-4) 0; }
+.pilot-cell > .well { height: 100%; }
+.pilot-box { height: 100%; display: flex; flex-direction: column; white-space: nowrap; }
+.pilot-box > * { flex: 0 0 auto; }
+.pilot-box > .strip { height: 12dp; padding: 0 var(--s-4); background-color: var(--c-raised); display: flex; flex-direction: row; font-size: var(--font-fine); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-02); }
+.strip > .state { flex: 0 0 50dp; }
+.strip > .rank { flex: 1 1 0; }
+.strip > .kills { flex: 0 0 auto; color: var(--c-label); }
+.pilot-box > .pilot-body { flex: 1 1 0; display: flex; flex-direction: row; align-items: center; gap: 6dp /* place */; padding-right: var(--s-4); }
+.pilot-body > .mcard { flex: 0 0 50dp; height: 100%; }
+.pilot-body > .u-skills { flex: 1 1 0; margin-top: 0dp; }
+.pilot-body .mb-gain { position: absolute; top: 0; bottom: 0; background-color: var(--c-cream); }
+.pilot-body .mb-more { width: 14dp; text-align: right; font-weight: var(--weight-caps); color: var(--c-cream); }
+.mc-outline { position: relative; }
+.mc-outline > .lost { position: absolute; left: 0; right: 0; top: 0; bottom: 0; decorator: image(art/lost.png contain center bottom); }
+.mc-skull { decorator: image(art/killed.png contain center bottom); }
 
 /* Salvage: what was recovered, a row each (its picture, name and tons), as 1998's list; longer than the room under the
    objectives (mission 6's six 'Mechs and five parts, the user's, 26 Nov), it scrolls there, its rail at its right and
    the keys reaching it as a text to read's (look.rcss), so every row is there to read and none runs past the panel. */
-.solo > .outcome > .salvage-box { flex: 1 1 0; }
+.solo .salvage-box { flex: 1 1 0; }
 /* Its rail in the gap beside it, so its rows stay as wide as the objectives over them (the user's, 26 Nov). */
 .salvage-box > .scroller.long { right: -8dp; }
 .salvage-box > .fade { right: 0; }
-.salvage-row { display: flex; flex-direction: row; align-items: center; gap: var(--s-8); height: 26dp; border-bottom: var(--line) var(--c-rule-row); font-size: var(--font-text); line-height: 26dp /* place */; }
+.salvage-row { display: flex; flex-direction: row; align-items: center; gap: var(--s-8); height: 22dp; border-bottom: var(--line) var(--c-rule-row); font-size: var(--font-data); line-height: 22dp /* place */; }
 .salvage-row > * { flex: 0 0 auto; }
 .salvage-row > .grow { flex: 1 1 0; }
-.salvage-row .pic { width: 30dp; height: 24dp; }
-.salvage-row .t { font-size: var(--font-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
-.none { font-size: var(--font-text); line-height: var(--leading-text); color: var(--c-grey); }
+.salvage-row .pic { width: 30dp; height: 20dp; }
+.salvage-row .t { font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
+.none { font-size: var(--font-data); line-height: 13dp /* place */; color: var(--c-grey); }
 
 /* Multiplayer: the commanders by kills, the best pilot; every pilot by kills in the list at the right. */
 .place { display: flex; flex-direction: row; height: 18dp; font-size: var(--font-text); line-height: var(--h-list-row); border-bottom: var(--line) var(--c-rule-row); }
@@ -118,9 +134,6 @@ body.over-battle { background-color: transparent; }
 .c-mech { width: 120dp; }
 .c-who { width: 86dp; }
 .c-n { width: 44dp; text-align: right; }
-#results .foot { margin-top: var(--s-12); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); gap: var(--s-8); }
-#results .foot > * { flex: 0 0 auto; }
-#results .foot > .grow { flex: 1 1 0; }
 
 /* 16:10: the left column narrower. */
 @media (max-aspect-ratio: 17/10) {
@@ -131,11 +144,7 @@ body.over-battle { background-color: transparent; }
 @media (max-aspect-ratio: 3/2) {
     .result-body { gap: var(--s-12); }
     .outcome { width: 170dp; }
-    .p-mech { width: 56dp; }
-    .p-kills { width: 32dp; padding-right: var(--inline-gap); }
-    .p-rank { width: 50dp; }
-    .p-skill { width: 40dp; padding-left: var(--inline-gap); }
-    .solo > .pilots { flex-basis: 433dp; }
+    .solo > .outcome { flex-basis: 226dp; }
     .c-mech { width: 96dp; }
     .c-who { width: 72dp; }
     .c-n { width: 36dp; }
@@ -147,7 +156,7 @@ body.over-battle { background-color: transparent; }
    at 7.6 at every step. Its texts over the battlefield (the hint line, a CHANGES PLAY tag) are 8.5 units (8.99dp), the
    battle's own smallest, as its callsigns. */
 body.over-battle .hints, body.over-battle .tag { font-size: var(--font-fine-battle); }
-/* The results' smallest texts (the numbers' names, the objectives' groups, the pilots' columns, a pilot's state) the
-   same, over the battlefield at any interface size. */
-body.over-battle .fig .what, body.over-battle .obj-head, body.over-battle .pilot-head div,
-body.over-battle .p-status { font-size: var(--font-fine-battle); }
+/* The results' smallest texts (the numbers' names, the objectives' groups, the pilots' boxes) the same, over the
+   battlefield at any interface size. */
+body.over-battle .fig .what, body.over-battle .obj-head, body.over-battle .strip, body.over-battle .mc-plate,
+body.over-battle .mb { font-size: var(--font-fine-battle); }

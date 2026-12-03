@@ -788,6 +788,11 @@ namespace MCCampaignMenu
     std::string Portrait(std::string_view source);
     /// <summary>A MechWarrior's picture (its file, as the logistics data names it) as an <c>art:</c> source.</summary>
     std::string PilotSource(std::string_view picture);
+    /// <summary>
+    /// A condition bar's shade for <paramref name="condition"/> (0 to 1), as 1998's status bar: "ok" (green) at half or
+    /// more, "worn" (yellow) above a fifth, "bad" (red) under; none at nothing left.
+    /// </summary>
+    std::string ConditionShade(float condition);
     /// <summary>The number after <paramref name="prefix"/> in an element's id (slot3, force12); none without one.</summary>
     std::optional<size_t> NumberAfter(std::string_view id, std::string_view prefix);
     /// <summary>The eyebrow over a campaign mission's title: its operation and its number in it.</summary>

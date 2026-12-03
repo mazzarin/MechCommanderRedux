@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "mission/MCResultsMenu.h"
+#include "iface/MCMechIcon.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCMatchMaps.h"
@@ -79,8 +80,14 @@ namespace
         return map;
     }
 
-    /// <summary>The objectives' marks, done and failed (results.rml's pictures, as RmlUi names them).</summary>
-    constexpr std::array<std::string_view, 2> ObjectiveMarks = {"art/tick.png", "art/cross.png"};
+    /// <summary>
+    /// The results' own pictures (results.rml's, as RmlUi names them): the objectives' marks, done and failed; the cross
+    /// over a lost 'Mech and a killed pilot's skull; the surfaces of their cards, wells and buttons.
+    /// </summary>
+    constexpr std::array<std::string_view, 7> OwnPictures = {
+        "art/tick.png",           "art/cross.png",        "art/lost.png",           "art/killed.png",
+        "art/loadout/raised.png", "art/loadout/sunk.png", "art/loadout/button.png",
+    };
 
     /// <summary>The mission's eyebrow, read as its load starts (MCResultsMenu::BeforeMission).</summary>
     std::string& MissionEyebrow()
@@ -128,7 +135,7 @@ namespace
     }
 
     /// <summary>A 'Mech's outline, whole, as the store draws it (none for another mover).</summary>
-    std::string Outline(const MCMover& mover)
+    std::string WholeOutline(const MCMover& mover)
     {
         if (mover.ObjectClass != MCObjectClass::BattleMech)
         {
@@ -137,6 +144,46 @@ namespace
 
         const auto& mech = static_cast<const MCBattleMech&>(mover);
         return MCCampaignMenu::Pictured(MCRmlArt::WholeUnitSource(true, mech.NameIndex));
+    }
+
+    /// <summary>
+    /// A 'Mech's outline as the battle left it, each location in its damage's colour as the battle's own diagram had it
+    /// (none for another mover).
+    /// </summary>
+    std::string BattleOutline(const MCMover& mover)
+    {
+        if (mover.ObjectClass != MCObjectClass::BattleMech)
+        {
+            return std::string(MCCampaignScreen::NoPicture);
+        }
+
+        std::array<std::optional<int32_t>, MCMechIcon::MaxParts> states;
+
+        for (size_t location = 0; location < states.size(); ++location)
+        {
+            states[location] = MCMechIcon::LocationState(mover, static_cast<int32_t>(location));
+        }
+
+        return MCCampaignMenu::Pictured(
+            MCRmlArt::UnitSource(true, static_cast<const MCBattleMech&>(mover).NameIndex, states));
+    }
+
+    /// <summary>A pilot's health in pips.</summary>
+    int Health(const MCMechWarrior& warrior)
+    {
+        return static_cast<int>(std::clamp(std::round(HealthPips - warrior.Wounds), 0.0f, HealthPips));
+    }
+
+    /// <summary>
+    /// <paramref name="mover"/>'s condition, 0 to 1, as the battle's bar showed it (its armour, weapons and pilot): none
+    /// left for one lost or without its pilot.
+    /// </summary>
+    float Condition(MCMover& mover)
+    {
+        const float condition =
+            mover.IsDisabled() != 0 || mover.GetPilot() == nullptr ? 0.0f : mover.GetTotalEffectiveness();
+        // Not a number for a 'Mech made without weapons.
+        return condition > 0.0f ? std::min(condition, 1.0f) : 0.0f;
     }
 
     std::string Face(const MCMechWarrior& warrior)
@@ -180,14 +227,17 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.List("salvage", _Salvage, std::pair{"picture", &MCSalvageRow::Picture},
                std::pair{"name", &MCSalvageRow::Name}, std::pair{"note", &MCSalvageRow::Note});
     // The skills' list first: the pilots' rows hold their skills (RmlUi's register then knows a list of skills).
-    model.List("skillTypes", _NoSkills, std::pair{"value", &MCSkill::Value}, std::pair{"gain", &MCSkill::Gain},
-               std::pair{"fill", &MCSkill::Fill}, std::pair{"gained", &MCSkill::Gained});
-    model.List("pilots", _Pilots, std::pair{"face", &MCPilotRow::Face}, std::pair{"name", &MCPilotRow::Name},
-               std::pair{"status", &MCPilotRow::Status}, std::pair{"statusColour", &MCPilotRow::StatusColour},
-               std::pair{"mech", &MCPilotRow::Mech}, std::pair{"kills", &MCPilotRow::Kills},
-               std::pair{"rank", &MCPilotRow::Rank}, std::pair{"promoted", &MCPilotRow::Promoted},
-               std::pair{"gone", &MCPilotRow::Gone}, std::pair{"shown", &MCPilotRow::Shown},
-               std::pair{"skills", &MCPilotRow::Skills});
+    model.List("skillTypes", _NoSkills, std::pair{"name", &MCSkill::Name}, std::pair{"value", &MCSkill::Value},
+               std::pair{"gain", &MCSkill::Gain}, std::pair{"fill", &MCSkill::Fill},
+               std::pair{"gained", &MCSkill::Gained});
+    model.List("pilots", _Pilots, std::pair{"outline", &MCPilotCard::Outline},
+               std::pair{"condition", &MCPilotCard::Condition}, std::pair{"shade", &MCPilotCard::Shade},
+               std::pair{"health", &MCPilotCard::Health}, std::pair{"lost", &MCPilotCard::Lost},
+               std::pair{"face", &MCPilotCard::Face}, std::pair{"name", &MCPilotCard::Name},
+               std::pair{"status", &MCPilotCard::Status}, std::pair{"statusColour", &MCPilotCard::StatusColour},
+               std::pair{"kills", &MCPilotCard::Kills}, std::pair{"rank", &MCPilotCard::Rank},
+               std::pair{"promoted", &MCPilotCard::Promoted}, std::pair{"gone", &MCPilotCard::Gone},
+               std::pair{"shown", &MCPilotCard::Shown}, std::pair{"skills", &MCPilotCard::Skills});
     model.List("places", _Places, std::pair{"at", &MCPlaceRow::At}, std::pair{"name", &MCPlaceRow::Name},
                std::pair{"colour", &MCPlaceRow::Colour}, std::pair{"side", &MCPlaceRow::Side},
                std::pair{"kills", &MCPlaceRow::Kills});
@@ -336,8 +386,9 @@ void MCResultsScreen::FillSinglePlayer()
         if (object->ObjectClass == MCObjectClass::BattleMech)
         {
             auto& mech = static_cast<MCMover&>(*object);
-            _Salvage.push_back(MCSalvageRow{
-                .Picture = Outline(mech), .Name = std::string(mech.GetIfaceName()), .Note = Tons(mech.TonnageClass)});
+            _Salvage.push_back(MCSalvageRow{.Picture = WholeOutline(mech),
+                                            .Name = std::string(mech.GetIfaceName()),
+                                            .Note = Tons(mech.TonnageClass)});
         }
 
         for (const MCSalvageItem& item : object->GetSalvage())
@@ -378,24 +429,34 @@ void MCResultsScreen::FillSinglePlayer()
         const std::shared_ptr<MCMover> mover = MoverOf(*warrior);
         const int32_t rank = static_cast<int8_t>(warrior->Rank);
         const bool dead = warrior->Status == PilotDead;
-        MCPilotRow row{.Face = Face(*warrior),
-                       .Name = warrior->Callsign,
-                       .Status = std::string(dead                            ? MCResultsMenu::KilledWord
-                                             : warrior->Wounds > WoundedPast ? MCResultsMenu::WoundedWord
-                                                                             : std::string_view()),
-                       .StatusColour = dead ? "red" : "orange",
-                       .Mech = mover != nullptr ? std::string(mover->GetIfaceName()) : std::string(),
-                       .Kills = std::to_string(MCMissionEnd::Kills(*warrior)),
-                       .Rank = rank >= 0 && rank <= HighestRank ? GameWord(RankStrings + static_cast<uint32_t>(rank))
-                                                                : std::string(),
-                       .Promoted = result.OldRank < rank,
-                       .Gone = dead};
+        const bool wounded = warrior->Wounds > WoundedPast;
+        const float condition = mover != nullptr ? Condition(*mover) : 0.0f;
+        MCPilotCard row{.Outline = mover != nullptr ? BattleOutline(*mover) : std::string(MCCampaignScreen::NoPicture),
+                        .Face = Face(*warrior),
+                        .Condition = static_cast<int>(std::lround(condition * WholePercent)),
+                        .Shade = MCCampaignMenu::ConditionShade(condition),
+                        .Health = dead ? 0 : Health(*warrior),
+                        .Lost = mover != nullptr && mover->IsDisabled() != 0,
+                        .Name = warrior->Callsign,
+                        .Status = std::string(dead      ? MCResultsMenu::KilledWord
+                                              : wounded ? MCResultsMenu::WoundedWord
+                                                        : MCResultsMenu::ActiveWord),
+                        .StatusColour = dead      ? "red"
+                                        : wounded ? "orange"
+                                                  : "white",
+                        .Kills = std::to_string(MCMissionEnd::Kills(*warrior)),
+                        .Rank = rank >= 0 && rank <= HighestRank ? GameWord(RankStrings + static_cast<uint32_t>(rank))
+                                                                 : std::string(),
+                        .Promoted = result.OldRank < rank,
+                        .Gone = dead};
 
-        for (const int32_t skill : ResultsSkillOrder)
+        for (size_t at = 0; at < ResultsSkillOrder.size(); ++at)
         {
+            const int32_t skill = ResultsSkillOrder[at];
             const int32_t before = result.Skills[static_cast<size_t>(skill)];
             const auto now = static_cast<int32_t>(warrior->SkillRank[skill]);
-            row.Skills.push_back(MCSkill{.Value = std::to_string(now),
+            row.Skills.push_back(MCSkill{.Name = std::string(MCResultsMenu::SkillNames[at]),
+                                         .Value = std::to_string(now),
                                          .Gain = now > before ? std::format("+{}", now - before) : std::string(),
                                          .Fill = SkillPercent(before),
                                          .Gained = std::max(SkillPercent(now) - SkillPercent(before), 0.0f)});
@@ -465,9 +526,9 @@ void MCResultsScreen::FillMatch()
             _BestWho = warrior->Callsign;
             _BestWhat = mover->GetIfaceName();
             _BestTons = Tons(mover->TonnageClass);
-            _BestMech = Outline(*mover);
+            _BestMech = BattleOutline(*mover);
             _BestFace = Face(*warrior);
-            _BestHealth = static_cast<int>(std::clamp(std::round(HealthPips - warrior->Wounds), 0.0f, HealthPips));
+            _BestHealth = Health(*warrior);
             _BestKills =
                 kills == 1 ? std::string(MCResultsMenu::OneKill) : std::format(MCResultsMenu::KillsFormat, kills);
             _BestSide =
@@ -649,7 +710,7 @@ void MCResultsMenu::ReadPicturesAhead()
 
     // As the results list them: a campaign's or solo mission's the player's pilots, a match's every pilot.
     const bool match = MultiPlayer() != nullptr;
-    std::vector<std::string> sources(ObjectiveMarks.begin(), ObjectiveMarks.end());
+    std::vector<std::string> sources(OwnPictures.begin(), OwnPictures.end());
 
     for (uint32_t number = 1; number <= scenario->NumWarriors(); number++)
     {

@@ -21075,8 +21075,8 @@ namespace
     constexpr int32_t ResultsMostFrames = 3000;
     /// <summary>A campaign mission won (single player's results: above 3 a win).</summary>
     constexpr uint32_t ResultsWon = 5;
-    /// <summary>The results' pilots' faces (ui/results.rml), a row each in the pilots' order.</summary>
-    constexpr const char* ResultsFaces = ".pilot-row .face";
+    /// <summary>The results' pilots' faces (ui/results.rml), a box each in the pilots' order.</summary>
+    constexpr const char* ResultsFaces = ".pilot-box .mc-face";
     /// <summary>How far a picture's corner may be outside its face's box (a pixel's rounding).</summary>
     constexpr float FaceSlack = 1.0f;
 
@@ -21272,7 +21272,7 @@ TEST_CASE_ISOLATED("game: the remade results' first frame shows the pilots' HD f
 
     for (size_t row = 0; row < last.size(); ++row)
     {
-        const MCResultsScreen::MCPilotRow& pilot = results->Pilots()[row];
+        const MCResultsScreen::MCPilotCard& pilot = results->Pilots()[row];
         const MCTest::Scope scope(std::format("{}'s face, {}", pilot.Name, pilot.Face));
         const auto portrait = portraits.find(PortraitOf(pilot.Face));
         REQUIRE(portrait != portraits.end());

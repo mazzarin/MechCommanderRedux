@@ -45,6 +45,11 @@ namespace MCRmlArt
     /// <summary>The <c>unit:</c> source of a whole unit's outline (the store's): a mech's or a vehicle's, by name index.</summary>
     std::string WholeUnitSource(bool mech, int32_t nameIndex);
     /// <summary>
+    /// The <c>unit:</c> source of a unit's outline by name index with each location's damage state as given (-1 unhurt,
+    /// 0 to 3 its fade, none for a location the unit hasn't): the results' outline of a unit as its battle ended.
+    /// </summary>
+    std::string UnitSource(bool mech, int32_t nameIndex, std::span<const std::optional<int32_t>> states);
+    /// <summary>
     /// Port-only (SPEC-menus.md's stage 4): a map's briefing picture by its map file, <c>terrain:&lt;map&gt;</c> (the
     /// room's and CHOOSE MAP's), its <c>&lt;map&gt;.log.tga</c> under the game's TerrainPath, read and drawn as
     /// <c>map:</c>'s.

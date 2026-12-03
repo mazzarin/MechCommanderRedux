@@ -918,10 +918,7 @@ MCCampaignScreen::MCCard MCCampaignScreen::UnitCard(const MCLogPart& part, int s
     // status reads none), as the logistics' cards show it.
     const float status = warrior != nullptr ? mech.CalcStatus() : mech.CalcCondition();
     card.Condition = static_cast<int>(std::lround(std::clamp(status, 0.0f, 1.0f) * WholePercent));
-    card.Shade = status == 0.0f          ? std::string()
-                 : !(status < WornBelow) ? std::string("ok")
-                 : status > BadFrom      ? std::string("worn")
-                                         : std::string("bad");
+    card.Shade = MCCampaignMenu::ConditionShade(status);
     return card;
 }
 
@@ -2582,6 +2579,16 @@ std::string MCCampaignMenu::PilotSource(std::string_view picture)
 
     std::ranges::replace(name, '\\', '/');
     return name.empty() ? std::string() : std::string(MCRmlArt::Scheme) + name;
+}
+
+std::string MCCampaignMenu::ConditionShade(float condition)
+{
+    if (condition == 0.0f)
+    {
+        return {};
+    }
+
+    return !(condition < WornBelow) ? "ok" : condition > BadFrom ? "worn" : "bad";
 }
 
 std::optional<size_t> MCCampaignMenu::NumberAfter(std::string_view id, std::string_view prefix)

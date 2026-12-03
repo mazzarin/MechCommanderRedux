@@ -567,8 +567,8 @@ namespace
             return;
         }
 
-        CHECK_EQ(windows, 0xb5b56d7au);
-        MCMenusPictures::CheckWindowFrames(*display, "results finished", {0x5f19891fu, 0x6e3fde1au, 0x1b3a2655u},
+        CHECK_EQ(windows, 0xcaf3eee3u);
+        MCMenusPictures::CheckWindowFrames(*display, "results finished", {0x9a4399b9u, 0x12a1c537u, 0x3d17133cu},
                                            settle);
     }
 }

@@ -41,6 +41,9 @@ namespace
         }
     }
 
+    /// <summary>A diagram part's colour by its damage state (MCMechIcon::LocationState) plus one.</summary>
+    constexpr std::array<uint8_t, 5> StateColors = {0xb, 0xf2, 0xeb, 0xef, 0x19};
+
     /// <summary>The percentage of <paramref name="current"/> out of <paramref name="maximum"/>, floored.</summary>
     int16_t ArmorPercent(float current, uint8_t maximum)
     {
@@ -180,6 +183,40 @@ auto MCMechIcon::DrawParts(MCGuiPort& target) -> void
     }
 }
 
+auto MCMechIcon::LocationState(const MCMover& shown, int32_t location) -> int32_t
+{
+    if (shown.BodyAt(location).DamageState == 2)
+    {
+        return GoneState;
+    }
+
+    // A mech's torsos (1..3) show the worse of their front and rear armour.
+    int16_t percent;
+
+    if (shown.ObjectClass == MCObjectClass::BattleMech && location > 0 && location < 4)
+    {
+        const int16_t front = ArmorPercent(shown.Armor[location].CurArmor, shown.Armor[location].MaxArmor);
+        const int16_t rear = ArmorPercent(shown.Armor[location + 7].CurArmor, shown.Armor[location + 7].MaxArmor);
+        percent = std::min(front, rear);
+    }
+    else
+    {
+        percent = ArmorPercent(shown.Armor[location].CurArmor, shown.Armor[location].MaxArmor);
+    }
+
+    if (percent >= 0x4c)
+    {
+        return -1;
+    }
+
+    if (percent >= 0x33)
+    {
+        return 0;
+    }
+
+    return percent >= 0x1a ? 1 : 2;
+}
+
 auto MCMechIcon::GetColors() -> void
 {
     const auto shown = std::static_pointer_cast<MCMover>(LockObject(Mover));
@@ -193,44 +230,8 @@ auto MCMechIcon::GetColors() -> void
 
     for (int32_t i = 0; i < numLocations; i++)
     {
-        const MCBodyLocation& location = shown->BodyAt(i);
-
-        if (location.DamageState == 2)
-        {
-            PartColor[i] = 0x19;
-            continue;
-        }
-
-        // A mech's torsos (1..3) show the worse of their front and rear armour.
-        int16_t percent;
-
-        if (shown->ObjectClass == MCObjectClass::BattleMech && i > 0 && i < 4)
-        {
-            const int16_t front = ArmorPercent(shown->Armor[i].CurArmor, shown->Armor[i].MaxArmor);
-            const int16_t rear = ArmorPercent(shown->Armor[i + 7].CurArmor, shown->Armor[i + 7].MaxArmor);
-            percent = std::min(front, rear);
-        }
-        else
-        {
-            percent = ArmorPercent(shown->Armor[i].CurArmor, shown->Armor[i].MaxArmor);
-        }
-
-        if (percent >= 0x4c)
-        {
-            PartColor[i] = 0xb;
-        }
-        else if (percent >= 0x33)
-        {
-            PartColor[i] = 0xf2;
-        }
-        else if (percent >= 0x1a)
-        {
-            PartColor[i] = 0xeb;
-        }
-        else
-        {
-            PartColor[i] = 0xef;
-        }
+        // Green (the shape's own), yellow, orange, red, destroyed, by the state (-1 to 3).
+        PartColor[i] = StateColors[static_cast<size_t>(LocationState(*shown, i) + 1)];
     }
 }
 

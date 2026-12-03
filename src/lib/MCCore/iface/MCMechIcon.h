@@ -6,6 +6,7 @@
 #include "platform/MCRegisteredBlock.h"
 
 class MCBaseObject;
+class MCMover;
 
 /// <summary>
 /// The damage diagram of one mover in the tactical interface: a small window drawing the mover's damage shape
@@ -17,6 +18,16 @@ class MCMechIcon : public MCGuiObject
 public:
     /// <summary>The body parts a damage diagram shows (a mech's eight locations; the shape files hold one per part).</summary>
     static constexpr size_t MaxParts = 8;
+    /// <summary>A location's damage state when the location is gone (destroyed).</summary>
+    static constexpr int32_t GoneState = 3;
+
+    /// <summary>
+    /// Port: the damage state of <paramref name="shown"/>'s body location <paramref name="location"/> as the diagram
+    /// colours it (GetColors): -1 under a quarter of its armour lost, 0 to 2 as more goes (each a quarter), and
+    /// <see cref="GoneState"/> once the location is destroyed; the logistics' diagram states (MCLogistics::DiagramColor).
+    /// A mech's torsos show the worse of their front and rear armour.
+    /// </summary>
+    static int32_t LocationState(const MCMover& shown, int32_t location);
 
     ~MCMechIcon() override = default;
 

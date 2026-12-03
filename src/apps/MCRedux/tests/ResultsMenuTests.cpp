@@ -7,6 +7,7 @@
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "gui/MCUpdateDisplay.h"
+#include "iface/MCMechIcon.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMatchMaps.h"
@@ -20,8 +21,11 @@
 #include "mission/MCResultsReads.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCBattleMech.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
+#include "object/MCObjectSystem.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "terrain/MCTacticalMap.h"
@@ -56,6 +60,9 @@ namespace
     /// <summary>Results: won, lost (single player's: above 3 a win).</summary>
     constexpr uint32_t Won = 5;
     constexpr uint32_t Lost = 2;
+    /// <summary>A body location's damage state once it's destroyed, and an object's status when disabled.</summary>
+    constexpr int LocationGone = 2;
+    constexpr int ObjectDisabled = 1;
 
     /// <summary>The results' places (ui/results.rml).</summary>
     constexpr const char* PanelId = "results";
@@ -307,6 +314,24 @@ namespace
         CHECK(std::fabs(left + width / 2.0f - window / 2.0f) <= MiddleSlack);
     }
 
+    /// <summary>The player's first pilot's 'Mech in the mission, as the results list it.</summary>
+    std::shared_ptr<MCBattleMech> FirstMech()
+    {
+        for (uint32_t number = 1; number <= Scenario()->NumWarriors(); number++)
+        {
+            const std::shared_ptr<MCMechWarrior> warrior = Scenario()->Warrior(number);
+            const std::shared_ptr<MCGameObject> vehicle =
+                warrior != nullptr && warrior->OnHomeTeam() != 0 ? LockObject(warrior->Vehicle) : nullptr;
+
+            if (vehicle != nullptr && vehicle->ObjectClass == MCObjectClass::BattleMech)
+            {
+                return std::static_pointer_cast<MCBattleMech>(vehicle);
+            }
+        }
+
+        return nullptr;
+    }
+
     /// <summary>The campaign's briefing for mission <paramref name="mission"/>, the main menu under it.</summary>
     void CheckOnBriefing(int32_t mission)
     {
@@ -347,6 +372,15 @@ TEST_CASE_ISOLATED(
         Scenario()->Objectives[i].Status = MCScenarioObjective::Succeeded;
     }
 
+    // The 'Mech hurt: its left arm gone, a third of its right arm's armour left.
+    {
+        const std::shared_ptr<MCBattleMech> mech = FirstMech();
+        REQUIRE(mech != nullptr);
+        mech->Armor[MechLeftArm].CurArmor = 0.0f;
+        mech->BodyAt(MechLeftArm).DamageState = LocationGone;
+        mech->Armor[MechRightArm].CurArmor = static_cast<float>(mech->Armor[MechRightArm].MaxArmor) / 3.0f;
+    }
+
     EndMission(Won, false);
     std::shared_ptr<MCResultsScreen> results = TheResults();
     REQUIRE(results != nullptr);
@@ -360,7 +394,7 @@ TEST_CASE_ISOLATED(
 
     // At first nothing counted; the count shows a step at a time.
     CHECK(!results->Finished());
-    CHECK(std::ranges::all_of(results->Pilots(), [](const MCResultsScreen::MCPilotRow& row) { return !row.Shown; }));
+    CHECK(std::ranges::all_of(results->Pilots(), [](const MCResultsScreen::MCPilotCard& row) { return !row.Shown; }));
     CHECK(
         std::ranges::none_of(results->Figures(), [](const MCResultsScreen::MCFigure& figure) { return figure.Shown; }));
     const std::string figuresAtFirst = FigurePlaces(*results);
@@ -377,8 +411,25 @@ TEST_CASE_ISOLATED(
     CHECK(std::ranges::all_of(results->Objectives(), [](const MCResultsScreen::MCObjectiveRow& row)
                               { return row.Shown && row.State == "done"; }));
     REQUIRE(!results->Pilots().empty());
-    CHECK(std::ranges::all_of(results->Pilots(), [](const MCResultsScreen::MCPilotRow& row)
+    CHECK(std::ranges::all_of(results->Pilots(), [](const MCResultsScreen::MCPilotCard& row)
                               { return row.Shown && !row.Name.empty() && row.Skills.size() == 4; }));
+    // The 'Mech as the battle left it (a tester's "I can't see mech status"): its diagram's locations in their damage's
+    // colours, its condition, not lost.
+    {
+        const MCResultsScreen::MCPilotCard& card = results->Pilots().front();
+        const std::string source = card.Outline.substr(0, card.Outline.find(' '));
+        const std::string states = source.substr(source.rfind('/') + 1);
+        REQUIRE_EQ(states.size(), MCMechIcon::MaxParts);
+        CHECK_EQ(states[MechLeftArm], '3');
+        CHECK_EQ(states[MechRightArm], '1');
+        CHECK_EQ(states[MechCenterTorso], '-');
+        CHECK(card.Condition > 0);
+        CHECK(card.Condition < 100);
+        CHECK(!card.Shade.empty());
+        CHECK(!card.Lost);
+        CHECK(card.Health > 0);
+    }
+
     CHECK(std::ranges::all_of(results->Figures(), [](const MCResultsScreen::MCFigure& figure)
                               { return figure.Shown && !figure.Number.empty(); }));
     CheckCentred(*results);
@@ -405,6 +456,13 @@ TEST_CASE_ISOLATED(
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
+    // Its 'Mech disabled: crossed out on its pilot's card.
+    {
+        const std::shared_ptr<MCBattleMech> mech = FirstMech();
+        REQUIRE(mech != nullptr);
+        mech->Status = ObjectDisabled;
+    }
+
     EndMission(Lost, true);
     std::shared_ptr<MCResultsScreen> results = TheResults();
     REQUIRE(results != nullptr);
@@ -420,7 +478,10 @@ TEST_CASE_ISOLATED(
     RunFrames(SettleFrames);
     CHECK(results->Finished());
     CHECK(Mission()->State == MCMissionState::Results);
-    CHECK(std::ranges::all_of(results->Pilots(), [](const MCResultsScreen::MCPilotRow& row) { return row.Shown; }));
+    CHECK(std::ranges::all_of(results->Pilots(), [](const MCResultsScreen::MCPilotCard& row) { return row.Shown; }));
+    REQUIRE(!results->Pilots().empty());
+    CHECK(results->Pilots().front().Lost);
+    CHECK_EQ(results->Pilots().front().Condition, 0);
     CheckLaidOut("results_lost");
 
     // Escape once counted does nothing: the results' ways on are their buttons.
@@ -440,7 +501,7 @@ TEST_CASE_ISOLATED(
 /// under the objectives holds at any window. At the frames' windows, 16:9 and 21:9 the list scrolls inside that room,
 /// its foot over the panel's, nothing spilling or cut, its rows as wide as the objectives over them (its rail in the gap
 /// beside it: the user's, 26 Nov, "why is salvage scroll a little narrower"); Up from NEXT MISSION takes the keys' focus to it, Down scrolls it
-/// to its last row, shown whole, and Down at its end goes on to NEXT MISSION.
+/// to its last row, shown whole, and Up at its top goes back to NEXT MISSION.
 /// </summary>
 TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, every row reached from the keys")
 {
@@ -502,9 +563,11 @@ TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, ever
     REQUIRE(list != nullptr);
     REQUIRE(moveOn != nullptr);
     REQUIRE(list->GetParentNode() != nullptr);
-    REQUIRE(moveOn->GetParentNode() != nullptr);
+    Rml::Element* panel = MCRemadeTest::Find(*results, PanelId);
+    REQUIRE(panel != nullptr);
+    REQUIRE(panel->GetNumChildren() > 0);
     Rml::Element& box = *list->GetParentNode();
-    Rml::Element& foot = *moveOn->GetParentNode();
+    Rml::Element& frame = *panel->GetChild(0);
     const auto top = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).y; };
     const auto bottom = [&top](Rml::Element& element)
     { return top(element) + element.GetBox().GetSize(Rml::BoxArea::Border).y; };
@@ -515,18 +578,18 @@ TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, ever
         RunFrames(SettleFrames);
         const std::string where = std::format("{}x{}: ", window.Width, window.Height);
         CHECK_EQ(where + Problems(Menus().Mission()), where);
-        // Inside the panel, over its foot, and longer than its room: it scrolls.
-        CHECK(bottom(box) <= top(foot) + Slack);
+        // Inside the panel, and longer than its room: it scrolls.
+        CHECK(bottom(box) <= bottom(frame) + Slack);
         CHECK(list->GetScrollHeight() > list->GetClientHeight() + Slack);
         CHECK(list->IsClassSet("long"));
         CHECK(list->GetClientWidth() >= box.GetClientWidth() - Slack);
         MCScreenInput::SaveWindowShot(std::format("results_salvage_{}x{}", window.Width, window.Height));
     }
 
-    // From the keys: Up from NEXT MISSION to the list, Down through it to its last row, then on to NEXT MISSION.
+    // From the keys: Down from NEXT MISSION to the list and through it to its last row, then Up through it and back.
     Rml::Context& context = Menus().Mission().Context();
     moveOn->Focus(true);
-    MCScreenInput::RealKey(SDL_SCANCODE_UP);
+    MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
     RunFrames(1);
     REQUIRE(context.GetFocusElement() == list);
     const auto atEnd = [list]
@@ -546,7 +609,12 @@ TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, ever
     std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(true); });
     REQUIRE_EQ(rows.size(), mechs.size() + Parts);
     CHECK(bottom(*rows.back()) <= top(*list) + list->GetClientHeight() + Slack);
-    MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+
+    for (int32_t key = 0; key < MostKeys && context.GetFocusElement() == list; key++)
+    {
+        MCScreenInput::RealKey(SDL_SCANCODE_UP);
+    }
+
     RunFrames(1);
     CHECK(context.GetFocusElement() == moveOn);
 }

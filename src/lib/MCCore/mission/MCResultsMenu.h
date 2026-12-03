@@ -2,13 +2,14 @@
 
 // Port-only (SPEC-menus.md, "The results"; stage 9, step 1): the mission's results as designed, one RmlUi screen
 // (ui/results.rml) over the whole battlefield as it ended, on the mission's layer at its INTERFACE SIZE. Single
-// player: the mission's name and MISSION SUCCESSFUL or MISSION FAILED, the RP earned, the battle's five numbers, the
-// objectives and the salvage at the left, every pilot who dropped at the right, counted up a step at a time as 1998's
+// player, as 1998's screen: the mission's name and MISSION SUCCESSFUL or MISSION FAILED and the RP earned along the top;
+// the battle's five numbers, the objectives and the salvage at the left; every pilot who dropped at the right (a card
+// each with their 'Mech as the battle left it, two columns of six), counted up a step at a time as 1998's
 // (MCResultsCount; Escape shows the rest at once), then NEXT MISSION or REPLAY MISSION. A match's: its numbers for the
 // player's team, the commanders by kills, the best pilot, every pilot by kills; REMATCH (the host's, when a guest can
-// have it) and DONE. What it shows is worked out once (mission/MCMissionEnd, as the 1998 screen's), what it reads of the
-// battle's interface through mission/MCResultsReads; its presses go the 1998 screen's ways (MCMission::LeaveResults,
-// MCRoomEnd::Rematch). The 1998 screen (mission/MCMissionResultsScreen) is no longer made.
+// have it) and DONE. What it shows is worked out once (mission/MCMissionEnd, as the 1998 screen's), what it reads of
+// the battle's interface through mission/MCResultsReads; its presses go the 1998 screen's ways
+// (MCMission::LeaveResults, MCRoomEnd::Rematch). The 1998 screen (mission/MCMissionResultsScreen) is no longer made.
 
 #include "mission/MCMissionEnd.h"
 #include "ui/MCRmlScreen.h"
@@ -54,22 +55,30 @@ public:
     /// <summary>A pilot's skill: its number, its gain, the meter filled to the old value and the gain beside it.</summary>
     struct MCSkill
     {
+        std::string Name;
         std::string Value;
         std::string Gain;
         float Fill = 0.0f;
         float Gained = 0.0f;
     };
 
-    /// <summary>A single-player pilot's row.</summary>
-    struct MCPilotRow
+    /// <summary>A single-player pilot's card: the pilot and the 'Mech as the battle left them.</summary>
+    struct MCPilotCard
     {
-        /// <summary>The face as a decorator.</summary>
+        /// <summary>The 'Mech's outline in its damage's colours, and the face, as decorators.</summary>
+        std::string Outline;
         std::string Face;
+        /// <summary>The 'Mech's condition as the battle's bar had it: a percentage, and its shade.</summary>
+        int Condition = 0;
+        std::string Shade;
+        /// <summary>The pilot's health, in pips.</summary>
+        int Health = 0;
+        /// <summary>The 'Mech disabled or destroyed.</summary>
+        bool Lost = false;
         std::string Name;
-        /// <summary>"Wounded", "Killed" or none, and its colour class.</summary>
+        /// <summary>"Active", "Wounded" or "Killed", and its colour class.</summary>
         std::string Status;
         std::string StatusColour;
-        std::string Mech;
         std::string Kills;
         std::string Rank;
         bool Promoted = false;
@@ -130,7 +139,7 @@ public:
     const std::vector<MCFigure>& Figures() const { return _Figures; }
     const std::vector<MCObjectiveRow>& Objectives() const { return _Objectives; }
     const std::vector<MCSalvageRow>& Salvage() const { return _Salvage; }
-    const std::vector<MCPilotRow>& Pilots() const { return _Pilots; }
+    const std::vector<MCPilotCard>& Pilots() const { return _Pilots; }
     const std::vector<MCPlaceRow>& Places() const { return _Places; }
     const std::vector<MCListRow>& List() const { return _List; }
     const std::string& MatchTime() const { return _MatchTime; }
@@ -171,7 +180,7 @@ private:
     bool _SalvageShown = false;
     bool _NoSalvage = false;
     std::string _NoSalvageText;
-    std::vector<MCPilotRow> _Pilots;
+    std::vector<MCPilotCard> _Pilots;
     /// <summary>Bound to declare the skills' row type before the pilots' (it stays empty).</summary>
     std::vector<MCSkill> _NoSkills;
     std::vector<MCPlaceRow> _Places;
@@ -249,11 +258,14 @@ namespace MCResultsMenu
     inline constexpr std::string_view SalvagedFormat = "{} salvaged";
     inline constexpr std::string_view SecondaryHead = "Secondary";
     inline constexpr std::string_view BonusHead = "Bonus";
+    inline constexpr std::string_view ActiveWord = "Active";
     inline constexpr std::string_view WoundedWord = "Wounded";
     inline constexpr std::string_view KilledWord = "Killed";
     inline constexpr std::string_view TeamFormat = "Team {}";
     inline constexpr std::string_view KillsFormat = "{} kills";
     inline constexpr std::string_view OneKill = "1 kill";
+    /// <summary>The skills' names, in ResultsSkillOrder's order.</summary>
+    inline constexpr std::array<std::string_view, 4> SkillNames = {"Gunnery", "Piloting", "Jumping", "Sensors"};
     /// <summary>The five numbers' names, in the count's order.</summary>
     inline constexpr std::array<std::string_view, 5> FigureNames = {"Enemy units destroyed", "Enemy 'Mechs destroyed",
                                                                     "Enemy pilots killed", "Your units lost",

@@ -86,10 +86,12 @@ public:
     /// <summary>The mixer, for those that refer to it while it lives (movie sound).</summary>
     std::weak_ptr<MCAudio> MixerReference() const { return _Mixer; }
 
-private:
-    /// <summary>Takes ownership of a new resource.</summary>
+    /// <summary>
+    /// Takes ownership of a new resource: CreateResource's, or (Port-only) a stream opened ahead (MCMusicAhead::Take).
+    /// </summary>
     std::shared_ptr<MCSoundResource> Adopt(std::shared_ptr<MCSoundResource> resource);
 
+private:
     /// <summary>The mixer.</summary>
     std::shared_ptr<MCAudio> _Mixer;
     /// <summary>Every live resource.</summary>

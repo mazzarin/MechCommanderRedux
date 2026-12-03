@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "gameos/MCSoundResource.h"
+#include "gameos/MCSoundChannel.h"
 #include "lib/MCDiskFile.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
@@ -65,8 +66,49 @@ MCSoundResource::MCSoundResource(MCSoundResourceType type, std::string_view file
     }
     else if (type == MCSoundResourceType::Stream)
     {
-        OpenStream();
+        const std::expected<uint64_t, MCOpenError> frames = OpenStream();
+
+        if (!frames)
+        {
+            Fatal(frames.error().Code, frames.error().Message);
+        }
+
+        TryHdStream(*frames);
     }
+}
+
+MCSoundResource::MCSoundResource(Ahead, std::string_view fileName)
+    : Type(MCSoundResourceType::Stream), _FileName(fileName)
+{
+}
+
+std::shared_ptr<MCSoundResource> MCSoundResource::OpenAhead(std::string_view fileName,
+                                                            const std::optional<std::filesystem::path>& hdMusic)
+{
+    auto resource = std::make_shared<MCSoundResource>(Ahead{}, fileName);
+    const std::expected<uint64_t, MCOpenError> frames = resource->OpenStream();
+
+    if (!frames)
+    {
+        SDL_Log("Music: %s isn't opened ahead (%s); its play opens it", resource->_FileName.c_str(),
+                frames.error().Message.c_str());
+        return nullptr;
+    }
+
+    // As TryHdStream takes the HD music, its end checked here, off the game's thread, rather than through MCHdAudio's
+    // record of the ends it checked ahead (the game's thread's).
+    if (hdMusic.has_value())
+    {
+        if (std::unique_ptr<MCFlac> flac = MCFlac::Open(*hdMusic);
+            flac != nullptr && MCHdAudio::MatchesLength(*flac, *frames, resource->Format.nSamplesPerSec) &&
+            flac->CheckEnd())
+        {
+            resource->UseHdStream(std::move(flac));
+        }
+    }
+
+    resource->Prime(MCSoundChannel::PrimeBytes(resource->Format));
+    return resource;
 }
 
 MCSoundResource::~MCSoundResource()
@@ -136,6 +178,11 @@ void MCSoundResource::TryHdStream(uint64_t sourceFrames)
         return;
     }
 
+    UseHdStream(std::move(flac));
+}
+
+void MCSoundResource::UseHdStream(std::unique_ptr<MCFlac> flac)
+{
     Format = WaveFormatOf(flac->Format());
     // DurationMs stays the original's: the game uses it for music scheduling and fades.
     _Flac = std::move(flac);
@@ -188,14 +235,23 @@ void MCSoundResource::ReadWaveInfo(std::span<const uint8_t> image)
 uint32_t MCSoundResource::Read(std::span<uint8_t> buffer, bool loop, int32_t depth)
 {
     const std::unique_lock stream = LockStream();
+    const auto whole = static_cast<uint32_t>(buffer.size());
+    // Port-only: a stream opened ahead reads its prime from memory (OpenAhead), then its file or HD music.
+    const auto primed = static_cast<uint32_t>(ReadPrimed(buffer));
+    const std::span<uint8_t> rest = buffer.subspan(primed);
+
+    if (rest.empty())
+    {
+        return whole;
+    }
 
     if (_Flac != nullptr)
     {
-        ReadFlac(buffer, loop);
-        return static_cast<uint32_t>(buffer.size());
+        ReadFlac(rest, loop);
+        return whole;
     }
 
-    const auto bytes = static_cast<uint32_t>(buffer.size());
+    const auto bytes = static_cast<uint32_t>(rest.size());
 
     if (depth > 3)
     {
@@ -206,22 +262,22 @@ uint32_t MCSoundResource::Read(std::span<uint8_t> buffer, bool loop, int32_t dep
 
     if (_Stream != nullptr)
     {
-        bytesRead = static_cast<uint32_t>(_Stream->Read(buffer));
+        bytesRead = static_cast<uint32_t>(_Stream->Read(rest));
     }
 
     if (bytesRead == bytes)
     {
-        return bytes;
+        return whole;
     }
 
     if (loop)
     {
         Rewind();
-        return Read(buffer.subspan(bytesRead), true, depth + 1) + bytesRead;
+        return Read(rest.subspan(bytesRead), true, depth + 1) + bytesRead + primed;
     }
 
-    std::ranges::fill(buffer.subspan(bytesRead), Format.wBitsPerSample == 8 ? uint8_t{0x80} : uint8_t{0});
-    return bytes;
+    std::ranges::fill(rest.subspan(bytesRead), Format.wBitsPerSample == 8 ? uint8_t{0x80} : uint8_t{0});
+    return whole;
 }
 
 void MCSoundResource::ReadFlac(std::span<uint8_t> buffer, bool loop)
@@ -257,6 +313,15 @@ void MCSoundResource::Rewind()
 {
     const std::unique_lock stream = LockStream();
 
+    // Port-only: a stream opened ahead starts again from its prime, in memory: its file or HD music is put past the
+    // prime when a read goes on past it (ReadPrimed), so a play's rewind and prime on the game's thread read nothing.
+    if (!_Primed.empty())
+    {
+        _PrimedAt = 0;
+        _ReadsPrimed = true;
+        return;
+    }
+
     if (_Flac != nullptr)
     {
         _Flac->Seek(0);
@@ -269,7 +334,7 @@ void MCSoundResource::Rewind()
     }
 }
 
-void MCSoundResource::OpenStream()
+auto MCSoundResource::OpenStream() -> std::expected<uint64_t, MCOpenError>
 {
     _Stream = std::make_unique<MCFile>();
     MCFile& file = *_Stream;
@@ -277,19 +342,19 @@ void MCSoundResource::OpenStream()
 
     if (result != 0)
     {
-        Fatal(result, std::format("Could not open Music File {}", _FileName).c_str());
+        return std::unexpected(MCOpenError{result, std::format("Could not open Music File {}", _FileName)});
     }
 
     if (static_cast<uint32_t>(file.ReadLong()) != RIFF_ID)
     {
-        Fatal(-1, std::format("Music File {} Not a RIFF file", _FileName).c_str());
+        return std::unexpected(MCOpenError{-1, std::format("Music File {} Not a RIFF file", _FileName)});
     }
 
     file.ReadLong();
 
     if (static_cast<uint32_t>(file.ReadLong()) != WAVE_ID)
     {
-        Fatal(-1, std::format("Music File {} Not a WAVE file", _FileName).c_str());
+        return std::unexpected(MCOpenError{-1, std::format("Music File {} Not a WAVE file", _FileName)});
     }
 
     uint32_t chunkId = static_cast<uint32_t>(file.ReadLong());
@@ -303,7 +368,7 @@ void MCSoundResource::OpenStream()
 
     if (file.Eof())
     {
-        Fatal(-1, std::format("Music File {} Has No FMT Chunk!", _FileName).c_str());
+        return std::unexpected(MCOpenError{-1, std::format("Music File {} Has No FMT Chunk!", _FileName)});
     }
 
     int32_t formatEnd = file.ReadLong();
@@ -313,7 +378,7 @@ void MCSoundResource::OpenStream()
 
     if (static_cast<int16_t>(value) != 1)
     {
-        Fatal(-1, std::format("Music File {} Not Microsoft Format (PCM)", _FileName).c_str());
+        return std::unexpected(MCOpenError{-1, std::format("Music File {} Not Microsoft Format (PCM)", _FileName)});
     }
 
     Format.nChannels = static_cast<uint16_t>(value >> 16);
@@ -335,7 +400,7 @@ void MCSoundResource::OpenStream()
 
     if (file.Eof())
     {
-        Fatal(-1, std::format("Music File {} Has No DATA Chunk!", _FileName).c_str());
+        return std::unexpected(MCOpenError{-1, std::format("Music File {} Has No DATA Chunk!", _FileName)});
     }
 
     const uint32_t size = static_cast<uint32_t>(file.ReadLong());
@@ -348,5 +413,58 @@ void MCSoundResource::OpenStream()
     DurationMs = Format.nAvgBytesPerSec == 0
                      ? 0
                      : static_cast<uint32_t>(static_cast<int64_t>(dataSize) * 1000 / Format.nAvgBytesPerSec);
-    TryHdStream(frameBytes <= 0 ? 0 : dataSize / static_cast<uint32_t>(frameBytes));
+    return frameBytes <= 0 ? 0 : dataSize / static_cast<uint32_t>(frameBytes);
+}
+
+void MCSoundResource::Prime(uint32_t bytes)
+{
+    const std::unique_lock stream = LockStream();
+    _Primed.resize(bytes);
+    size_t read = 0;
+
+    if (_Flac != nullptr)
+    {
+        // In whole sample frames, as ReadFlac reads.
+        read = _Flac->Read(std::span(_Primed).first(bytes - bytes % std::max<uint16_t>(Format.nBlockAlign, 1)));
+    }
+    else if (_Stream != nullptr)
+    {
+        read = static_cast<size_t>(std::max(_Stream->Read(_Primed), 0));
+    }
+
+    _Primed.resize(read);
+    _Primed.shrink_to_fit();
+    _PrimedAt = 0;
+    _ReadsPrimed = !_Primed.empty();
+    _PastPrimed = true;
+}
+
+size_t MCSoundResource::ReadPrimed(std::span<uint8_t> buffer)
+{
+    if (!_ReadsPrimed)
+    {
+        return 0;
+    }
+
+    const size_t copied = std::min(buffer.size(), _Primed.size() - _PrimedAt);
+    std::copy_n(_Primed.begin() + static_cast<ptrdiff_t>(_PrimedAt), copied, buffer.begin());
+    _PrimedAt += copied;
+
+    // The read goes on from the prime's end: the file or HD music goes there, unless it is there already.
+    if (copied < buffer.size())
+    {
+        if (!_PastPrimed && _Flac != nullptr)
+        {
+            _Flac->Seek(_Primed.size() / std::max<uint16_t>(Format.nBlockAlign, 1));
+        }
+        else if (!_PastPrimed && _Stream != nullptr)
+        {
+            _Stream->Seek(_DataStart + static_cast<int32_t>(_Primed.size()), SEEK_SET);
+        }
+
+        _ReadsPrimed = false;
+        _PastPrimed = false;
+    }
+
+    return copied;
 }

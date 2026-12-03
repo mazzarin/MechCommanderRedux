@@ -3177,14 +3177,16 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // As the 1998 session screen sent them (recorded from it before the move; the same in every run), but for the
     // departure notice's mark after its NUL (Port-only, MCChatKind: without it, Ann's digest was 0x51131235166865e5),
     // and the mission's file asked (37) once the host's own hash of it is worked out (port-only, Redux HD: over the
-    // frames after the pick, so after the tech bases sent in the pick's frame; 1998 asked in that frame).
+    // frames after the pick, so after the tech bases sent in the pick's frame; 1998 asked in that frame). Port-only
+    // (Redux HD): each game's match features after the rules (MCMatchFeature: the join card's 4th word, the players'
+    // rules' (50) and the match options' (49) tails; before them, Ann's 0xe78ded3dcd9a0507 and Cal's 0x0edd1cbaad69d026).
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0xe78ded3dcd9a0507ull;
+    constexpr uint64_t AnnDigest = 0x06a6ac1ad2a0dc99ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0x0edd1cbaad69d026ull;
+    constexpr uint64_t CalDigest = 0xad81db96b88e025bull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -3817,12 +3819,13 @@ TEST_CASE_ISOLATED(
     // taking the room over, in the same order and bytes as the 1998 session screen sent them (recorded from it before
     // the room's logic left it). Port-only (Redux HD): each chat line marked after its NUL, here the game's notices
     // (MCChatKind's "c7 4e"); the mission's file asked (37) once the host's own hash of it is worked out, after the
-    // tech bases sent in the pick's frame.
+    // tech bases sent in the pick's frame. Port-only (Redux HD): the match options' (49) features after the rules (before
+    // them, 0x8796541d0b17ddb4, and shown twice 0x5825698a105ce69b).
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
     constexpr std::array<uint16_t, 16> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigest = 0x8796541d0b17ddb4ull;
+    constexpr uint64_t CatDigest = 0x490a2674ca104ac4ull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
@@ -3830,7 +3833,7 @@ TEST_CASE_ISOLATED(
     // (Its digest worked out from the once-shown record's lines, the twelve repeated: LinesDigest's FNV-1a.)
     constexpr std::array<uint16_t, 28> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43,
                                                              42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigestShownTwice = 0x5825698a105ce69bull;
+    constexpr uint64_t CatDigestShownTwice = 0x9e5fea193f2a1c6bull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

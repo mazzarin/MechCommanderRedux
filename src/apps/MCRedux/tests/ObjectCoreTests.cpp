@@ -448,6 +448,52 @@ TEST_CASE("collision grid: neighbouring cells and giants are checked, the cell b
     CHECK(grid.Giants().empty());
 }
 
+/// <summary>
+/// Port-only (Redux HD): a pair with a turret or gate is measured by distance alone (MCCollisionGrid::InReach, the
+/// collision system's test for it), so the grid hands an object's pairs with turrets and gates on only when in reach,
+/// a turret among the giants (its extent is its weapon's reach) included; two movers are handed on however far apart,
+/// as the collision system tests them by their vertex.
+/// </summary>
+TEST_CASE("collision grid: an object's pairs with a turret or gate out of reach aren't handed on")
+{
+    // A 4 x 4 grid of 100-unit cells around the origin: cell (row, col) spans x from col * 100 - 250.
+    MCCollisionGrid grid(4, 100);
+    const auto small = std::make_shared<MCObjectType>();
+    small->ExtentRadius = 10.0f;
+    const auto reach = std::make_shared<MCObjectType>();
+    reach->ExtentRadius = 150.0f;
+    std::vector<std::shared_ptr<MCGameObject>> objects;
+    objects.push_back(CollidingObject(small, MCObjectClass::BattleMech, -100.0f, -100.0f)); // 0: cell (1, 1)
+    objects.push_back(CollidingObject(small, MCObjectClass::BattleMech, 0.0f, -100.0f));    // 1: cell (1, 2)
+    objects.push_back(CollidingObject(reach, MCObjectClass::Turret, -200.0f, -200.0f));     // 2: a giant
+    objects.push_back(CollidingObject(small, MCObjectClass::Gate, 85.0f, -100.0f));         // 3: cell (1, 3)
+    objects.push_back(CollidingObject(small, MCObjectClass::Gate, -15.0f, -100.0f));        // 4: cell (1, 2)
+
+    for (const std::shared_ptr<MCGameObject>& object : objects)
+    {
+        grid.Add(*object);
+    }
+
+    REQUIRE_EQ(grid.Giants().size(), 1u);
+    REQUIRE_EQ(grid.Cell(1, 2).size(), 2u);
+    REQUIRE_EQ(grid.Cell(1, 3).size(), 1u);
+    const std::set<std::pair<size_t, size_t>> pairs = CheckedPairs(grid, objects);
+    // Two movers, side by side.
+    CHECK(pairs.contains({0, 1}));
+    // The turret reaches the first mover (141 from it, under 150 and 10), not the second (224).
+    CHECK(pairs.contains({0, 2}));
+    CHECK(!pairs.contains({1, 2}));
+    CHECK(MCCollisionGrid::InReach(-100.0f, -100.0f, 10.0f, -200.0f, -200.0f, 150.0f));
+    CHECK(!MCCollisionGrid::InReach(0.0f, -100.0f, 10.0f, -200.0f, -200.0f, 150.0f));
+    // The second mover meets the gate 15 from it, in its own cell, not the one 85 from it in the next; the first, 85
+    // from that one, doesn't meet it either. Turrets and gates never meet.
+    CHECK(pairs.contains({1, 4}));
+    CHECK(!pairs.contains({1, 3}));
+    CHECK(!pairs.contains({0, 4}));
+    CHECK(!pairs.contains({2, 3}));
+    CHECK(!pairs.contains({2, 4}));
+}
+
 TEST_CASE("sort list: values sort highest or lowest first, the cleared filler last")
 {
     MCSortList list(6);

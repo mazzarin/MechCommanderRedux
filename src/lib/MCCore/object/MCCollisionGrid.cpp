@@ -30,6 +30,26 @@ namespace
 
         return class1 == MCObjectClass::Explosion && class2 == MCObjectClass::Explosion;
     }
+
+    /// <summary>
+    /// <paramref name="object"/> as filed: with its class, and a turret or gate (whose place and type's extent never
+    /// change) with its place and extent.
+    /// </summary>
+    MCCollisionGrid::MCFiled Filed(MCGameObject& object)
+    {
+        MCCollisionGrid::MCFiled filed{object.WeakAs<MCGameObject>(), object.ObjectClass};
+
+        if (object.ObjectClass == MCObjectClass::Turret || object.ObjectClass == MCObjectClass::Gate)
+        {
+            const MCVector3D position = object.GetPosition();
+            filed.Fixed = true;
+            filed.X = position.X;
+            filed.Y = position.Y;
+            filed.Radius = object.GetExtentRadius();
+        }
+
+        return filed;
+    }
 }
 
 MCCollisionGrid::MCCollisionGrid(uint32_t cellsAcross, uint32_t cellSize)
@@ -62,7 +82,7 @@ auto MCCollisionGrid::Add(MCGameObject& object) -> void
 
     if (!(object.GetExtentRadius() <= static_cast<float>(_CellSize)))
     {
-        _Giants.push_back({object.WeakAs<MCGameObject>(), object.ObjectClass});
+        _Giants.push_back(Filed(object));
         return;
     }
 
@@ -101,24 +121,61 @@ auto MCCollisionGrid::Add(MCGameObject& object) -> void
         Fatal(-1, " No More Collision Nodes ");
     }
 
-    _Cells[index].push_back({object.WeakAs<MCGameObject>(), object.ObjectClass});
+    _Cells[index].push_back(Filed(object));
 }
 
 auto MCCollisionGrid::CheckArea(const MCFiled& object, std::span<const MCFiled> area, size_t count,
                                 const std::function<void(MCGameObject&, MCGameObject&)>& detect) -> void
 {
+    // Port-only (Redux HD): the object's place and extent, for its pairs with fixed objects: read at the first such pair,
+    // and again after each pair handed on (its collision may move the object, or remove it).
+    bool read = false;
+    float x = 0.0f;
+    float y = 0.0f;
+    float radius = 0.0f;
+
     for (size_t i = count; i-- > 0;)
     {
+        const MCFiled& filed = area[i];
+
         // Port-only (Redux HD): a pair that never collides is passed by the classes filed, before either object is
         // locked; the Starbase's 370 turrets and 14 gates, all bigger than a cell, made 73,000 such pairs a frame.
-        if (NeverCollide(object.Class, area[i].Class))
+        if (NeverCollide(object.Class, filed.Class))
         {
             continue;
         }
 
+        // Port-only (Redux HD): a pair with a turret or gate out of reach is passed on the places filed, before
+        // either object is locked: the collision system turns it down by the same test. A turret takes its targets
+        // this way: the Starbase's 370 against its 37 units made 14,000 such pairs a frame.
+        if (filed.Fixed)
+        {
+            if (!read)
+            {
+                const std::shared_ptr<MCGameObject> first = LockObject(object.Object);
+
+                // Port fix (OB-169): gone, it takes part in no more pairs.
+                if (first == nullptr)
+                {
+                    return;
+                }
+
+                const MCVector3D position = first->GetPosition();
+                x = position.X;
+                y = position.Y;
+                radius = first->GetExtentRadius();
+                read = true;
+            }
+
+            if (!InReach(x, y, radius, filed.X, filed.Y, filed.Radius))
+            {
+                continue;
+            }
+        }
+
         // Port fix (OB-169): an object a collision removed earlier in the pass takes part in no more pairs.
         const std::shared_ptr<MCGameObject> first = LockObject(object.Object);
-        const std::shared_ptr<MCGameObject> other = LockObject(area[i].Object);
+        const std::shared_ptr<MCGameObject> other = LockObject(filed.Object);
 
         if (first == nullptr || other == nullptr)
         {
@@ -126,6 +183,7 @@ auto MCCollisionGrid::CheckArea(const MCFiled& object, std::span<const MCFiled> 
         }
 
         detect(*first, *other);
+        read = false;
     }
 }
 

@@ -15,11 +15,18 @@ enum class MCObjectClass : int32_t;
 class MCCollisionGrid
 {
 public:
-    /// <summary>An object filed in a cell or among the giants, with its class (set when it is made).</summary>
+    /// <summary>
+    /// An object filed in a cell or among the giants, with its class (set when it is made); a turret or gate (fixed:
+    /// its place and its type's extent never change) with its place and extent too.
+    /// </summary>
     struct MCFiled
     {
         std::weak_ptr<MCGameObject> Object;
         MCObjectClass Class;
+        bool Fixed = false;
+        float X = 0.0f;
+        float Y = 0.0f;
+        float Radius = 0.0f;
     };
 
     /// <summary>A grid <paramref name="cellsAcross"/> cells a side, each <paramref name="cellSize"/> world units, on the
@@ -36,9 +43,24 @@ public:
     /// <summary>
     /// Hands every pair that may touch to <paramref name="detect"/>: the giants among themselves, then cell by cell
     /// each object against the giants, the rest of its cell and the cells right, down-right and down, skipping pairs
-    /// that never collide (turrets, gates, train cars and explosions among themselves).
+    /// that never collide (turrets, gates, train cars and explosions among themselves) and an object's pairs with a
+    /// fixed one (a turret or gate) out of <see cref="InReach"/>, which the collision system's test (by distance, for
+    /// any pair with a turret or gate) turns down.
     /// </summary>
     void CheckPairs(const std::function<void(MCGameObject&, MCGameObject&)>& detect) const;
+    /// <summary>
+    /// Whether two objects' extents (<paramref name="radius1"/> and <paramref name="radius2"/>) reach each other on the
+    /// ground: the sum of the squares of their centres' distances under the square of the radii's sum, in double as
+    /// the original's x87 compare.
+    /// </summary>
+    static bool InReach(float x1, float y1, float radius1, float x2, float y2, float radius2)
+    {
+        const float dx = x2 - x1;
+        const float dy = y2 - y1;
+        const double reach = static_cast<double>(radius2) + radius1;
+        return static_cast<double>(dx) * dx + static_cast<double>(dy) * dy < reach * reach;
+    }
+
     /// <summary>The objects of the cell at <paramref name="row"/>, <paramref name="col"/>, in the order they came.</summary>
     std::span<const MCFiled> Cell(uint32_t row, uint32_t col) const { return _Cells[row * _CellsAcross + col]; }
 

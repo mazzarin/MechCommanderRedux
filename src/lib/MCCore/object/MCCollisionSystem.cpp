@@ -100,12 +100,9 @@ auto MCCollisionSystem::DetectCollision(MCGameObject& obj1, MCGameObject& obj2) 
 
     const MCVector3D position1 = obj1.GetPosition();
     const MCVector3D position2 = obj2.GetPosition();
-    const float dx = position2.X - position1.X;
-    const float dy = position2.Y - position1.Y;
-    const float radius1 = obj1.GetExtentRadius();
-    const double reach = static_cast<double>(obj2.GetExtentRadius()) + radius1;
 
-    if (static_cast<double>(dx) * dx + static_cast<double>(dy) * dy < reach * reach)
+    if (MCCollisionGrid::InReach(position1.X, position1.Y, obj1.GetExtentRadius(), position2.X, position2.Y,
+                                 obj2.GetExtentRadius()))
     {
         CheckExtents(obj1, obj2);
     }
@@ -115,12 +112,9 @@ auto MCCollisionSystem::DetectStaticCollision(MCGameObject& obj1, MCGameObject& 
 {
     const MCVector3D position1 = obj1.GetPosition();
     const MCVector3D position2 = obj2.GetPosition();
-    const float dx = position2.X - position1.X;
-    const float dy = position2.Y - position1.Y;
-    const float radius1 = obj1.GetExtentRadius();
-    const double reach = static_cast<double>(obj2.GetExtentRadius()) + radius1;
 
-    if (!(static_cast<double>(dx) * dx + static_cast<double>(dy) * dy < reach * reach))
+    if (!MCCollisionGrid::InReach(position1.X, position1.Y, obj1.GetExtentRadius(), position2.X, position2.Y,
+                                  obj2.GetExtentRadius()))
     {
         return;
     }

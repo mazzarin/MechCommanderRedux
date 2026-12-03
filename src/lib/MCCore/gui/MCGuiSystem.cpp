@@ -606,6 +606,8 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
 double MCProbeThreadCpuMs();
 // platform/MCVulkanPresenter.cpp: the game thread's waits for the GPU and the swapchain (present.acquire), in all.
 extern double MCProbeGpuWaitMs;
+// The same file: the game thread's waits for the render thread (present.wait), in all.
+extern double MCProbeRenderWaitMs;
 
 namespace MCProbeApp
 {
@@ -619,6 +621,7 @@ namespace MCProbeApp
         int32_t Shots;
         double StartMs;
         float GpuWaitMs;
+        float RenderWaitMs;
     };
 
     enum class MCStep
@@ -662,6 +665,7 @@ namespace MCProbeApp
         Clock::time_point LastSignalLook;
         double CpuStart = 0.0;
         double GpuWaitStart = 0.0;
+        double RenderWaitStart = 0.0;
         double BriefingS = 0.0;
         bool Recording = false;
         std::vector<MCFrameRow> Frames;
@@ -1022,8 +1026,8 @@ namespace MCProbeApp
 
             for (const MCFrameRow& row : state.Frames)
             {
-                frames << std::format("{:.4f} {:.3f} {:.3f} {} {:.3f} {:.3f}\n", row.Second, row.WallMs, row.CpuMs,
-                                      row.Shots, row.StartMs, row.GpuWaitMs);
+                frames << std::format("{:.4f} {:.3f} {:.3f} {} {:.3f} {:.3f} {:.3f}\n", row.Second, row.WallMs,
+                                      row.CpuMs, row.Shots, row.StartMs, row.GpuWaitMs, row.RenderWaitMs);
             }
         }
 
@@ -1332,6 +1336,7 @@ namespace MCProbeApp
         state.FrameStart = Clock::now();
         state.CpuStart = MCProbeThreadCpuMs();
         state.GpuWaitStart = MCProbeGpuWaitMs;
+        state.RenderWaitStart = MCProbeRenderWaitMs;
         state.FrameCount++;
     }
 
@@ -1346,13 +1351,14 @@ namespace MCProbeApp
         const double wallMs = std::chrono::duration<double, std::milli>(Clock::now() - state.FrameStart).count();
         const double cpuMs = MCProbeThreadCpuMs() - state.CpuStart;
         const double gpuWaitMs = MCProbeGpuWaitMs - state.GpuWaitStart;
+        const double renderWaitMs = MCProbeRenderWaitMs - state.RenderWaitStart;
 
         if (state.Recording && Scenario() != nullptr && MultiPlayer() != nullptr)
         {
             state.Frames.push_back(
                 {Scenario()->RunningTime, static_cast<float>(wallMs), static_cast<float>(cpuMs), state.Shots,
                  std::chrono::duration<double, std::milli>(state.FrameStart - state.Started).count(),
-                 static_cast<float>(gpuWaitMs)});
+                 static_cast<float>(gpuWaitMs), static_cast<float>(renderWaitMs)});
 
             if (!state.Contact)
             {

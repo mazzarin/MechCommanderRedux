@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "main/MCGameContext.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCBigGameObject.h"
 #include "object/MCCollisionGrid.h"
 #include "object/MCContactSystem.h"
@@ -174,6 +175,33 @@ TEST_CASE("team contacts: getContacts keeps the enemies and sorts every contact 
     CHECK_EQ(found[0], 0x201);
     CHECK_EQ(found[3], 0x204);
     CHECK_EQ(found[4], 0x206);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the side everyone fights (MCRogueAlignment) is an enemy contact of both teams; no side's (0)
+/// of neither, as before.
+/// </summary>
+TEST_CASE("team contacts: getContacts counts the side everyone fights an enemy of both teams")
+{
+    ContactWorld world;
+    const std::array<int32_t, 4> sides = {1, -1, 0, MCRogueAlignment};
+
+    for (size_t i = 0; i < sides.size(); i++)
+    {
+        const std::shared_ptr<MCPotentialContact> contact =
+            world.AddObject(0x200 + static_cast<int32_t>(i), 10.0f * static_cast<float>(i), sides[i]);
+        InnerSphereTeam()->AddLosContact(*contact);
+        ClanTeam()->AddLosContact(*contact);
+    }
+
+    const auto looker = std::make_shared<MCGameObject>();
+    std::vector<int32_t> found(sides.size());
+    REQUIRE_EQ(InnerSphereTeam()->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[0], 0x201);
+    CHECK_EQ(found[1], 0x203);
+    REQUIRE_EQ(ClanTeam()->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[0], 0x200);
+    CHECK_EQ(found[1], 0x203);
 }
 
 /// <summary>A sensor's contacts are ids with slots too; the original held 200 and missed the rest (OB-145).</summary>

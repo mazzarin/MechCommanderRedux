@@ -29,8 +29,8 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t ManyTurrets = 1;
     /// <summary>
-    /// Turrets on a side that is everyone's enemy: they fire on both teams' units and both teams attack them, until a
-    /// script changes their side (objectChangeSides).
+    /// Turrets on the side that is everyone's enemy (MCRogueAlignment): they fire on both teams' units and both teams
+    /// attack them, until a script changes their side (objectChangeSides).
     /// </summary>
     inline constexpr uint32_t RogueTurrets = 2;
     /// <summary>Every feature this build has.</summary>
@@ -84,3 +84,12 @@ MCMatchNeeds MCMatchNeedsOf(std::string_view words);
 /// a line names them: "TURRETS"); empty for none.
 /// </summary>
 std::string MCFeaturesShown(uint32_t features);
+
+/// <summary>
+/// Port-only (Redux HD): the alignment of the side everyone fights (MCMatchFeature::RogueTurrets), a script's
+/// <c>objectChangeSides(part, 3)</c>: 1 is the Inner Sphere's, -1 the Clans', 0 no side's. Two or more from both
+/// teams' alignments, so 1998's rules that take a gap under 2 for friends (a turret's targets, a pilot's alarms) take
+/// it for both teams' enemy; each team's sensors see it (the allied contact list, as no side's), and its enemy
+/// contacts count it (MCTeam::GetContacts).
+/// </summary>
+inline constexpr int32_t MCRogueAlignment = 3;

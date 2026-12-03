@@ -10,6 +10,7 @@
 #include "object/MCGroundVehicle.h"
 #include "object/MCTurret.h"
 #include "object/MCTurretType.h"
+#include "network/MCMatchFeatures.h"
 #include "terrain/MCTerrain.h"
 #include "platform/MCUtf8Path.h"
 
@@ -220,4 +221,44 @@ TEST_CASE("turret: the nearest whole enemy that comes into range becomes its tar
     // Changing sides drops the target.
     turret->SetAlignment(1);
     CHECK(LockObject(turret->Target) == nullptr);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a turret on the side everyone fights (MCRogueAlignment) takes the nearest whole unit of either
+/// team for its target, and no side's units never; put on a team's side (a captured control's script), it leaves that
+/// team's units alone.
+/// </summary>
+TEST_CASE("turret: one on the side everyone fights targets both teams' units")
+{
+    const auto type = std::make_shared<MCTurretType>();
+    const auto turret = std::make_shared<MCTurret>();
+    turret->SetAlignment(MCRogueAlignment);
+    turret->Position = MCVector3D(0.0f, 0.0f, 0.0f);
+
+    const auto unit = [](float x, int32_t alignment)
+    {
+        const auto mech = std::make_shared<MCBattleMech>();
+        mech->Alignment = alignment;
+        mech->Position = MCVector3D(x, 0.0f, 0.0f);
+        return mech;
+    };
+
+    const auto innerSphere = unit(100.0f, 1);
+    type->HandleCollision(*turret, *innerSphere);
+    CHECK(LockObject(turret->Target) == innerSphere);
+
+    const auto clan = unit(50.0f, -1);
+    type->HandleCollision(*turret, *clan);
+    CHECK(LockObject(turret->Target) == clan);
+
+    const auto neutral = unit(10.0f, 0);
+    type->HandleCollision(*turret, *neutral);
+    CHECK(LockObject(turret->Target) == clan);
+
+    // Captured by the Clans: their units are friends, the Inner Sphere's still targets.
+    turret->SetAlignment(-1);
+    type->HandleCollision(*turret, *clan);
+    CHECK(LockObject(turret->Target) == nullptr);
+    type->HandleCollision(*turret, *innerSphere);
+    CHECK(LockObject(turret->Target) == innerSphere);
 }

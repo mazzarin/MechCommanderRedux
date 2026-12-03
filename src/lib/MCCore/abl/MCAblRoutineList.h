@@ -214,7 +214,11 @@ MCAblTypeId ExecHbOrderAttackContact(MCAblRuntime& abl);
 MCAblTypeId ExecHbOrderTest(MCAblRuntime& abl);
 /// <summary>ABL playsmacker (104).</summary>
 MCAblTypeId ExecHbPlaySmacker(MCAblRuntime& abl);
-/// <summary>ABL objectchangesides (106).</summary>
+/// <summary>
+/// ABL objectchangesides (106): objectChangeSides(part, side) puts a part on side 1 (the Inner Sphere), -1 (the Clans)
+/// or 0 (no side). Port-only (Redux HD): or 3, the side everyone fights (MCRogueAlignment), on a match map that needs
+/// RogueTurrets: its turrets fire on both teams, and both attack them.
+/// </summary>
 void ExecHbObjectChangeSides(MCAblRuntime& abl);
 
 // ---- MCAblObjectRoutines.cpp: object queries, areas, damage.

@@ -393,6 +393,15 @@ auto ExecHbObjectChangeSides(MCAblRuntime& abl) -> void
         Fatal(0, " Cannot ABL:ObjectChangeSides for Mover Units ");
     }
 
+    // Port-only (Redux HD): the side everyone fights (MCRogueAlignment) is played alike by every game in a match only
+    // when its map needs MCMatchFeature::RogueTurrets; an older game plays it as no side's.
+    if (alignment == MCRogueAlignment && MultiPlayer() != nullptr && !MCMatchHas(MCMatchFeature::RogueTurrets))
+    {
+        SDL_Log("ABL objectChangeSides: part %d put on the side everyone fights (%d) on a map that doesn't need "
+                "RogueTurrets: older games in the match play it otherwise",
+                partId, alignment);
+    }
+
     std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
 
     if (object && object->GetObjectType())

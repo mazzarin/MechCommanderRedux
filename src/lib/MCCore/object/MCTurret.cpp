@@ -251,32 +251,18 @@ namespace
         return miss;
     }
 
+    /// <summary>The side MCTerrain::MarkSeen marks the ground seen by: the Inner Sphere's, the Clans'.</summary>
+    constexpr uint8_t SeenByInnerSphere = 1;
+    constexpr uint8_t SeenByClan = 2;
+
     /// <summary>
-    /// Firing gives a turret away: when one of the other side's mechs is within visual range, the ground around the
-    /// turret is seen by that side (with <see cref="MCTerrain::MarkRadiusSeen"/> from fireWeapon, markSeen from
+    /// The ground around a firing turret seen by the side of <paramref name="enemies"/> (<paramref name="seenBy"/>) when
+    /// one of them is within visual range (with <see cref="MCTerrain::MarkRadiusSeen"/> from fireWeapon, markSeen from
     /// handleWeaponFire).
     /// </summary>
-    void RevealFiring(MCTurret& turret, int radius)
+    void RevealTo(MCTurret& turret, int radius, const MCObjectList& enemies, uint8_t seenBy)
     {
-        std::shared_ptr<MCObjectList> enemies = nullptr;
-        uint8_t seenBy = 0;
-
-        if (turret.Alignment == 1)
-        {
-            enemies = ClanMechList();
-            seenBy = 2;
-        }
-        else if (turret.Alignment == -1)
-        {
-            enemies = InnerSphereMechList();
-            seenBy = 1;
-        }
-        else
-        {
-            return;
-        }
-
-        for (std::shared_ptr<MCBaseObject> enemy : *enemies)
+        for (std::shared_ptr<MCBaseObject> enemy : enemies)
         {
             MCVector3D enemyPosition = static_cast<MCGameObject&>(*enemy).GetPosition();
 
@@ -295,6 +281,26 @@ namespace
 
                 return;
             }
+        }
+    }
+
+    /// <summary>
+    /// Firing gives a turret away to the other side's mechs within visual range (<see cref="RevealTo"/>). Port-only
+    /// (Redux HD): a turret on the side everyone fights (MCRogueAlignment) gives itself away to each side so. A neutral
+    /// one, to neither.
+    /// </summary>
+    void RevealFiring(MCTurret& turret, int radius)
+    {
+        const bool rogue = turret.Alignment == MCRogueAlignment;
+
+        if (turret.Alignment == 1 || rogue)
+        {
+            RevealTo(turret, radius, *ClanMechList(), SeenByClan);
+        }
+
+        if (turret.Alignment == -1 || rogue)
+        {
+            RevealTo(turret, radius, *InnerSphereMechList(), SeenByInnerSphere);
         }
     }
 
@@ -447,7 +453,8 @@ auto MCTurret::Update() -> int32_t
         }
     }
 
-    // An awake turret shows its side the ground around it, once.
+    // An awake turret shows its side the ground around it, once. Port-only (Redux HD): one on the side everyone fights
+    // (MCRogueAlignment) shows no one.
     Awake = GetAwake();
     bool unmarked = false;
 
@@ -637,22 +644,28 @@ auto MCTurret::LineOfFire(MCGameObject& target) -> int
     int32_t cellC;
     MCScenarioMap::WorldToMapPos(target.GetPosition(), tileR, tileC, cellR, cellC);
 
-    if (Alignment != 1 && Alignment != -1)
+    const bool rogue = Alignment == MCRogueAlignment;
+
+    if (Alignment != 1 && Alignment != -1 && !rogue)
     {
         // Port fix: for a neutral turret the original uses the tile column it just computed as the visibility bits'
         // pointer, and crashes.
         return 0;
     }
 
-    const std::shared_ptr<MCTerrain> terrain = Terrain();
-    MCByteFlag& visibleBits = Alignment == 1 ? *terrain->ISVisibleBits : *terrain->ClanVisibleBits;
-    const int32_t numVisible =
-        CountVisibleCorners(visibleBits, static_cast<uint32_t>(tileR), static_cast<uint32_t>(tileC), 0);
+    // Port-only (Redux HD): a turret on the side everyone fights (MCRogueAlignment) has no side's eyes: it sees what
+    // its own line and range reach.
     const int lineClear = GameMap().LineOfFire(Position, target.GetPosition());
 
-    if (numVisible == 0)
+    if (!rogue)
     {
-        return 0;
+        const std::shared_ptr<MCTerrain> terrain = Terrain();
+        MCByteFlag& visibleBits = Alignment == 1 ? *terrain->ISVisibleBits : *terrain->ClanVisibleBits;
+
+        if (CountVisibleCorners(visibleBits, static_cast<uint32_t>(tileR), static_cast<uint32_t>(tileC), 0) == 0)
+        {
+            return 0;
+        }
     }
 
     MCVector3D targetPosition = target.GetPosition();

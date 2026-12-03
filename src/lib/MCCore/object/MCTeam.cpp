@@ -170,7 +170,9 @@ auto MCTeam::GetContacts(MCGameObject& looker, std::span<int32_t> contacts, int3
             continue;
         }
 
-        if ((contactCriteria & 1) != 0 && object->GetAlignment() != enemyAlignment)
+        // Enemies only: the other team's. Port-only (Redux HD): and the side everyone fights (MCRogueAlignment).
+        if ((contactCriteria & 1) != 0 && object->GetAlignment() != enemyAlignment &&
+            object->GetAlignment() != MCRogueAlignment)
         {
             continue;
         }

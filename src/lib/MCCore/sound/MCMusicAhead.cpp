@@ -25,12 +25,16 @@ namespace
         return {.HdAudio = GHdAudio, .PackVersion = MCHdArt::PackVersion()};
     }
 
-    /// <summary>A track to open: its name, its HD music as looked for, and the settings it was looked for with.</summary>
+    /// <summary>
+    /// A track to open: its name, its HD music as looked for, the settings it was looked for with, and the holds' count
+    /// of let-gos when it was handed over (one opened for a game since let go of isn't kept).
+    /// </summary>
     struct MCMusicJob
     {
         std::string Name;
         std::optional<std::filesystem::path> HdMusic;
         MCMusicSettings Settings;
+        uint64_t Generation = 0;
     };
 
     /// <summary>A track held, or being opened (no stream yet).</summary>
@@ -58,6 +62,8 @@ namespace
         /// <summary>The tracks opened, and their primes' bytes, since the last MCMusicAhead::FinishHolding.</summary>
         size_t Opened = 0;
         size_t PrimedBytes = 0;
+        /// <summary>How many times every track was let go of (MCMusicAhead::LetGo).</summary>
+        uint64_t Generation = 0;
         /// <summary>The holding thread, started with the first job; last, so it stops before the rest goes.</summary>
         std::jthread Thread;
     };
@@ -84,10 +90,11 @@ namespace
             lock.lock();
             holding.Working = false;
 
-            // Into the place it was opened for only: a track let go of meanwhile, or held again for other settings,
-            // drops it.
-            if (const auto found = holding.Held.find(job.Name);
-                found != holding.Held.end() && !found->second.Done && found->second.Settings == job.Settings)
+            // Into the place it was opened for only: a track let go of meanwhile, or held again for other settings or
+            // another game, drops it.
+            if (const auto found = holding.Held.find(job.Name); found != holding.Held.end() && !found->second.Done &&
+                                                                found->second.Settings == job.Settings &&
+                                                                job.Generation == holding.Generation)
             {
                 holding.Opened += stream != nullptr ? 1 : 0;
                 holding.PrimedBytes += stream != nullptr ? stream->PrimedBytes() : 0;
@@ -102,6 +109,7 @@ namespace
     /// <summary>Puts <paramref name="job"/>'s track in place to be opened, and hands it to the thread (under the lock).</summary>
     void Queue(MCHolding& holding, MCMusicJob job)
     {
+        job.Generation = holding.Generation;
         holding.Held.insert_or_assign(job.Name, MCHeldMusic{.HdMusic = job.HdMusic, .Settings = job.Settings});
         holding.Jobs.push_back(std::move(job));
 
@@ -214,9 +222,12 @@ std::shared_ptr<MCSoundResource> MCMusicAhead::Take(std::string_view name)
 void MCMusicAhead::LetGo()
 {
     MCHolding& holding = Holding();
-    const std::scoped_lock lock(holding.Lock);
+    std::unique_lock lock(holding.Lock);
+    ++holding.Generation;
     holding.Jobs.clear();
     holding.Held.clear();
     holding.Opened = 0;
     holding.PrimedBytes = 0;
+    // A track being opened (a file's open and its first read at most) is let finish before the game's files go.
+    holding.Changed.wait(lock, [&holding] { return !holding.Working; });
 }

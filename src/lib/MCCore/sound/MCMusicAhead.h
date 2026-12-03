@@ -29,6 +29,9 @@ namespace MCMusicAhead
     /// </summary>
     std::shared_ptr<MCSoundResource> Take(std::string_view name);
 
-    /// <summary>Lets go of every track held (the sound system's end).</summary>
+    /// <summary>
+    /// Lets go of every track held, once the thread has finished opening the one it is on: before the game's files are
+    /// closed (the game's end) and with the sound system.
+    /// </summary>
     void LetGo();
 }

@@ -424,8 +424,11 @@ void MCSoundResource::Prime(uint32_t bytes)
 
     if (_Flac != nullptr)
     {
-        // In whole sample frames, as ReadFlac reads.
-        read = _Flac->Read(std::span(_Primed).first(bytes - bytes % std::max<uint16_t>(Format.nBlockAlign, 1)));
+        // In whole sample frames, as ReadFlac reads, and short of the end: the HD music is put past the prime by its
+        // frame (MCFlac::Seek), which has to be one it holds.
+        const uint64_t frame = std::max<uint16_t>(Format.nBlockAlign, 1);
+        const uint64_t most = std::min<uint64_t>(bytes / frame, _Flac->Frames() > 0 ? _Flac->Frames() - 1 : 0);
+        read = _Flac->Read(std::span(_Primed).first(static_cast<size_t>(most * frame)));
     }
     else if (_Stream != nullptr)
     {

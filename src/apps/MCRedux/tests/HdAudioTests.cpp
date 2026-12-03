@@ -772,6 +772,8 @@ TEST_CASE("HD audio: music held ahead is taken once opened, opened again behind 
     CHECK_EQ(held->Format.nSamplesPerSec, uint32_t{48000});
     CHECK(held->PrimedBytes() > 0);
     CHECK(MCMusicAhead::Take(fixture.Root.string() + "/MUSIC03.WAV") == nullptr);
+    // The one opened behind it, before the test's game context comes and goes.
+    MCMusicAhead::FinishHolding();
 
     // The pack's music from the prime on (its fixture: 20 ms of a constant 1000, -2000, looped).
     {
@@ -796,7 +798,6 @@ TEST_CASE("HD audio: music held ahead is taken once opened, opened again behind 
     }
 
     // Another opened behind the one taken.
-    MCMusicAhead::FinishHolding();
     held = MCMusicAhead::Take(name);
     REQUIRE(held != nullptr);
     CHECK_EQ(held->Format.nSamplesPerSec, uint32_t{48000});

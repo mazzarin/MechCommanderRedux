@@ -696,6 +696,9 @@
     <ClCompile Include="main\MCLogWarriorList.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCMatchComputerUnits.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCMissionGlobals.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -2168,6 +2171,9 @@
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCLogWarriorList.h">
+      <Filter>main</Filter>
+    </ClInclude>
+    <ClInclude Include="main\MCMatchComputerUnits.h">
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCMissionGlobals.h">

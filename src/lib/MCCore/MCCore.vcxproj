@@ -255,6 +255,7 @@
     <ClCompile Include="main\MCLogVehicleList.cpp" />
     <ClCompile Include="main\MCLogWarrior.cpp" />
     <ClCompile Include="main\MCLogWarriorList.cpp" />
+    <ClCompile Include="main\MCMatchComputerUnits.cpp" />
     <ClCompile Include="main\MCMissionGlobals.cpp" />
     <ClCompile Include="main\MCMPPlayerLights.cpp" />
     <ClCompile Include="main\MCPrefs.cpp" />
@@ -776,6 +777,7 @@
     <ClInclude Include="main\MCLogVehicleList.h" />
     <ClInclude Include="main\MCLogWarrior.h" />
     <ClInclude Include="main\MCLogWarriorList.h" />
+    <ClInclude Include="main\MCMatchComputerUnits.h" />
     <ClInclude Include="main\MCMissionGlobals.h" />
     <ClInclude Include="main\MCMPPlayerLights.h" />
     <ClInclude Include="main\MCOriginalBugFixes.h" />

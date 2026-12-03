@@ -15,8 +15,10 @@
 #include "linkup/MCSessionManager.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
+#include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
+#include "mission/MCScenarioPart.h"
 #include "mission/MCWeatherPlay.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMultiPlayer.h"
@@ -1600,9 +1602,9 @@ TEST_CASE("network: a guest keeps the host's word for every player's rules")
 TEST_CASE("network: a map's needs and each game's features ride after the rules, which older builds read as before")
 {
     constexpr uint32_t both = MCMatchFeature::ManyTurrets | MCMatchFeature::RogueTurrets;
-    const MCMatchNeeds needs = MCMatchNeedsOf(" manyturrets,RogueTurrets\tComputerUnits ComputerUnits,");
+    const MCMatchNeeds needs = MCMatchNeedsOf(" manyturrets,RogueTurrets\tTimeTravel TimeTravel,");
     CHECK_EQ(needs.Features, both);
-    CHECK(needs.Unknown == std::vector<std::string>{"ComputerUnits"});
+    CHECK(needs.Unknown == std::vector<std::string>{"TimeTravel"});
     CHECK(!needs.Playable());
     CHECK(MCMatchNeedsOf("") == MCMatchNeeds{});
     CHECK(MCMatchNeedsOf(" , ").Playable());
@@ -2571,4 +2573,94 @@ TEST_CASE("network: the host's game gone mid-match, its mechs go to the teammate
                                 catHeard, std::pair(ann.MyPlayerID, static_cast<uint16_t>(MCMPMessageType::Handover)));
                         }));
     NumLanPlayers = 1;
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map's computer units (MCMatchFeature::ComputerUnits) are its mission's parts but the
+/// player's stand-ins, with their pilots and groups, each side's under its computer commander past the players'; the
+/// start file's blocks read back as the scenario's load reads them.
+/// </summary>
+TEST_CASE("network: a match map's computer units go into the start file under each side's computer commander")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    // A stand-in, two Clan units of two mission commanders (one a long CommanderId), and an allied unit in no group.
+    const auto part = [](int number, bool player, int team, std::string_view commander, int pilot, int x)
+    {
+        return std::format("[Part{}]\r\nul ObjectNumber = {}\r\nul ControlType = 2\r\nb PlayerPart = {}\r\n"
+                           "ul ControlDataType = 1\r\nc MyIcon = 0\r\nc TeamID = {}\r\n{}\r\n"
+                           "st ObjectProfile = \"PM20{}\"\r\nul Pilot = {}\r\nf PositionX = {}\r\nf PositionY = -40\r\n"
+                           "f PositionZ = -1.0\r\nf Rotation = 90\r\nul Gesture = 2\r\nf Velocity = 0.0\r\n"
+                           "l Active = 1\r\nl Exists = {}\r\n",
+                           number, 14 + number, player ? "True" : "False", team, commander, number, pilot, x,
+                           number == 3 ? 0 : 1);
+    };
+
+    std::string mission = "FITini\r\n[Warriors]\r\nul NumWarriors = 4\r\n";
+
+    for (int warrior = 1; warrior <= 4; warrior++)
+    {
+        mission += std::format("[Warrior{}]\r\nst Profile = \"PMW0003{}\"\r\nst Brain = \"brain{}\"\r\n", warrior,
+                               warrior, warrior);
+    }
+
+    mission += "[Parts]\r\nul NumParts = 4\r\n" + part(1, true, 0, "c CommanderID = 0", 4, 100) +
+               part(2, false, 1, "c CommanderID = 1", 1, 200) + part(3, false, 1, "l CommanderId = 2", 3, 300) +
+               part(4, false, 2, "c CommanderID = 0", 2, 400) +
+               "[Commander0Group:0]\r\nl[12] Mates = 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\r\n"
+               "[Commander1Group:0]\r\nl[12] Mates = 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\r\n"
+               "[Commander2Group:0]\r\nl[12] Mates = 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\r\nFITend\r\n";
+    files.AddFile("data\\missions\\computer.fit", mission);
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\computer.fit"), 0);
+    const MCComputerUnits units = MCReadComputerUnits(file);
+
+    // The stand-in left out; the rest in the mission's order, the allied unit on the Inner Sphere's side.
+    REQUIRE_EQ(units.Units.size(), 3u);
+    CHECK_EQ(units.Units[0].Part.ObjNumber, 16u);
+    CHECK_EQ(units.Units[0].Side, 1);
+    CHECK_EQ(units.Units[1].Part.CommanderId, 2);
+    CHECK_EQ(units.Units[1].Part.Exists, 0);
+    CHECK_EQ(units.Units[2].Side, 0);
+    CHECK_EQ(units.Units[0].Brain, "brain1");
+    CHECK_EQ(units.Units[2].Profile, "PMW00032");
+    // Each unit in its first group; the two Clan commanders' groups both the Clans' computer commander's; the allied
+    // unit in no group gets one of its own.
+    const std::vector<std::vector<size_t>> clanGroups{{0}, {1}};
+    const std::vector<std::vector<size_t>> innerSphereGroups{{2}};
+    CHECK(units.Groups[1] == clanGroups);
+    CHECK(units.Groups[0] == innerSphereGroups);
+
+    // Written after five players' parts and eight pilots, as a guest writes it (net control); read back as the load does.
+    const MCComputerUnitsText text = MCWriteComputerUnits(units, 6, 9, 3);
+    CHECK(text.Groups.contains("[Commander7Group:1]\nl[12] Mates = 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\n"));
+    CHECK(text.Groups.contains("[Commander6Group:0]\nl[12] Mates = 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\n"));
+    files.AddFile("data\\missions\\start.fit", "FITini\n" + text.Warriors + text.Parts + text.Groups + "FITend\n");
+    MCFitIniFile start;
+    REQUIRE_EQ(start.Open("data\\missions\\start.fit"), 0);
+
+    for (int32_t number = 6; number <= 8; number++)
+    {
+        const MCPart& from = units.Units[static_cast<size_t>(number - 6)].Part;
+        const MCPart read = ReadScenarioPart(start, number);
+        CHECK_EQ(read.CommanderId, MCForces::ComputerCommander(units.Units[static_cast<size_t>(number - 6)].Side));
+        CHECK_EQ(read.TeamId, units.Units[static_cast<size_t>(number - 6)].Side);
+        CHECK_EQ(read.ControlType, 3u);
+        CHECK_EQ(read.Pilot, static_cast<uint32_t>(number + 3));
+        CHECK_EQ(read.ObjNumber, from.ObjNumber);
+        CHECK_EQ(read.ProfileName, from.ProfileName);
+        CHECK_EQ(read.Position, from.Position);
+        CHECK_EQ(read.Rotation, from.Rotation);
+        CHECK_EQ(read.Exists, from.Exists);
+        CHECK_EQ(read.PaintScheme, -1);
+        REQUIRE_EQ(start.SeekBlock(std::format("Warrior{}", read.Pilot)), 0);
+        CHECK_EQ(start.Read<std::string>("Brain").value_or(""), units.Units[static_cast<size_t>(number - 6)].Brain);
+    }
+
+    // The computer commanders are past the players', and no player's.
+    CHECK(!MCForces::IsPlayerCommander(MCForces::ComputerCommander(MCForces::InnerSphereId)));
+    CHECK_EQ(MCForces::ComputerCommander(MCForces::ClanId), MCForces::MaxCommanders - 1);
+    // The map's word, and what a player sees of it in a line naming what a game lacks.
+    CHECK_EQ(MCMatchNeedsOf("computerunits").Features, MCMatchFeature::ComputerUnits);
+    CHECK_EQ(MCFeaturesShown(MCMatchFeature::ComputerUnits), std::string("UNITS"));
 }

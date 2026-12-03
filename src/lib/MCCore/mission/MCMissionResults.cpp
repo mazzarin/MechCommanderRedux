@@ -206,6 +206,8 @@ auto GatherSinglePlayerResults(const MCScenario& scenario, uint32_t scenarioResu
     return results;
 }
 
+static_assert(MCMissionResults::MaxCommanders == static_cast<size_t>(MCForces::MaxCommanders));
+
 auto GatherMultiplayerResults(const MCScenario& scenario) -> MCMissionResults
 {
     MCMissionResults results;
@@ -243,13 +245,20 @@ auto GatherMultiplayerResults(const MCScenario& scenario) -> MCMissionResults
             }
         }
 
-        MCMissionPilotResult& entry = results.Pilots.emplace_back();
-        entry.Warrior = warrior;
-
         if (warrior->Status == PilotDead && warrior->Team.lock() != HomeTeam())
         {
             statistics.EnemyPilotsKilled++;
         }
+
+        // Port-only (Redux HD): a map's computer units count with their side above, but have no line, as their
+        // commander has none (no player's: MCMissionEnd::CommanderLines, as 1998's leaves out a commander without one).
+        if (!MCForces::IsPlayerCommander(vehicle->GetCommanderId()))
+        {
+            continue;
+        }
+
+        MCMissionPilotResult& entry = results.Pilots.emplace_back();
+        entry.Warrior = warrior;
 
         for (int32_t kind = 0; kind < KillKinds; kind++)
         {

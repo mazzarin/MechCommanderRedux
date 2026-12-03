@@ -3506,7 +3506,7 @@ TEST_CASE_ISOLATED("game: a room on a map that needs Redux HD's features lets in
     constexpr uint32_t both = MCMatchFeature::ManyTurrets | MCMatchFeature::RogueTurrets;
     REQUIRE(MCTestGame::StartLogistics());
     const MCNeedsMap needsMap(PlainMission, NeedsMission, "ManyTurrets RogueTurrets");
-    const MCNeedsMap laterMap(PlainMission, "ZZLATER", "ManyTurrets ComputerUnits");
+    const MCNeedsMap laterMap(PlainMission, "ZZLATER", "ManyTurrets TimeTravel");
     const std::optional<MCMatchMap> read = MCReadMatchMap(NeedsMission);
     REQUIRE(read.has_value());
     CHECK_EQ(read->Needs.Features, both);

@@ -17,8 +17,8 @@
 /// word, in its join card and its rules message, which older builds read only as far as that first word; the host
 /// says every player's after their first words too. A room whose map needs a feature lets in only games that have
 /// it, and holds its start while anyone in it lacks one; any other map plays 1998's messages, so rooms on it mix
-/// builds as before. A later feature (computer units in a match, more than 24 units) is a bit of its own and a word
-/// in <see cref="MCMatchFeatureNames"/>: a build that doesn't know a map's word can't play the map, and doesn't list it.
+/// builds as before. Each feature is a bit of its own and a word in <see cref="MCMatchFeatureNames"/>: a build that
+/// doesn't know a map's word can't play the map, and doesn't list it.
 /// </summary>
 namespace MCMatchFeature
 {
@@ -33,8 +33,14 @@ namespace MCMatchFeature
     /// attack them, until a script changes their side (objectChangeSides).
     /// </summary>
     inline constexpr uint32_t RogueTurrets = 2;
+    /// <summary>
+    /// The map's own units, run by the computer (main/MCMatchComputerUnits.h): its mission's parts but the player's
+    /// stand-ins, in every game's start file, each side's under its computer commander (MCForces::ComputerCommander),
+    /// which no player orders; the server runs them by their brains, and the others see them by its updates.
+    /// </summary>
+    inline constexpr uint32_t ComputerUnits = 4;
     /// <summary>Every feature this build has.</summary>
-    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets;
+    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -54,6 +60,7 @@ struct MCMatchFeatureName
 inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::ManyTurrets, .Word = "ManyTurrets", .Shown = "TURRETS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::RogueTurrets, .Word = "RogueTurrets", .Shown = "TURRETS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::ComputerUnits, .Word = "ComputerUnits", .Shown = "UNITS"},
 };
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>

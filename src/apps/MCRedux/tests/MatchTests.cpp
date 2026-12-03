@@ -23,8 +23,11 @@
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
+#include "object/MCForces.h"
 #include "object/MCMechGameSystem.h"
 #include "object/MCMover.h"
+#include "object/MCObjectQueue.h"
+#include "object/MCObjectSystem.h"
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
 #include "terrain/MCTerrain.h"
@@ -52,6 +55,8 @@ namespace
     constexpr std::string_view HostEndedSignal = "host-ended";
     constexpr std::string_view GuestUnitsFile = "guest-units";
     constexpr std::string_view GuestPlacesFile = "guest-places";
+    /// <summary>What the guest's game saw the map's computer units do (MCComputerWatch).</summary>
+    constexpr std::string_view GuestComputerFile = "guest-computer";
 
     /// <summary>How long a game waits for the other, which boots and loads beside it on a loaded machine.</summary>
     constexpr std::chrono::seconds PeerWait{90};
@@ -68,7 +73,12 @@ namespace
     /// <summary>The shots that destroy a unit at the match's end: nearly the most a shot carries (255), and more of them
     /// than any 'Mech stands.</summary>
     constexpr float ShotDamage = 250.0f;
-    constexpr int32_t MostShots = 4;
+    constexpr int32_t MostShots = 8;
+    /// <summary>
+    /// How far apart the two games may have a map's computer unit that is still on the move when both look, in tiles:
+    /// the guest sees the server's units a mover update late.
+    /// </summary>
+    constexpr float MovingApartTiles = 4.0f;
     /// <summary>The window --shots draws the briefing at.</summary>
     constexpr MCMenusPictures::MCWindowSize ShotWindow{1920, 1080};
     /// <summary>The 'Mechs each player buys and drops.</summary>
@@ -83,6 +93,85 @@ namespace
     /// <summary>A match's result with neither side the winner (MCMissionEnd).</summary>
     constexpr uint32_t BothSidesLost = 3;
 
+    /// <summary>Whether <paramref name="mover"/> is one of the map's computer units (its commander no player's).</summary>
+    bool IsComputerUnit(MCMover& mover)
+    {
+        return !MCForces::IsPlayerCommander(mover.GetCommanderId());
+    }
+
+    /// <summary>The match's computer units, in the roster's order.</summary>
+    std::vector<std::shared_ptr<MCMover>> ComputerUnits()
+    {
+        std::vector<std::shared_ptr<MCMover>> units;
+
+        for (int32_t i = 0; i < MultiPlayer()->NumMovers; ++i)
+        {
+            if (const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(i);
+                mover != nullptr && IsComputerUnit(*mover))
+            {
+                units.push_back(mover);
+            }
+        }
+
+        return units;
+    }
+
+    /// <summary>
+    /// What a game sees a map's computer units do, frame by frame from the battle's start: the ones that went more than a
+    /// tile from where they started, and the shots they fired (a weapon's recycle started, by the server's own fire or,
+    /// in a guest's game, the server's fire it replays).
+    /// </summary>
+    struct MCComputerWatch
+    {
+        bool Watching = false;
+        std::map<int32_t, MCVector3D> Start;
+        std::map<std::pair<int32_t, int32_t>, float> Ready;
+        std::set<int32_t> Moved;
+        std::set<int32_t> Fired;
+        int32_t Shots = 0;
+
+        void Begin()
+        {
+            Watching = true;
+
+            for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
+            {
+                Start[unit->PartId] = unit->GetPosition();
+            }
+
+            Look(false);
+        }
+
+        void Look(bool count)
+        {
+            for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
+            {
+                if ((unit->GetPosition() - Start[unit->PartId]).Magnitude() > MCTerrain::MetersPerVertex)
+                {
+                    Moved.insert(unit->PartId);
+                }
+
+                for (int32_t weapon = unit->NumOther; weapon < unit->NumOther + unit->NumWeapons; ++weapon)
+                {
+                    const float ready = unit->Inventory[static_cast<size_t>(weapon)].ReadyTime;
+                    float& seen = Ready[{unit->PartId, weapon}];
+
+                    if (count && ready != seen)
+                    {
+                        ++Shots;
+                        Fired.insert(unit->PartId);
+                    }
+
+                    seen = ready;
+                }
+            }
+        }
+
+        std::string Said() const { return std::format("{} {} {}", Moved.size(), Fired.size(), Shots); }
+    };
+
+    MCComputerWatch Watch;
+
     /// <summary>
     /// Runs a frame as long as the clock's time since the last (at <see cref="MatchSpeed"/>), so that both games' matches
     /// go on together: the tests' frames are a fixed length, however fast each game runs them.
@@ -95,6 +184,11 @@ namespace
         const float seconds = std::chrono::duration<float>(now - last).count() * MatchSpeed;
         last = now;
         MCTestGame::RunFrame(std::min(seconds, MCScenario::MaxFrameLength));
+
+        if (Watch.Watching && MultiPlayer() != nullptr && MultiPlayer()->InMission && Scenario() != nullptr)
+        {
+            Watch.Look(true);
+        }
     }
 
     /// <summary>The guest's: the host's word that its test has ended (none in the host's own game).</summary>
@@ -163,7 +257,10 @@ namespace
         return units;
     }
 
-    /// <summary>The match's movers that are this game's player's (<paramref name="mine"/>), or the other's.</summary>
+    /// <summary>
+    /// The match's movers that are this game's player's (<paramref name="mine"/>), or the other player's (not the map's
+    /// computer units).
+    /// </summary>
     std::vector<std::shared_ptr<MCMover>> Side(bool mine)
     {
         std::vector<std::shared_ptr<MCMover>> side;
@@ -171,7 +268,8 @@ namespace
         for (int32_t i = 0; i < MultiPlayer()->NumMovers; ++i)
         {
             if (const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(i);
-                mover != nullptr && (mover->GetCommanderId() == MultiPlayer()->CheckInId) == mine)
+                mover != nullptr && !IsComputerUnit(*mover) &&
+                (mover->GetCommanderId() == MultiPlayer()->CheckInId) == mine)
             {
                 side.push_back(mover);
             }
@@ -241,22 +339,48 @@ namespace
     }
 
     /// <summary>
-    /// A minute's battle as a player fights it: the units sent at the other side, then at its first unit, then stopped
-    /// and given the time to stand still.
+    /// The unit this game's player attacks: the nearest of the map's computer units against it, where the map has some
+    /// (they fight back), or else the other player's first.
     /// </summary>
-    void Battle()
+    std::shared_ptr<MCMover> Enemy()
+    {
+        const MCVector3D from = Side(true).front()->GetPosition();
+        std::shared_ptr<MCMover> nearest;
+
+        for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
+        {
+            if (unit->GetTeam() != Side(true).front()->GetTeam() &&
+                (nearest == nullptr ||
+                 (unit->GetPosition() - from).Magnitude() < (nearest->GetPosition() - from).Magnitude()))
+            {
+                nearest = unit;
+            }
+        }
+
+        return nearest != nullptr ? nearest : Side(false).front();
+    }
+
+    /// <summary>
+    /// A minute's battle as a player fights it: the units sent at the other side, then at its first unit (or the map's
+    /// nearest computer unit against them), then stopped and given the time to stand still. Where this game has the
+    /// match's units at its end.
+    /// </summary>
+    std::vector<MCUnit> Battle()
     {
         const std::vector<MCUnit> start = Units();
         REQUIRE(!Side(true).empty());
         REQUIRE_EQ(Side(false).size(), Side(true).size());
-        REQUIRE_EQ(start.size(), Side(true).size() * Players);
+        REQUIRE_EQ(start.size(), Side(true).size() * Players + ComputerUnits().size());
+        std::cout << std::format("  {} units, {} of them the map's computer units\n", start.size(),
+                                 ComputerUnits().size());
+        Watch.Begin();
 
         if (!MCTest::Option(MapOption).has_value())
         {
             REQUIRE_EQ(Side(true).size(), Mechs);
         }
 
-        const std::shared_ptr<MCMover> enemy = Side(false).front();
+        const std::shared_ptr<MCMover> enemy = Enemy();
         const MCWayPathPoint point{enemy->GetPosition(), true};
         MCTacticalOrder advance;
         advance.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
@@ -287,7 +411,7 @@ namespace
         if (Over())
         {
             std::cout << std::format("  the match ended in battle, result {}\n", ScenarioResult);
-            return;
+            return {};
         }
 
         const std::vector<MCUnit> end = Units();
@@ -304,6 +428,14 @@ namespace
                 CHECK(went > MCTerrain::MetersPerVertex);
             }
         }
+
+        if (!Watch.Start.empty())
+        {
+            std::cout << std::format("  the map's computer units: {} of {} moved, {} fired {} shots\n",
+                                     Watch.Moved.size(), Watch.Start.size(), Watch.Fired.size(), Watch.Shots);
+        }
+
+        return end;
     }
 
     /// <summary>Writes <paramref name="text"/> as the file <paramref name="path"/>, whole once it's there.</summary>
@@ -347,27 +479,31 @@ namespace
         PlayTo("the host's room", [&folder] { return std::filesystem::exists(folder / HostingSignal); });
         MCTestGuest::JoinFromLan(port, GuestName);
         IntoTheBattle();
-        Battle();
+        const std::vector<MCUnit> end = Battle();
 
         if (!Over())
         {
             std::string units;
 
-            for (const MCUnit& unit : Units())
+            for (const MCUnit& unit : end)
             {
                 units += std::format("{} {} {}\n", unit.PartId, unit.At.X, unit.At.Y);
             }
 
+            Say(folder / GuestComputerFile, Watch.Said());
             Say(folder / GuestUnitsFile, units);
         }
 
         Say(folder / GuestPlacesFile, Leave());
     }
 
-    /// <summary>Where this game has the units against where the guest's has them: within a tile, standing still.</summary>
-    void CompareUnits(const std::filesystem::path& file)
+    /// <summary>
+    /// Where this game had the units at the battle's end (<paramref name="units"/>) against where the guest's had them
+    /// then: the players' within a tile, standing still; the map's computer units, which may be on the move, within
+    /// <see cref="MovingApartTiles"/>.
+    /// </summary>
+    void CompareUnits(const std::filesystem::path& file, const std::vector<MCUnit>& units)
     {
-        const std::vector<MCUnit> units = Units();
         std::ifstream theirs(file);
 
         for (const MCUnit& unit : units)
@@ -375,9 +511,51 @@ namespace
             MCUnit seen;
             REQUIRE(theirs >> seen.PartId >> seen.At.X >> seen.At.Y);
             CHECK_EQ(seen.PartId, unit.PartId);
+            const auto mover = std::dynamic_pointer_cast<MCMover>(ObjectList()->FindObjectFromPart(unit.PartId));
+            const bool computer = mover != nullptr && IsComputerUnit(*mover);
             const float apart = std::hypot(unit.At.X - seen.At.X, unit.At.Y - seen.At.Y);
-            std::cout << std::format("  unit {} stands {:.0f} apart in the two games\n", unit.PartId, apart);
-            CHECK(apart < MCTerrain::MetersPerVertex);
+            std::cout << std::format("  {} {} stands {:.0f} apart in the two games\n",
+                                     computer ? "computer unit" : "unit", unit.PartId, apart);
+            CHECK(apart < MCTerrain::MetersPerVertex * (computer ? MovingApartTiles : 1.0f));
+        }
+    }
+
+    /// <summary>
+    /// That both games saw the map's computer units move and fight (this one's <see cref="Watch"/>, the guest's in
+    /// <paramref name="file"/>): some went more than a tile, and some fired.
+    /// </summary>
+    void CompareComputerUnits(const std::filesystem::path& file)
+    {
+        size_t moved = 0;
+        size_t fired = 0;
+        int32_t shots = 0;
+        std::ifstream theirs(file);
+        REQUIRE(theirs >> moved >> fired >> shots);
+        std::cout << std::format("  the guest's game saw {} of them move, {} fire {} shots\n", moved, fired, shots);
+        CHECK(!Watch.Moved.empty());
+        CHECK(!Watch.Fired.empty());
+        CHECK(moved > 0);
+        CHECK(fired > 0);
+    }
+
+    /// <summary>
+    /// Destroys <paramref name="units"/> as weapon fire from this game's first unit does, on the server, which sends the
+    /// hits to the other game.
+    /// </summary>
+    void Destroy(const std::vector<std::shared_ptr<MCMover>>& units)
+    {
+        for (const std::shared_ptr<MCMover>& unit : units)
+        {
+            MCWeaponShotInfo shot;
+            const int32_t location = unit->ObjectClass == MCObjectClass::BattleMech ? MechCenterTorso : 0;
+
+            for (int32_t shots = 0; shots < MostShots && unit->IsDisabled() == 0; ++shots)
+            {
+                shot.Init(Side(true).front(), 0, ShotDamage, location, 0.0f);
+                unit->HandleWeaponHit(shot, 1);
+            }
+
+            CHECK(unit->IsDisabled() != 0);
         }
     }
 
@@ -387,19 +565,24 @@ namespace
     /// </summary>
     void EndTheMatch()
     {
-        for (const std::shared_ptr<MCMover>& mover : Side(false))
+        const std::vector<std::shared_ptr<MCMover>> guests = Side(false);
+        Destroy(guests);
+        std::vector<std::shared_ptr<MCMover>> guards;
+        std::ranges::copy_if(ComputerUnits(), std::back_inserter(guards),
+                             [&guests](const std::shared_ptr<MCMover>& unit)
+                             { return unit->GetTeam() == guests.front()->GetTeam() && unit->IsDisabled() == 0; });
+
+        // Port-only (Redux HD): the map's computer units fight for the guest's side, and its script counts them with it:
+        // the side stands while they do.
+        if (!guards.empty())
         {
-            const auto mech = std::dynamic_pointer_cast<MCBattleMech>(mover);
-            REQUIRE(mech != nullptr);
-            MCWeaponShotInfo shot;
-
-            for (int32_t shots = 0; shots < MostShots && mech->IsDisabled() == 0; ++shots)
-            {
-                shot.Init(Side(true).front(), 0, ShotDamage, MechCenterTorso, 0.0f);
-                mech->HandleWeaponHit(shot, 1);
-            }
-
-            CHECK(mech->IsDisabled() != 0);
+            const float standing = Scenario()->RunningTime + ScriptEndSeconds;
+            PlayTo("the side's computer units standing for it",
+                   [standing] { return Over() || Scenario()->RunningTime >= standing; });
+            CHECK(!Over());
+            std::cout << std::format("  the guest's side stands by its {} computer units; they're destroyed too\n",
+                                     guards.size());
+            Destroy(guards);
         }
 
         const float until = Scenario()->RunningTime + ScriptEndSeconds;
@@ -492,7 +675,7 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     screen->PressBegin();
 
     IntoTheBattle();
-    Battle();
+    const std::vector<MCUnit> end = Battle();
 
     if (!Over())
     {
@@ -501,7 +684,13 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
 
         if (!Over())
         {
-            CompareUnits(guestUnits);
+            CompareUnits(guestUnits, end);
+
+            if (!Watch.Start.empty())
+            {
+                CompareComputerUnits(folder.Path() / GuestComputerFile);
+            }
+
             EndTheMatch();
         }
     }

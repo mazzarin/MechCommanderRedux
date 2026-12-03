@@ -617,7 +617,9 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
     }
     else
     {
-        forces.MakeCommanders(MCForces::MaxCommanders);
+        // Port-only (Redux HD): and a computer commander a side for a map's own units, where its match carries them.
+        forces.MakeCommanders(MCMatchHas(MCMatchFeature::ComputerUnits) ? MCForces::MaxCommanders
+                                                                        : MCForces::MaxPlayerCommanders);
 
         if (MultiPlayer()->HomeTeam == 0)
         {
@@ -1360,9 +1362,12 @@ auto MCScenario::LoadGroups(MCFitIniFile& file) -> void
                 }
             }
 
-            if (MultiPlayer() == nullptr && commanderId == 1)
+            // The computer's groups hold together when their point falls; Port-only (Redux HD): a match's computer
+            // commanders' too.
+            if ((MultiPlayer() == nullptr && commanderId == 1) ||
+                (MultiPlayer() != nullptr && !MCForces::IsPlayerCommander(commanderId)))
             {
-                CommanderById(1)->GetGroup(groupId)->SetDisbandOnNoPoint(0);
+                commander->GetGroup(groupId)->SetDisbandOnNoPoint(0);
             }
         }
     }
@@ -1500,7 +1505,12 @@ auto MCScenario::CreatePartObject(int32_t partNumber) -> void
     if (MultiPlayer() != nullptr)
     {
         MultiPlayer()->AddToMoverRoster(std::static_pointer_cast<MCMover>(object));
-        MultiPlayer()->AddToPlayerMoverRoster(part.CommanderId, std::static_pointer_cast<MCMover>(object));
+
+        // Port-only (Redux HD): a map's computer units (MCForces::ComputerCommander) are no player's to order.
+        if (MCForces::IsPlayerCommander(part.CommanderId))
+        {
+            MultiPlayer()->AddToPlayerMoverRoster(part.CommanderId, std::static_pointer_cast<MCMover>(object));
+        }
 
         if (part.CommanderId == MultiPlayer()->CheckInId)
         {

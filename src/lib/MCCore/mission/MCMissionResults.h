@@ -64,8 +64,13 @@ struct MCMissionResults
     MCMissionStatistics Statistics;
     /// <summary>The pilot lines, sorted.</summary>
     std::vector<MCMissionPilotResult> Pilots;
+    /// <summary>
+    /// The commanders a match has: its players' and (Redux HD) its map's computer units' (MCForces::MaxCommanders).
+    /// </summary>
+    static constexpr size_t MaxCommanders = 8;
+
     /// <summary>Multiplayer: every commander's score, best first.</summary>
-    std::array<MCMissionCommanderScore, 6> Commanders{};
+    std::array<MCMissionCommanderScore, MaxCommanders> Commanders{};
     /// <summary>Single player: the points of the objectives that succeeded.</summary>
     int32_t ResourcePointsEarned = 0;
 };

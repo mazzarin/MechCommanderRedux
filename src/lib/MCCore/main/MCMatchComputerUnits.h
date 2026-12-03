@@ -1,0 +1,64 @@
+#pragma once
+
+// Port-only (Redux HD): a match map's computer units (MCMatchFeature::ComputerUnits): its mission's parts that aren't
+// stand-ins for the player's force, with their pilots and groups, which every machine's start file carries after the
+// players' units (MCLogistics::PrepareMultiplayerScenario), each side's under its computer commander
+// (MCForces::ComputerCommander). The server runs them, by their own brains, as it runs every unit of a match; the other
+// games see them move by its updates. Read and written here, apart from the game, so the tests take them apart.
+
+#include "mission/MCScenarioPart.h"
+
+class MCFitIniFile;
+
+/// <summary>Port-only (Redux HD): a computer unit of a match map's mission.</summary>
+struct MCComputerUnit
+{
+    /// <summary>Its part as the mission has it (its pilot's number the mission's).</summary>
+    MCPart Part;
+    /// <summary>Its pilot's profile and brain, as the mission's warrior has them.</summary>
+    std::string Profile;
+    std::string Brain;
+    /// <summary>The side it fights for: 0 the Inner Sphere, 1 the Clans (an allied unit fights for the Inner Sphere).</summary>
+    int32_t Side = 0;
+};
+
+/// <summary>Port-only (Redux HD): a match map's computer units, in the order of its mission's parts, and their groups.</summary>
+struct MCComputerUnits
+{
+    /// <summary>The sides a match has: the Inner Sphere and the Clans.</summary>
+    static constexpr size_t Sides = 2;
+
+    std::vector<MCComputerUnit> Units;
+    /// <summary>
+    /// Each side's groups, for its computer commander: each group its mates' indexes in <see cref="Units"/>, the first
+    /// its point. The mission's groups as they are, split by side; units the mission groups with none, in groups of
+    /// their own after them.
+    /// </summary>
+    std::array<std::vector<std::vector<size_t>>, Sides> Groups;
+};
+
+/// <summary>
+/// Port-only (Redux HD): the computer units of <paramref name="mission"/> (a match map's mission file): its parts but
+/// those marked PlayerPart, their warriors and groups. A part or warrior the mission lacks, or a pilot it doesn't
+/// have, is fatal, as the mission's load would find it.
+/// </summary>
+MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission);
+
+/// <summary>Port-only (Redux HD): a start file's blocks of a match map's computer units.</summary>
+struct MCComputerUnitsText
+{
+    /// <summary>A Warrior block each.</summary>
+    std::string Warriors;
+    /// <summary>A Part block each.</summary>
+    std::string Parts;
+    /// <summary>A group block of each side's computer commander's groups.</summary>
+    std::string Groups;
+};
+
+/// <summary>
+/// Port-only (Redux HD): the start file's blocks for <paramref name="units"/>: their parts numbered from
+/// <paramref name="firstPart"/> on, each under its side's computer commander with <paramref name="controlType"/> (the
+/// server's 2, the others' 3), their pilots from <paramref name="firstWarrior"/> on, and their groups.
+/// </summary>
+MCComputerUnitsText MCWriteComputerUnits(const MCComputerUnits& units, int32_t firstPart, int32_t firstWarrior,
+                                         uint32_t controlType);

@@ -424,29 +424,13 @@ auto MCCamera::InverseProject(const MCVector2D& screenPos, MCVector3D& point) co
 {
     const std::shared_ptr<MCTerrainWindow> terrainWindow = TerrainWindow.lock();
     const MCTerrainWindow& terrain = *terrainWindow;
-    std::optional<uint32_t> closestVertex;
     float distance = 1e7f;
-    int32_t vertexIndex = 0;
     const int32_t screenX = static_cast<int16_t>(static_cast<int32_t>(std::floor(screenPos.X)));
     const int32_t screenY = static_cast<int16_t>(static_cast<int32_t>(std::floor(screenPos.Y)));
 
     // The vertex nearest the point on screen.
-    int32_t closest = 0x40000000;
-
-    for (size_t i = 0; i < terrain.Vertices.size(); i++)
-    {
-        const MCVertex& vertex = terrain.Vertices[i];
-        const int32_t dx = screenX - vertex.Px;
-        const int32_t dy = screenY - vertex.Py;
-        const int32_t distanceSquared = dy * dy + dx * dx;
-
-        if (distanceSquared < closest)
-        {
-            closest = distanceSquared;
-            closestVertex = static_cast<uint32_t>(i);
-            vertexIndex = static_cast<int32_t>(i);
-        }
-    }
+    const std::optional<uint32_t> closestVertex = terrain.NearestVertex(screenX, screenY);
+    int32_t vertexIndex = closestVertex.has_value() ? static_cast<int32_t>(*closestVertex) : 0;
 
     // The block around it that holds the point: the corners' angles from the point turn by at most 180 degrees
     // between neighbours. Measure from its first corner. The original searched every block for those with the vertex

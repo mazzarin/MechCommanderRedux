@@ -6408,18 +6408,28 @@ void MCVulkanRenderer::Ellipse(MCWindow& target, const MCEllipseCommand& command
         op |= IndexOnly;
     }
 
-    // Each pixel once (MCEllipseRuns), so the runs can share the target's copy.
-    bool join = false;
-    MCEllipseRuns(command,
-                  [&](int32_t y, int32_t x0, int32_t x1)
-                  {
-                      const Quad at = {x0, y, x1, y};
+    // Each pixel once (MCEllipseRuns), so the runs can share the target's copy. Port-only (Redux HD): drawn as the
+    // fewest rectangles that cover their pixels each once (MCRunRects), a dot's five rows three draws, a ring's points
+    // on a side one: a draw costs far more than its pixels, and a fill's pixel doesn't depend on its draw's rectangle.
+    _EllipseRuns.clear();
+    MCEllipseRuns(command, [&](int32_t y, int32_t x0, int32_t x1) { _EllipseRuns.push_back({y, x0, x1}); });
 
-                      if (Add(surface, SourceKind::None, 0, at, std::nullopt, op, command.Color, 0, 0, join))
-                      {
-                          join = true;
-                      }
-                  });
+    if (!MCRunRects(_EllipseRuns, _EllipseRects))
+    {
+        // Runs that share a pixel (none of MCEllipseRuns') are drawn as they are: of one colour, in any order.
+        std::ranges::transform(_EllipseRuns, std::back_inserter(_EllipseRects),
+                               [](const MCPixelRun& run) { return Quad{run.X0, run.Y, run.X1, run.Y}; });
+    }
+
+    bool join = false;
+
+    for (const Quad& at : _EllipseRects)
+    {
+        if (Add(surface, SourceKind::None, 0, at, std::nullopt, op, command.Color, 0, 0, join))
+        {
+            join = true;
+        }
+    }
 
     if (smooth)
     {

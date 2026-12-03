@@ -16,6 +16,17 @@ struct MCGridQuads
 };
 
 /// <summary>
+/// Port-only (Redux HD): how a terrain grid lies on the screen: whether each row's screen x rises (true) or falls as its
+/// columns go, and the lowest and highest screen y.
+/// </summary>
+struct MCGridProjection
+{
+    bool RowsRise = true;
+    int32_t LeastY = 0;
+    int32_t MostY = 0;
+};
+
+/// <summary>
 /// The terrain as one camera sees it: that camera's visible vertex grid and its quads, and the world position of the
 /// grid's top-left corner. <see cref="MCTerrain"/> keeps <c>NumberOfWindows</c> of them; a camera takes one with
 /// <see cref="MCTerrain::NewWindow"/>.
@@ -68,6 +79,19 @@ public:
     std::array<std::optional<size_t>, 4> QuadsAround(uint32_t vertex) const;
 
     /// <summary>
+    /// The vertex nearest screen point (<paramref name="x"/>, <paramref name="y"/>) by the square of its distance,
+    /// summed in 32 bits: the first of the nearest in the grid's order; none when no square is under 0x40000000
+    /// (MCCamera::InverseProject's search).
+    /// </summary>
+    std::optional<uint32_t> NearestVertex(int32_t x, int32_t y) const;
+
+    /// <summary>
+    /// Port-only: notes how the grid lies on the screen, from the vertices' screen points as they stand, for a grid
+    /// projected other than by <see cref="Render"/> (which notes it as it projects).
+    /// </summary>
+    void NoteProjected();
+
+    /// <summary>
     /// Port-only: the quads with a corner on the pane (not <see cref="MCVertex::Clipped"/>) at the last
     /// <see cref="Render"/>, as the smallest rectangle holding them; none when every vertex was clipped. A quad outside
     /// it has every corner clipped, so it draws nothing.
@@ -101,4 +125,10 @@ private:
     int32_t _Side = 0;
     /// <summary>What <see cref="QuadsOnPane"/> gives.</summary>
     std::optional<MCGridQuads> _QuadsOnPane;
+    /// <summary>
+    /// Port-only (Redux HD), for <see cref="NearestVertex"/>: how the grid lies on the screen as <see cref="Render"/>
+    /// last projected it (its walk steps each row's points by one step across) or <see cref="NoteProjected"/> found it;
+    /// none when not known, or when a row runs no one way. Nothing else moves the screen points.
+    /// </summary>
+    std::optional<MCGridProjection> _Projection;
 };

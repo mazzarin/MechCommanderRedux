@@ -209,6 +209,176 @@ auto MCTerrainWindow::QuadsAround(uint32_t vertex) const -> std::array<std::opti
     return quads;
 }
 
+auto MCTerrainWindow::NearestVertex(int32_t x, int32_t y) const -> std::optional<uint32_t>
+{
+    // Nearer than this a vertex is taken (the original's start); further across or down than Summable, the squares'
+    // sum could pass 32 bits.
+    constexpr int32_t Unreached = 0x40000000;
+    constexpr int64_t Summable = 0x8000;
+    const auto side = static_cast<size_t>(_Side);
+
+    // The original's search, over the vertices first to last: a nearer one is taken.
+    const auto searchAll = [this, x, y]() -> std::optional<uint32_t>
+    {
+        int32_t closest = Unreached;
+        std::optional<uint32_t> found;
+
+        for (size_t i = 0; i < Vertices.size(); i++)
+        {
+            const MCVertex& vertex = Vertices[i];
+            const int32_t dx = x - vertex.Px;
+            const int32_t dy = y - vertex.Py;
+            const int32_t distanceSquared = dy * dy + dx * dx;
+
+            if (distanceSquared < closest)
+            {
+                closest = distanceSquared;
+                found = static_cast<uint32_t>(i);
+            }
+        }
+
+        return found;
+    };
+
+    // Port-only (Redux HD): the grid is made for the furthest zoom on the largest screen (GrownGridSide), so the
+    // original's search went through thousands of vertices off the screen, twice a frame for the tactical map's view
+    // box, and for the mouse. Each row's screen x runs one way as its columns go, so the column where a row passes the
+    // point's x is found by a step or two from the last row's, and the search goes out from there along each row while
+    // a point's distance across can be as near as the nearest yet. The same vertex is found: the first in the grid's
+    // order of those nearest.
+    if (!_Projection.has_value() || side == 0 || Vertices.size() != side * side)
+    {
+        return searchAll();
+    }
+
+    // Every point within Summable of the point across (a row's x is furthest at its ends) and down.
+    const auto far = [](int64_t from, int64_t to) { return std::abs(from - to) >= Summable; };
+
+    if (far(_Projection->LeastY, y) || far(_Projection->MostY, y))
+    {
+        return searchAll();
+    }
+
+    for (size_t row = 0; row < side; row++)
+    {
+        if (far(Vertices[row * side].Px, x) || far(Vertices[row * side + side - 1].Px, x))
+        {
+            return searchAll();
+        }
+    }
+
+    // The nearest yet, by its square and then its place in the grid (the original's search takes the first).
+    int64_t best = Unreached;
+    std::optional<size_t> found;
+    const auto take = [this, x, y, &best, &found](size_t i)
+    {
+        const int64_t dx = x - Vertices[i].Px;
+        const int64_t dy = y - Vertices[i].Py;
+        const int64_t distanceSquared = dx * dx + dy * dy;
+
+        if (distanceSquared < best || (distanceSquared == best && found.has_value() && i < *found))
+        {
+            best = distanceSquared;
+            found = i;
+        }
+    };
+
+    // The first column of a row whose x is at or past the point's, the way the row runs, walked to from a guess (the
+    // last row's, one on: each row starts a step back across).
+    const bool rise = _Projection->RowsRise;
+    const auto pass = [this, side, x, rise](size_t row, size_t guess)
+    {
+        const auto before = [&](size_t col)
+        {
+            const int32_t px = Vertices[row * side + col].Px;
+            return rise ? px < x : px > x;
+        };
+
+        size_t col = std::min(guess, side);
+
+        while (col < side && before(col))
+        {
+            col++;
+        }
+
+        while (col > 0 && !before(col - 1))
+        {
+            col--;
+        }
+
+        return col;
+    };
+
+    const auto across = [this, x](size_t i)
+    {
+        const int64_t dx = x - Vertices[i].Px;
+        return dx * dx;
+    };
+
+    // Each row's points either side of the point's x bound the search; then it goes out from them along each row.
+    for (const bool outwards : {false, true})
+    {
+        size_t col = 0;
+
+        for (size_t row = 0; row < side; row++)
+        {
+            col = pass(row, col);
+            const size_t first = row * side;
+
+            for (size_t at = col; at < side && (at == col || outwards) && across(first + at) <= best; at++)
+            {
+                take(first + at);
+            }
+
+            for (size_t at = col; at-- > 0 && (at + 1 == col || outwards) && across(first + at) <= best;)
+            {
+                take(first + at);
+            }
+
+            col++;
+        }
+    }
+
+    return found.has_value() ? std::optional(static_cast<uint32_t>(*found)) : std::nullopt;
+}
+
+auto MCTerrainWindow::NoteProjected() -> void
+{
+    const auto side = static_cast<size_t>(_Side);
+    const auto runs = [this, side](auto order)
+    {
+        for (size_t row = 0; row < side; row++)
+        {
+            const std::span<const MCVertex> points = std::span(Vertices).subspan(row * side, side);
+
+            if (!std::ranges::is_sorted(points, order, [](const MCVertex& vertex) { return vertex.Px; }))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    _Projection.reset();
+
+    if (Vertices.empty() || Vertices.size() != side * side)
+    {
+        return;
+    }
+
+    const auto [least, most] = std::ranges::minmax(Vertices, {}, [](const MCVertex& vertex) { return vertex.Py; });
+
+    if (runs(std::less<>()))
+    {
+        _Projection = MCGridProjection{true, least.Py, most.Py};
+    }
+    else if (runs(std::greater<>()))
+    {
+        _Projection = MCGridProjection{false, least.Py, most.Py};
+    }
+}
+
 auto MCTerrainWindow::Bind(std::weak_ptr<MCCamera> cam) -> void
 {
     Camera = std::move(cam);
@@ -317,6 +487,10 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
     int32_t lowCol = INT32_MAX;
     int32_t highRow = INT32_MIN;
     int32_t highCol = INT32_MIN;
+    // Port-only (Redux HD), for NearestVertex: the grid's lowest and highest screen y (each row's x runs the way of the
+    // step across).
+    int32_t leastY = INT32_MAX;
+    int32_t mostY = INT32_MIN;
 
     for (int32_t index = 0; index < numVertices; index++)
     {
@@ -332,6 +506,8 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
         vertex->Px = px;
         const int32_t py = static_cast<int32_t>(std::floor(current.Y));
         vertex->Py = py;
+        leastY = std::min(leastY, py);
+        mostY = std::max(mostY, py);
         const int16_t blockNum = vertex->BlockNum;
         const int16_t vertexNum = vertex->VertexNum;
 
@@ -394,6 +570,8 @@ auto MCTerrainWindow::Render(int32_t hazeFactor) -> void
         tileCol = std::clamp(tileCol, 0, mapSide - 1);
         tileRow = std::clamp(tileRow, 0, mapSide - 1);
     }
+
+    _Projection = numVertices > 0 ? std::optional(MCGridProjection{stepX >= 0.0f, leastY, mostY}) : std::nullopt;
 
     // A quad's corners are its top-left vertex and those a row and a column on (the constructor's layout).
     _QuadsOnPane.reset();

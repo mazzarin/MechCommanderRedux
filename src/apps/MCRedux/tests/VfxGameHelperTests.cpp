@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "lib/MCFile.h"
+#include "platform/MCSoftwareRenderer.h"
 #include "vfx/MCVfxFunctions.h"
 
 // Tests of the game's own VFX helpers: alphapalette.cpp, encode_vfx.cpp, fastshp.cpp, vfx_ellipse.cpp and
@@ -195,6 +196,89 @@ TEST_CASE("vfx: AG_ellipse_fill fills rows symmetrically, clipped to the pane")
     {
         CHECK_EQ(line.At(10, y), 5);
     }
+}
+
+TEST_CASE("vfx: an ellipse's runs drawn as rectangles cover each of their pixels once, in fewer draws")
+{
+    // Every ellipse up to a radius of 24, outlined and filled, whole and clipped (MCVulkanRenderer::Ellipse's draws).
+    constexpr int32_t Most = 24;
+    constexpr int32_t Side = Most * 2 + 1;
+    const std::array clips = {MCRect{0, 0, Side - 1, Side - 1}, MCRect{Most - 5, Most - 7, Most + 9, Most + 3},
+                              MCRect{0, 0, Most, Most}, MCRect{0, Most + 1, Side - 1, Most + 1},
+                              MCRect{Most - 2, 0, Most - 2, Side - 1}};
+    std::vector<MCPixelRun> runs;
+    std::vector<std::array<int32_t, 4>> rects;
+    size_t allRuns = 0;
+    size_t allRects = 0;
+
+    for (const MCRect& clip : clips)
+    {
+        for (int32_t width = 0; width <= Most; ++width)
+        {
+            for (int32_t height = 0; height <= Most; ++height)
+            {
+                for (const bool fill : {false, true})
+                {
+                    MCTest::Scope where(std::format("{}x{} {} in {},{}-{},{}", width, height,
+                                                    fill ? "filled" : "outlined", clip.X0, clip.Y0, clip.X1, clip.Y1));
+                    const MCEllipseCommand command{Most, Most, width, height, clip, fill, 1, false};
+                    std::vector<int32_t> byRuns(static_cast<size_t>(Side * Side));
+                    std::vector<int32_t> byRects(byRuns.size());
+                    runs.clear();
+                    MCEllipseRuns(command,
+                                  [&](int32_t y, int32_t x0, int32_t x1)
+                                  {
+                                      runs.push_back({y, x0, x1});
+
+                                      for (int32_t x = x0; x <= x1; ++x)
+                                      {
+                                          ++byRuns[static_cast<size_t>(y * Side + x)];
+                                      }
+                                  });
+                    REQUIRE(MCRunRects(runs, rects));
+
+                    for (const auto& [x0, y0, x1, y1] : rects)
+                    {
+                        for (int32_t y = y0; y <= y1; ++y)
+                        {
+                            for (int32_t x = x0; x <= x1; ++x)
+                            {
+                                ++byRects[static_cast<size_t>(y * Side + x)];
+                            }
+                        }
+                    }
+
+                    CHECK(std::ranges::all_of(byRuns, [](int32_t count) { return count <= 1; }));
+                    CHECK(byRects == byRuns);
+                    CHECK(rects.size() <= runs.size());
+                    allRuns += runs.size();
+                    allRects += rects.size();
+                }
+            }
+        }
+    }
+
+    // The minimap's dot (a radius of 2, filled): five rows, three draws.
+    runs.clear();
+    MCEllipseRuns(MCEllipseCommand{10, 10, 2, 2, MCRect{0, 0, 20, 20}, true, 1, false},
+                  [&](int32_t y, int32_t x0, int32_t x1) { runs.push_back({y, x0, x1}); });
+    CHECK_EQ(runs.size(), size_t{5});
+    REQUIRE(MCRunRects(runs, rects));
+    CHECK_EQ(rects.size(), size_t{3});
+    CHECK(allRects * 2 < allRuns);
+
+    // Runs that share a pixel, or an empty one, aren't joined; touching ones are.
+    std::vector<MCPixelRun> overlapping = {{0, 0, 3}, {0, 3, 5}};
+    CHECK(!MCRunRects(overlapping, rects));
+    CHECK(rects.empty());
+    std::vector<MCPixelRun> twice = {{4, 2, 2}, {4, 2, 2}};
+    CHECK(!MCRunRects(twice, rects));
+    std::vector<MCPixelRun> empty = {{0, 3, 2}};
+    CHECK(!MCRunRects(empty, rects));
+    std::vector<MCPixelRun> touching = {{1, 4, 5}, {0, 0, 3}, {1, 0, 3}, {0, 4, 5}, {3, 0, 5}};
+    REQUIRE(MCRunRects(touching, rects));
+    const std::vector<std::array<int32_t, 4>> joined = {{0, 0, 5, 1}, {0, 3, 5, 3}};
+    CHECK(rects == joined);
 }
 
 TEST_CASE("vfx: AG_ellipse_draw blends a special colour through AlphaTable")

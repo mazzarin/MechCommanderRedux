@@ -179,7 +179,8 @@ void LetOutBuildingMarines(MCBigGameObject& building, int32_t marinesWanted, con
         marine->IdNumber = 2500000;
         marine->SetPartId(0xfff - NumMarines++);
         marine->SetAlignment(building.GetAlignment());
-        std::shared_ptr<MCObjectList> list = building.GetAlignment() == -1 ? ClanMechList() : InnerSphereMechList();
+        // Port-only (Redux HD): the Renegades' (MCRenegadesAlignment) on their list; others as the original's.
+        std::shared_ptr<MCObjectList> list = MechListOf(building.GetAlignment());
 
         if (list != nullptr)
         {

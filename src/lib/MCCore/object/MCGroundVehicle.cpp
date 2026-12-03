@@ -782,7 +782,8 @@ auto MCGroundVehicle::CreateVehiclePilot() -> void
     newMarine->IdNumber = IdNumber + 1000;
     newMarine->SetPartId(0xfff - NumMarines++);
     newMarine->SetAlignment(GetAlignment());
-    std::shared_ptr<MCObjectList> list = GetAlignment() == -1 ? ClanMechList() : InnerSphereMechList();
+    // Port-only (Redux HD): the Renegades' (MCRenegadesAlignment) on their list; others as the original's.
+    std::shared_ptr<MCObjectList> list = MechListOf(GetAlignment());
 
     if (list != nullptr)
     {

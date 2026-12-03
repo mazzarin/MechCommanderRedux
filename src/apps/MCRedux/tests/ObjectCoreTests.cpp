@@ -4,9 +4,12 @@
 #include "network/MCMatchFeatures.h"
 #include "object/MCBigGameObject.h"
 #include "object/MCCollisionGrid.h"
+#include "object/MCCollisionSystem.h"
 #include "object/MCContactSystem.h"
 #include "object/MCForces.h"
+#include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
+#include "object/MCObjectTypeManager.h"
 #include "object/MCSensorSystem.h"
 #include "object/MCSortList.h"
 #include "object/MCTeam.h"
@@ -56,6 +59,20 @@ namespace
         object->Position = MCVector3D(x, y, 0.0f);
         return object;
     }
+
+    /// <summary>An object type that notes each pair of its objects the collision system finds touching, and lets them
+    /// be.</summary>
+    class TouchNotingType final : public MCObjectType
+    {
+    public:
+        int HandleCollision(MCGameObject& collidee, MCGameObject& collider) override
+        {
+            Touches.emplace(&collidee, &collider);
+            return 0;
+        }
+
+        std::set<std::pair<const MCGameObject*, const MCGameObject*>> Touches;
+    };
 
     /// <summary>The pairs a grid checks, each as (lower index, higher index) into <paramref name="objects"/>.</summary>
     std::set<std::pair<size_t, size_t>> CheckedPairs(const MCCollisionGrid& grid,
@@ -333,6 +350,43 @@ TEST_CASE("contacts: the manager hands out contacts lowest id first, reuses free
     }
 
     CHECK_EQ(PotentialContactManager().List(MCPotentialContactType::InnerSphere).size(), 12u);
+}
+
+/// <summary>
+/// The collision system checks the objects of the object queue's first three lists (the loose objects and both teams'
+/// mechs), as the original's, and the later lists' not. Port-only (Redux HD): in a match whose map needs
+/// MCMatchFeature::Renegades, it checks the Renegades' movers on their list too, so a turret meets (and targets) them
+/// as it does the teams'.
+/// </summary>
+TEST_CASE("collision system: the Renegades' movers meet the loose objects, as both teams' do")
+{
+    MCTestContextScope scope;
+    scope.Context().SetObjectSystem(std::make_shared<MCObjectSystem>(std::make_unique<MCObjectTypeManager>()));
+    ObjectSystem()->AddRenegadesList();
+    // The turret wider than a cell (a giant, checked with every object), the units in cells far apart, so no two
+    // units are checked together (two movers meet by their terrain vertex, which this world hasn't).
+    const auto turretType = std::make_shared<TouchNotingType>();
+    turretType->ExtentRadius = 250.0f;
+    const auto unitType = std::make_shared<TouchNotingType>();
+    unitType->ExtentRadius = 10.0f;
+    const std::shared_ptr<MCGameObject> turret = CollidingObject(turretType, MCObjectClass::Turret, 0.0f, 0.0f);
+    const std::shared_ptr<MCGameObject> clan = CollidingObject(unitType, MCObjectClass::BattleMech, -200.0f, 0.0f);
+    const std::shared_ptr<MCGameObject> renegade = CollidingObject(unitType, MCObjectClass::BattleMech, 200.0f, 0.0f);
+    const std::shared_ptr<MCGameObject> icon = CollidingObject(unitType, MCObjectClass::BattleMech, 0.0f, 200.0f);
+    ObjectList()->DefaultList().Add(turret);
+    ClanMechList()->Add(clan);
+    RenegadesMechList()->Add(renegade);
+    ObjectList()->FindList(MCObjectSystem::IconListName)->Add(icon);
+
+    // A grid of 4 x 4 cells of 100 around the origin.
+    MCCollisionSystem collisions(4, 100);
+    collisions.CheckObjects();
+
+    CHECK(turretType->Touches.contains({turret.get(), clan.get()}));
+    CHECK(turretType->Touches.contains({turret.get(), renegade.get()}));
+    CHECK(unitType->Touches.contains({renegade.get(), turret.get()}));
+    CHECK(!turretType->Touches.contains({turret.get(), icon.get()}));
+    CHECK(!unitType->Touches.contains({icon.get(), turret.get()}));
 }
 
 /// <summary>

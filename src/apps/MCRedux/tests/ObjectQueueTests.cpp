@@ -3,13 +3,15 @@
 #include "object/MCBaseObject.h"
 #include "object/MCObjectQueue.h"
 
+#include <random>
+
 namespace
 {
     /// <summary>A plain object with part id <paramref name="partId"/>.</summary>
     std::shared_ptr<MCBaseObject> NewObject(int32_t partId)
     {
         auto object = std::make_shared<MCBaseObject>();
-        object->PartId = partId;
+        object->SetPartId(partId);
         return object;
     }
 
@@ -147,4 +149,139 @@ TEST_CASE("objque: the queue removes an object from whichever list holds it")
     CHECK(block->Empty());
     CHECK(queue.FindIf([](MCBaseObject& object) { return object.PartId == 2; }) == nullptr);
     CHECK(queue.DefaultList().First() == first);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a part's look-up reads the list's part index, which answers as the walk it replaced: the first
+/// object of the part id in the list's order, as objects come, go, are handed between lists and change part id, part
+/// ids shared (a vertex's eighth object on shares its seventh's).
+/// </summary>
+TEST_CASE("objque: a part's look-up finds the first of its id in the list's order as objects come, go and change id")
+{
+    MCObjectList first("DEFAULT");
+    MCObjectList second("RBlk0");
+    std::vector<std::shared_ptr<MCBaseObject>> outside;
+    std::mt19937 dice(1998);
+    constexpr int32_t PartIds = 6;
+    constexpr int32_t Steps = 3000;
+
+    // The walk the index replaced.
+    const auto walked = [](const MCObjectList& list, int32_t partId) -> std::shared_ptr<MCBaseObject>
+    {
+        for (std::shared_ptr<MCBaseObject> object : list)
+        {
+            if (object->PartId == partId)
+            {
+                return object;
+            }
+        }
+
+        return nullptr;
+    };
+
+    const auto pick = [&dice](const MCObjectList& list) -> std::shared_ptr<MCBaseObject>
+    {
+        const std::vector<std::shared_ptr<MCBaseObject>> objects(list.begin(), list.end());
+        return objects.empty() ? nullptr : objects[dice() % objects.size()];
+    };
+
+    int32_t mismatches = 0;
+
+    for (int32_t step = 0; step < Steps; step++)
+    {
+        const auto partId = static_cast<int32_t>(dice() % PartIds);
+        MCObjectList& list = dice() % 2 == 0 ? first : second;
+        MCObjectList& to = &list == &first ? second : first;
+
+        switch (dice() % 8)
+        {
+            case 0:
+            case 1:
+                list.Add(NewObject(partId));
+                break;
+            case 2:
+            {
+                if (const std::shared_ptr<MCBaseObject> object = pick(list))
+                {
+                    CHECK(list.Remove(*object));
+                }
+                break;
+            }
+            case 3:
+            {
+                if (const std::shared_ptr<MCBaseObject> object = pick(list))
+                {
+                    outside.push_back(list.Release(*object));
+                }
+                break;
+            }
+            case 4:
+            {
+                if (!outside.empty())
+                {
+                    // Out of the lists, its part id changes, then it comes back at the end.
+                    outside.back()->SetPartId(partId);
+                    list.Add(std::move(outside.back()));
+                    outside.pop_back();
+                }
+                break;
+            }
+            case 5:
+            {
+                if (const std::shared_ptr<MCBaseObject> object = pick(list))
+                {
+                    to.Add(list.Release(*object));
+                }
+                break;
+            }
+            case 6:
+            {
+                if (const std::shared_ptr<MCBaseObject> object = pick(list))
+                {
+                    object->SetPartId(partId);
+                }
+                break;
+            }
+            default:
+                list.Compact();
+                break;
+        }
+
+        for (const MCObjectList* checked : {&first, &second})
+        {
+            for (int32_t id = -1; id <= PartIds; id++)
+            {
+                mismatches += checked->FindPart(id) == walked(*checked, id) ? 0 : 1;
+            }
+        }
+    }
+
+    CHECK_EQ(mismatches, 0);
+    CHECK(first.Size() + second.Size() > 0u);
+
+    // Emptied, a list finds none.
+    first.Clear();
+    CHECK(first.FindPart(0) == nullptr);
+}
+
+TEST_CASE("objque: a block's lists by number are its lists by name as lists come and go")
+{
+    MCObjectQueue queue;
+    const auto byName = [&queue](int32_t block)
+    { return std::array{queue.FindList(std::format("TBlk{}", block)), queue.FindList(std::format("RBlk{}", block))}; };
+
+    CHECK(queue.FindBlockLists(3) == byName(3));
+    const std::shared_ptr<MCObjectList> rest = queue.AddList(std::make_shared<MCObjectList>("RBlk3", 3));
+    CHECK(queue.FindBlockLists(3)[1] == rest);
+    const std::shared_ptr<MCObjectList> trees = queue.AddList(std::make_shared<MCObjectList>("TBlk3", 3));
+    const std::shared_ptr<MCObjectList> later = queue.AddList(std::make_shared<MCObjectList>("TBlk3", 3));
+    CHECK(queue.FindBlockLists(3)[0] == trees);
+    CHECK(queue.FindBlockLists(3) == byName(3));
+
+    // The name's first list gone, the next of that name answers.
+    queue.DeleteList(*trees);
+    CHECK(queue.FindBlockLists(3)[0] == later);
+    CHECK(queue.FindBlockLists(3) == byName(3));
+    CHECK(queue.FindBlockLists(-1) == byName(-1));
+    CHECK(queue.FindBlockLists(5000) == byName(5000));
 }

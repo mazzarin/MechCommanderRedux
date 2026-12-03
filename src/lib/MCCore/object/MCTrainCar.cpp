@@ -163,7 +163,7 @@ auto MCTrainCar::Init(std::shared_ptr<MCObjectType> objType) -> int32_t
 
 auto MCTrainCar::SetPartId(int32_t trainNumber, int32_t carNumber) -> void
 {
-    PartId = carNumber + (trainNumber * 5 + 0x6400) * 0x14;
+    AssignPartId(carNumber + (trainNumber * 5 + 0x6400) * 0x14);
 }
 
 auto MCTrainCar::IsRevealed() -> int

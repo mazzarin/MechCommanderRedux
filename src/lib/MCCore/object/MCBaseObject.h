@@ -3,10 +3,39 @@
 #include "lib/MCFrameOfRef.h"
 #include "lib/MCVector2D.h"
 #include "lib/MCDice.h"
+#include "lib/MCOptionalRef.h"
 
 class MCAppearance;
 class MCObjectEvent;
+class MCObjectList;
 class MCObjectType;
+
+/// <summary>
+/// Port-only (Redux HD): an object's part id, read as an <c>int32_t</c>. Only <see cref="MCBaseObject::SetPartId"/>
+/// changes it, so the part index of the list holding the object (<see cref="MCObjectList::FindPart"/>) follows every
+/// change.
+/// </summary>
+class MCPartId
+{
+public:
+    MCPartId() = default;
+    MCPartId(const MCPartId&) = default;
+    MCPartId& operator=(const MCPartId&) = delete;
+    operator int32_t() const { return _Value; }
+
+private:
+    friend class MCBaseObject;
+    int32_t _Value = -1;
+};
+
+/// <summary>A part id formats as its number.</summary>
+template <> struct std::formatter<MCPartId> : std::formatter<int32_t>
+{
+    auto format(const MCPartId& partId, std::format_context& context) const
+    {
+        return std::formatter<int32_t>::format(static_cast<int32_t>(partId), context);
+    }
+};
 
 /// <summary>
 /// What an object is (<see cref="MCBaseObject::ObjectClass"/>). The values are the ones each class's init stores; the
@@ -100,7 +129,7 @@ public:
     virtual int32_t GetGroupId() { return -1; }
     virtual int GetUseMe() { return 0; }
     virtual void SetAwake(int awake) {}
-    virtual void SetPartId(int32_t newPartId) { PartId = newPartId; }
+    virtual void SetPartId(int32_t newPartId) { AssignPartId(newPartId); }
     /// <summary>Resolves collisions with the terrain objects around the object.</summary>
     virtual void HandleStaticCollision() {}
     /// <summary>The terrain block and vertex the object stands on (-1, -1 for a bare BaseObject).</summary>
@@ -126,12 +155,24 @@ public:
     MCObjectClass ObjectClass = MCObjectClass::BaseObject;
     /// <summary>The unique id <c>ObjectType::createInstance</c> gives it (from <c>NextIdNumber</c>).</summary>
     uint32_t IdNumber = 0;
-    /// <summary>The object's part id in the scenario (-1 when it has none).</summary>
-    int32_t PartId = -1;
+    /// <summary>The object's part id in the scenario (-1 when it has none), set by <see cref="SetPartId"/>.</summary>
+    MCPartId PartId;
+
+protected:
+    /// <summary>
+    /// Sets <see cref="PartId"/> and tells the list holding the object, whose part index files it by its part id: every
+    /// change of a part id goes through here.
+    /// </summary>
+    void AssignPartId(int32_t newPartId);
 
 private:
+    friend class MCObjectList;
+
     /// <summary>Set when the object left the world.</summary>
     bool _Removed = false;
+    /// <summary>Port-only (Redux HD): the list holding the object, which sets it as it files the object and clears it
+    /// as it lets the object go.</summary>
+    MCOptionalRef<MCObjectList> _List;
 };
 
 /// <summary>

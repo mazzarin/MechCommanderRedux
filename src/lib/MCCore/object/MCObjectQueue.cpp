@@ -17,8 +17,9 @@ MCObjectQueue::MCObjectQueue()
 
 MCObjectQueue::~MCObjectQueue()
 {
-    // The names' index lets its lists go first, so each goes as the loop below lets it go.
+    // The names' index and the blocks' let their lists go first, so each goes as the loop below lets it go.
     _ListsByName.clear();
+    _BlockLists.clear();
 
     // First to last, as the original emptied it. A list the object system still shares goes empty.
     while (!_Lists.empty())
@@ -33,6 +34,7 @@ auto MCObjectQueue::AddList(std::shared_ptr<MCObjectList> list) -> std::shared_p
 {
     // A name's first list stays its own.
     _ListsByName.try_emplace(list->Name(), list);
+    _BlockLists.clear();
     return _Lists.emplace_back(std::move(list));
 }
 
@@ -40,6 +42,31 @@ auto MCObjectQueue::FindList(std::string_view name) const -> std::shared_ptr<MCO
 {
     const auto found = _ListsByName.find(name);
     return found != _ListsByName.end() ? found->second : nullptr;
+}
+
+auto MCObjectQueue::FindBlockLists(int32_t blockNumber) const -> std::array<std::shared_ptr<MCObjectList>, 2>
+{
+    const auto find = [this, blockNumber]() -> std::array<std::shared_ptr<MCObjectList>, 2>
+    { return {FindList(std::format("TBlk{}", blockNumber)), FindList(std::format("RBlk{}", blockNumber))}; };
+
+    if (blockNumber < 0 || blockNumber >= BlockListsKept)
+    {
+        return find();
+    }
+
+    const auto index = static_cast<size_t>(blockNumber);
+
+    if (index >= _BlockLists.size())
+    {
+        _BlockLists.resize(index + 1);
+    }
+
+    if (!_BlockLists[index].has_value())
+    {
+        _BlockLists[index] = find();
+    }
+
+    return *_BlockLists[index];
 }
 
 auto MCObjectQueue::FindOrAddList(std::string_view name) -> std::shared_ptr<MCObjectList>
@@ -61,6 +88,7 @@ auto MCObjectQueue::DeleteList(MCObjectList& list) -> void
         // Out of the queue before its objects go.
         std::shared_ptr<MCObjectList> owned = std::move(*position);
         _Lists.erase(position);
+        _BlockLists.clear();
 
         // Its name goes to the next list of that name, if any.
         if (const auto named = _ListsByName.find(owned->Name()); named != _ListsByName.end() && named->second == owned)
@@ -230,9 +258,9 @@ auto MCObjectQueue::FindObjectFromPart(int32_t partId) -> std::shared_ptr<MCBase
     // The block's TBlk list (movers, light walls), then its RBlk list (buildings and the rest), then the first.
     const int32_t blockNum = (partId - 0x1000) / 0xc80;
 
-    for (const std::string& name : {std::format("TBlk{}", blockNum), std::format("RBlk{}", blockNum)})
+    for (const std::shared_ptr<MCObjectList>& list : FindBlockLists(blockNum))
     {
-        if (std::shared_ptr<MCObjectList> list = FindList(name))
+        if (list != nullptr)
         {
             if (std::shared_ptr<MCBaseObject> object = list->FindPart(partId))
             {

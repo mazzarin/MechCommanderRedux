@@ -33,7 +33,7 @@ namespace
         std::shared_ptr<MCPotentialContact> AddObject(int32_t partId, float x, int32_t alignment)
         {
             auto object = std::make_shared<MCBigGameObject>();
-            object->PartId = partId;
+            object->SetPartId(partId);
             object->Position = MCVector3D(x, 0.0f, 0.0f);
             object->SetAlignment(alignment);
             std::shared_ptr<MCPotentialContact> contact =

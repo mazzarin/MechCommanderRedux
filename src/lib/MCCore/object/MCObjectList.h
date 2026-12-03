@@ -135,18 +135,48 @@ public:
     /// <paramref name="distance"/>, which is lowered to its distance.
     /// </summary>
     std::shared_ptr<MCBaseObject> FindObject(MCVector3D position, float& distance);
-    /// <summary>The object with part id <paramref name="partId"/>, or null.</summary>
+    /// <summary>The first object with part id <paramref name="partId"/> in the list's order, or null.</summary>
     std::shared_ptr<MCBaseObject> FindPart(int32_t partId) const;
 
     /// <summary>The terrain block the objects belong to (checked against the blocks in use); -1 for none.</summary>
     int32_t BlockNumber = -1;
 
 private:
+    friend class MCBaseObject;
+
+    /// <summary>Port-only (Redux HD): a part id's objects in the list: how many, and the first's slot when known.</summary>
+    struct MCPartSlots
+    {
+        size_t Count = 0;
+        /// <summary>The first in the list's order; unknown once that one left or a part id changed, until
+        /// <see cref="FindPart"/> walks to it again.</summary>
+        std::optional<Objects::const_iterator> First;
+    };
+
+    /// <summary>Files the object just added in <paramref name="slot"/> (the last) in the part index.</summary>
+    void FilePart(Objects::const_iterator slot);
+    /// <summary>Takes <paramref name="object"/>, leaving the list from <paramref name="slot"/>, out of the part
+    /// index.</summary>
+    void UnfilePart(Objects::const_iterator slot, MCBaseObject& object);
+    /// <summary>Files <paramref name="object"/> again, its part id changed from <paramref name="oldPartId"/>
+    /// (MCBaseObject::AssignPartId).</summary>
+    void RefilePart(const MCBaseObject& object, int32_t oldPartId);
+
     std::string _Name;
     /// <summary>The objects, and the empty slots of those removed since the last <see cref="Compact"/>.</summary>
     Objects _Objects;
     /// <summary>Objects in the list (the slots that aren't empty).</summary>
     size_t _Count = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the part index, each part id's slots, for <see cref="FindPart"/>: scripts' and pilots'
+    /// look-ups of turrets walked the DEFAULT list's hundreds. Kept as objects come, go and change part id.
+    /// </summary>
+    mutable std::unordered_map<int32_t, MCPartSlots> _Parts;
+    /// <summary>
+    /// Port-only: false once an object was filed here while a list held it already (the original's objects were in one
+    /// list at a time); FindPart then walks the list, as before the index.
+    /// </summary>
+    bool _PartsKept = true;
 };
 
 /// <summary>Whether terrain block <paramref name="blockNumber"/> is in use this frame (always, for -1).</summary>

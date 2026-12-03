@@ -24,6 +24,12 @@ public:
     std::shared_ptr<MCObjectList> AddList(std::shared_ptr<MCObjectList> list);
     /// <summary>The list named <paramref name="name"/>, or null.</summary>
     std::shared_ptr<MCObjectList> FindList(std::string_view name) const;
+    /// <summary>
+    /// Port-only (Redux HD): terrain block <paramref name="blockNumber"/>'s lists "TBlk<n>" and "RBlk<n>", as
+    /// <see cref="FindList"/> finds them (null for none), without formatting their names: kept from the first ask
+    /// until a list is added or deleted.
+    /// </summary>
+    std::array<std::shared_ptr<MCObjectList>, 2> FindBlockLists(int32_t blockNumber) const;
     /// <summary>The list named <paramref name="name"/>, appended (for no block) when missing.</summary>
     std::shared_ptr<MCObjectList> FindOrAddList(std::string_view name);
     /// <summary>Takes <paramref name="list"/> out of the queue and empties it.</summary>
@@ -81,4 +87,11 @@ private:
     /// look-up reads its block's two lists, and a map's blocks make hundreds.
     /// </summary>
     std::unordered_map<std::string, std::shared_ptr<MCObjectList>, MCNameHash, std::equal_to<>> _ListsByName;
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="FindBlockLists"/>'s answers by block number (none: not asked since the lists
+    /// last changed), for the blocks under <see cref="BlockListsKept"/>.
+    /// </summary>
+    mutable std::vector<std::optional<std::array<std::shared_ptr<MCObjectList>, 2>>> _BlockLists;
+    /// <summary>The block numbers <see cref="_BlockLists"/> keeps; a higher one's lists are found by name.</summary>
+    static constexpr int32_t BlockListsKept = 4096;
 };

@@ -114,10 +114,10 @@ TEST_CASE("night lights: a client turns the lights the server sends for a player
     game->Played.Rules = MCMatchRule::NightLights;
 
     const auto mine = std::make_shared<MCBattleMech>();
-    mine->PartId = MCMover::FirstPartId;
+    mine->MCBaseObject::SetPartId(MCMover::FirstPartId);
     mine->SetCommanderId(1);
     const auto theirs = std::make_shared<MCBattleMech>();
-    theirs->PartId = MCMover::FirstPartId + 1;
+    theirs->MCBaseObject::SetPartId(MCMover::FirstPartId + 1);
     theirs->SetCommanderId(2);
     MoverRoster[0] = mine;
     MoverRoster[1] = theirs;

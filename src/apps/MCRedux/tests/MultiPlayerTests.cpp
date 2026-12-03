@@ -150,7 +150,7 @@ TEST_CASE("network: each world-state chunk packs into its word and unpacks to th
 
     // A fire on terrain object 0x1000 + block 3 * 0xc80 + vertex 17 * 8 + item 5, for 40 seconds.
     const auto burning = std::make_shared<MCBattleMech>();
-    burning->PartId = 0x1000 + 3 * 0xc80 + 17 * 8 + 5;
+    burning->SetPartId(0x1000 + 3 * 0xc80 + 17 * 8 + 5);
     MCWorldStateChunk fire;
     fire.BuildTerrainFire(*burning, 40);
     received = RoundTrip(fire);
@@ -232,7 +232,7 @@ TEST_CASE("network: a weapon hit on a terrain object, train car or camera drone 
 
     const auto building = std::make_shared<MCBattleMech>();
     building->ObjectClass = MCObjectClass::Building;
-    building->PartId = 0x1000 + 3 * 0xc80 + 17 * 8 + 5;
+    building->SetPartId(0x1000 + 3 * 0xc80 + 17 * 8 + 5);
     MCWeaponHitChunk hit = EmptyWeaponHitChunk();
     hit.Build(*building, shot, 0);
     hit.Pack();
@@ -245,7 +245,7 @@ TEST_CASE("network: a weapon hit on a terrain object, train car or camera drone 
 
     const auto car = std::make_shared<MCBattleMech>();
     car->ObjectClass = MCObjectClass::TrainCar;
-    car->PartId = 0x7d000 + 7 * 100 + 12;
+    car->SetPartId(0x7d000 + 7 * 100 + 12);
     hit = EmptyWeaponHitChunk();
     hit.Build(*car, shot, 0);
     hit.Pack();
@@ -258,7 +258,7 @@ TEST_CASE("network: a weapon hit on a terrain object, train car or camera drone 
 
     const auto drone = std::make_shared<MCBattleMech>();
     drone->ObjectClass = MCObjectClass::CameraDrone;
-    drone->PartId = 0x802c8 + 3;
+    drone->SetPartId(0x802c8 + 3);
     hit = EmptyWeaponHitChunk();
     hit.Build(*drone, shot, 0);
     hit.Pack();
@@ -321,7 +321,7 @@ TEST_CASE("network: a weapon fire chunk packs its target, weapon and missiles, a
 
     // A missed shot at terrain object 0x1000 + block 3 * 0xc80 + vertex 17 * 8 + item 5.
     const auto building = std::make_shared<MCBattleMech>();
-    building->PartId = 0x1000 + 3 * 0xc80 + 17 * 8 + 5;
+    building->SetPartId(0x1000 + 3 * 0xc80 + 17 * 8 + 5);
     fire.Init();
     fire.BuildTerrainTarget(*building, 2, 0, 0);
     received = RoundTrip(fire, *attacker);
@@ -331,7 +331,7 @@ TEST_CASE("network: a weapon fire chunk packs its target, weapon and missiles, a
 
     // Car 12 of train 7, from behind; and camera drone 3 (train 0x80), from the left.
     const auto car = std::make_shared<MCBattleMech>();
-    car->PartId = 0x7d000 + 7 * 100 + 12;
+    car->SetPartId(0x7d000 + 7 * 100 + 12);
     fire.Init();
     fire.BuildTrainTarget(*car, 1, 1, 180.0f, 0);
     received = RoundTrip(fire, *attacker);
@@ -340,7 +340,7 @@ TEST_CASE("network: a weapon fire chunk packs its target, weapon and missiles, a
     CHECK_EQ(received.TargetId, car->PartId);
 
     const auto drone = std::make_shared<MCBattleMech>();
-    drone->PartId = 0x802c8 + 3;
+    drone->SetPartId(0x802c8 + 3);
     fire.Init();
     fire.BuildCameraDroneTarget(*drone, 1, 1, -90.0f, 0);
     received = RoundTrip(fire, *attacker);
@@ -1272,7 +1272,7 @@ TEST_CASE("network: a client lights the forest tile the server's fire spread to"
     const auto forest = std::make_shared<MCMiscTerrainObject>();
     forest->ObjType = std::make_shared<MCMiscTerrainObjectType>();
     forest->ObjectClass = MCObjectClass::MiscTerrainObject;
-    forest->PartId = 0x1000 + 3 * 0xc80 + 17 * 8 + 5;
+    forest->SetPartId(0x1000 + 3 * 0xc80 + 17 * 8 + 5);
     const std::shared_ptr<MCObjectList> block = ObjectList()->FindOrAddList("RBlk3");
     block->Add(forest);
     const auto fire = std::make_shared<MCFire>();
@@ -2819,14 +2819,14 @@ TEST_CASE("network: the host's game gone mid-match, its mechs go to the teammate
     game.HostID = bob->MyPlayerID;
     game.CheckInId = anns;
     const auto annsMech = std::make_shared<ControlledMover>();
-    annsMech->PartId = MCMover::FirstPartId;
+    annsMech->MCBaseObject::SetPartId(MCMover::FirstPartId);
     annsMech->SetCommanderId(anns);
     std::array<std::shared_ptr<ControlledMover>, 2> bobsMechs;
 
     for (int32_t i = 0; i < std::ssize(bobsMechs); i++)
     {
         bobsMechs[static_cast<size_t>(i)] = std::make_shared<ControlledMover>();
-        bobsMechs[static_cast<size_t>(i)]->PartId = MCMover::FirstPartId + 1 + i;
+        bobsMechs[static_cast<size_t>(i)]->MCBaseObject::SetPartId(MCMover::FirstPartId + 1 + i);
         bobsMechs[static_cast<size_t>(i)]->SetCommanderId(bobs);
         game.AddToMoverRoster(bobsMechs[static_cast<size_t>(i)]);
         game.AddToPlayerMoverRoster(bobs, bobsMechs[static_cast<size_t>(i)]);

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "object/MCBaseObject.h"
+#include "object/MCObjectList.h"
 
 auto MCBaseObject::GetPositionFromHS(uint32_t) -> MCVector3D
 {
@@ -8,4 +9,15 @@ auto MCBaseObject::GetPositionFromHS(uint32_t) -> MCVector3D
     position.Y = 0.0f;
     position.Z = 0.0f;
     return position;
+}
+
+auto MCBaseObject::AssignPartId(int32_t newPartId) -> void
+{
+    const int32_t oldPartId = PartId;
+    PartId._Value = newPartId;
+
+    if (_List.has_value() && oldPartId != newPartId)
+    {
+        _List->get().RefilePart(*this, oldPartId);
+    }
 }

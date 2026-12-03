@@ -1,6 +1,7 @@
 #pragma once
 
 class MCGameObject;
+enum class MCObjectClass : int32_t;
 
 /// <summary>
 /// The square grid of cells the colliding objects are sorted into each frame: each object is checked against those
@@ -14,6 +15,13 @@ class MCGameObject;
 class MCCollisionGrid
 {
 public:
+    /// <summary>An object filed in a cell or among the giants, with its class (set when it is made).</summary>
+    struct MCFiled
+    {
+        std::weak_ptr<MCGameObject> Object;
+        MCObjectClass Class;
+    };
+
     /// <summary>A grid <paramref name="cellsAcross"/> cells a side, each <paramref name="cellSize"/> world units, on the
     /// map's centre.</summary>
     MCCollisionGrid(uint32_t cellsAcross, uint32_t cellSize);
@@ -32,13 +40,10 @@ public:
     /// </summary>
     void CheckPairs(const std::function<void(MCGameObject&, MCGameObject&)>& detect) const;
     /// <summary>The objects of the cell at <paramref name="row"/>, <paramref name="col"/>, in the order they came.</summary>
-    std::span<const std::weak_ptr<MCGameObject>> Cell(uint32_t row, uint32_t col) const
-    {
-        return _Cells[row * _CellsAcross + col];
-    }
+    std::span<const MCFiled> Cell(uint32_t row, uint32_t col) const { return _Cells[row * _CellsAcross + col]; }
 
     /// <summary>The objects bigger than a cell, in the order they came.</summary>
-    std::span<const std::weak_ptr<MCGameObject>> Giants() const { return _Giants; }
+    std::span<const MCFiled> Giants() const { return _Giants; }
     /// <summary>A cell's size in world units.</summary>
     uint32_t CellSize() const { return _CellSize; }
 
@@ -47,8 +52,8 @@ private:
     /// Checks <paramref name="object"/> against the first <paramref name="count"/> objects of
     /// <paramref name="area"/>, newest first.
     /// </summary>
-    static void CheckArea(const std::weak_ptr<MCGameObject>& object, std::span<const std::weak_ptr<MCGameObject>> area,
-                          size_t count, const std::function<void(MCGameObject&, MCGameObject&)>& detect);
+    static void CheckArea(const MCFiled& object, std::span<const MCFiled> area, size_t count,
+                          const std::function<void(MCGameObject&, MCGameObject&)>& detect);
 
     uint32_t _CellsAcross = 0;
     uint32_t _CellSize = 0;
@@ -58,6 +63,6 @@ private:
     /// <summary>The grid's width in world units.</summary>
     float _XCheck = 0.0f;
     float _YCheck = 0.0f;
-    std::vector<std::vector<std::weak_ptr<MCGameObject>>> _Cells;
-    std::vector<std::weak_ptr<MCGameObject>> _Giants;
+    std::vector<std::vector<MCFiled>> _Cells;
+    std::vector<MCFiled> _Giants;
 };

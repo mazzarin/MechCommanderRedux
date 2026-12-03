@@ -45,7 +45,7 @@ MCCollisionGrid::MCCollisionGrid(uint32_t cellsAcross, uint32_t cellSize)
 
 auto MCCollisionGrid::Clear() -> void
 {
-    for (std::vector<std::weak_ptr<MCGameObject>>& cell : _Cells)
+    for (std::vector<MCFiled>& cell : _Cells)
     {
         cell.clear();
     }
@@ -62,7 +62,7 @@ auto MCCollisionGrid::Add(MCGameObject& object) -> void
 
     if (!(object.GetExtentRadius() <= static_cast<float>(_CellSize)))
     {
-        _Giants.push_back(object.WeakAs<MCGameObject>());
+        _Giants.push_back({object.WeakAs<MCGameObject>(), object.ObjectClass});
         return;
     }
 
@@ -101,20 +101,26 @@ auto MCCollisionGrid::Add(MCGameObject& object) -> void
         Fatal(-1, " No More Collision Nodes ");
     }
 
-    _Cells[index].push_back(object.WeakAs<MCGameObject>());
+    _Cells[index].push_back({object.WeakAs<MCGameObject>(), object.ObjectClass});
 }
 
-auto MCCollisionGrid::CheckArea(const std::weak_ptr<MCGameObject>& object,
-                                std::span<const std::weak_ptr<MCGameObject>> area, size_t count,
+auto MCCollisionGrid::CheckArea(const MCFiled& object, std::span<const MCFiled> area, size_t count,
                                 const std::function<void(MCGameObject&, MCGameObject&)>& detect) -> void
 {
     for (size_t i = count; i-- > 0;)
     {
-        // Port fix (OB-169): an object a collision removed earlier in the pass takes part in no more pairs.
-        const std::shared_ptr<MCGameObject> first = LockObject(object);
-        const std::shared_ptr<MCGameObject> other = LockObject(area[i]);
+        // Port-only (Redux HD): a pair that never collides is passed by the classes filed, before either object is
+        // locked; the Starbase's 370 turrets and 14 gates, all bigger than a cell, made 73,000 such pairs a frame.
+        if (NeverCollide(object.Class, area[i].Class))
+        {
+            continue;
+        }
 
-        if (first == nullptr || other == nullptr || NeverCollide(first->ObjectClass, other->ObjectClass))
+        // Port fix (OB-169): an object a collision removed earlier in the pass takes part in no more pairs.
+        const std::shared_ptr<MCGameObject> first = LockObject(object.Object);
+        const std::shared_ptr<MCGameObject> other = LockObject(area[i].Object);
+
+        if (first == nullptr || other == nullptr)
         {
             continue;
         }
@@ -138,11 +144,11 @@ auto MCCollisionGrid::CheckPairs(const std::function<void(MCGameObject&, MCGameO
         for (int32_t col = 0; col < width; col++)
         {
             const int32_t index = width * row + col;
-            const std::vector<std::weak_ptr<MCGameObject>>& cell = _Cells[index];
+            const std::vector<MCFiled>& cell = _Cells[index];
 
             for (size_t i = cell.size(); i-- > 0;)
             {
-                const std::weak_ptr<MCGameObject>& object = cell[i];
+                const MCFiled& object = cell[i];
                 CheckArea(object, _Giants, _Giants.size(), detect);
                 CheckArea(object, cell, i, detect);
 

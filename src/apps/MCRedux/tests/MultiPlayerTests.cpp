@@ -2,8 +2,10 @@
 #include "MCTest.h"
 #include "MCMock.h"
 #include "fakes/MCLoopbackTransport.h"
+#include "fixtures/MCTinyMap.h"
 #include "TestGame.h"
 #include "ai/MCScenarioMap.h"
+#include "ai/MCTacticalOrder.h"
 #include "MCScratchFolder.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "lib/MCFastFileSet.h"
@@ -877,6 +879,147 @@ TEST_CASE("network: a check-in for another player is dropped")
     checkIn[8] = 0x7f;
     HandleAppPlayerCheckIn(5, checkIn);
     CHECK(std::ranges::all_of(game.PlayerCheckedIn, [](int32_t id) { return id == 0; }));
+}
+
+namespace
+{
+    /// <summary>A mover that keeps the orders it is given.</summary>
+    class OrderedMover : public FakeMover
+    {
+    public:
+        int32_t HandleTacticalOrder(MCTacticalOrder order, int32_t, int) override
+        {
+            Orders.push_back(order);
+            return 0;
+        }
+
+        std::vector<MCTacticalOrder> Orders;
+    };
+
+    /// <summary>
+    /// The last message's bytes where an order's message has its way point, off the map (50 km out each way) as a
+    /// chat's letters can be.
+    /// </summary>
+    constexpr std::array<uint32_t, 2> Leftovers = {std::bit_cast<uint32_t>(50000.0f),
+                                                   std::bit_cast<uint32_t>(50000.0f)};
+
+    /// <summary>A player's order of <paramref name="code"/>, at its defaults.</summary>
+    MCTacticalOrder PlayerOrder(MCTacticalOrderCode code)
+    {
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, code);
+        return order;
+    }
+}
+
+/// <summary>
+/// A guest's order reaches its units whatever its message holds where a move or jump order has its way point: the
+/// original's guest, and ours before the fix, left the last message's bytes there for any other order, and the host
+/// dropped the attack or stop whose bytes (a chat's letters) put it off the map. A move still has to stay on the map.
+/// </summary>
+TEST_CASE("network: the host takes a guest's attack and stop orders whatever the last message left in them")
+{
+    constexpr uint32_t GuestId = 5;
+    constexpr int32_t Guest = 1;
+    constexpr int32_t MapTiles = 8;
+    ClientGame host;
+    host.Scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    host.Scope.Context().SetForces(std::make_unique<MCForces>(true));
+    Forces().MakeCommanders(MaxLinkupPlayers);
+    const MCTinyMap map(MapTiles);
+    MCMultiPlayer& game = *host.Game;
+    REQUIRE_EQ(game.Start(), 0);
+    game.IsServer = true;
+    const auto guest = std::make_shared<MCFidpPlayer>(GuestId, DPNAME{"GUEST", "GUEST"}, 0);
+    guest->PlayerNumber = Guest;
+    game.SessionManager->Players.push_back(guest);
+    const auto target = std::make_shared<FakeMover>();
+    const auto mover = std::make_shared<OrderedMover>();
+    game.AddToMoverRoster(target);
+    game.AddToMoverRoster(mover);
+    game.AddToPlayerMoverRoster(Guest, mover);
+
+    const auto send = [&](MCTacticalOrder order, const std::array<uint32_t, 2>& wayPoint)
+    {
+        order.SetGroupFlag(0, true);
+        order.Pack();
+        MCMPPlayerOrderMessage message{};
+        message.Header = GuaranteedHeader(MCMPMessageType::PlayerOrder);
+        message.CheckInId = Guest;
+        message.OrderParam1 = wayPoint[0];
+        message.OrderParam2 = wayPoint[1];
+        message.PackedOrder = {order.Data[0], order.Data[1]};
+        HandleAppPlayerOrder(GuestId, LinkupBytes(message));
+    };
+
+    MCTacticalOrder attack = PlayerOrder(MCTacticalOrderCode::AttackObject);
+    attack.Target = target;
+    send(attack, Leftovers);
+    REQUIRE_EQ(mover->Orders.size(), size_t{1});
+    CHECK(mover->Orders[0].Code == MCTacticalOrderCode::AttackObject);
+    CHECK(LockObject(mover->Orders[0].Target) == target);
+
+    send(PlayerOrder(MCTacticalOrderCode::Stop), Leftovers);
+    REQUIRE_EQ(mover->Orders.size(), size_t{2});
+    CHECK(mover->Orders[1].Code == MCTacticalOrderCode::Stop);
+
+    // A guard order's point is the packed order's own.
+    const MCVector3D post = map.CellCentre(4, 7);
+    MCTacticalOrder guard = PlayerOrder(MCTacticalOrderCode::Guard);
+    guard.SetWayPoint(0, post);
+    send(guard, Leftovers);
+    REQUIRE_EQ(mover->Orders.size(), size_t{3});
+    CHECK(std::abs(mover->Orders[2].GetWayPoint(0).X - post.X) < MCTinyMap::MetersPerTile);
+    CHECK(std::abs(mover->Orders[2].GetWayPoint(0).Y - post.Y) < MCTinyMap::MetersPerTile);
+
+    // A move's is the message's, and off the map the move is dropped.
+    MCTacticalOrder move = PlayerOrder(MCTacticalOrderCode::MoveToPoint);
+    move.SetWayPoint(0, post);
+    send(move, {std::bit_cast<uint32_t>(post.X), std::bit_cast<uint32_t>(post.Y)});
+    REQUIRE_EQ(mover->Orders.size(), size_t{4});
+    CHECK_EQ(mover->Orders[3].GetWayPoint(0).X, post.X);
+    CHECK_EQ(mover->Orders[3].GetWayPoint(0).Y, post.Y);
+    send(move, Leftovers);
+    CHECK_EQ(mover->Orders.size(), size_t{4});
+}
+
+/// <summary>
+/// A guest's order to no point says zeros for its way point, not the last message's bytes (a chat's letters): the hosts
+/// of earlier releases check it for every order.
+/// </summary>
+TEST_CASE("network: a guest's attack and stop orders say no way point after a chat")
+{
+    ClientGame guest;
+    guest.Scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCMultiPlayer& game = *guest.Game;
+    REQUIRE_EQ(game.Start(), 0);
+    const auto target = std::make_shared<FakeMover>();
+    game.AddToMoverRoster(target);
+
+    const auto sent = [&](MCTacticalOrder order)
+    {
+        game.SendChat(0, "hello there");
+        game.SendPlayerOrder(order, false, {}, {}, false);
+        return ReadLinkupMessage<MCMPPlayerOrderMessage>(game.Built(sizeof(MCMPPlayerOrderMessage)));
+    };
+
+    MCTacticalOrder attack = PlayerOrder(MCTacticalOrderCode::AttackObject);
+    attack.Target = target;
+
+    for (const MCTacticalOrder& order : {attack, PlayerOrder(MCTacticalOrderCode::Stop)})
+    {
+        const MCMPPlayerOrderMessage message = sent(order);
+        CHECK_EQ(message.OrderParam1, 0u);
+        CHECK_EQ(message.OrderParam2, 0u);
+    }
+
+    constexpr float X = 100.0f;
+    constexpr float Y = -200.0f;
+    MCTacticalOrder move = PlayerOrder(MCTacticalOrderCode::MoveToPoint);
+    move.SetWayPoint(0, MCVector3D(X, Y, 0.0f));
+    const MCMPPlayerOrderMessage message = sent(move);
+    CHECK_EQ(std::bit_cast<float>(message.OrderParam1), X);
+    CHECK_EQ(std::bit_cast<float>(message.OrderParam2), Y);
 }
 
 /// <summary>

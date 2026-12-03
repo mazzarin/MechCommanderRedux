@@ -420,11 +420,11 @@ int32_t MCMultiPlayer::SendPlayerOrder(MCTacticalOrder& order, bool queued, std:
         }
     }
 
-    if (order.Code == MCTacticalOrderCode::MoveToPoint || order.Code == MCTacticalOrderCode::JumpToPoint)
-    {
-        message.OrderParam1 = std::bit_cast<uint32_t>(order.MoveParams.WayPath.Points[0]);
-        message.OrderParam2 = std::bit_cast<uint32_t>(order.MoveParams.WayPath.Points[1]);
-    }
+    // Port fix: zeros for an order to no point. The original left the last message's bytes (a chat's letters), and a
+    // host that checks the way point of every order drops one they put off the map.
+    const MCVector3D wayPoint = order.IsToPoint() ? order.GetWayPoint(0) : MCVector3D(0.0f, 0.0f, 0.0f);
+    message.OrderParam1 = std::bit_cast<uint32_t>(wayPoint.X);
+    message.OrderParam2 = std::bit_cast<uint32_t>(wayPoint.Y);
 
     order.Pack();
     message.PackedOrder = {order.Data[0], order.Data[1]};

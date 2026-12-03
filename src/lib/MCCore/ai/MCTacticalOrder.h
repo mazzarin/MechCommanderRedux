@@ -136,6 +136,12 @@ public:
     bool IsMoveOrder() const;
     bool IsWayPathOrder() const;
     bool IsJumpOrder() const;
+    /// <summary>Whether the order goes to a point: a player order's message has its way point beside the packed order.</summary>
+    bool IsToPoint() const
+    {
+        return Code == MCTacticalOrderCode::MoveToPoint || Code == MCTacticalOrderCode::JumpToPoint;
+    }
+
     /// <summary>Takes the pilot's next order id (1-255).</summary>
     void SetId(MCMechWarrior& pilot);
     /// <summary>The longs <see cref="GetParamData"/> fills (the ABL list it fills holds at least as many).</summary>

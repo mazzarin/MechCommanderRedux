@@ -505,8 +505,19 @@ public:
     static constexpr int32_t MaxLocalMovers = 12;
     /// <summary>The synchronised movers: the start-scenario message has a flag byte for each of 24.</summary>
     static constexpr int32_t MaxMovers = 24;
-    /// <summary>The synchronised turrets: a turret weapon-fire entry holds the roster index in 6 bits.</summary>
-    static constexpr int32_t MaxTurrets = 64;
+    /// <summary>
+    /// The synchronised turrets 1998's turret messages number: a turret weapon-fire entry holds the roster index in 6
+    /// bits. Port-only (Redux HD): a match whose map needs MCMatchFeature::ManyTurrets sends the wide turret messages
+    /// in their place (network/MCWideTurretMessages.h), which number up to <see cref="MaxWideTurrets"/>.
+    /// </summary>
+    static constexpr int32_t MaxTurrets1998 = 64;
+    /// <summary>
+    /// Port-only (Redux HD): the synchronised turrets the wide turret messages number, in 16 bits. What a match holds
+    /// short of that is the map's objects and the turrets' time in the server's frame.
+    /// </summary>
+    static constexpr int32_t MaxWideTurrets = 0x10000;
+    /// <summary>The most bytes a message carries (MCSessionManager::SendPlainMessage sends no more).</summary>
+    static constexpr size_t MaxWireMessage = 0x200;
     /// <summary>The bytes a message is built in.</summary>
     static constexpr size_t MsgBufferSize = 0x1400;
 
@@ -560,7 +571,10 @@ public:
     /// <summary>Adds a mover to player <paramref name="playerNumber"/>'s roster (first free of 12 slots).</summary>
     void AddToPlayerMoverRoster(int32_t playerNumber, std::shared_ptr<MCMover> mover);
 
-    /// <summary>Adds a turret to the synchronised roster (at most 64); stores its index in the turret.</summary>
+    /// <summary>
+    /// Adds a turret to the synchronised roster (at most <see cref="MaxTurrets1998"/>; port-only (Redux HD): at most
+    /// <see cref="MaxWideTurrets"/> in a match with MCMatchFeature::ManyTurrets); stores its index in the turret.
+    /// </summary>
     void AddToTurretRoster(std::shared_ptr<MCTurret> turret);
 
     /// <summary>The mover at <paramref name="index"/> of the synchronised roster; null past <see cref="NumMovers"/>.</summary>
@@ -775,10 +789,18 @@ public:
     /// </summary>
     bool MoverCellsAwaited() const;
 
+    /// <summary>
+    /// The turrets' targets to everyone: 1998's TurretUpdate, or (port-only, Redux HD) in a match with
+    /// MCMatchFeature::ManyTurrets the wide turret update's messages, each numbered as an update.
+    /// </summary>
     int32_t SendTurretUpdate();
 
     int32_t SendMoverWeaponFireUpdate();
 
+    /// <summary>
+    /// The turrets' weapon fire to everyone: 1998's TurretWeaponFireUpdate, or (port-only, Redux HD) in a match with
+    /// MCMatchFeature::ManyTurrets the wide turret weapon fire's messages.
+    /// </summary>
     int32_t SendTurretWeaponFireUpdate();
 
     int32_t SendMoverCriticalHitUpdate();
@@ -913,8 +935,8 @@ public:
     /// a teammate's free slots (network/MCMechHandover.h), its own left empty.
     /// </summary>
     std::array<std::array<std::weak_ptr<MCMover>, MaxLocalMovers>, MaxLinkupPlayers> PlayerMoverRoster{};
-    /// <summary>Every synchronised turret, by roster index.</summary>
-    std::array<std::weak_ptr<MCTurret>, MaxTurrets> TurretRoster{};
+    /// <summary>Every synchronised turret, by roster index (<see cref="AddToTurretRoster"/>'s limit).</summary>
+    std::vector<std::weak_ptr<MCTurret>> TurretRoster;
     /// <summary>
     /// Set around a send to have this machine also handle the message itself (the host's own chat, setup, start
     /// planning, ...).

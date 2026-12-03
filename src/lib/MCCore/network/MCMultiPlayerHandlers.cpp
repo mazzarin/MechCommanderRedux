@@ -6,6 +6,7 @@
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCRoomEnd.h"
+#include "network/MCWideTurretMessages.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCRefit.h"
@@ -117,6 +118,21 @@ namespace
     void Dropped(std::string_view what, uint32_t fromID)
     {
         SDL_Log("MCMultiPlayer: dropped %.*s from player %u", static_cast<int>(what.size()), what.data(), fromID);
+    }
+
+    /// <summary>
+    /// Points roster turret <paramref name="index"/> (a client's) at what <paramref name="target"/>, its byte in a turret
+    /// update, names.
+    /// </summary>
+    void AimRosterTurret(const MCMultiPlayer& game, int32_t index, uint8_t target)
+    {
+        if (const std::shared_ptr<MCTurret> turret = game.RosterTurret(index))
+        {
+            // Original behaviour (OB-106): -1 is no target, 0-127 a mover of the roster. The original's third case (a
+            // part id from 0x80248 down) can't be reached with a signed byte, so building targets are misread. An index
+            // past the roster (the original read past it) is no target.
+            turret->Target = game.RosterMover(static_cast<int8_t>(target));
+        }
     }
 
     /// <summary>The player number of <paramref name="fromID"/> (-1 when it has none).</summary>
@@ -906,23 +922,39 @@ void HandleAppTurretUpdate(uint32_t, std::span<const uint8_t> msg)
     {
         for (int32_t i = 0; i < game.NumTurrets; i++)
         {
-            const std::shared_ptr<MCTurret> turret = game.RosterTurret(i);
-            Assert(turret != nullptr, 0, " handleAppTurretUpdate: No Turret ");
-            const auto targetIndex = static_cast<int8_t>(ByteAt(msg, 4 + static_cast<size_t>(i)));
-
-            if (turret == nullptr)
-            {
-                continue;
-            }
-
-            // Original behaviour (OB-106): -1 is no target, 0-127 a mover of the roster. The original's third case (a
-            // part id from 0x80248 down) can't be reached with a signed byte, so building targets are misread. An index
-            // past the roster (the original read past it) is no target.
-            turret->Target = game.RosterMover(targetIndex);
+            Assert(game.RosterTurret(i) != nullptr, 0, " handleAppTurretUpdate: No Turret ");
+            AimRosterTurret(game, i, ByteAt(msg, 4 + static_cast<size_t>(i)));
         }
     }
 
     game.TurretUpdateSequence = static_cast<uint16_t>(sequence + 1);
+}
+
+void HandleAppWideTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    MCMultiPlayer& game = Game();
+    const std::optional<MCWideTurretUpdate> update = MCReadWideTurretUpdate(msg);
+
+    if (!update.has_value())
+    {
+        Dropped("a short wide turret update", fromID);
+        return;
+    }
+
+    if (!InMultiplayerMission() || update->Sequence < game.TurretUpdateSequence)
+    {
+        return;
+    }
+
+    if (!game.IsServer)
+    {
+        for (size_t i = 0; i < update->Targets.size(); i++)
+        {
+            AimRosterTurret(game, update->First + static_cast<int32_t>(i), update->Targets[i]);
+        }
+    }
+
+    game.TurretUpdateSequence = static_cast<uint16_t>(update->Sequence + 1);
 }
 
 void HandleAppMoverWeaponFireUpdate(uint32_t, std::span<const uint8_t> msg)
@@ -977,6 +1009,33 @@ void HandleAppTurretWeaponFireUpdate(uint32_t, std::span<const uint8_t> msg)
         }
 
         chunkIndex += numChunks;
+    }
+}
+
+void HandleAppWideTurretFire(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    MCMultiPlayer& game = Game();
+
+    if (!InMultiplayerMission() || game.IsServer)
+    {
+        return;
+    }
+
+    const std::optional<std::vector<MCTurretFire>> fire = MCReadWideTurretFire(msg);
+
+    if (!fire.has_value())
+    {
+        Dropped("a wide turret weapon fire shorter than its entries", fromID);
+        return;
+    }
+
+    for (const MCTurretFire& turret : *fire)
+    {
+        // A turret past the roster, or gone, gets nothing.
+        if (const std::shared_ptr<MCTurret> rostered = game.RosterTurret(turret.Index))
+        {
+            rostered->AddWeaponFireChunks(1, turret.Chunks);
+        }
     }
 }
 
@@ -1541,6 +1600,8 @@ namespace
             case MCMPMessageType::TurretUpdate:
             case MCMPMessageType::MoverWeaponFireUpdate:
             case MCMPMessageType::TurretWeaponFireUpdate:
+            case MCMPMessageType::WideTurretUpdate:
+            case MCMPMessageType::WideTurretFire:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -1711,6 +1772,18 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::TurretWeaponFireUpdate:
         {
             HandleAppTurretWeaponFireUpdate(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::WideTurretUpdate:
+        {
+            HandleAppWideTurretUpdate(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::WideTurretFire:
+        {
+            HandleAppWideTurretFire(fromID, bytes);
             break;
         }
 

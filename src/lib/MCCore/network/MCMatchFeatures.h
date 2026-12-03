@@ -22,7 +22,11 @@
 /// </summary>
 namespace MCMatchFeature
 {
-    /// <summary>More turrets than 1998's turret messages number (64).</summary>
+    /// <summary>
+    /// More turrets than 1998's turret messages number (MCMultiPlayer::MaxTurrets1998): the roster up to
+    /// MCMultiPlayer::MaxWideTurrets, the turrets' targets and fire in the wide turret messages
+    /// (network/MCWideTurretMessages.h).
+    /// </summary>
     inline constexpr uint32_t ManyTurrets = 1;
     /// <summary>
     /// Turrets on a side that is everyone's enemy: they fire on both teams' units and both teams attack them, until a

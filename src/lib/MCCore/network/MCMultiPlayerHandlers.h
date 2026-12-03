@@ -64,6 +64,18 @@ void HandleAppTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Hands each mover its weapon-fire chunks from the server's update.</summary>
 void HandleAppMoverWeaponFireUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppTurretWeaponFireUpdate(uint32_t fromID, std::span<const uint8_t> msg);
+
+/// <summary>
+/// Port-only (Redux HD): a client points each turret a wide turret update names (MCMPWideTurretUpdateMessage) at its
+/// target, as 1998's update; older and short ones are dropped.
+/// </summary>
+void HandleAppWideTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
+
+/// <summary>
+/// Port-only (Redux HD): a client queues each turret's weapon fire a wide turret weapon fire names
+/// (MCMPWideTurretFireMessage); one shorter than its entries is dropped.
+/// </summary>
+void HandleAppWideTurretFire(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppMoverCriticalHitUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppWeaponHitUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppWorldStateUpdate(uint32_t fromID, std::span<const uint8_t> msg);

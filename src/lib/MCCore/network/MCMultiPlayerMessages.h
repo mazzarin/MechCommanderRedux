@@ -133,7 +133,19 @@ enum class MCMPMessageType : uint16_t
     /// else's room opens again (MCRoomModel::WatchRoom). A host without it ignores it; a guest without it is shown the
     /// room again with everyone, by the 1998 game's messages.
     /// </summary>
-    SeatsInPlace = 60
+    SeatsInPlace = 60,
+    /// <summary>
+    /// Port-only (Redux HD): the turret update of a match whose map needs MCMatchFeature::ManyTurrets
+    /// (<c>MCMPWideTurretUpdateMessage</c>): 1998's TurretUpdate from a 16-bit roster index on, as many turrets as a
+    /// message holds, each message numbered as an update of its own. Sent only in such a match, so every game in it
+    /// knows it.
+    /// </summary>
+    WideTurretUpdate = 61,
+    /// <summary>
+    /// Port-only (Redux HD): the turret weapon fire of such a match (<c>MCMPWideTurretFireMessage</c>): each firing
+    /// turret's 16-bit roster index and number of chunks, then the chunks, in as many messages as it takes.
+    /// </summary>
+    WideTurretFire = 62
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -517,6 +529,40 @@ struct MCMPStartMatchMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPStartMatchMessage) == 0x37);
+
+/// <summary>
+/// Port-only (Redux HD): a wide turret update's head (MCMPMessageType::WideTurretUpdate, plain): then, to the message's
+/// end, a byte per turret from roster index <see cref="First"/> on, as 1998's TurretUpdate has for each from 0.
+/// </summary>
+struct MCMPWideTurretUpdateMessage
+{
+    uint16_t Header = 0;
+    /// <summary>The message's number (receivers drop older ones, as 1998's update's).</summary>
+    uint16_t Sequence = 0;
+    uint16_t First = 0;
+};
+
+static_assert(sizeof(MCMPWideTurretUpdateMessage) == 6);
+
+/// <summary>
+/// Port-only (Redux HD): a wide turret weapon fire's head (MCMPMessageType::WideTurretFire): then <see cref="Count"/>
+/// entries (<c>MCMPWideTurretFireEntry</c>), then their chunks in the entries' order.
+/// </summary>
+struct MCMPWideTurretFireMessage : public MCFIGuaranteedMessageHeader
+{
+    uint16_t Count = 0;
+};
+
+static_assert(sizeof(MCMPWideTurretFireMessage) == 0xa);
+
+/// <summary>Port-only (Redux HD): a firing turret in a wide turret weapon fire: its roster index and its chunks' number.</summary>
+struct MCMPWideTurretFireEntry
+{
+    uint16_t Index = 0;
+    uint8_t Chunks = 0;
+};
+
+static_assert(sizeof(MCMPWideTurretFireEntry) == 3);
 
 #pragma pack(pop)
 

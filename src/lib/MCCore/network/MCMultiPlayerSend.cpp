@@ -11,6 +11,7 @@
 #include "main/MCMissionGlobals.h"
 #include "main/MCTelemetry.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCWideTurretMessages.h"
 #include "object/MCArtilleryChunk.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -38,6 +39,28 @@ namespace
     template <class T> void Put(std::span<uint8_t> buffer, size_t offset, const T& value)
     {
         std::memcpy(buffer.data() + offset, &value, sizeof(T));
+    }
+
+    /// <summary>
+    /// A turret's byte in a turret update: its target's mover roster index, or 0xff for none (asleep, or no target).
+    /// </summary>
+    uint8_t TurretTargetByte(MCTurret& turret)
+    {
+        const std::shared_ptr<MCGameObject> target = LockObject(turret.Target);
+
+        if (turret.GetAwake() == 0 || target == nullptr)
+        {
+            return 0xff;
+        }
+
+        if (IsMoverClass(target->ObjectClass))
+        {
+            return static_cast<uint8_t>(std::static_pointer_cast<MCMover>(target)->NetRosterIndex);
+        }
+
+        // Original behaviour (OB-106): a building's part id less 0x48, which the receivers read as a mover's roster index
+        // or as no target.
+        return static_cast<uint8_t>(target->PartId - 0x48);
     }
 
     /// <summary>An artillery chunk as the original's locals start (every field -1).</summary>
@@ -584,31 +607,38 @@ int32_t MCMultiPlayer::SendTurretUpdate()
         return 0;
     }
 
+    // Port-only (Redux HD): a match with more turrets than 1998's messages number sends them in wide messages.
+    if (MCMatchHas(MCMatchFeature::ManyTurrets))
+    {
+        std::vector<uint8_t> targets;
+        targets.reserve(TurretRoster.size());
+
+        for (const std::weak_ptr<MCTurret>& slot : TurretRoster)
+        {
+            const std::shared_ptr<MCTurret> turret = LockObject(slot);
+            Assert(turret != nullptr, 0, " SendTurretUpdate: No Turret ");
+            targets.push_back(TurretTargetByte(*turret));
+        }
+
+        for (const std::vector<uint8_t>& message : MCWideTurretUpdates(TurretUpdateSequence, targets))
+        {
+            std::ranges::copy(message, MsgBuffer.begin());
+            SessionManager->BroadcastMessage(Outgoing(message.size()));
+            TurretUpdateSequence++;
+        }
+
+        return 0;
+    }
+
     StartPlainMessage(MCMPMessageType::TurretUpdate);
     Put(MsgBuffer, 2, TurretUpdateSequence);
     TurretUpdateSequence++;
 
     for (int32_t i = 0; i < NumTurrets; i++)
     {
-        const std::shared_ptr<MCTurret> turret = LockObject(TurretRoster[i]);
+        const std::shared_ptr<MCTurret> turret = LockObject(TurretRoster[static_cast<size_t>(i)]);
         Assert(turret != nullptr, 0, " SendTurretUpdate: No Turret ");
-        uint8_t& target = MsgBuffer[4 + static_cast<size_t>(i)];
-
-        if (turret->GetAwake() == 0 || LockObject(turret->Target) == nullptr)
-        {
-            target = 0xff;
-        }
-        else if (IsMoverClass(LockObject(turret->Target)->ObjectClass))
-        {
-            target =
-                static_cast<uint8_t>(std::static_pointer_cast<MCMover>(LockObject(turret->Target))->NetRosterIndex);
-        }
-        else
-        {
-            // Original behaviour (OB-106): a building's part id less 0x48, which the receivers read as a mover's
-            // roster index or as no target.
-            target = static_cast<uint8_t>(LockObject(turret->Target)->PartId - 0x48);
-        }
+        MsgBuffer[4 + static_cast<size_t>(i)] = TurretTargetByte(*turret);
     }
 
     const auto size = static_cast<uint32_t>(NumTurrets + 4);
@@ -659,6 +689,32 @@ int32_t MCMultiPlayer::SendMoverWeaponFireUpdate()
 
 int32_t MCMultiPlayer::SendTurretWeaponFireUpdate()
 {
+    // Port-only (Redux HD): a match with more turrets than 1998's messages number sends them in wide messages.
+    if (MCMatchHas(MCMatchFeature::ManyTurrets))
+    {
+        std::vector<MCTurretFire> fire;
+
+        for (const std::weak_ptr<MCTurret>& slot : TurretRoster)
+        {
+            const std::shared_ptr<MCTurret> turret = LockObject(slot);
+
+            if (!turret->WeaponFireChunks[0].empty())
+            {
+                fire.push_back(
+                    {.Index = static_cast<uint16_t>(turret->NetRosterIndex), .Chunks = turret->WeaponFireChunks[0]});
+                turret->ClearWeaponFireChunks(0);
+            }
+        }
+
+        for (const std::vector<uint8_t>& message : MCWideTurretFires(fire))
+        {
+            std::ranges::copy(message, MsgBuffer.begin());
+            SessionManager->SendMessageToGroup(0, Outgoing(message.size()));
+        }
+
+        return 0;
+    }
+
     // The header, the number of firing turrets, a byte per turret (its roster index * 4 + its chunk count), the chunks.
     StartGuaranteedMessage(MCMPMessageType::TurretWeaponFireUpdate);
     const auto firing = std::span(TurretRoster).first(static_cast<size_t>(NumTurrets));

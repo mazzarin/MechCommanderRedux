@@ -401,12 +401,16 @@ void MCMultiPlayer::AddToPlayerMoverRoster(int32_t playerNumber, std::shared_ptr
 
 void MCMultiPlayer::AddToTurretRoster(std::shared_ptr<MCTurret> turret)
 {
-    if (NumTurrets == MaxTurrets)
+    // Port-only (Redux HD): as many as the match's turret messages number.
+    const bool wide = MCMatchHas(MCMatchFeature::ManyTurrets);
+
+    if (NumTurrets == (wide ? MaxWideTurrets : MaxTurrets1998))
     {
-        Fatal(0, " Too many turrets for multiplay ");
+        Fatal(NumTurrets,
+              wide ? " Too many turrets for the wide turret messages " : " Too many turrets for multiplay ");
     }
 
-    TurretRoster[NumTurrets] = turret;
+    TurretRoster.push_back(turret);
     turret->NetRosterIndex = NumTurrets;
     NumTurrets++;
 }
@@ -1486,6 +1490,7 @@ void MCMultiPlayer::ResetForNewGame()
     NumLocalMovers = 0;
     NumMovers = 0;
     NumTurrets = 0;
+    TurretRoster.clear();
     HandleOwnMessages = false;
     HostLeft = false;
     HomeTeam = -1;
@@ -1519,6 +1524,7 @@ void MCMultiPlayer::InitStartupParameters()
     NumLocalMovers = 0;
     NumMovers = 0;
     NumTurrets = 0;
+    TurretRoster.clear();
     HandleOwnMessages = false;
     HostLeft = false;
     IsHost = false;

@@ -965,18 +965,30 @@ namespace
     constexpr size_t MostRefusalText = 96;
     /// <summary>The words round a refusal's options, as the refused game shows them (MCRefusedText).</summary>
     constexpr std::string_view RefusedFormat = "YOUR GAME DOESN'T HAVE THIS MATCH'S {}. UPDATE YOUR GAME TO JOIN.";
-    /// <summary>The host's chat line for a game it refused (MCMultiPlayer::AdmitJoiner): the name twice, the options.</summary>
-    constexpr std::string_view CantJoinFormat = "{} CAN'T JOIN: {}'S GAME DOESN'T HAVE THIS MATCH'S {}.";
     /// <summary>
-    /// Port-only (hotfix 0.8.1): the line said in MCO's room for a game MCO's relay carried that the host refused
+    /// Port-only (hotfix 0.8.1): the line for a game the host refused at the door (RefusedLine), in the host's chat
+    /// (MCMultiPlayer::AdmitJoiner) and in MCO's room for one its relay carried
     /// (MCMultiPlayer::SayRefusedInMco): its player's name, the rows as a sentence names them, "needs" or "need" (one
     /// row or more), and the game that plays them: Redux HD, or a newer one for a Redux HD game (one with a join card).
     /// </summary>
-    constexpr std::string_view McoRefusedFormat = "{} can't join: this match's {} {} {}.";
+    constexpr std::string_view RefusedLineFormat = "{} can't join: this match's {} {} {}.";
     constexpr std::string_view OneRowNeeds = "needs";
     constexpr std::string_view RowsNeed = "need";
     constexpr std::string_view ReduxHdNeeded = "Redux HD";
     constexpr std::string_view NewerReduxHdNeeded = "a newer Redux HD";
+
+    /// <summary>
+    /// The line for <paramref name="name"/>'s game refused for <paramref name="rows"/> (RefusedLineFormat); its join
+    /// card's rules, if it had one, <paramref name="card"/>.
+    /// </summary>
+    std::string RefusedLine(std::string_view name, std::span<const std::string_view> rows,
+                            const std::optional<uint32_t>& card)
+    {
+        const std::string named = MCNamedInSentence(
+            rows, [](std::string_view) { return true; }, [](std::string_view row) { return std::string(row); });
+        return std::format(RefusedLineFormat, name, named, rows.size() == 1 ? OneRowNeeds : RowsNeed,
+                           card.has_value() ? NewerReduxHdNeeded : ReduxHdNeeded);
+    }
 }
 
 std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was)
@@ -1159,10 +1171,7 @@ void MCMultiPlayer::SayRefusedInMco(std::string_view name, std::span<const uint8
         return;
     }
 
-    const std::string named = MCNamedInSentence(
-        rows, [](std::string_view) { return true; }, [](std::string_view row) { return std::string(row); });
-    const std::string line = std::format(McoRefusedFormat, name, named, rows.size() == 1 ? OneRowNeeds : RowsNeed,
-                                         rules.has_value() ? NewerReduxHdNeeded : ReduxHdNeeded);
+    const std::string line = RefusedLine(name, rows, rules);
     SDL_Log("MultiPlayer: MCO's room told: %s", line.c_str());
     MCMcoSeats::Said(line);
 }
@@ -1184,8 +1193,10 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
     if (GlobalLog() != nullptr && GlobalLog()->Chat != nullptr)
     {
         // Port-only (the WIP 15 review): the name in the chat's 1998 bytes, as a said line's sender's (MCChatView).
-        const std::string upper = MCUpperText(MCChatView::AsNameBytes(name));
-        GlobalLog()->Chat->AddLine(std::format(CantJoinFormat, upper, upper, *refusal));
+        // Port-only (hotfix 0.8.1): the line MCO's room is told (RefusedLine), the name as its player wrote it; not in
+        // capitals, which the menus' chat shows as a sentence (MCRmlDialogs::AsSentence), its names and "Redux HD" in
+        // small letters.
+        GlobalLog()->Chat->AddLine(RefusedLine(MCChatView::AsNameBytes(name), RowsRefusing(rules.value_or(0)), rules));
     }
 
     return refusal;

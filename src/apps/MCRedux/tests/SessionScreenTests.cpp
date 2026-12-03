@@ -3394,7 +3394,7 @@ TEST_CASE_ISOLATED("game: a LAN room refuses at the door a joiner whose game can
     CHECK_EQ(bob.Refusal(), std::string("TIME OF DAY"));
     Settle();
     CHECK_EQ(players(), inRoom);
-    CHECK_EQ(lastLine(), squeezed("BOB CAN'T JOIN: BOB'S GAME DOESN'T HAVE THIS MATCH'S TIME OF DAY."));
+    CHECK_EQ(lastLine(), squeezed("BOB can't join: this match's TIME OF DAY needs a newer Redux HD."));
     CHECK_EQ(chat.Lines.size(), linesBefore + 1);
     CHECK_EQ(ann.SessionScreens(), annScreens);
     CHECK(annPlays());
@@ -3405,7 +3405,8 @@ TEST_CASE_ISOLATED("game: a LAN room refuses at the door a joiner whose game can
     CHECK_EQ(cal.Refusal(), std::string("WEATHER AND TIME OF DAY"));
     Settle();
     CHECK_EQ(players(), inRoom);
-    CHECK_EQ(lastLine(), squeezed("CAL CAN'T JOIN: CAL'S GAME DOESN'T HAVE THIS MATCH'S WEATHER AND TIME OF DAY."));
+    CHECK_EQ(lastLine(), squeezed("CAL can't join: this match's WEATHER and TIME OF DAY need Redux HD."));
+    SaveWindowShot("door 1 refused");
 
     // At dusk, the same at every version, GUS's game (its night a version behind, as BOB's) is let in; the host's
     // night then plays at version 1.

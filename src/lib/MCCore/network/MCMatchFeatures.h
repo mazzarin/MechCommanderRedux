@@ -29,8 +29,8 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t ManyTurrets = 1;
     /// <summary>
-    /// Turrets on the side that is everyone's enemy (MCRogueAlignment): they fire on both teams' units and both teams
-    /// attack them, until a script changes their side (objectChangeSides).
+    /// Turrets on the Renegades' side (MCRenegadesAlignment), everyone's enemy: they fire on both teams' units and both
+    /// teams attack them, until a script changes their side (objectChangeSides).
     /// </summary>
     inline constexpr uint32_t RogueTurrets = 2;
     /// <summary>
@@ -45,8 +45,15 @@ namespace MCMatchFeature
     /// past 24 as 1998's messages go on to them, and the chunks' roster indexes in six bits.
     /// </summary>
     inline constexpr uint32_t ManyUnits = 8;
+    /// <summary>
+    /// The Renegades (MCRenegadesAlignment): a side of their own, the enemy of both players' teams, as a team of its own
+    /// (MCForces::RenegadesId) with its own eyes, sensors and contacts. The map's computer units on it (a mission part's
+    /// TeamId 3) go under its commander (MCForces::RenegadesCommander), whose line the results show; its turrets are
+    /// those a script puts on side 3. The players' team rosters (a script's 500 and 501) leave it out.
+    /// </summary>
+    inline constexpr uint32_t Renegades = 16;
     /// <summary>Every feature this build has.</summary>
-    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits;
+    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -68,6 +75,7 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::RogueTurrets, .Word = "RogueTurrets", .Shown = "TURRETS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::ComputerUnits, .Word = "ComputerUnits", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::ManyUnits, .Word = "ManyUnits", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::Renegades, .Word = "Renegades", .Shown = "UNITS"},
 };
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>
@@ -100,10 +108,24 @@ MCMatchNeeds MCMatchNeedsOf(std::string_view words);
 std::string MCFeaturesShown(uint32_t features);
 
 /// <summary>
-/// Port-only (Redux HD): the alignment of the side everyone fights (MCMatchFeature::RogueTurrets), a script's
-/// <c>objectChangeSides(part, 3)</c>: 1 is the Inner Sphere's, -1 the Clans', 0 no side's. Two or more from both
-/// teams' alignments, so 1998's rules that take a gap under 2 for friends (a turret's targets, a pilot's alarms) take
-/// it for both teams' enemy; each team's sensors see it (the allied contact list, as no side's), and its enemy
-/// contacts count it (MCTeam::GetContacts).
+/// Port-only (Redux HD): the alignment of the Renegades' side (MCMatchFeature::RogueTurrets for its turrets,
+/// MCMatchFeature::Renegades for its units and team), a script's <c>objectChangeSides(part, 3)</c>: 1 is the Inner
+/// Sphere's, -1 the Clans', 0 no side's. Two or more from both teams' alignments, so 1998's rules that take a gap under
+/// 2 for friends (a turret's targets, a pilot's alarms) take it for both teams' enemy, and both teams for its; each
+/// team's sensors see it (the allied contact list, as no side's), and its enemy contacts count it (MCTeam::GetContacts).
 /// </summary>
-inline constexpr int32_t MCRogueAlignment = 3;
+inline constexpr int32_t MCRenegadesAlignment = 3;
+
+/// <summary>What players see of the Renegades: their line on a match's results, the cursor's owner line.</summary>
+inline constexpr std::string_view MCRenegadesName = "Renegades";
+
+/// <summary>
+/// Port-only (Redux HD): whether alignments <paramref name="a"/> and <paramref name="b"/> are enemies: both on a side
+/// (no side's, 0, is no one's enemy) and two or more apart, as 1998's rules take a gap under 2 for friends. The Inner
+/// Sphere (1) and the Clans (-1) are each other's; the Renegades (MCRenegadesAlignment) both teams'.
+/// </summary>
+constexpr bool MCAtWar(int32_t a, int32_t b)
+{
+    constexpr int32_t FriendsWithin = 2;
+    return a != 0 && b != 0 && (a > b ? a - b : b - a) >= FriendsWithin;
+}

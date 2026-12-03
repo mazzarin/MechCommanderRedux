@@ -508,37 +508,24 @@ namespace
         return 0;
     }
 
-    /// <summary>Firing gives a vehicle away to the other side's mechs within visual range.</summary>
+    /// <summary>
+    /// Firing gives a vehicle away to the other side's mechs within visual range; Port-only (Redux HD): to each enemy
+    /// side's so, where a match has the Renegades (EnemySidesOf).
+    /// </summary>
     void RevealFiring(MCGroundVehicle& vehicle)
     {
-        std::shared_ptr<MCObjectList> enemies = nullptr;
-        uint8_t seenBy = 0;
-
-        if (vehicle.Alignment == 1)
+        for (const MCEnemySide& side : EnemySidesOf(vehicle.Alignment))
         {
-            enemies = ClanMechList();
-            seenBy = 2;
-        }
-        else if (vehicle.Alignment == -1)
-        {
-            enemies = InnerSphereMechList();
-            seenBy = 1;
-        }
-
-        if (enemies == nullptr)
-        {
-            return;
-        }
-
-        for (std::shared_ptr<MCBaseObject> enemy : *enemies)
-        {
-            MCVector3D enemyPosition = static_cast<MCGameObject&>(*enemy).GetPosition();
-
-            if (vehicle.DistanceFrom(enemyPosition) < Scenario()->MaxVisualRange)
+            for (std::shared_ptr<MCBaseObject> enemy : *side.Units)
             {
-                Terrain()->MarkRadiusSeen(vehicle.Position, vehicle.Frame.J, 360.0f, Scenario()->FireVisualRange,
-                                          seenBy);
-                return;
+                MCVector3D enemyPosition = static_cast<MCGameObject&>(*enemy).GetPosition();
+
+                if (vehicle.DistanceFrom(enemyPosition) < Scenario()->MaxVisualRange)
+                {
+                    Terrain()->MarkRadiusSeen(vehicle.Position, vehicle.Frame.J, 360.0f, Scenario()->FireVisualRange,
+                                              side.SeenBy);
+                    break;
+                }
             }
         }
     }

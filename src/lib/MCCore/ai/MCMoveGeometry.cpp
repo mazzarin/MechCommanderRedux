@@ -3,6 +3,7 @@
 #include "ai/MCMoveSystem.h"
 #include "lib/MCVector2D.h"
 #include "main/MCMissionGlobals.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCBigGameObject.h"
 
 std::array<int32_t, NumMoveLevels * OverlayWeightLevelSize> OverlayWeightTable{};
@@ -34,7 +35,10 @@ auto GateOverlay(uint32_t overlay, int32_t alignment) -> int32_t
 {
     if (overlay >= FirstGateOverlay && overlay <= LastGateOverlay)
     {
-        return GateOverlayForAlignment[alignment + 1][overlay - FirstGateOverlay];
+        // Port-only (Redux HD): the map's gates are the Inner Sphere's or not (MCGate::OpenGate), so the Renegades'
+        // units (MCRenegadesAlignment) take the gates as the Clans' do: theirs are drawn as not the Inner Sphere's.
+        const int32_t row = alignment == MCRenegadesAlignment ? -1 : alignment;
+        return GateOverlayForAlignment[row + 1][overlay - FirstGateOverlay];
     }
 
     return static_cast<int32_t>(overlay);

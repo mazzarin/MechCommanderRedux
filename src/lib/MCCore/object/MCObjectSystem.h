@@ -24,6 +24,8 @@ public:
     static constexpr std::string_view IconListName = "ICONS";
     /// <summary>The weapons' list.</summary>
     static constexpr std::string_view WeaponListName = "WEAPON";
+    /// <summary>Port-only (Redux HD): the Renegades' units' list (MCMatchFeature::Renegades).</summary>
+    static constexpr std::string_view RenegadesMechListName = "RENEGAD";
 
     /// <summary>
     /// A system with the types of <paramref name="types"/> and the lists DEFAULT, CLANMEC, ISMECH, ICONS and WEAPON.
@@ -45,6 +47,11 @@ public:
     static void Stop();
     /// <summary>Deletes the lists and their objects, first to last.</summary>
     void Unload();
+    /// <summary>
+    /// Port-only (Redux HD): adds the Renegades' units' list (RENEGAD, after the others), for a match whose map needs them
+    /// (MCMatchFeature::Renegades).
+    /// </summary>
+    void AddRenegadesList();
 
     /// <summary>The types. Declared first: they go after the objects made from them.</summary>
     std::unique_ptr<MCObjectTypeManager> Types;
@@ -58,6 +65,8 @@ public:
     std::shared_ptr<MCObjectList> Icons;
     /// <summary>The weapons' list (one of <see cref="Lists"/>).</summary>
     std::shared_ptr<MCObjectList> Weapons;
+    /// <summary>Port-only (Redux HD): the Renegades' units' list (one of <see cref="Lists"/>; null without them).</summary>
+    std::shared_ptr<MCObjectList> RenegadesMechs;
 };
 
 /// <summary>The mission's object system (null outside a mission).</summary>
@@ -68,6 +77,32 @@ std::shared_ptr<MCObjectQueue> ObjectList();
 std::shared_ptr<MCObjectList> ClanMechList();
 /// <summary>The Inner Sphere's mechs (null without an object system).</summary>
 std::shared_ptr<MCObjectList> InnerSphereMechList();
+/// <summary>
+/// Port-only (Redux HD): the Renegades' mechs, vehicles and elementals (null but in a match whose map needs
+/// MCMatchFeature::Renegades).
+/// </summary>
+std::shared_ptr<MCObjectList> RenegadesMechList();
+/// <summary>
+/// The list a unit of <paramref name="alignment"/> goes on: the clan's for -1, else the Inner Sphere's; Port-only
+/// (Redux HD): the Renegades' for MCRenegadesAlignment, where a match has them.
+/// </summary>
+std::shared_ptr<MCObjectList> MechListOf(int32_t alignment);
+/// <summary>Every side's units' lists: the Inner Sphere's, the clan's and (Redux HD) the Renegades', where a match has them.</summary>
+std::vector<std::shared_ptr<MCObjectList>> AllMechLists();
+
+/// <summary>An enemy side of a unit: its units, and the marks' <c>who</c> of what it sees (MCTerrain::MarkSeen's).</summary>
+struct MCEnemySide
+{
+    std::shared_ptr<MCObjectList> Units;
+    uint8_t SeenBy = 0;
+};
+
+/// <summary>
+/// The sides a unit of <paramref name="alignment"/> gives itself away to when it fires: the clan's for the Inner Sphere's
+/// (1), the Inner Sphere's for the clan's (-1), none for no side's. Port-only (Redux HD): and the Renegades' for both,
+/// and both for the Renegades' (MCRenegadesAlignment), where a match has them.
+/// </summary>
+std::vector<MCEnemySide> EnemySidesOf(int32_t alignment);
 /// <summary>The weapons (bullets, lasers, missiles) in flight (null without an object system).</summary>
 std::shared_ptr<MCObjectList> WeaponList();
 /// <summary>The object types (asserts an object system).</summary>

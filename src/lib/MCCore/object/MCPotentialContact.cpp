@@ -18,7 +18,7 @@ auto MCPotentialContact::Reset() -> void
     ContactStatus = {};
     NumSensors = {};
     LostVisual = {};
-    TeamSlot = {-1, -1, -1};
+    TeamSlot.fill(-1);
     SensorSlots.clear();
 }
 
@@ -86,6 +86,50 @@ auto MCPotentialContact::UpdateStatus(MCTeam& team) -> void
         }
 
         team.AddSensorContact(*this);
+    }
+}
+
+static_assert(MCPotentialContact::Teams == static_cast<size_t>(MCForces::NumTeams));
+
+auto MCPotentialContact::UpdateStatusForOthers(const std::shared_ptr<MCTeam>& own) -> void
+{
+    // A team that isn't in the mission (the allied one) has nothing to update.
+    const auto update = [this](const std::shared_ptr<MCTeam>& team)
+    {
+        if (team != nullptr)
+        {
+            UpdateStatus(*team);
+        }
+    };
+
+    const std::shared_ptr<MCTeam> renegades = RenegadesTeam();
+    bool renegadesSee = false;
+
+    if (own == ClanTeam())
+    {
+        update(InnerSphereTeam());
+        update(AlliedTeam());
+        renegadesSee = true;
+    }
+    else if (own == InnerSphereTeam())
+    {
+        update(ClanTeam());
+        update(AlliedTeam());
+        renegadesSee = true;
+    }
+    else
+    {
+        update(InnerSphereTeam());
+        update(ClanTeam());
+        // Port-only (Redux HD): a side's object of no team (a turret, a building) is the Renegades' enemy too.
+        const int32_t alignment = LockObject(Object)->GetAlignment();
+        renegadesSee = own != renegades && (alignment == 1 || alignment == -1);
+    }
+
+    // Port-only (Redux HD): the Renegades see both teams (MCMatchFeature::Renegades).
+    if (renegades != nullptr && renegadesSee)
+    {
+        update(renegades);
     }
 }
 
@@ -181,32 +225,7 @@ auto MCPotentialContactManager::UpdateStatus() -> void
         for (const uint16_t id : list)
         {
             MCPotentialContact& contact = Contact(id);
-            // A team that isn't in the mission (the allied one) has nothing to update.
-            const auto update = [&contact](std::shared_ptr<MCTeam> team)
-            {
-                if (team != nullptr)
-                {
-                    contact.UpdateStatus(*team);
-                }
-            };
-
-            const std::shared_ptr<MCTeam> team = LockObject(contact.Object)->GetTeam();
-
-            if (team == ClanTeam())
-            {
-                update(InnerSphereTeam());
-                update(AlliedTeam());
-            }
-            else if (team == InnerSphereTeam())
-            {
-                update(ClanTeam());
-                update(AlliedTeam());
-            }
-            else
-            {
-                update(InnerSphereTeam());
-                update(ClanTeam());
-            }
+            contact.UpdateStatusForOthers(LockObject(contact.Object)->GetTeam());
         }
     }
 }

@@ -18,15 +18,20 @@ struct MCComputerUnit
     /// <summary>Its pilot's profile and brain, as the mission's warrior has them.</summary>
     std::string Profile;
     std::string Brain;
-    /// <summary>The side it fights for: 0 the Inner Sphere, 1 the Clans (an allied unit fights for the Inner Sphere).</summary>
+    /// <summary>
+    /// The side it fights for (MCComputerUnits::TeamIds): 0 the Inner Sphere, 1 the Clans (an allied unit fights for the
+    /// Inner Sphere), 2 the Renegades (MCMatchFeature::Renegades: the mission's TeamId 3).
+    /// </summary>
     int32_t Side = 0;
 };
 
 /// <summary>Port-only (Redux HD): a match map's computer units, in the order of its mission's parts, and their groups.</summary>
 struct MCComputerUnits
 {
-    /// <summary>The sides a match has: the Inner Sphere and the Clans.</summary>
-    static constexpr size_t Sides = 2;
+    /// <summary>The sides a match's computer units fight for: the Inner Sphere, the Clans and the Renegades.</summary>
+    static constexpr size_t Sides = 3;
+    /// <summary>Each side's team (MCForces' ids), its units' TeamId in the start file.</summary>
+    static constexpr std::array<int32_t, Sides> TeamIds = {0, 1, 3};
 
     std::vector<MCComputerUnit> Units;
     /// <summary>

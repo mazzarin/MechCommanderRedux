@@ -2,7 +2,9 @@
 #include "object/MCObjectSystem.h"
 #include "lib/MCFatal.h"
 #include "main/MCGameContext.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCGameObject.h"
+#include "terrain/MCTerrain.h"
 
 MCObjectSystem::MCObjectSystem(std::unique_ptr<MCObjectTypeManager> types)
     : Types(std::move(types)), Lists(std::make_shared<MCObjectQueue>())
@@ -27,6 +29,12 @@ auto MCObjectSystem::Unload() -> void
     InnerSphereMechs.reset();
     Icons.reset();
     Weapons.reset();
+    RenegadesMechs.reset();
+}
+
+auto MCObjectSystem::AddRenegadesList() -> void
+{
+    RenegadesMechs = Lists->FindOrAddList(RenegadesMechListName);
 }
 
 auto MCObjectSystem::Start(std::string_view objectFileName) -> void
@@ -73,6 +81,60 @@ auto InnerSphereMechList() -> std::shared_ptr<MCObjectList>
 {
     std::shared_ptr<MCObjectSystem> system = ObjectSystem();
     return system != nullptr ? system->InnerSphereMechs : nullptr;
+}
+
+auto RenegadesMechList() -> std::shared_ptr<MCObjectList>
+{
+    std::shared_ptr<MCObjectSystem> system = ObjectSystem();
+    return system != nullptr ? system->RenegadesMechs : nullptr;
+}
+
+auto MechListOf(int32_t alignment) -> std::shared_ptr<MCObjectList>
+{
+    if (alignment == MCRenegadesAlignment)
+    {
+        if (std::shared_ptr<MCObjectList> renegades = RenegadesMechList())
+        {
+            return renegades;
+        }
+    }
+
+    return alignment == -1 ? ClanMechList() : InnerSphereMechList();
+}
+
+auto AllMechLists() -> std::vector<std::shared_ptr<MCObjectList>>
+{
+    std::vector<std::shared_ptr<MCObjectList>> lists = {InnerSphereMechList(), ClanMechList()};
+
+    if (std::shared_ptr<MCObjectList> renegades = RenegadesMechList())
+    {
+        lists.push_back(std::move(renegades));
+    }
+
+    return lists;
+}
+
+auto EnemySidesOf(int32_t alignment) -> std::vector<MCEnemySide>
+{
+    std::vector<MCEnemySide> sides;
+    const std::shared_ptr<MCObjectList> renegades = RenegadesMechList();
+
+    if (alignment == 1 || alignment == MCRenegadesAlignment)
+    {
+        sides.push_back({ClanMechList(), MCTerrain::SeenByClan});
+    }
+
+    if (alignment == -1 || alignment == MCRenegadesAlignment)
+    {
+        sides.push_back({InnerSphereMechList(), MCTerrain::SeenByInnerSphere});
+    }
+
+    if (renegades != nullptr && (alignment == 1 || alignment == -1))
+    {
+        sides.push_back({renegades, MCTerrain::SeenByRenegades});
+    }
+
+    return sides;
 }
 
 auto WeaponList() -> std::shared_ptr<MCObjectList>

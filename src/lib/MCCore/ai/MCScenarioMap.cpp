@@ -144,6 +144,13 @@ auto MCScenarioMap::UpdateMovingObjects() -> void
     PreserveMapTiles = true;
     PlaceObjects(*ClanMechList());
     PlaceObjects(*InnerSphereMechList());
+
+    // Port-only (Redux HD): the Renegades' units (MCMatchFeature::Renegades).
+    if (const std::shared_ptr<MCObjectList> renegades = RenegadesMechList())
+    {
+        PlaceObjects(*renegades);
+    }
+
     PreserveMapTiles = false;
 }
 

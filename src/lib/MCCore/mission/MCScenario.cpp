@@ -211,6 +211,13 @@ auto MCScenario::Run() -> int32_t
         }
 
         InnerSphereTeam()->UpdateSensors();
+
+        // Port-only (Redux HD): the Renegades' (MCMatchFeature::Renegades).
+        if (RenegadesTeam() != nullptr)
+        {
+            RenegadesTeam()->UpdateSensors();
+        }
+
         PotentialContactManager().UpdateStatus();
     }
 
@@ -372,7 +379,7 @@ auto MCScenario::CreateScenarioObject(int32_t partId) -> void
     }
 
     const auto gameObject = std::static_pointer_cast<MCGameObject>(object);
-    std::shared_ptr<MCObjectList> list = (gameObject->GetAlignment() != -1) ? InnerSphereMechList() : ClanMechList();
+    std::shared_ptr<MCObjectList> list = MechListOf(gameObject->GetAlignment());
 
     if (list != nullptr)
     {

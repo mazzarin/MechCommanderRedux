@@ -1183,6 +1183,12 @@ auto MCBattleMech::Update() -> int32_t
                 {
                     Terrain()->MarkSeen(Position, Frame.J, 360.0f, GetProbeEffect() + Scenario()->MaxVisualRange, 2);
                 }
+                else if (Alignment == MCRenegadesAlignment)
+                {
+                    // Port-only (Redux HD): the Renegades' units mark what they see as theirs (MCMatchFeature::Renegades).
+                    Terrain()->MarkSeen(Position, Frame.J, 360.0f, GetProbeEffect() + Scenario()->MaxVisualRange,
+                                        MCTerrain::SeenByRenegades);
+                }
 
                 DistanceSinceMarkSeen = 0.0f;
             }

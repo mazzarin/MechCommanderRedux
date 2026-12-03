@@ -10,6 +10,7 @@
 #include "object/MCSensorSystem.h"
 #include "object/MCSortList.h"
 #include "object/MCTeam.h"
+#include "terrain/MCTerrain.h"
 
 namespace
 {
@@ -17,9 +18,10 @@ namespace
     class ContactWorld
     {
     public:
-        ContactWorld()
+        /// <summary>The teams, and (Redux HD) the Renegades' when <paramref name="renegades"/>.</summary>
+        explicit ContactWorld(bool renegades = false)
         {
-            _Scope.Context().SetForces(std::make_unique<MCForces>(false));
+            _Scope.Context().SetForces(std::make_unique<MCForces>(false, renegades));
             _Scope.Context().SetContactSystem(std::make_unique<MCContactSystem>(8));
         }
 
@@ -178,13 +180,13 @@ TEST_CASE("team contacts: getContacts keeps the enemies and sorts every contact 
 }
 
 /// <summary>
-/// Port-only (Redux HD): the side everyone fights (MCRogueAlignment) is an enemy contact of both teams; no side's (0)
+/// Port-only (Redux HD): the Renegades' side (MCRenegadesAlignment) is an enemy contact of both teams; no side's (0)
 /// of neither, as before.
 /// </summary>
-TEST_CASE("team contacts: getContacts counts the side everyone fights an enemy of both teams")
+TEST_CASE("team contacts: getContacts counts the Renegades' side an enemy of both teams")
 {
     ContactWorld world;
-    const std::array<int32_t, 4> sides = {1, -1, 0, MCRogueAlignment};
+    const std::array<int32_t, 4> sides = {1, -1, 0, MCRenegadesAlignment};
 
     for (size_t i = 0; i < sides.size(); i++)
     {
@@ -202,6 +204,58 @@ TEST_CASE("team contacts: getContacts counts the side everyone fights an enemy o
     REQUIRE_EQ(ClanTeam()->GetContacts(*looker, found, 1, 0), 2);
     CHECK_EQ(found[0], 0x200);
     CHECK_EQ(found[1], 0x203);
+}
+
+/// <summary>
+/// Port-only (Redux HD): in a match whose map needs MCMatchFeature::Renegades, the Renegades are a team of their own
+/// (id 3, MCRenegadesAlignment), whose enemy contacts are both teams' and neither no side's nor their own; both teams
+/// count theirs, as before. Alignments are at war two or more apart, no side's with no one.
+/// </summary>
+TEST_CASE("team contacts: the Renegades' team counts both teams its enemies, and both teams count the Renegades")
+{
+    ContactWorld world(true);
+    const std::shared_ptr<MCTeam> renegades = RenegadesTeam();
+    REQUIRE(renegades != nullptr);
+    CHECK_EQ(renegades->Id, MCForces::RenegadesId);
+    CHECK_EQ(renegades->Alignment, MCRenegadesAlignment);
+    CHECK(AlliedTeam() == nullptr);
+    const std::array<int32_t, 4> sides = {1, -1, 0, MCRenegadesAlignment};
+
+    for (size_t i = 0; i < sides.size(); i++)
+    {
+        const std::shared_ptr<MCPotentialContact> contact =
+            world.AddObject(0x200 + static_cast<int32_t>(i), 10.0f * static_cast<float>(i), sides[i]);
+
+        for (const std::shared_ptr<MCTeam>& team : {InnerSphereTeam(), ClanTeam(), renegades})
+        {
+            team->AddLosContact(*contact);
+        }
+    }
+
+    // The team's slot in the contacts' per-team arrays is its own.
+    CHECK_EQ(PotentialContactManager().Contact(renegades->LosContacts()[2]).TeamSlot[MCForces::RenegadesId], 2);
+    const auto looker = std::make_shared<MCGameObject>();
+    std::vector<int32_t> found(sides.size());
+    REQUIRE_EQ(renegades->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[0], 0x200);
+    CHECK_EQ(found[1], 0x201);
+    REQUIRE_EQ(InnerSphereTeam()->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[1], 0x203);
+    REQUIRE_EQ(ClanTeam()->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[1], 0x203);
+
+    // Who is at war with whom.
+    CHECK(MCAtWar(1, -1));
+    CHECK(MCAtWar(MCRenegadesAlignment, 1));
+    CHECK(MCAtWar(-1, MCRenegadesAlignment));
+    CHECK(!MCAtWar(MCRenegadesAlignment, MCRenegadesAlignment));
+    CHECK(!MCAtWar(0, MCRenegadesAlignment));
+    CHECK(!MCAtWar(1, 0));
+    // Their units mark their own bits; no side's none.
+    CHECK_EQ(MCTerrain::SeenBy(MCRenegadesAlignment), MCTerrain::SeenByRenegades);
+    CHECK_EQ(MCTerrain::SeenBy(1), MCTerrain::SeenByInnerSphere);
+    CHECK_EQ(MCTerrain::SeenBy(-1), MCTerrain::SeenByClan);
+    CHECK_EQ(MCTerrain::SeenBy(0), 0);
 }
 
 /// <summary>A sensor's contacts are ids with slots too; the original held 200 and missed the rest (OB-145).</summary>

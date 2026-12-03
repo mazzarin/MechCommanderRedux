@@ -155,7 +155,6 @@ auto MCTeam::GetSensorContacts() const -> std::vector<std::shared_ptr<MCBigGameO
 auto MCTeam::GetContacts(MCGameObject& looker, std::span<int32_t> contacts, int32_t contactCriteria, int32_t sortType)
     -> int32_t
 {
-    const int32_t enemyAlignment = Alignment == -1 ? 1 : -1;
     const std::vector<uint16_t>& list = (contactCriteria & 0x10) != 0 ? _SensorContacts : _LosContacts;
     std::vector<float> sortValues;
     int32_t numFound = 0;
@@ -170,9 +169,9 @@ auto MCTeam::GetContacts(MCGameObject& looker, std::span<int32_t> contacts, int3
             continue;
         }
 
-        // Enemies only: the other team's. Port-only (Redux HD): and the side everyone fights (MCRogueAlignment).
-        if ((contactCriteria & 1) != 0 && object->GetAlignment() != enemyAlignment &&
-            object->GetAlignment() != MCRogueAlignment)
+        // Enemies only: the other team's. Port-only (Redux HD): and the Renegades' side (MCRenegadesAlignment), whose
+        // enemies are both teams' (MCAtWar). 1998's teams' enemies were the other team's alignment alone.
+        if ((contactCriteria & 1) != 0 && !EnemyOf(object->GetAlignment()))
         {
             continue;
         }
@@ -219,6 +218,13 @@ auto MCTeam::GetContacts(MCGameObject& looker, std::span<int32_t> contacts, int3
     }
 
     return numFound;
+}
+
+auto MCTeam::EnemyOf(int32_t alignment) const -> bool
+{
+    const int32_t enemyAlignment = Alignment == -1 ? 1 : -1;
+    return Alignment == MCRenegadesAlignment ? MCAtWar(Alignment, alignment)
+                                             : alignment == enemyAlignment || alignment == MCRenegadesAlignment;
 }
 
 auto MCTeam::GetContactType(MCGameObject& object) const -> int32_t
@@ -593,13 +599,8 @@ auto MCTeam::LineOfSight(MCVector3D position) const -> int
     MCScenarioMap::WorldToMapPos(position, tileR, tileC, cellR, cellC);
 
     // The clan side sees by terrainVisibleBits, the Inner Sphere by ClanVisibleBits (the names are the original's).
-    if (Alignment != 1 && Alignment != -1)
-    {
-        return 0;
-    }
-
-    const std::shared_ptr<MCTerrain> terrain = Terrain();
-    const std::unique_ptr<MCByteFlag>& sideBits = Alignment == 1 ? terrain->ISVisibleBits : terrain->ClanVisibleBits;
+    // Port-only (Redux HD): the Renegades by their own (MCTerrain::RenegadesVisibleBits).
+    const MCByteFlag* const sideBits = Terrain()->SideVisibleBits(Alignment);
 
     if (sideBits == nullptr)
     {

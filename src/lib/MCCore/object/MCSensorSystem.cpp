@@ -144,6 +144,11 @@ auto MCSensorSystem::SetTeam(std::shared_ptr<MCTeam> newTeam) -> void
     {
         TeamIndex = 2;
     }
+    else if (Team.lock() == RenegadesTeam())
+    {
+        // Port-only (Redux HD): the Renegades' (MCMatchFeature::Renegades).
+        TeamIndex = MCForces::RenegadesId;
+    }
     else
     {
         Fatal(0, " SensorSystem: Bad Team ");
@@ -199,6 +204,15 @@ auto MCSensorSystem::CalcTeamMultipliers() -> void
     LastMultiplierTime = ScenarioTime;
     TeamMultiplier = {1.0f, 1.0f, 1.0f};
     const int32_t alignment = LockObject(Owner)->GetAlignment();
+
+    // Port-only (Redux HD): the Renegades' sensors are jammed by either team's jammers and ECM, the stronger.
+    if (alignment == MCRenegadesAlignment)
+    {
+        TeamMultiplier[0] = CalcTeamEffect(*InnerSphereTeam());
+        TeamMultiplier[1] = CalcTeamEffect(*ClanTeam());
+        Multiplier = std::min(TeamMultiplier[0], TeamMultiplier[1]);
+        return;
+    }
 
     if (alignment == -1)
     {
@@ -443,6 +457,13 @@ auto MCSensorSystem::ScanBattlefield() -> int32_t
             const int32_t clan = ScanBattlefield(MCPotentialContactType::Clan);
             const int32_t allied = ScanBattlefield(MCPotentialContactType::Allied);
             return clan + allied;
+        }
+        case MCRenegadesAlignment:
+        {
+            // Port-only (Redux HD): the Renegades' sensors look for both teams' units (MCMatchFeature::Renegades).
+            const int32_t innerSphere = ScanBattlefield(MCPotentialContactType::InnerSphere);
+            const int32_t clan = ScanBattlefield(MCPotentialContactType::Clan);
+            return innerSphere + clan;
         }
         default:
             return 0;

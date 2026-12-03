@@ -10,11 +10,22 @@ namespace
     /// <summary>The most units a group holds.</summary>
     constexpr size_t GroupSize = MCMoverGroup::MaxMovers;
 
-    /// <summary>The side a computer unit of team <paramref name="teamId"/> fights for: an allied one the Inner Sphere's.</summary>
+    /// <summary>
+    /// The side (MCComputerUnits::TeamIds) a computer unit of team <paramref name="teamId"/> fights for: an allied one
+    /// the Inner Sphere's.
+    /// </summary>
     int32_t SideOf(int32_t teamId)
     {
-        return teamId == MCForces::ClanId ? MCForces::ClanId : MCForces::InnerSphereId;
+        constexpr int32_t InnerSphereSide = 0;
+        const auto side = std::ranges::find(MCComputerUnits::TeamIds, teamId);
+        return side != MCComputerUnits::TeamIds.end()
+                   ? static_cast<int32_t>(std::distance(MCComputerUnits::TeamIds.begin(), side))
+                   : InnerSphereSide;
     }
+
+    static_assert(MCComputerUnits::TeamIds[0] == MCForces::InnerSphereId &&
+                  MCComputerUnits::TeamIds[1] == MCForces::ClanId &&
+                  MCComputerUnits::TeamIds[2] == MCForces::RenegadesId);
 
     /// <summary>
     /// Appends the mission's groups of mission commander <paramref name="commander"/> to <paramref name="units"/>' sides,
@@ -145,8 +156,9 @@ MCComputerUnitsText MCWriteComputerUnits(const MCComputerUnits& units, int32_t f
         text.Parts += "b PlayerPart = False\n";
         text.Parts += std::format("ul ControlDataType = {}\n", part.ControlDataType);
         text.Parts += std::format("c MyIcon = {}\n", static_cast<int>(part.MyIcon));
-        text.Parts += std::format("c TeamId = {}\n", unit.Side);
-        text.Parts += std::format("l CommanderId = {}\n", MCForces::ComputerCommander(unit.Side));
+        const int32_t teamId = MCComputerUnits::TeamIds[static_cast<size_t>(unit.Side)];
+        text.Parts += std::format("c TeamId = {}\n", teamId);
+        text.Parts += std::format("l CommanderId = {}\n", MCForces::ComputerCommander(teamId));
         text.Parts += std::format("st ObjectProfile = \"{}\"\n", part.ProfileName);
         text.Parts += std::format("ul Gesture = {}\n", part.GestureId);
 
@@ -167,7 +179,7 @@ MCComputerUnitsText MCWriteComputerUnits(const MCComputerUnits& units, int32_t f
 
     for (size_t side = 0; side < MCComputerUnits::Sides; side++)
     {
-        const int32_t commander = MCForces::ComputerCommander(static_cast<int32_t>(side));
+        const int32_t commander = MCForces::ComputerCommander(MCComputerUnits::TeamIds[side]);
 
         for (size_t group = 0; group < units.Groups[side].size(); group++)
         {

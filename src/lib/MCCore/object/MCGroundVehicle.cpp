@@ -832,30 +832,7 @@ auto MCGroundVehicle::Update() -> int32_t
 
     if (const std::shared_ptr<MCPotentialContact> contact = PotentialContact.lock())
     {
-        // A team that isn't in the mission (the allied one) has nothing to update.
-        const auto update = [&contact](std::shared_ptr<MCTeam> team)
-        {
-            if (team != nullptr)
-            {
-                contact->UpdateStatus(*team);
-            }
-        };
-
-        if (Team.lock()->Id == 1)
-        {
-            update(InnerSphereTeam());
-            update(AlliedTeam());
-        }
-        else if (Team.lock()->Id == 0)
-        {
-            update(ClanTeam());
-            update(AlliedTeam());
-        }
-        else
-        {
-            update(InnerSphereTeam());
-            update(ClanTeam());
-        }
+        contact->UpdateStatusForOthers(Team.lock());
     }
 
     if (DeselectTime != 0.0f && DeselectTime < ScenarioTime)
@@ -903,6 +880,12 @@ auto MCGroundVehicle::Update() -> int32_t
             else if (Alignment == -1)
             {
                 Terrain()->MarkSeen(Position, Frame.J, 360.0f, GetProbeEffect() + Scenario()->MaxVisualRange, 2);
+            }
+            else if (Alignment == MCRenegadesAlignment)
+            {
+                // Port-only (Redux HD): the Renegades' units mark what they see as theirs (MCMatchFeature::Renegades).
+                Terrain()->MarkSeen(Position, Frame.J, 360.0f, GetProbeEffect() + Scenario()->MaxVisualRange,
+                                    MCTerrain::SeenByRenegades);
             }
 
             DistanceSinceMarkSeen = 0.0f;

@@ -56,6 +56,12 @@ public:
     /// Returns how many.
     /// </summary>
     int32_t GetContacts(MCGameObject& looker, std::span<int32_t> contacts, int32_t contactCriteria, int32_t sortType);
+    /// <summary>
+    /// Whether an object of <paramref name="alignment"/> is the team's enemy, as its contacts filter them: the other
+    /// team's (an allied team's, the clan's); Port-only (Redux HD): and the Renegades' (MCRenegadesAlignment), whose own
+    /// are both teams'.
+    /// </summary>
+    bool EnemyOf(int32_t alignment) const;
     /// <summary>How the team knows <paramref name="object"/> (<see cref="MCContactStatus"/>).</summary>
     int32_t GetContactType(MCGameObject& object) const;
     /// <summary>Forces every sensor to scan now.</summary>
@@ -130,9 +136,9 @@ public:
     /// <summary>The movers on the roster.</summary>
     int32_t RosterSize() const { return static_cast<int32_t>(Roster.size()); }
 
-    /// <summary>0 Inner Sphere, 1 clan, 2 allied: the index into the per-team arrays.</summary>
+    /// <summary>0 Inner Sphere, 1 clan, 2 allied, (Redux HD) 3 the Renegades: the index into the per-team arrays.</summary>
     int32_t Id = 0;
-    /// <summary>-1 Inner Sphere, 1 clan (and allied).</summary>
+    /// <summary>1 Inner Sphere (and allied), -1 clan; (Redux HD) MCRenegadesAlignment the Renegades.</summary>
     int32_t Alignment = 0;
     /// <summary>The roster's part ids.</summary>
     std::vector<int32_t> Roster;

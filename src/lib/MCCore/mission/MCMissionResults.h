@@ -31,6 +31,8 @@ struct MCMissionCommanderScore
     int32_t CommanderId = 0;
     /// <summary>The kills of the commander's pilots; -1 when the commander has no pilots.</summary>
     int32_t Score = -1;
+    /// <summary>Port-only (Redux HD): the Renegades' units lost (their line's); 0 for a player's.</summary>
+    int32_t Losses = 0;
 };
 
 /// <summary>The kill and loss statistics of the results screen, in the order it lists them.</summary>
@@ -65,9 +67,10 @@ struct MCMissionResults
     /// <summary>The pilot lines, sorted.</summary>
     std::vector<MCMissionPilotResult> Pilots;
     /// <summary>
-    /// The commanders a match has: its players' and (Redux HD) its map's computer units' (MCForces::MaxCommanders).
+    /// The commanders a match has: its players' and (Redux HD) its map's computer units' and the Renegades'
+    /// (MCForces::MaxCommanders).
     /// </summary>
-    static constexpr size_t MaxCommanders = 8;
+    static constexpr size_t MaxCommanders = 9;
 
     /// <summary>Multiplayer: every commander's score, best first.</summary>
     std::array<MCMissionCommanderScore, MaxCommanders> Commanders{};

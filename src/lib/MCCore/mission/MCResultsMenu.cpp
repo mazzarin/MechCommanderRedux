@@ -425,12 +425,15 @@ void MCResultsScreen::FillMatch()
 
     for (const MCMissionEnd::MCCommanderLine& line : commanders)
     {
-        _Places.push_back(
-            MCPlaceRow{.At = std::format("{}.", line.Place),
-                       .Name = line.Name,
-                       .Colour = MCChatView::ColourOf(line.Number),
-                       .Side = line.Team > 0 ? std::format(MCResultsMenu::TeamFormat, line.Team) : std::string(),
-                       .Kills = std::to_string(line.Score)});
+        // Port-only (Redux HD): the Renegades' line says what they lost where a team's says its team.
+        const std::string side = line.Losses.has_value() ? std::format(MCResultsMenu::LostFormat, *line.Losses)
+                                 : line.Team > 0         ? std::format(MCResultsMenu::TeamFormat, line.Team)
+                                                         : std::string();
+        _Places.push_back(MCPlaceRow{.At = std::format("{}.", line.Place),
+                                     .Name = line.Name,
+                                     .Colour = MCChatView::ColourOf(line.Number),
+                                     .Side = side,
+                                     .Kills = std::to_string(line.Score)});
     }
 
     _List.clear();

@@ -323,6 +323,13 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
         AlliedTeam()->BuildRoster(*this);
     }
 
+    // Port-only (Redux HD): the Renegades' units are a roster of their own, out of both players' teams' (a script's 500
+    // and 501).
+    if (RenegadesTeam() != nullptr)
+    {
+        RenegadesTeam()->BuildRoster(*this);
+    }
+
     if (MultiPlayer() == nullptr)
     {
         HomeCommander()->SetNetPlayerId(0);
@@ -379,7 +386,7 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     MCHdArt::GroundOnGpu();
 
     // The 'Mechs start with the damage their loadouts carried over.
-    for (const std::shared_ptr<MCObjectList>& list : {InnerSphereMechList(), ClanMechList()})
+    for (const std::shared_ptr<MCObjectList>& list : AllMechLists())
     {
         for (std::shared_ptr<MCBaseObject> object : *list)
         {
@@ -590,8 +597,10 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
     RequireFitBlock(file, "Teams", "Could not find Teams Block");
     const bool haveAlliedTeam = RequireFit<bool>(file, "AlliedTeam", " Could not find AlliedTeam in Teams Block ");
 
-    // The clan, allied (when the scenario has one) and Inner Sphere teams.
-    MCGameContext::Current().SetForces(std::make_unique<MCForces>(haveAlliedTeam));
+    // The clan, allied (when the scenario has one) and Inner Sphere teams; Port-only (Redux HD): and the Renegades', in
+    // a match whose map needs them.
+    const bool renegades = MultiPlayer() != nullptr && MCMatchHas(MCMatchFeature::Renegades);
+    MCGameContext::Current().SetForces(std::make_unique<MCForces>(haveAlliedTeam, renegades));
     UpdateDisplay(false, true, 30, true, 10);
 
     RequireFitBlock(file, "Artillery", " could not find Artillery block in Scenario File ");
@@ -617,9 +626,11 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
     }
     else
     {
-        // Port-only (Redux HD): and a computer commander a side for a map's own units, where its match carries them.
-        forces.MakeCommanders(MCMatchHas(MCMatchFeature::ComputerUnits) ? MCForces::MaxCommanders
-                                                                        : MCForces::MaxPlayerCommanders);
+        // Port-only (Redux HD): and a computer commander a side for a map's own units, where its match carries them,
+        // and the Renegades' where its map needs them.
+        forces.MakeCommanders(renegades                                   ? MCForces::MaxCommanders
+                              : MCMatchHas(MCMatchFeature::ComputerUnits) ? MCForces::MaxSidesCommanders
+                                                                          : MCForces::MaxPlayerCommanders);
 
         if (MultiPlayer()->HomeTeam == 0)
         {
@@ -744,6 +755,12 @@ auto MCScenario::LoadSystems(MCFitIniFile& file, int32_t maxFiresBurning, float 
     const auto objectFileName =
         RequireFit<std::string>(file, "ObjectFileName", " could not Find ObjectFileName in ObjectSystem Block ");
     MCObjectSystem::Start(objectFileName);
+
+    // Port-only (Redux HD): the Renegades' units' list, in a match whose map needs them.
+    if (RenegadesTeam() != nullptr)
+    {
+        ObjectSystem()->AddRenegadesList();
+    }
 
     // The original sized the sprite manager's heaps from the sizes here and in the SpriteManager block (still
     // required, then ignored).
@@ -1423,6 +1440,16 @@ auto MCScenario::CreatePartObject(int32_t partNumber) -> void
     {
         team = AlliedTeam();
     }
+    else if (part.TeamId == MCForces::RenegadesId)
+    {
+        // Port-only (Redux HD): the Renegades' (MCMatchFeature::Renegades), a team only a match on such a map has.
+        team = RenegadesTeam();
+
+        if (team == nullptr)
+        {
+            Fatal(partNumber, " A part on the Renegades (TeamId 3) needs a match whose map needs Renegades ");
+        }
+    }
 
     const std::shared_ptr<MCMechWarrior> pilot = Warrior(part.Pilot);
     const MCObjectClass objectClass = object->ObjectClass;
@@ -1536,7 +1563,7 @@ auto MCScenario::CreatePartObject(int32_t partNumber) -> void
     {
         object->SetCommanderId(part.CommanderId);
         object->SetAlignment(part.Alignment);
-        std::shared_ptr<MCObjectList> list = (part.Alignment == -1) ? ClanMechList() : InnerSphereMechList();
+        std::shared_ptr<MCObjectList> list = MechListOf(part.Alignment);
 
         if (list != nullptr)
         {

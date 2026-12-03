@@ -2947,8 +2947,92 @@ TEST_CASE("network: a match map's computer units go into the start file under ea
 
     // The computer commanders are past the players', and no player's.
     CHECK(!MCForces::IsPlayerCommander(MCForces::ComputerCommander(MCForces::InnerSphereId)));
-    CHECK_EQ(MCForces::ComputerCommander(MCForces::ClanId), MCForces::MaxCommanders - 1);
+    CHECK_EQ(MCForces::ComputerCommander(MCForces::ClanId), MCForces::MaxSidesCommanders - 1);
     // The map's word, and what a player sees of it in a line naming what a game lacks.
     CHECK_EQ(MCMatchNeedsOf("computerunits").Features, MCMatchFeature::ComputerUnits);
     CHECK_EQ(MCFeaturesShown(MCMatchFeature::ComputerUnits), std::string("UNITS"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map's units on the Renegades (MCMatchFeature::Renegades) are its mission's parts of
+/// TeamId 3, a value 1998's files never use. They go into the start file on their team under their own commander, past
+/// the two sides' computer commanders, their part ids under 4096; the map says so with its word, which an older game
+/// names as the match's units.
+/// </summary>
+TEST_CASE("network: a match map's Renegades go into the start file on their team, under their commander")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    // A stand-in, a Clan guard, two Renegades the mission groups under its commander 1 with the Clan one, and a
+    // Renegade in no group.
+    const auto part = [](int number, bool player, int team, int commander)
+    {
+        return std::format("[Part{}]\r\nul ObjectNumber = {}\r\nul ControlType = 2\r\nb PlayerPart = {}\r\n"
+                           "ul ControlDataType = 2\r\nc MyIcon = 0\r\nc TeamID = {}\r\nc CommanderID = {}\r\n"
+                           "st ObjectProfile = \"PM20710{}\"\r\nul Pilot = {}\r\nf PositionX = {}\r\n"
+                           "f PositionY = -40\r\nf PositionZ = -1.0\r\nf Rotation = 90\r\nul Gesture = 2\r\n"
+                           "f Velocity = 0.0\r\nl Active = 1\r\nl Exists = 1\r\n",
+                           number, 50 + number, player ? "True" : "False", team, commander, number, number,
+                           100 * number);
+    };
+
+    std::string mission = "FITini\r\n[Warriors]\r\nul NumWarriors = 5\r\n";
+
+    for (int warrior = 1; warrior <= 5; warrior++)
+    {
+        mission +=
+            std::format("[Warrior{}]\r\nst Profile = \"PMW0002{}\"\r\nst Brain = \"m0506nw\"\r\n", warrior, warrior);
+    }
+
+    mission += "[Parts]\r\nul NumParts = 5\r\n" + part(1, true, 0, 0) + part(2, false, 1, 1) + part(3, false, 3, 1) +
+               part(4, false, 3, 1) + part(5, false, 3, 1) +
+               "[Commander1Group:0]\r\nl[12] Mates = 3, 2, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0\r\nFITend\r\n";
+    files.AddFile("data\\missions\\renegades.fit", mission);
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\renegades.fit"), 0);
+    const MCComputerUnits units = MCReadComputerUnits(file);
+
+    // The Renegades on their side, the mission's group split by side, the loose one in a group of its own.
+    constexpr int32_t RenegadesSide = 2;
+    REQUIRE_EQ(units.Units.size(), 4u);
+    CHECK_EQ(units.Units[0].Side, MCForces::ClanId);
+    CHECK_EQ(units.Units[1].Side, RenegadesSide);
+    CHECK_EQ(units.Units[1].Part.Alignment, MCRenegadesAlignment);
+    const std::vector<std::vector<size_t>> renegadesGroups{{1, 2}, {3}};
+    const std::vector<std::vector<size_t>> clanGroups{{0}};
+    CHECK(units.Groups[RenegadesSide] == renegadesGroups);
+    CHECK(units.Groups[MCForces::ClanId] == clanGroups);
+    CHECK(units.Groups[MCForces::InnerSphereId].empty());
+
+    // Written after two players' parts, as the server writes it (its brains), and read back as the load does.
+    const MCComputerUnitsText text = MCWriteComputerUnits(units, 3, 3, 2);
+    CHECK(text.Groups.contains("[Commander8Group:0]\nl[12] Mates = 4, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\n"));
+    CHECK(text.Groups.contains("[Commander8Group:1]\nl[12] Mates = 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\n"));
+    CHECK(text.Groups.contains("[Commander7Group:0]\nl[12] Mates = 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0\n"));
+    files.AddFile("data\\missions\\start.fit", "FITini\n" + text.Warriors + text.Parts + text.Groups + "FITend\n");
+    MCFitIniFile start;
+    REQUIRE_EQ(start.Open("data\\missions\\start.fit"), 0);
+
+    for (int32_t number = 4; number <= 6; number++)
+    {
+        const MCPart read = ReadScenarioPart(start, number);
+        CHECK_EQ(read.TeamId, MCForces::RenegadesId);
+        CHECK_EQ(read.Alignment, MCRenegadesAlignment);
+        CHECK_EQ(read.CommanderId, MCForces::RenegadesCommander);
+        CHECK_EQ(read.ControlType, 2u);
+    }
+
+    CHECK_EQ(ReadScenarioPart(start, 3).CommanderId, MCForces::ComputerCommander(MCForces::ClanId));
+    // Their commander is the last a match makes, no player's, and its 32 groups' part ids stay under 4096.
+    CHECK_EQ(MCForces::ComputerCommander(MCForces::RenegadesId), MCForces::RenegadesCommander);
+    CHECK_EQ(MCForces::RenegadesCommander, MCForces::MaxCommanders - 1);
+    CHECK(!MCForces::IsPlayerCommander(MCForces::RenegadesCommander));
+    constexpr int32_t FirstPartId = 0x200;
+    constexpr int32_t PartIdsPerCommander = 0x180;
+    CHECK(FirstPartId + MCForces::MaxCommanders * PartIdsPerCommander <= MCMover::EndPartId);
+    // The map's word, and what an older game shows of it: the match's units.
+    CHECK_EQ(MCMatchNeedsOf("ComputerUnits renegades").Features,
+             MCMatchFeature::ComputerUnits | MCMatchFeature::Renegades);
+    CHECK_EQ(MCFeaturesShown(MCMatchFeature::Renegades), std::string("UNITS"));
+    CHECK((MCMatchFeature::Supported & MCMatchFeature::Renegades) != 0);
 }

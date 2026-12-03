@@ -224,15 +224,15 @@ TEST_CASE("turret: the nearest whole enemy that comes into range becomes its tar
 }
 
 /// <summary>
-/// Port-only (Redux HD): a turret on the side everyone fights (MCRogueAlignment) takes the nearest whole unit of either
+/// Port-only (Redux HD): a turret on the Renegades' side (MCRenegadesAlignment) takes the nearest whole unit of either
 /// team for its target, and no side's units never; put on a team's side (a captured control's script), it leaves that
 /// team's units alone.
 /// </summary>
-TEST_CASE("turret: one on the side everyone fights targets both teams' units")
+TEST_CASE("turret: one on the Renegades' side targets both teams' units")
 {
     const auto type = std::make_shared<MCTurretType>();
     const auto turret = std::make_shared<MCTurret>();
-    turret->SetAlignment(MCRogueAlignment);
+    turret->SetAlignment(MCRenegadesAlignment);
     turret->Position = MCVector3D(0.0f, 0.0f, 0.0f);
 
     const auto unit = [](float x, int32_t alignment)

@@ -251,10 +251,6 @@ namespace
         return miss;
     }
 
-    /// <summary>The side MCTerrain::MarkSeen marks the ground seen by: the Inner Sphere's, the Clans'.</summary>
-    constexpr uint8_t SeenByInnerSphere = 1;
-    constexpr uint8_t SeenByClan = 2;
-
     /// <summary>
     /// The ground around a firing turret seen by the side of <paramref name="enemies"/> (<paramref name="seenBy"/>) when
     /// one of them is within visual range (with <see cref="MCTerrain::MarkRadiusSeen"/> from fireWeapon, markSeen from
@@ -286,21 +282,14 @@ namespace
 
     /// <summary>
     /// Firing gives a turret away to the other side's mechs within visual range (<see cref="RevealTo"/>). Port-only
-    /// (Redux HD): a turret on the side everyone fights (MCRogueAlignment) gives itself away to each side so. A neutral
-    /// one, to neither.
+    /// (Redux HD): to each enemy side's so (EnemySidesOf): a turret on the Renegades' side (MCRenegadesAlignment) to both
+    /// teams', a team's to the Renegades' too where a match has them. A neutral one, to none.
     /// </summary>
     void RevealFiring(MCTurret& turret, int radius)
     {
-        const bool rogue = turret.Alignment == MCRogueAlignment;
-
-        if (turret.Alignment == 1 || rogue)
+        for (const MCEnemySide& side : EnemySidesOf(turret.Alignment))
         {
-            RevealTo(turret, radius, *ClanMechList(), SeenByClan);
-        }
-
-        if (turret.Alignment == -1 || rogue)
-        {
-            RevealTo(turret, radius, *InnerSphereMechList(), SeenByInnerSphere);
+            RevealTo(turret, radius, *side.Units, side.SeenBy);
         }
     }
 
@@ -453,8 +442,8 @@ auto MCTurret::Update() -> int32_t
         }
     }
 
-    // An awake turret shows its side the ground around it, once. Port-only (Redux HD): one on the side everyone fights
-    // (MCRogueAlignment) shows no one.
+    // An awake turret shows its side the ground around it, once. Port-only (Redux HD): one on the Renegades' side
+    // (MCRenegadesAlignment) shows the Renegades', where a match has them (MCMatchFeature::Renegades), and no one else.
     Awake = GetAwake();
     bool unmarked = false;
 
@@ -465,6 +454,10 @@ auto MCTurret::Update() -> int32_t
     else if (Alignment == -1)
     {
         unmarked = MarkedSeenClan == 0;
+    }
+    else if (Alignment == MCRenegadesAlignment && Terrain()->RenegadesVisibleBits != nullptr)
+    {
+        unmarked = !MarkedSeenRenegades;
     }
 
     if (1 < Turn && Awake != 0 && unmarked)
@@ -480,6 +473,11 @@ auto MCTurret::Update() -> int32_t
         {
             Terrain()->MarkSeen(Position, lookVector, 360.0f, Scenario()->MaxVisualRange, 2);
             MarkedSeenClan = true;
+        }
+        else if (Alignment == MCRenegadesAlignment)
+        {
+            Terrain()->MarkSeen(Position, lookVector, 360.0f, Scenario()->MaxVisualRange, MCTerrain::SeenByRenegades);
+            MarkedSeenRenegades = true;
         }
     }
 
@@ -644,7 +642,7 @@ auto MCTurret::LineOfFire(MCGameObject& target) -> int
     int32_t cellC;
     MCScenarioMap::WorldToMapPos(target.GetPosition(), tileR, tileC, cellR, cellC);
 
-    const bool rogue = Alignment == MCRogueAlignment;
+    const bool rogue = Alignment == MCRenegadesAlignment;
 
     if (Alignment != 1 && Alignment != -1 && !rogue)
     {
@@ -653,7 +651,7 @@ auto MCTurret::LineOfFire(MCGameObject& target) -> int
         return 0;
     }
 
-    // Port-only (Redux HD): a turret on the side everyone fights (MCRogueAlignment) has no side's eyes: it sees what
+    // Port-only (Redux HD): a turret on the Renegades' side (MCRenegadesAlignment) has no side's eyes: it sees what
     // its own line and range reach.
     const int lineClear = GameMap().LineOfFire(Position, target.GetPosition());
 

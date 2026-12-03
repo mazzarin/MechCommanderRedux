@@ -166,6 +166,12 @@ auto MCMoveMap::PlaceMovers(const MCPathSearch& search, const MCScenarioMap& map
     // Original behaviour (OB-030): Inner Sphere mechs standing on a bridge cost 3333 to pass, Clan ones nothing extra.
     placeList(*InnerSphereMechList(), 0xd05);
     placeList(*ClanMechList(), 0);
+
+    // Port-only (Redux HD): the Renegades' units (MCMatchFeature::Renegades) stand in the way as the Clans' do.
+    if (const std::shared_ptr<MCObjectList> renegades = RenegadesMechList())
+    {
+        placeList(*renegades, 0);
+    }
 }
 
 auto MCMoveMap::SetStart(std::optional<MCVector3D> startPos, int32_t startR, int32_t startC) -> void
@@ -536,6 +542,12 @@ auto MCMoveMap::MarkGoalCells(const MCPathSearch& search, MCVector3D targetPos) 
 
     clearOccupied(*InnerSphereMechList());
     clearOccupied(*ClanMechList());
+
+    // Port-only (Redux HD): and the Renegades' (MCMatchFeature::Renegades).
+    if (const std::shared_ptr<MCObjectList> renegades = RenegadesMechList())
+    {
+        clearOccupied(*renegades);
+    }
 
     int32_t tileR = 0;
     int32_t tileC = 0;

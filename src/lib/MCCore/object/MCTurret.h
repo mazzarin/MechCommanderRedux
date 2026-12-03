@@ -159,6 +159,8 @@ public:
     bool MarkedSeenInnerSphere = false;
     /// <summary>Set once a clan-side turret has revealed the map around it (visibility flag 2).</summary>
     bool MarkedSeenClan = false;
+    /// <summary>Port-only (Redux HD): set once a Renegades' turret has revealed the map around it to them (flag 3).</summary>
+    bool MarkedSeenRenegades = false;
     /// <summary>The object the turret is shooting at.</summary>
     std::weak_ptr<MCGameObject> Target;
     /// <summary>The scenario time the weapon is recycled at.</summary>

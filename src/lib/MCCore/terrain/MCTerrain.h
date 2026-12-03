@@ -87,8 +87,9 @@ public:
 
     /// <summary>
     /// Marks the circle a looker at <paramref name="looker"/> sees as visible for <paramref name="who"/> (1: the
-    /// Inner Sphere bits, else the Clan bits). Only full-circle looks (<paramref name="angle"/> 360) are handled;
-    /// the radius comes from <c>VisualRangeTable</c> for the highest cell elevation around the looker.
+    /// Inner Sphere bits, else the Clan bits; Port-only (Redux HD): <see cref="SeenByRenegades"/> the Renegades' bits
+    /// where a match has them, <see cref="SeenBy"/>). Only full-circle looks (<paramref name="angle"/> 360) are
+    /// handled; the radius comes from <c>VisualRangeTable</c> for the highest cell elevation around the looker.
     /// </summary>
     void MarkSeen(const MCVector3D& looker, const MCVector3D& lookVector, float angle, float range, uint8_t who) const;
 
@@ -110,6 +111,21 @@ public:
 
     /// <summary>The home team's visible-this-frame bits (the Clans' when the home team's alignment is -1).</summary>
     MCByteFlag& HomeVisibleBits() const;
+
+    /// <summary>The marks' <c>who</c> (MarkSeen's) of the Inner Sphere's bits, the Clans' and (Redux HD) the Renegades'.</summary>
+    static constexpr uint8_t SeenByInnerSphere = 1;
+    static constexpr uint8_t SeenByClan = 2;
+    static constexpr uint8_t SeenByRenegades = 3;
+    /// <summary>
+    /// The marks' <c>who</c> of a unit of <paramref name="alignment"/>: the Inner Sphere's (1), the Clans' (-1) or
+    /// (Redux HD) the Renegades' (MCRenegadesAlignment); 0 for no side's.
+    /// </summary>
+    static uint8_t SeenBy(int32_t alignment);
+    /// <summary>
+    /// The bits side <paramref name="alignment"/> sees by (MCTeam::LineOfSight): the Inner Sphere's, the Clans' or
+    /// (Redux HD) the Renegades'; null for no side's, or the Renegades' in a match without them.
+    /// </summary>
+    MCByteFlag* SideVisibleBits(int32_t alignment) const;
 
     /// <summary>Notes that map block <paramref name="blockNum"/> is drawn this frame.</summary>
     void MarkBlockUsed(int32_t blockNum);
@@ -164,6 +180,11 @@ public:
     std::unique_ptr<MCByteFlag> ISVisibleBits;
     /// <summary>What the Clans see this frame.</summary>
     std::unique_ptr<MCByteFlag> ClanVisibleBits;
+    /// <summary>
+    /// Port-only (Redux HD): what the Renegades see (MCMatchFeature::Renegades), marked by their units and turrets as the
+    /// Clans' by theirs; made only in a match whose map needs them.
+    /// </summary>
+    std::unique_ptr<MCByteFlag> RenegadesVisibleBits;
     /// <summary>The tactical map (the MFD) of the in-mission interface: a child of the screen window, closed with the
     /// terrain.</summary>
     MCGuiHandle<MCTacticalMap> TacticalMap;
@@ -214,6 +235,11 @@ private:
         uint32_t Level = 0;
     };
 
+    /// <summary>
+    /// The bits the marks of <paramref name="who"/> go to (MarkSeen's): 1 the Inner Sphere's, else the Clans';
+    /// Port-only (Redux HD): <see cref="SeenByRenegades"/> the Renegades', where a match has them.
+    /// </summary>
+    MCByteFlag& MarkedBits(uint8_t who) const;
     /// <summary>The vertex a looker at <paramref name="looker"/> stands on, and its level (MarkSeen's).</summary>
     static MCLookerVertex LookerVertex(const MCVector3D& looker);
 

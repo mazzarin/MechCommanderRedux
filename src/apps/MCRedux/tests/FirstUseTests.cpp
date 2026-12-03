@@ -343,8 +343,6 @@ namespace
         {MCFirstUseKind::Wait, "a frame being read: ", "HD art's reads late (step 5)"},
         {MCFirstUseKind::Wait, "an archive being opened: ", "HD art's reads late (step 5)"},
         {MCFirstUseKind::Unpack, ".hda ", "HD art's held entries unpacked on the game's thread (step 5)"},
-        {MCFirstUseKind::Movie, "first frame: ", "HD movies' first frame waited for"},
-        {MCFirstUseKind::Movie, "opened: ", "HD movies opened on the game's thread"},
     });
 
     /// <summary>Whether <paramref name="use"/> is of a kind still open (<see cref="OpenFirstUses"/>).</summary>
@@ -400,29 +398,28 @@ namespace
     constexpr std::string_view Craters = "craters.hda ";
 
     /// <summary>
-    /// Whether <paramref name="use"/> is one the opening's check passes: the music's start, an HD movie's (a pilot's
-    /// video the mission opens with), the interface's line art or a crater made in play (each its own item), not the
-    /// opening view's.
+    /// Whether <paramref name="use"/> is one the opening's check passes: the music's start, the interface's line art or
+    /// a crater made in play (each its own item), not the opening view's.
     /// </summary>
     bool OpeningPasses(const MCFirstUse& use)
     {
         const bool music = (use.Kind == MCFirstUseKind::Open || use.Kind == MCFirstUseKind::Read) &&
                            (use.What.contains(MusicFiles) || use.What.contains(StereoMusicFiles));
         const bool made = use.What.starts_with(SharpPictures) || use.What.contains(Craters);
-        return music || use.Kind == MCFirstUseKind::Movie || (use.Kind == MCFirstUseKind::Unpack && made);
+        return music || (use.Kind == MCFirstUseKind::Unpack && made);
     }
 
     /// <summary>
     /// The opening's check: nothing in play's first frames read, unpacked, waited on, decoded or opened for the first
     /// time on the game's thread, not even of the kinds still open in play (HD art's held entries unpacked among them),
-    /// the music's and HD movies' starts, the interface's line art and craters made in play aside (OpeningPasses); else
-    /// the first ListedUses, each a line.
+    /// the music's start, the interface's line art and craters made in play aside (OpeningPasses); else the first
+    /// ListedUses, each a line.
     /// </summary>
     void RequireOpeningUsesNothing(const std::vector<MCFirstUse>& uses)
     {
         RequireNoGaps(
             uses, [](const MCFirstUse& use) { return use.Frame >= OpeningFrames || OpeningPasses(use); },
-            "in play's first frames, not the music's, movies', line art's or craters'");
+            "in play's first frames, not the music's, line art's or craters'");
     }
 
     /// <summary>The app's name for its player's folder, as SDL keeps it (Main.cpp's PlayerFolder).</summary>

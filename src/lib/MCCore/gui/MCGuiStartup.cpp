@@ -940,6 +940,13 @@ auto ParseCommandLine(std::string_view commandLine) -> void
         }
     }
 
+    // Scratch probe (perf-2c targets, SCRATCH): MC_PROBE_HOST_ADDRESS, the address a -host game's room listens on
+    // (127.0.0.1:<port>, as the tests' host: the loopback, which no firewall holds or asks about).
+    if (const char* probeAddress = std::getenv("MC_PROBE_HOST_ADDRESS"); probeAddress != nullptr && LobbyLaunchArgs.IsHost)
+    {
+        LobbyLaunchArgs.Address = probeAddress;
+    }
+
     if (LobbyLaunchArgs.Active)
     {
         LaunchedFromLobby = true;

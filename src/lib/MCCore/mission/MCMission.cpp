@@ -1051,6 +1051,12 @@ auto MCMission::Run() -> int32_t
 
         if (toMainMenu)
         {
+            // Port-only (hotfix 0.8.2): the movie left its own palette on screen (Smacker sets all 256 entries), and
+            // the cursor is made from the palette on screen, so it showed the movie's colours until the next return to
+            // the main menu. The main menu's palette goes in now, as that return puts it in
+            // (MCMainMenuModel::ToMainMenu): 1998's logistics palette, which its main menu set.
+            Logistics->ShowLogScreen(false, true);
+            ActivatePaletteNow();
             job = MCMainMenuScreens::Prepare(MCMainPanel::Main);
             dark.push_back({.Part = "menus.main", .Until = [] { return MCMainMenuScreens::Ready(MCMainPanel::Main); }});
         }

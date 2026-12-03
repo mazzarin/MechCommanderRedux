@@ -1251,7 +1251,18 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the mouse")
     REQUIRE(OnMainMenu());
 
     // ORIGINAL CINEMA: the intro movie, none here: the main menu again. Port-only (hotfix 0.8.1): no cursor while its
-    // movies play, as the start's intro; the main menu's back.
+    // movies play, as the start's intro; the main menu's back. Port-only (hotfix 0.8.2): with the main menu's palette,
+    // not the movie's (a movie sets the palette, and the cursor is made from the palette on screen): a movie's palette
+    // stands in for the missing movie's.
+    const std::array<MCVfxRgb, 256> menuColors = GuiSystem().CurrentPalette;
+    constexpr size_t PaletteBytes = 256 * 3;
+    std::array<uint8_t, PaletteBytes> movieColors = {};
+
+    for (size_t i = 2; i < PaletteBytes; i += 3)
+    {
+        movieColors[i] = 0xff;
+    }
+
     ClickOn(MCMainPanel::Main, "cinema");
     bool moviesPlayed = false;
     bool cursorOverMovie = false;
@@ -1260,6 +1271,11 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the mouse")
         {
             if (Mission()->State == MCMissionState::MoviePlaying)
             {
+                if (!moviesPlayed)
+                {
+                    GuiSystem().ActivateSmackerPalette(movieColors);
+                }
+
                 moviesPlayed = true;
                 cursorOverMovie = cursorOverMovie || !GuiSystem().CursorHidden;
             }
@@ -1270,6 +1286,19 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the mouse")
     CHECK(!cursorOverMovie);
     CHECK(Mission()->State == MCMissionState::Logistics);
     CHECK(!GuiSystem().CursorHidden);
+    // The game's own entries (10..245: the rest are Windows' own unless a movie plays) are the main menu's again.
+    constexpr size_t FirstGameColor = 10;
+    constexpr size_t EndGameColor = 0xf6;
+    size_t movieEntries = 0;
+
+    for (size_t i = FirstGameColor; i < EndGameColor; i++)
+    {
+        const MCVfxRgb& now = GuiSystem().CurrentPalette[i];
+        const MCVfxRgb& menu = menuColors[i];
+        movieEntries += now.R != menu.R || now.G != menu.G || now.B != menu.B ? 1 : 0;
+    }
+
+    CHECK_EQ(movieEntries, 0);
 
     // UPDATE, once an update waits: its screen, and back.
     CHECK(!Visible(MCMainPanel::Main, "update"));

@@ -394,7 +394,8 @@ namespace
 
         // A match a launcher starts (hosted or joined from the start) in a user folder of its own keeps the player's
         // own settings; the launcher's folder keeps the rest (saves, notes, the black box).
-        else if (StartsInLobby(options.GameCommandLine))
+        // Scratch probe (perf-2c targets, SCRATCH): a probed run keeps its settings in its user folder.
+        else if (StartsInLobby(options.GameCommandLine) && std::getenv("MC_PROBE_APP") == nullptr)
         {
             std::error_code error;
 
@@ -958,9 +959,13 @@ int main(int argc, char** argv)
 
     MCWeatherPacing::Follow(true);
 #if defined(__APPLE__)
-    MCUpdater::SetBackend(MCMakeSparkleBackend());
+    // Scratch probe (perf-2c targets, SCRATCH): no updater in a probed run.
+    if (std::getenv("MC_PROBE_APP") == nullptr)
+    {
+        MCUpdater::SetBackend(MCMakeSparkleBackend());
+    }
 #elif defined(_WIN32)
-    if (updates)
+    if (updates && std::getenv("MC_PROBE_APP") == nullptr)
     {
         MCUpdater::SetBackend(
             MCSetupBackend::Make(options->DataFolder, MC_VERSION_SHOWN, MakeProgramSource, SetupPlatform()));
@@ -974,7 +979,11 @@ int main(int argc, char** argv)
                               installed ? MCOptionalRef<const MCInstalled::MCRecord>(*installed) : std::nullopt);
     }
 
-    MCTelemetry::SetBackend(MCMakeTelemetryBackend(options->UserFolder));
+    // Scratch probe (perf-2c targets, SCRATCH): no reports from a probed run.
+    if (std::getenv("MC_PROBE_APP") == nullptr)
+    {
+        MCTelemetry::SetBackend(MCMakeTelemetryBackend(options->UserFolder));
+    }
     // Each report says the content release the copy plays, and the release due while its art downloads (none without a
     // record).
     MCTelemetry::SetContent(MCTelemetry::ContentOf(*MakeDisk(), options->DataFolder, record, MC_VERSION_BUILD));

@@ -195,6 +195,10 @@ Bugs that have an impact on how the game *plays* may remain in the game, and are
 - A mech component that was already destroyed and then hit again, for example when its limb was blown off, no longer
   shows in its normal colour on the payload page. Its health wrapped around instead of staying at 0, so a destroyed
   Gauss rifle (railgun) could look undamaged while a destroyed ER laser showed red.
+- A unit sent far no longer stops at the first doorway on its way. A long move is planned leg by leg, from doorway to
+  doorway between the map's areas, and when the unit's path paused on the way (for a pivot, a mine or a group's wait),
+  the original planned it again to the leg's doorway alone, and the order ended there. The computer's units finish such
+  moves too (OB-272).
 
 ### Logistics and Menus
 

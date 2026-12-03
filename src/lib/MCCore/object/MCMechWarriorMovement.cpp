@@ -1137,6 +1137,18 @@ auto MCMechWarrior::MovementDecisionTree() -> int
                     return 1;
                 }
 
+                // OB-272 (fixed): a long move goes area by area through the doors between (a global path), and each
+                // leg planned makes its door the move goal. The original planned again from the move goal, so a global
+                // path paused here (by a pivot, a mine, a group's wait that ended) was planned again to that door
+                // alone, the door became the order's way point, and the order ended there. The plan starts over toward
+                // the order's goal (the point its path was planned for, as after a yield), its next leg dropped.
+                if (MoveOrders.PathType == 2)
+                {
+                    MCVector3D goal = MoveOrders.OriginalGlobalGoal[0];
+                    SetMoveGoal(0, goal, nullptr);
+                    MoveOrders.Path[1]->Clear();
+                }
+
                 RequestMovePath(CurTacOrder.SelectionIndex, 0x101, 9);
                 return 1;
             }

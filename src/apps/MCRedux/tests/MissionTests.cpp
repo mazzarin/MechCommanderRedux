@@ -386,6 +386,118 @@ TEST_CASE_ISOLATED("game: a mech whose pilot is wounded but alive keeps followin
 }
 
 /// <summary>
+/// OB-272 (fixed): a long move goes area by area through the doors between, and planning each leg makes its door the
+/// pilot's move goal. A path found paused on the way with nothing to wait for (by a pivot, a mine, a group's wait that
+/// ended) was planned again to that door alone, which became the order's point, so the order ended at the door. One of
+/// mission 1's mechs (part 512) is sent three legs or more across the map and its path paused on its first leg: planned
+/// again, its order still holds the point ordered, and the mech gets there.
+/// </summary>
+TEST_CASE_ISOLATED("game: a long move paused on its way is planned again to the point ordered, not its door (OB-272)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    std::shared_ptr<MCMover> mover = GetMoverFromPartId(0x200);
+    REQUIRE(mover != nullptr);
+    std::shared_ptr<MCMechWarrior> pilot = mover->GetPilot();
+    MCMoveOrders& moves = pilot->MoveOrders;
+
+    // A goal on a passable cell whose door path from the mech has three legs or more.
+    constexpr int32_t MinLegs = 3;
+    constexpr std::array<double, 4> GoalDistances = {3000.0, 2500.0, 2000.0, 1500.0};
+    const MCVector3D start = mover->GetPosition();
+    std::array<MCGlobalPathStep, MCGlobalMap::MaxPathSteps> doors{};
+    MCVector3D goal = start;
+    bool found = false;
+
+    for (size_t i = 0; i < GoalDistances.size() && !found; i++)
+    {
+        for (int32_t degrees = 0; degrees < 360 && !found; degrees += 15)
+        {
+            const double radians = static_cast<double>(degrees) * std::numbers::pi / 180.0;
+            goal = MCVector3D(start.X + static_cast<float>(GoalDistances[i] * std::cos(radians)),
+                              start.Y + static_cast<float>(GoalDistances[i] * std::sin(radians)), start.Z);
+            const auto [row, col] = CellAt(goal);
+            found = CellPassable(row, col) && GlobalMoveMap().CalcPath(start, goal, doors) >= MinLegs;
+        }
+    }
+
+    REQUIRE(found);
+
+    // The player's move order, as the interface gives it.
+    MCTacticalOrder order;
+    order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+    const MCWayPathPoint point{goal, false};
+    order.InitWayPath(std::span(&point, 1));
+    order.MoveParams.Wait = 0;
+    mover->HandleTacticalOrder(order, 1, 0);
+
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    // Within a cell of a point (world units, on the ground).
+    constexpr double CellReach = 64.0;
+    const auto apart = [](const MCVector3D& a, const MCVector3D& b) { return std::hypot(a.X - b.X, a.Y - b.Y); };
+
+    // On its way along the first leg, the next planned, with nothing to wait for (no yield, no group's point, no plan
+    // asked for).
+    const auto walking = [&]
+    {
+        return moves.PathType == 2 && moves.Path[0]->NumSteps > 0 && moves.Path[1]->NumStepsWhenNotPaused > 0 &&
+               moves.YieldTime <= -1.0f && moves.WaitForPointTime <= -1.0f && pilot->MovePathRequest.lock() == nullptr;
+    };
+
+    for (int32_t frame = 0; frame < 15 * 10 && (frame < 30 || !walking()); frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    REQUIRE(walking());
+    const int32_t legs = moves.NumGlobalSteps;
+    REQUIRE(moves.Path[0]->GlobalStep < legs - 1);
+    // Its move goal is the leg's door, as in the original.
+    CHECK(apart(moves.GoalLocation, goal) > CellReach);
+
+    // Paused as each frame starts, as a pivot or a group's wait leaves it, until the movement tree's next update finds it
+    // so and asks for a plan, served the frame after.
+    bool asked = false;
+    bool planned = false;
+
+    for (int32_t frame = 0; frame < 15 * 10 && !planned; frame++)
+    {
+        if (!asked)
+        {
+            pilot->PausePath();
+        }
+
+        MCTestGame::RunFrame(FrameSeconds);
+        const bool waiting = pilot->MovePathRequest.lock() != nullptr;
+        planned = asked && !waiting;
+        asked = asked || waiting;
+    }
+
+    REQUIRE(planned);
+    CHECK(pilot->CurTacOrder.Code == MCTacticalOrderCode::MoveToPoint);
+    CHECK(apart(pilot->CurTacOrder.GetWayPoint(0), goal) < CellReach);
+    const float plannedAt = ScenarioTime;
+    bool arrived = false;
+
+    for (int32_t frame = 0; frame < 15 * 300 && !arrived; frame++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+        arrived = apart(mover->GetPosition(), goal) < CellReach;
+    }
+
+    const MCVector3D position = mover->GetPosition();
+    std::cout << std::format(
+        "  from ({:.0f},{:.0f}) to ({:.0f},{:.0f}), {} legs; planned again at {:.1f} s, at ({:.0f},{:.0f}) "
+        "at {:.1f} s\n",
+        start.X, start.Y, goal.X, goal.Y, legs, plannedAt, position.X, position.Y, ScenarioTime);
+    CHECK(arrived);
+}
+
+/// <summary>
 /// The stand, walk and run shapes a mission preloads for the player's mechs are the large (90-pixel) art the view
 /// draws. (The preload once took the small art, which then stood in for the large shapes in the mech's cache, so
 /// those gestures drew at half size, as the Raven did on mission 3.)

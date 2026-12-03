@@ -61,6 +61,8 @@ public:
     /// <summary>The maps listed, and which is picked (-1: none).</summary>
     const std::vector<MCMatchMap>& Maps() const { return _Maps; }
     int Picked() const { return _Picked; }
+    /// <summary>Port-only (Redux HD): the picked fan map's credit line, shown under its name; empty for none.</summary>
+    const std::string& PickBy() const { return _PickBy; }
     /// <summary>The picked map's description as it shows (its paragraphs and banners).</summary>
     const std::vector<MCDescriptionLine>& PickLines() const { return _PickLines; }
     /// <summary>For the tests: whether the pictures of the maps beside the picked one are read and made (none: true).</summary>
@@ -80,6 +82,12 @@ public:
 
     /// <summary>The picked map's facts as the window says them: "300,000 RP a team. No time limit.".</summary>
     static std::string FactsOf(const MCMatchMap& map);
+
+    /// <summary>
+    /// Port-only (Redux HD, the fan maps): how many of the maps listed are 1998's, listed first (the fan maps after
+    /// them, under their heading).
+    /// </summary>
+    int OriginalCount() const { return _FanFrom; }
 
     void OnFrame() override;
     void OnDestroy() override;
@@ -149,9 +157,14 @@ private:
     /// <summary>The picked map's row still waits for the keys' focus (the window just opened).</summary>
     bool _FocusPicked = false;
     std::vector<MCMatchMap> _Maps;
+    /// <summary>1998's maps' rows, then the fan maps' (Redux HD), and the first fan map's place in the maps.</summary>
     std::vector<MCRow> _Rows;
+    std::vector<MCRow> _FanRows;
+    int _FanFrom = 0;
     int _Picked = -1;
     std::string _PickName;
+    /// <summary>Port-only (Redux HD): the picked fan map's authors; empty for 1998's or none named.</summary>
+    std::string _PickBy;
     /// <summary>The picked map's picture, a decorator (MCRmlArt::TerrainPicture).</summary>
     std::string _PickPicture;
     std::string _PickFacts;

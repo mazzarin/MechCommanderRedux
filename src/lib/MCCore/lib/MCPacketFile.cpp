@@ -340,7 +340,17 @@ int32_t MCPacketFile::SeekPacket(int32_t packet)
 
     const int32_t offset = ReadPacketOffset(packet, _PacketType);
     _CurrentPacket = packet;
-    const int32_t next = packet + 1 == _NumPackets ? static_cast<int32_t>(GetLength()) : ReadPacketOffset(packet + 1);
+    int32_t next = packet + 1 == _NumPackets ? static_cast<int32_t>(GetLength()) : ReadPacketOffset(packet + 1);
+
+    // Port fix: the packet before the last ends with the file when the last starts past the file's end, as the original
+    // read it (the room packets of three 2003 fan maps, Arty Land, Lebowski and Shang's Nightmare, list an empty third
+    // packet 7 bytes past their end: the check below refused their description). Any earlier packet is still refused.
+    if (const auto length = static_cast<int32_t>(GetLength());
+        _FileMode == MCFileMode::Read && packet + 2 == _NumPackets && offset >= 0 && offset <= length && next > length)
+    {
+        next = length;
+    }
+
     _PacketSize = next - offset;
     _PacketBase = offset;
     Seek(offset);

@@ -501,6 +501,9 @@
     <ClCompile Include="logistics\MCDueArtNotice.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCFanMaps.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCGamesScreen.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -1973,6 +1976,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCDueArtNotice.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCFanMaps.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCGamesScreen.h">

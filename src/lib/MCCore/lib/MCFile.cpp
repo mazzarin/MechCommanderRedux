@@ -220,7 +220,12 @@ int32_t MCFile::Open(std::string_view fileName, MCFileMode mode)
 
 int32_t MCFile::Open(MCFile& parent, uint32_t length)
 {
-    return OpenChild(parent, length, false);
+    // Port: a packed packet (LZD: the room packets of RizZen's 2019 fan maps, both their facts and their description) is
+    // read whole and unpacked, as the original read every child of a packet file; read as a window into the file, its
+    // packed bytes showed as the description (the room's and CHOOSE MAP's). A raw packet is still a window.
+    const bool packed = parent.GetFileClass() == MCFileClass::Packet &&
+                        static_cast<MCPacketFile&>(parent).GetStorageType() == MCPacketStorage::Lzd;
+    return OpenChild(parent, length, packed);
 }
 
 int32_t MCFile::OpenChild(MCFile& parent, uint32_t length, bool readWhole)
@@ -254,7 +259,16 @@ int32_t MCFile::OpenChild(MCFile& parent, uint32_t length, bool readWhole)
         if (parent.GetFileClass() == MCFileClass::Packet)
         {
             auto& packets = static_cast<MCPacketFile&>(parent);
-            packets.ReadPacket(packets.GetCurrentPacket(), std::span(_FileImage));
+
+            // Port: a packet that can't be read or unpacked (ReadPacket's 0) is refused, never left as zeros.
+            if (length > 0 && packets.ReadPacket(packets.GetCurrentPacket(), std::span(_FileImage)) <= 0)
+            {
+                SDL_Log("MCFile: %s packet %d couldn't be read or unpacked (%u bytes)", _FileName.c_str(),
+                        packets.GetCurrentPacket(), length);
+                _FileImage.clear();
+                return READ_ERR;
+            }
+
             return NO_ERR;
         }
 

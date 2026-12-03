@@ -1756,6 +1756,104 @@ TEST_CASE("packet file: a FIT file inside a packet opens as a child")
     CHECK_EQ(profile.GetNumBlocks(), 0);
 }
 
+/// <summary>
+/// Port: a packed packet opened as a plain child reads unpacked (a room packet's description, which the 2019 fan maps
+/// pack); a raw one reads the same, as a window into the file.
+/// </summary>
+TEST_CASE("packet file: a packed packet opens as a child unpacked")
+{
+    ScratchFolder folder("packedchild");
+    const std::vector<uint8_t> text = Bytes("Capture the base. Capture the base.\r\nHold it to the end.\r\n");
+    {
+        MCPacketFile out;
+        REQUIRE_EQ(out.Create(folder / "room.mpk"), NO_ERR);
+        out.Reserve(2);
+        out.WritePacket(0, text, MCPacketStorage::Raw);
+        out.WritePacket(1, text, MCPacketStorage::Lzd);
+    }
+
+    MCPacketFile pak;
+    REQUIRE_EQ(pak.Open(folder / "room.mpk"), NO_ERR);
+    const auto readBack = [&pak](int32_t packet, MCPacketStorage storage)
+    {
+        REQUIRE_EQ(pak.SeekPacket(packet), NO_ERR);
+        CHECK(pak.GetStorageType() == storage);
+        MCFile child;
+        REQUIRE_EQ(child.Open(pak, static_cast<uint32_t>(pak.GetPacketSize())), NO_ERR);
+        CHECK_EQ(child.ReadLine(80), "Capture the base. Capture the base.");
+        CHECK_EQ(child.ReadLine(80), "Hold it to the end.");
+        CHECK(child.Eof());
+    };
+
+    readBack(0, MCPacketStorage::Raw);
+    readBack(1, MCPacketStorage::Lzd);
+}
+
+/// <summary>
+/// Port fix: the packet before the last ends with the file when the last starts past the file's end, as the original
+/// read it (three 2003 fan maps' room packets list an empty third packet 7 bytes past their end); the packet past the
+/// end, and an earlier packet whose next one starts past the end, are still refused.
+/// </summary>
+TEST_CASE("packet file: a packet whose next one starts past the file's end ends with the file")
+{
+    ScratchFolder folder("packetpastend");
+    const std::vector<uint8_t> facts = Bytes("FITini\r\nFITend\r\n");
+    const std::vector<uint8_t> text = Bytes("Capture the base.\r\nHold it.\r\n");
+    constexpr uint32_t PastEnd = 7;
+    const auto factsSize = static_cast<uint32_t>(facts.size());
+
+    // The magic, the first packet's offset, then the table, then the facts and the text: packets' offsets from the
+    // first one's (after the table) and the end (after the text).
+    const auto write = [&](std::string_view name, std::initializer_list<uint32_t> fromFirst, uint32_t pastEnd)
+    {
+        const auto packets = static_cast<uint32_t>(fromFirst.size() + 1);
+        const uint32_t first = 8 + packets * 4;
+        const uint32_t end = first + factsSize + static_cast<uint32_t>(text.size());
+        std::vector<uint8_t> bytes;
+        const auto put = [&bytes](uint32_t value)
+        {
+            for (uint32_t shift = 0; shift < 32; shift += 8)
+            {
+                bytes.push_back(static_cast<uint8_t>(value >> shift));
+            }
+        };
+
+        put(static_cast<uint32_t>(MCPacketFile::PacketFileMagic));
+        put(first);
+
+        for (const uint32_t offset : fromFirst)
+        {
+            put(first + offset);
+        }
+
+        put(end + pastEnd);
+        bytes.insert(bytes.end(), facts.begin(), facts.end());
+        bytes.insert(bytes.end(), text.begin(), text.end());
+        WriteFile(folder.Path() / name, bytes);
+    };
+
+    write("room.mpk", {0, factsSize}, PastEnd);
+    MCPacketFile pak;
+    REQUIRE_EQ(pak.Open(folder / "room.mpk"), NO_ERR);
+    REQUIRE_EQ(pak.GetNumPackets(), 3);
+    REQUIRE_EQ(pak.SeekPacket(1), NO_ERR);
+    CHECK_EQ(pak.GetPacketSize(), static_cast<int32_t>(text.size()));
+    MCFile child;
+    REQUIRE_EQ(child.Open(pak, static_cast<uint32_t>(pak.GetPacketSize())), NO_ERR);
+    CHECK_EQ(child.ReadLine(80), "Capture the base.");
+    CHECK_EQ(child.ReadLine(80), "Hold it.");
+    CHECK(child.Eof());
+    CHECK(pak.SeekPacket(2) != NO_ERR);
+
+    // Two packets past the end: the second's text isn't the one before the last, so it's refused.
+    const uint32_t textSize = static_cast<uint32_t>(text.size());
+    write("early.mpk", {0, factsSize, factsSize + textSize + PastEnd}, PastEnd);
+    MCPacketFile early;
+    REQUIRE_EQ(early.Open(folder / "early.mpk"), NO_ERR);
+    REQUIRE_EQ(early.GetNumPackets(), 4);
+    CHECK(early.SeekPacket(1) != NO_ERR);
+}
+
 /// <summary>A packet file inside a packet file closes with it: its packets read as missing.</summary>
 TEST_CASE("packet file: a packet file inside one closes with its parent")
 {

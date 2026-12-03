@@ -1,5 +1,8 @@
 #include "stdafx.h"
 #include "logistics/MCRoomModel.h"
+#include "logistics/MCFanMaps.h"
+#include "logistics/MCMatchMaps.h"
+#include "logistics/MCMissionNames.h"
 
 #include "gui/MCGuiEvent.h"
 #include "gui/MCGuiObject.h"
@@ -292,6 +295,15 @@ namespace
     bool IsTeam(int8_t team)
     {
         return team == MCRoomModel::Team1 || team == MCRoomModel::Team2;
+    }
+
+    /// <summary>A mission's name as loaded from <paramref name="fileName"/> (a name, or a game path to its packet): the
+    /// file's name without its folders or extension.</summary>
+    std::string MissionStem(std::string_view fileName)
+    {
+        const size_t folderEnd = fileName.find_last_of("/\\");
+        const std::string_view name = folderEnd == std::string_view::npos ? fileName : fileName.substr(folderEnd + 1);
+        return std::string(name.substr(0, name.rfind('.')));
     }
 }
 
@@ -1956,6 +1968,15 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
                 SetTeam2RP(static_cast<int32_t>(value));
             }
         }
+
+        // Port-only (Redux HD, the fan maps): a fan map whose file's points are a slip (a team with none to buy with)
+        // starts with the fan maps' table's; its file stays as its author made it.
+        if (const MCOptionalRef<const MCFanMaps::MCFanMap> fan = MCFanMaps::Find(fileName);
+            fan.has_value() && fan->get().Points.has_value())
+        {
+            SetTeam1RP((*fan->get().Points)[0]);
+            SetTeam2RP((*fan->get().Points)[1]);
+        }
     }
 
     if (MultiPlayer()->IsHost != 0)
@@ -1982,6 +2003,11 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
             {
                 Description.push_back(textFile.ReadLine(0xfe));
             }
+
+            // Port-only (Redux HD): a fan map's description with the fan maps' table's fixes, and any map's without a
+            // first line that only repeats its name, which the room shows above it.
+            MCFanMaps::FixDescription(fileName, Description);
+            MCDropNameLine(Description, MCMissionNames::Map(MissionStem(fileName), MissionName), MissionName);
 
             ToView([this](MCRoomView& view) { view.ShowMissionText(DescriptionFont, Description); });
             Assert(textFile.Eof(), 0, "Error reading MP mission description");
@@ -2032,10 +2058,7 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
             {
                 // Port-only (Redux HD): a guest keeps the mission's name as its host loads it (the path's file name,
                 // without the extension), for its game to load it as the room's host should the room roll over to it.
-                const size_t folderEnd = fileName.find_last_of("/\\");
-                const std::string_view name =
-                    folderEnd == std::string_view::npos ? fileName : fileName.substr(folderEnd + 1);
-                LoadedMission = std::string(name.substr(0, name.rfind('.')));
+                LoadedMission = MissionStem(fileName);
             }
 
             return;

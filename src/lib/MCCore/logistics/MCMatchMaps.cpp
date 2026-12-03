@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCMatchMaps.h"
+#include "logistics/MCFanMaps.h"
 #include "logistics/MCMissionNames.h"
 #include "MCPort.h"
 #include "lib/MCFile.h"
@@ -104,6 +105,32 @@ namespace
     }
 
     /// <summary>
+    /// <paramref name="map"/> as the menus show it (the game's thread's): its name (MCMissionNames::Map); a fan map's
+    /// authors, whether it's listed, the points its room starts with and its description's fixes (MCFanMaps).
+    /// </summary>
+    void Dress(MCMatchMap& map)
+    {
+        map.Name = MCMissionNames::Map(map.File, map.Written);
+        map.Fan = !MCFanMaps::Original(map.File);
+
+        if (const MCOptionalRef<const MCFanMaps::MCFanMap> fan = MCFanMaps::Find(map.File); fan.has_value())
+        {
+            map.By = fan->get().By;
+            map.Listed = fan->get().Listed;
+
+            if (fan->get().Points.has_value())
+            {
+                map.Team1Points = (*fan->get().Points)[0];
+                map.Team2Points = (*fan->get().Points)[1];
+            }
+
+            MCFanMaps::FixDescription(map.File, map.Description);
+        }
+
+        MCDropNameLine(map.Description, map.Name, map.Written);
+    }
+
+    /// <summary>
     /// <paramref name="maps"/> named as the menus show them (MCMissionNames::Map: the game's thread's) and put in order:
     /// by that name, whatever its capitals ("Cache & Kill", "Capture Island", a mod's "deathmatch"), then file.
     /// </summary>
@@ -111,7 +138,7 @@ namespace
     {
         for (MCMatchMap& map : maps)
         {
-            map.Name = MCMissionNames::Map(map.File, map.Written);
+            Dress(map);
         }
 
         const auto folded = [](std::string text)
@@ -121,7 +148,9 @@ namespace
             return text;
         };
 
-        std::ranges::sort(maps, {}, [&folded](const MCMatchMap& map) { return std::pair(folded(map.Name), map.File); });
+        // Port-only (Redux HD, the fan maps): 1998's first, then the fan maps (and a player's own), each by name.
+        std::ranges::sort(maps, {},
+                          [&folded](const MCMatchMap& map) { return std::tuple(map.Fan, folded(map.Name), map.File); });
     }
 }
 
@@ -143,7 +172,7 @@ std::optional<MCMatchMap> MCReadMatchMap(std::string_view file)
 
     if (map.has_value())
     {
-        map->Name = MCMissionNames::Map(file, map->Written);
+        Dress(*map);
     }
 
     return map;
@@ -327,6 +356,39 @@ std::string MCShownMapName(std::string_view written, std::span<const MCMatchMap>
     }
 
     return std::string(shown.value_or(written));
+}
+
+void MCDropNameLine(std::vector<std::string>& lines, std::string_view shown, std::string_view written)
+{
+    // Its letters and digits alone, lower case: "Three is a Magic Number" for "Three Is a Magic Number".
+    const auto bare = [](std::string_view text)
+    {
+        std::string out;
+
+        for (const char c : text)
+        {
+            if (std::isalnum(static_cast<unsigned char>(c)) != 0)
+            {
+                out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+        }
+
+        return out;
+    };
+
+    const auto first = std::ranges::find_if(lines, [&bare](const std::string& line) { return !bare(line).empty(); });
+
+    if (first == lines.end())
+    {
+        return;
+    }
+
+    const std::string line = bare(*first);
+
+    if (line == bare(shown) || line == bare(written))
+    {
+        lines.erase(first);
+    }
 }
 
 MCDescriptionRow MCDescriptionRowOf(std::string_view line)

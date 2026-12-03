@@ -7,7 +7,8 @@
 <!-- Port-only (SPEC-menus.md's stage 4, CHOOSE MAP): a window over the room, the host's: the maps the room can play
      (the game's room packets, data/savegame/*.mpk) with each one's file, the points each team starts with and its time
      limit; beside them the picked map's picture, its points and time limit and its description. CANCEL, and CHOOSE (or
-     a double click) loads it into the room. logistics/MCChooseMapWindow. -->
+     a double click) loads it into the room. 1998's maps first, then the fan maps under their heading, a fan map's
+     authors under its name (Redux HD). logistics/MCChooseMapWindow. -->
 <body class="window-body" data-model="choose">
     <div class="veil"></div>
     <div class="window-place">
@@ -25,6 +26,14 @@
                                 <div class="cell c-rp" data-class-grey="i != picked">{{map.points}}</div>
                                 <div class="cell c-time" data-class-grey="i != picked">{{map.time}}</div>
                             </div>
+                            <div class="list-group eyebrow" data-if="fan_maps.size > 0">Fan maps</div>
+                            <div class="list-row row" data-for="map, i : fan_maps" data-class-picked="i + fan_from == picked"
+                                 data-event-click="pick(i + fan_from)" data-event-dblclick="choose(i + fan_from)" data-event-focus="pick(i + fan_from)" data-hint="Pick">
+                                <div class="cell grow">{{map.name}}</div>
+                                <div class="cell c-file" data-class-grey="i + fan_from != picked">{{map.file}}</div>
+                                <div class="cell c-rp" data-class-grey="i + fan_from != picked">{{map.points}}</div>
+                                <div class="cell c-time" data-class-grey="i + fan_from != picked">{{map.time}}</div>
+                            </div>
                         </div>
                         <div class="fade"></div>
                     </div>
@@ -33,6 +42,7 @@
                     <div class="pick-side" data-if="picked >= 0">
                         <div class="map-pic big" data-style-decorator="pick_picture"></div>
                         <div class="map-title">{{pick_name}}</div>
+                        <div class="data cyan" data-if="pick_by != ''">{{pick_by}}</div>
                         <div class="data grey">{{pick_facts}}</div>
                         <div class="map-text scroll-box">
                             <div class="scroller reading" id="pick-words">

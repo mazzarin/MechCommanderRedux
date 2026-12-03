@@ -12,6 +12,7 @@
 
 #include "linkup/MCSessionManager.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMPGameConfiguration.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "network/MCWorldStateChunk.h"
@@ -334,9 +335,22 @@ std::string MCUpperText(std::string_view text);
 /// Port: what a joining game puts in its player's data for the host's check at the door (MCSessionManager::PlayerData):
 /// a tag, then <paramref name="rules"/>, the rules it plays by; port-only (Redux HD): then the player it was in the room
 /// it joins again (<paramref name="was"/>, its id; 0 none), every game's room taking it back as itself
-/// (network/MCLobbyUpdate.h). An older build's player has no data, or the tag and rules alone.
+/// (network/MCLobbyUpdate.h); then the features it has (<paramref name="features"/>, MCMatchFeature bits). An older
+/// build's player has no data, the tag and rules alone, or those and the player it was.
 /// </summary>
-std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0);
+std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t features = 0);
+
+/// <summary>
+/// Port-only (Redux HD): this build's join card (<see cref="MCJoinCard"/>): its rules and features, and the player it
+/// was in the room it joins again (<paramref name="was"/>; 0 none).
+/// </summary>
+std::vector<uint8_t> MCOwnJoinCard(uint32_t was = 0);
+
+/// <summary>
+/// Port-only (Redux HD): the features a joining player's data says its game has (<see cref="MCJoinCard"/>): none for an
+/// older build's card, or no card.
+/// </summary>
+uint32_t MCJoinCardFeatures(std::span<const uint8_t> data);
 
 /// <summary>
 /// Port-only (Redux HD): the player a joining player's data says it was in the room (<see cref="MCJoinCard"/>): 0 none;
@@ -408,6 +422,22 @@ void MCSetMatchRulesInForce(uint32_t rules);
 
 /// <summary>Port: whether the mission being played plays by every one of <paramref name="rules"/>.</summary>
 bool MCMatchPlays(uint32_t rules);
+
+/// <summary>
+/// Port-only (Redux HD): sets the features the mission being played has (MCMatchFeature bits; MCScenario::Load: what its
+/// match's map needs, MCMatchOptions::Features; none outside a match).
+/// </summary>
+void MCSetMatchFeaturesInForce(uint32_t features);
+
+/// <summary>Port-only (Redux HD): whether the mission being played has every one of <paramref name="features"/>.</summary>
+bool MCMatchHas(uint32_t features);
+
+/// <summary>
+/// Port-only (Redux HD): those of <paramref name="players"/> whose game lacks one of <paramref name="features"/>, as
+/// their rules messages or join cards said (<paramref name="said"/>, by player id); a player whose game said none is one.
+/// </summary>
+std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32_t> players,
+                                       const std::map<uint32_t, uint32_t>& said);
 
 /// <summary>
 /// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: braking as its PREFS,
@@ -601,7 +631,8 @@ public:
 
     /// <summary>
     /// Port: sends the server the rules this build plays by (MCMatchRule::Supported): as the session screen opens, with
-    /// its answer to a file inquiry and at check-in.
+    /// its answer to a file inquiry and at check-in. Port-only (Redux HD): and after them, the features it has
+    /// (MCMatchFeature::Supported).
     /// </summary>
     int32_t SendPlayerRules();
 
@@ -640,6 +671,23 @@ public:
     void LearnRules(uint32_t playerId, uint32_t rules, std::string_view source, std::string_view name = {});
 
     /// <summary>
+    /// Port-only (Redux HD): keeps <paramref name="features"/> as <paramref name="playerId"/>'s
+    /// (<see cref="PlayerFeatures"/>), heard by way of <paramref name="source"/>, and logs them when they're new or
+    /// changed from <paramref name="before"/>.
+    /// </summary>
+    void LearnFeatures(uint32_t playerId, uint32_t features, std::string_view source,
+                       const std::map<uint32_t, uint32_t>& before);
+
+    /// <summary>Port-only (Redux HD): LearnFeatures against <see cref="PlayerFeatures"/> as they stand.</summary>
+    void LearnFeatures(uint32_t playerId, uint32_t features, std::string_view source);
+
+    /// <summary>
+    /// Port-only (Redux HD): every player's rules and features forgotten (a room left, or hosted again): the next room's
+    /// players say theirs again.
+    /// </summary>
+    void ForgetPlayersRules();
+
+    /// <summary>
     /// Port, the host: sends its match options again (<see cref="SendMatchOptions"/>) when what the match plays of them
     /// has changed: a player's rules came, or a player left.
     /// </summary>
@@ -659,9 +707,11 @@ public:
 
     /// <summary>
     /// Port, the host: why a game joining with <paramref name="rules"/> is refused at the door (MCOptionsRefusing among
-    /// the room's players), its options named as a line names them; none: it comes in.
+    /// the room's players), its options named as a line names them; port-only (Redux HD): and with
+    /// <paramref name="features"/>, what of the room's map's needs (<see cref="RoomNeeds"/>) it lacks, as players see
+    /// them (MCFeaturesShown). None: it comes in.
     /// </summary>
-    std::optional<std::string> RefusalFor(uint32_t rules) const;
+    std::optional<std::string> RefusalFor(uint32_t rules, uint32_t features) const;
 
     /// <summary>
     /// Port, the host: its say on player <paramref name="name"/> joining with <paramref name="data"/> (its join card, if
@@ -672,6 +722,15 @@ public:
 
     /// <summary>Port: MCPlayersWithout among the session's other players (with a number).</summary>
     std::vector<uint32_t> PlayersWithout(uint32_t rule) const;
+
+    /// <summary>Port-only (Redux HD): MCPlayersLacking among the session's other players (with a number).</summary>
+    std::vector<uint32_t> PlayersLacking(uint32_t features) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): of <paramref name="features"/>, those every one of the session's other players' games has
+    /// (this build has its own, MCMatchFeature::Supported).
+    /// </summary>
+    uint32_t AgreedFeatures(uint32_t features) const;
 
     /// <summary>The server's setup message to <paramref name="toID"/> (0 = everyone): the group ids.</summary>
     int32_t SendPlayerSetup(uint32_t toID, uint32_t innerSphereGroupID, uint32_t clanGroupID);
@@ -884,6 +943,17 @@ public:
     std::array<int32_t, MaxLinkupPlayers> PlayerSessionCheckIn{};
     /// <summary>Port: the rules each player's build plays by (its rules message), by player id.</summary>
     std::map<uint32_t, uint32_t> PlayerRules;
+    /// <summary>
+    /// Port-only (Redux HD): the features each player's build has (MCMatchFeature bits: its join card, its rules
+    /// message, the host's word), by player id; a player its build said none of (an older build's) has none.
+    /// </summary>
+    std::map<uint32_t, uint32_t> PlayerFeatures;
+    /// <summary>
+    /// Port-only (Redux HD): what the room's map needs of every game (its room packet's, MCRoomModel::LoadMission; a
+    /// configured match's, MPBeginConfiguredMatch): checked at the door (<see cref="RefusalFor"/>), and the match's
+    /// features (MCMatchOptions::Features). None without a map.
+    /// </summary>
+    MCMatchNeeds RoomNeeds;
     /// <summary>
     /// Port: this game's MCMissionDataHash of the mission file it last asked the players about (SendFileInquiry), as the
     /// inquiry went out; 0 before.

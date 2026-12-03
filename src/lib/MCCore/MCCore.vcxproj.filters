@@ -781,6 +781,9 @@
     <ClCompile Include="network\MCLobbyUpdate.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMatchFeatures.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMcoApi.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -2254,6 +2257,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCLobbyUpdate.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMatchFeatures.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMcoApi.h">

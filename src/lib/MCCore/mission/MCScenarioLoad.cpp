@@ -241,6 +241,9 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     MCSetWeatherPlay(weatherPlay);
     // Port-only: and the match's rules (no artillery, sensors or mines), for the forces, sensors and map read below.
     MCSetMatchRulesInForce(match.Rules.value_or(0));
+    // Port-only (Redux HD): and what its map needs, which every player's game has (the room started only then): the
+    // turrets' roster and messages as the map's objects are read below.
+    MCSetMatchFeaturesInForce(match.Features);
     LoadPalette(file);
     LoadForces(file);
     const std::array<int32_t, VisualRangeTableSize> gameSystemSight = VisualRangeTable;

@@ -75,6 +75,9 @@ namespace
             map.Seconds = seconds;
         }
 
+        // Port-only (Redux HD): what its map needs of every game in its room.
+        map.Needs = MCMatchNeedsOf(facts.Read<std::string>(MCMatchNeedsKey).value_or(""));
+
         // Each team's points; an older file has one figure for both (as the room reads it).
         if (facts.SeekBlock("ResourcePoints") == 0)
         {
@@ -128,6 +131,10 @@ namespace
         }
 
         MCDropNameLine(map.Description, map.Name, map.Written);
+
+        // Port-only (Redux HD): a map that needs what this build doesn't know is a later build's, which this one can't
+        // play.
+        map.Listed = map.Listed && map.Needs.Playable();
     }
 
     /// <summary>

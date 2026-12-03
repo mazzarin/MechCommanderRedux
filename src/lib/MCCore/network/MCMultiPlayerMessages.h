@@ -56,7 +56,8 @@ enum class MCMPMessageType : uint16_t
     /// <summary>
     /// Port: a player's build's gameplay rules beyond the original and the match options it plays (<c>MCMatchRule</c>
     /// bits, a long), to the server as the session screen opens, with its answer to a file inquiry and before its
-    /// check-in. A build without them sends none, and ignores both rule messages.
+    /// check-in. A build without them sends none, and ignores both rule messages. Port-only (Redux HD): then the
+    /// features it has (<c>MCMPPlayerRulesMessage</c>), which an earlier build doesn't read.
     /// </summary>
     PlayerRules = 47,
     /// <summary>
@@ -289,6 +290,18 @@ struct MCMPLongMessage : public MCFIGuaranteedMessageHeader
 static_assert(sizeof(MCMPLongMessage) == 0xc);
 
 /// <summary>
+/// Port-only (Redux HD): a player's rules message (MCMPMessageType::PlayerRules) with its second word, the features its
+/// build has (<c>MCMatchFeature</c> bits). A build that reads the rules alone (MCMPLongMessage) reads the first word and
+/// leaves the rest; an earlier build's message, the first word alone, says no feature.
+/// </summary>
+struct MCMPPlayerRulesMessage : public MCMPLongMessage
+{
+    uint32_t Features = 0;
+};
+
+static_assert(sizeof(MCMPPlayerRulesMessage) == 0x10);
+
+/// <summary>
 /// Port: what the match plays of the host's match options (guaranteed, <c>MCMatchOptions</c>, as far as every player's
 /// build plays them): the weather and time of day every player sees (<see cref="MissionOwn"/>: the mission's own; else an
 /// <c>MCWeatherKind</c>, an <c>MCTimeOfDay</c>) and the rules (<c>MCMatchRule</c> bits). A longer message (a later
@@ -307,6 +320,18 @@ struct MCMPMatchOptionsMessage : public MCFIGuaranteedMessageHeader
 
 static_assert(sizeof(MCMPMatchOptionsMessage) == 0xe);
 
+/// <summary>
+/// Port-only (Redux HD): the match options message with what the match's map needs of every game after it
+/// (MCMatchOptions::Features, <c>MCMatchFeature</c> bits); an earlier build reads the options and leaves it, and an
+/// earlier host's message says none.
+/// </summary>
+struct MCMPMatchFeaturesMessage : public MCMPMatchOptionsMessage
+{
+    uint32_t Features = 0;
+};
+
+static_assert(sizeof(MCMPMatchFeaturesMessage) == 0x12);
+
 /// <summary>Port: the players' rules as the host heard them (MCMPMessageType::PlayersRules), the first Count used.</summary>
 struct MCMPPlayersRulesMessage : public MCFIGuaranteedMessageHeader
 {
@@ -322,6 +347,17 @@ struct MCMPPlayersRulesMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPPlayersRulesMessage) == 0x39);
+
+/// <summary>
+/// Port-only (Redux HD): the players' rules message with each player's features after it (<c>MCMatchFeature</c> bits),
+/// in the players' order; an earlier build reads the rules and leaves them, and an earlier host's message says none.
+/// </summary>
+struct MCMPPlayersFeaturesMessage : public MCMPPlayersRulesMessage
+{
+    std::array<uint32_t, MaxLinkupPlayers> Features{};
+};
+
+static_assert(sizeof(MCMPPlayersFeaturesMessage) == 0x51);
 
 /// <summary>The most units a Lights message names: a player's movers (MCMultiPlayer::MaxLocalMovers).</summary>
 inline constexpr size_t MaxLightsParts = 12;

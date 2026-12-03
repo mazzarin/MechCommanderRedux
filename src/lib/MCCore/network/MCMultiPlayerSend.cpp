@@ -96,17 +96,21 @@ int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind
 
 int32_t MCMultiPlayer::SendPlayerRules()
 {
-    auto rules = StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::PlayerRules);
+    // Port-only (Redux HD): the features after the rules, which an earlier server doesn't read.
+    auto rules = StartGuaranteedMessage<MCMPPlayerRulesMessage>(MCMPMessageType::PlayerRules);
     rules.Value = static_cast<int32_t>(MCMatchRule::Supported);
+    rules.Features = MCMatchFeature::Supported;
     PutMessage(rules);
 
     if (!IsServer)
     {
-        SessionManager->SendMessageToServerGuaranteed(Outgoing(sizeof(MCMPLongMessage)));
+        SessionManager->SendMessageToServerGuaranteed(Outgoing(sizeof(MCMPPlayerRulesMessage)));
     }
     else
     {
-        LearnRules(SessionManager->MyPlayer()->Id, MCMatchRule::Supported, "this game's own build");
+        constexpr std::string_view own = "this game's own build";
+        LearnRules(SessionManager->MyPlayer()->Id, MCMatchRule::Supported, own);
+        LearnFeatures(SessionManager->MyPlayer()->Id, MCMatchFeature::Supported, own);
     }
 
     return 0;
@@ -134,23 +138,27 @@ int32_t MCMultiPlayer::SendMatchOptions()
     // What every player's build plays of the host's choices, so a build without the host's weather (one that never
     // said its rules, as the original's) keeps every player to the mission's own.
     Played = PlayedOptions();
-    auto options = StartGuaranteedMessage<MCMPMatchOptionsMessage>(MCMPMessageType::MatchOptions);
+    auto options = StartGuaranteedMessage<MCMPMatchFeaturesMessage>(MCMPMessageType::MatchOptions);
     options.Weather =
         Played.Weather.has_value() ? static_cast<int8_t>(*Played.Weather) : MCMPMatchOptionsMessage::MissionOwn;
     options.TimeOfDay =
         Played.TimeOfDay.has_value() ? static_cast<int8_t>(*Played.TimeOfDay) : MCMPMatchOptionsMessage::MissionOwn;
     options.Rules = Played.Rules.value_or(0);
+    // Port-only (Redux HD): what the map needs, after the options, which an earlier build doesn't read.
+    options.Features = Played.Features;
     PutMessage(options);
-    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPMatchOptionsMessage)));
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPMatchFeaturesMessage)));
     return 0;
 }
 
 void MCMultiPlayer::SendPlayersRules()
 {
-    // Every field set: the buffer holds the last message's bytes past the header.
-    auto said = StartGuaranteedMessage<MCMPPlayersRulesMessage>(MCMPMessageType::PlayersRules);
+    // Every field set: the buffer holds the last message's bytes past the header. Port-only (Redux HD): each player's
+    // features after the rules, which an earlier build doesn't read.
+    auto said = StartGuaranteedMessage<MCMPPlayersFeaturesMessage>(MCMPMessageType::PlayersRules);
     said.Count = 0;
     said.Players = {};
+    said.Features = {};
     // Only the players in the session: PlayerRules keeps a player who left, and the message holds MaxLinkupPlayers, so a
     // room's comings and goings would cut the newest (the highest ids) off the end. A joiner is in the session as its
     // join is handled, and a leaver goes once its leave has been.
@@ -173,11 +181,15 @@ void MCMultiPlayer::SendPlayersRules()
             break;
         }
 
+        const auto features = PlayerFeatures.find(id);
+        said.Features[said.Count] = id == SessionManager->MyPlayer()->Id ? MCMatchFeature::Supported
+                                    : features != PlayerFeatures.end()   ? features->second
+                                                                         : 0;
         said.Players[said.Count++] = {.PlayerId = id, .Rules = rules};
     }
 
     PutMessage(said);
-    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPPlayersRulesMessage)));
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPPlayersFeaturesMessage)));
 }
 
 void MCMultiPlayer::UpdateMatchOptions()

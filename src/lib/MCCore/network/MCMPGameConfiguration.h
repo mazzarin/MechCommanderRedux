@@ -31,6 +31,11 @@ struct MCMatchOptions
     std::optional<MCTimeOfDay> TimeOfDay;
     /// <summary>The rules the host wants (<c>MCMatchRule</c> bits; none: the server's own PREFS).</summary>
     std::optional<uint32_t> Rules;
+    /// <summary>
+    /// Port-only (Redux HD): never the host's choice: of the room's map's needs (<c>MCMultiPlayer::RoomNeeds</c>,
+    /// <c>MCMatchFeature</c> bits), those every player's game has. The match starts only with them all.
+    /// </summary>
+    uint32_t Features = 0;
 
     bool operator==(const MCMatchOptions&) const = default;
 };

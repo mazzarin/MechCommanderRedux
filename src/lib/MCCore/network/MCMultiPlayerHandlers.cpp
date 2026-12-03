@@ -197,8 +197,11 @@ void HandleSysCreatePlayer(const DPMSG_CREATEPLAYERORGROUP& msg, std::span<const
     {
         if (const std::optional<uint32_t> rules = MCJoinCardRules(card); rules.has_value())
         {
-            game.LearnRules(msg.dpId, *rules & MCMatchRule::Supported, "its join card",
+            constexpr std::string_view source = "its join card";
+            game.LearnRules(msg.dpId, *rules & MCMatchRule::Supported, source,
                             MCDirectPlayMessageName(message, msg.dpnName).ShortName.value_or(""));
+            // Port-only (Redux HD): and its features (none on an earlier build's card).
+            game.LearnFeatures(msg.dpId, MCJoinCardFeatures(card) & MCMatchFeature::Supported, source);
             game.SendPlayersRules();
         }
     }
@@ -418,17 +421,27 @@ void HandleAppPlayersRules(uint32_t fromID, std::span<const uint8_t> msg)
     }
 
     // The host's word for every player's (a guest hears no other's); the bits this build doesn't know left out.
+    // Port-only (Redux HD): each player's features after them, from a host that sends them (none from an earlier one).
     const auto said = ReadLinkupMessage<MCMPPlayersRulesMessage>(msg);
+    const std::optional<MCMPPlayersFeaturesMessage> withFeatures =
+        msg.size() >= sizeof(MCMPPlayersFeaturesMessage)
+            ? std::optional(ReadLinkupMessage<MCMPPlayersFeaturesMessage>(msg))
+            : std::nullopt;
     MCMultiPlayer& game = Game();
     const std::map<uint32_t, uint32_t> before = std::move(game.PlayerRules);
+    const std::map<uint32_t, uint32_t> featuresBefore = std::move(game.PlayerFeatures);
     game.PlayerRules.clear();
+    game.PlayerFeatures.clear();
+    constexpr std::string_view source = "the host's word";
+    const size_t count = std::min<size_t>(said.Count, said.Players.size());
 
-    for (const MCMPPlayersRulesMessage::Said& player :
-         std::span(said.Players).first(std::min<size_t>(said.Count, said.Players.size())))
+    for (size_t at = 0; at < count; ++at)
     {
         // Copied first: the map's [] takes its key by reference, and the message's packed fields aren't aligned.
-        const uint32_t playerId = player.PlayerId;
-        game.LearnRules(playerId, player.Rules & MCMatchRule::Supported, "the host's word", before);
+        const uint32_t playerId = said.Players[at].PlayerId;
+        game.LearnRules(playerId, said.Players[at].Rules & MCMatchRule::Supported, source, before);
+        const uint32_t features = withFeatures.has_value() ? withFeatures->Features[at] : 0;
+        game.LearnFeatures(playerId, features & MCMatchFeature::Supported, source, featuresBefore);
     }
 }
 
@@ -449,6 +462,10 @@ void HandleAppMatchOptions(uint32_t fromID, std::span<const uint8_t> msg)
                           ? std::optional(static_cast<MCTimeOfDay>(options.TimeOfDay))
                           : std::nullopt;
     match.Rules = options.Rules & MCMatchRule::Supported;
+    // Port-only (Redux HD): what the map needs, from a host that says it (none from an earlier one).
+    match.Features = msg.size() >= sizeof(MCMPMatchFeaturesMessage)
+                         ? ReadLinkupMessage<MCMPMatchFeaturesMessage>(msg).Features & MCMatchFeature::Supported
+                         : 0;
 }
 
 void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
@@ -1831,7 +1848,15 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
             if (type == MCMPMessageType::PlayerRules)
             {
-                game.LearnRules(fromID, rules, "its rules message");
+                constexpr std::string_view source = "its rules message";
+                game.LearnRules(fromID, rules, source);
+                // Port-only (Redux HD): its features after the rules; an earlier build's message has none.
+                game.LearnFeatures(fromID,
+                                   bytes.size() >= sizeof(MCMPPlayerRulesMessage)
+                                       ? ReadLinkupMessage<MCMPPlayerRulesMessage>(bytes).Features &
+                                             MCMatchFeature::Supported
+                                       : 0,
+                                   source);
 
                 // Port: and the host tells everyone, so every player's MATCH OPTIONS names whose game lacks one.
                 if (game.IsHost)

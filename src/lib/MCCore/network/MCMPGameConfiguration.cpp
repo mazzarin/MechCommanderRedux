@@ -40,6 +40,8 @@ namespace
         int32_t Team2Points = 0;
         /// <summary>A locked mission fixes the tech bases (team 1 Inner Sphere, team 2 Clan).</summary>
         bool Locked = false;
+        /// <summary>Port-only (Redux HD): what its map needs of every game (MCMatchNeedsOf).</summary>
+        MCMatchNeeds Needs;
     };
 
     /// <summary>
@@ -52,13 +54,19 @@ namespace
         MCFitIniFile iniFile;
 
         if (packetFile.Open(path) != 0 || packetFile.SeekPacket(0) != 0 ||
-            iniFile.Open(packetFile, packetFile.GetPacketSize()) != 0 || iniFile.SeekBlock("Multiplayer") != 0 ||
-            iniFile.SeekBlock("ResourcePoints") != 0)
+            iniFile.Open(packetFile, packetFile.GetPacketSize()) != 0 || iniFile.SeekBlock("Multiplayer") != 0)
         {
             return std::nullopt;
         }
 
         MissionInfo info;
+        info.Needs = MCMatchNeedsOf(iniFile.Read<std::string>(MCMatchNeedsKey).value_or(""));
+
+        if (iniFile.SeekBlock("ResourcePoints") != 0)
+        {
+            return std::nullopt;
+        }
+
         uint32_t value = 0;
         const bool team1Missing = iniFile.ReadIdULong("Team1Points", value) != 0;
 
@@ -476,6 +484,23 @@ void MPBeginConfiguredMatch()
     if (!info.has_value())
     {
         GiveUp(std::format("the mission file {} can't be read", Pending.Path));
+        return;
+    }
+
+    // Port-only (Redux HD): what the map needs of every game, which the door checks from now; a match whose players'
+    // games lack it is left to the host's room, which holds its start and says whom it waits for.
+    game->RoomNeeds = info->Needs;
+
+    if (!info->Needs.Playable())
+    {
+        GiveUp(std::format("the map {} needs what this game doesn't have", GameConfiguration.Mission));
+        return;
+    }
+
+    if (const std::vector<uint32_t> lacking = game->PlayersLacking(info->Needs.Features); !lacking.empty())
+    {
+        GiveUp(std::format("{} player(s) lack what the map {} needs ({})", lacking.size(), GameConfiguration.Mission,
+                           MCFeaturesShown(info->Needs.Features)));
         return;
     }
 

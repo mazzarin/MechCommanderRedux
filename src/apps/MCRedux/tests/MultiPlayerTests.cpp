@@ -1430,6 +1430,144 @@ TEST_CASE("network: a guest keeps the host's word for every player's rules")
 }
 
 /// <summary>
+/// Port-only (Redux HD): what a map needs of every game in its room (its room packet's Needs: words between blanks or
+/// commas, case aside; a later build's words this build can't play), and how the games say the features they have:
+/// after the rules, in the join card's fourth word (an earlier build reads the card's first two or three words as
+/// before, and its card says no feature), the rules message's second word (an earlier build's, the first word alone,
+/// says none), and the host's word for every player and for the match after the 1998 layouts, which earlier builds read
+/// as far as they go. A short players' message is still dropped.
+/// </summary>
+TEST_CASE("network: a map's needs and each game's features ride after the rules, which older builds read as before")
+{
+    constexpr uint32_t both = MCMatchFeature::ManyTurrets | MCMatchFeature::RogueTurrets;
+    const MCMatchNeeds needs = MCMatchNeedsOf(" manyturrets,RogueTurrets\tComputerUnits ComputerUnits,");
+    CHECK_EQ(needs.Features, both);
+    CHECK(needs.Unknown == std::vector<std::string>{"ComputerUnits"});
+    CHECK(!needs.Playable());
+    CHECK(MCMatchNeedsOf("") == MCMatchNeeds{});
+    CHECK(MCMatchNeedsOf(" , ").Playable());
+    CHECK_EQ(MCMatchNeedsOf("ManyTurrets").Features, MCMatchFeature::ManyTurrets);
+    // Both look the same to a player: named once.
+    CHECK_EQ(MCFeaturesShown(both), std::string("TURRETS"));
+    CHECK_EQ(MCFeaturesShown(0), std::string());
+    static_assert((MCMatchFeature::Supported & both) == both);
+
+    // The join card: this build's says its rules, the player it was and its features. An earlier build reads its first
+    // two words (release 1 to 0.5's card), or three (since): the same rules and player; an earlier build's card says
+    // no feature. The card fits the player data a joiner may send.
+    const std::vector<uint8_t> card = MCOwnJoinCard(7);
+    constexpr size_t Word = sizeof(uint32_t);
+    CHECK_EQ(card.size(), 4 * Word);
+    CHECK(card.size() <= 0x40);
+    CHECK(MCJoinCardRules(card) == std::optional(MCMatchRule::Supported));
+    CHECK(MCJoinCardWas(card) == std::optional(7u));
+    CHECK_EQ(MCJoinCardFeatures(card), MCMatchFeature::Supported);
+    CHECK(MCJoinCardRules(std::span(card).first(2 * Word)) == std::optional(MCMatchRule::Supported));
+    CHECK(MCJoinCardWas(std::span(card).first(3 * Word)) == std::optional(7u));
+    CHECK_EQ(MCJoinCardFeatures(std::span(card).first(3 * Word)), 0u);
+    CHECK_EQ(MCJoinCardFeatures({}), 0u);
+    const std::vector<uint8_t> earlier = MCJoinCard(MCMatchRule::Supported, 7);
+    CHECK(std::ranges::equal(std::span(card).first(3 * Word), std::span(earlier).first(3 * Word)));
+    std::vector<uint8_t> otherTag = card;
+    otherTag[0] ^= 1;
+    CHECK_EQ(MCJoinCardFeatures(otherTag), 0u);
+
+    // The rules message: an earlier build's (the rules alone) says no feature; this build's says its features.
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    game.ServerID = 7;
+    game.HostID = 7;
+    std::vector<uint8_t> rules = Message(MCMPMessageType::PlayerRules, {0, 0, 0, 0, 0, 0});
+    PutWord(rules, MCMatchRule::Supported);
+    Deliver(9, rules);
+    CHECK_EQ(game.PlayerRules[9], MCMatchRule::Supported);
+    CHECK_EQ(game.PlayerFeatures[9], 0u);
+    PutWord(rules, 0xffffffff);
+    Deliver(9, rules);
+    CHECK_EQ(game.PlayerRules[9], MCMatchRule::Supported);
+    CHECK_EQ(game.PlayerFeatures[9], MCMatchFeature::Supported);
+
+    // The host's word for every player: each one's features after the 1998 layout, in the players' order.
+    const auto playersMessage =
+        [](std::initializer_list<std::tuple<uint32_t, uint32_t, uint32_t>> players, bool withFeatures)
+    {
+        std::vector<uint8_t> message =
+            Message(MCMPMessageType::PlayersRules, {0, 0, 0, 0, 0, 0, static_cast<uint8_t>(players.size())});
+
+        for (const auto& [id, playerRules, features] : players)
+        {
+            PutWord(message, id);
+            PutWord(message, playerRules);
+        }
+
+        message.resize(sizeof(MCMPPlayersRulesMessage), 0);
+
+        if (withFeatures)
+        {
+            for (const auto& [id, playerRules, features] : players)
+            {
+                PutWord(message, features);
+            }
+
+            message.resize(sizeof(MCMPPlayersFeaturesMessage), 0);
+        }
+
+        return message;
+    };
+
+    Deliver(7, playersMessage({{7, MCMatchRule::Supported, both}, {8, MCMatchRule::Supported, 0}}, true));
+    CHECK((game.PlayerFeatures == std::map<uint32_t, uint32_t>{{7, both}, {8, 0}}));
+    CHECK((game.PlayerRules == std::map<uint32_t, uint32_t>{{7, MCMatchRule::Supported}, {8, MCMatchRule::Supported}}));
+    // An earlier host's word: the rules as before, no features.
+    Deliver(7, playersMessage({{7, MCMatchRule::Supported, both}}, false));
+    CHECK((game.PlayerFeatures == std::map<uint32_t, uint32_t>{{7, 0}}));
+    std::vector<uint8_t> shortMessage = playersMessage({}, false);
+    shortMessage.pop_back();
+    Deliver(7, shortMessage);
+    CHECK_EQ(game.PlayerFeatures.size(), 1u);
+    game.ForgetPlayersRules();
+    CHECK(game.PlayerRules.empty());
+    CHECK(game.PlayerFeatures.empty());
+
+    // The match's word: what the map needs after the options; an earlier host's says none.
+    const auto optionsMessage = [](std::optional<uint32_t> features)
+    {
+        std::vector<uint8_t> message = Message(MCMPMessageType::MatchOptions, {0, 0, 0, 0, 0, 0});
+        message.push_back(static_cast<uint8_t>(MCMPMatchOptionsMessage::MissionOwn));
+        message.push_back(static_cast<uint8_t>(MCMPMatchOptionsMessage::MissionOwn));
+        PutWord(message, MCMatchRule::MechBraking);
+
+        if (features.has_value())
+        {
+            PutWord(message, *features);
+        }
+
+        return message;
+    };
+
+    Deliver(7, optionsMessage(0xffffffff));
+    CHECK_EQ(game.Played.Features, MCMatchFeature::Supported);
+    CHECK(game.Played.Rules == MCMatchRule::MechBraking);
+    Deliver(7, optionsMessage(std::nullopt));
+    CHECK_EQ(game.Played.Features, 0u);
+    CHECK(game.Played.Rules == MCMatchRule::MechBraking);
+
+    // In force for the mission being played, as its match's options say.
+    MCSetMatchFeaturesInForce(MCMatchFeature::ManyTurrets);
+    CHECK(MCMatchHas(MCMatchFeature::ManyTurrets));
+    CHECK(!MCMatchHas(both));
+    MCSetMatchFeaturesInForce(0);
+    CHECK(!MCMatchHas(MCMatchFeature::ManyTurrets));
+
+    // Whose game lacks what: a player that said none lacks everything.
+    const std::map<uint32_t, uint32_t> said = {{1, both}, {2, MCMatchFeature::ManyTurrets}};
+    const std::array<uint32_t, 3> players = {1, 2, 3};
+    CHECK((MCPlayersLacking(both, players, said) == std::vector<uint32_t>{2, 3}));
+    CHECK((MCPlayersLacking(MCMatchFeature::ManyTurrets, players, said) == std::vector<uint32_t>{3}));
+    CHECK(MCPlayersLacking(0, players, said).empty());
+}
+
+/// <summary>
 /// Port: a launcher's -matchweather, -matchtime and -matchbraking set the match's options, any of them "mission" (or
 /// braking "prefs") for its choice without, in any case; a value that is none of a flag's changes nothing.
 /// </summary>

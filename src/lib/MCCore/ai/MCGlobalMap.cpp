@@ -371,8 +371,8 @@ auto MCGlobalMap::CheckIndexes() const -> std::expected<void, std::string>
 }
 
 MCGlobalMap::MCGlobalMap(const MCScenarioMap& map, MCMoveMap& pathFinder, const MCPathSearch& search,
-                         std::shared_ptr<MCPriorityQueue> openList)
-    : _OpenList(std::move(openList))
+                         std::shared_ptr<MCPriorityQueue> openList, MCAreaRule rule)
+    : _OpenList(std::move(openList)), _Rule(rule)
 {
     // As the original: the map's height goes to the width (the maps are square).
     InitAreaMap(map.Height, map.Width);
@@ -629,7 +629,8 @@ auto MCGlobalMap::FillArea(const MCScenarioMap& map, int32_t row, int32_t col, i
     const uint32_t terrain = tile.Cells & 0x7f;
     bool open = false;
 
-    if ((tile.Cells & 0x55554000) != 0 && !IsLRBlocked(tile) && overlay != 0x3e && terrain != 0x2a && terrain != 0x29)
+    if ((tile.Cells & 0x55554000) != 0 && (_Rule == MCAreaRule::Original || !IsLRBlocked(tile)) && overlay != 0x3e &&
+        terrain != 0x2a && terrain != 0x29)
     {
         open = !BlockWallTiles || overlay != 0x3c;
     }

@@ -1698,14 +1698,13 @@ namespace MCTestGuest
     }
 
     /// <summary>
-    /// From the LAN games, joins the room the test's host holds on <paramref name="port"/> as <paramref name="name"/>,
-    /// as a player picking it from the list does: the room (the session screen) opens.
+    /// From the LAN games already reading the address of the room to join (ConnectTcp: once, as a second one makes the
+    /// room listed before it one that can't be joined), joins it as <paramref name="name"/>, as a player picking it from
+    /// the list does: the room (the session screen) opens.
     /// </summary>
-    inline void JoinFromLan(std::string_view port, std::string_view name)
+    inline void JoinListedRoom(std::string_view name)
     {
         REQUIRE(OnLan());
-        MCSessionManager& manager = *MultiPlayer()->SessionManager;
-        manager.ConnectTcp(std::format("127.0.0.1:{}", port));
         MCGamesScreen& lan = *Games(MCGamesWhere::Lan);
         lan.SetPlayerName(std::string(name));
 
@@ -1716,6 +1715,17 @@ namespace MCTestGuest
         lan.PressJoin();
         REQUIRE(SettleUntil([] { return OnScreen(MCMenuScreens::Room()) && InSession(); }));
         Settle();
+    }
+
+    /// <summary>
+    /// From the LAN games, joins the room the test's host holds on <paramref name="port"/> as <paramref name="name"/>
+    /// (<see cref="JoinListedRoom"/>).
+    /// </summary>
+    inline void JoinFromLan(std::string_view port, std::string_view name)
+    {
+        REQUIRE(OnLan());
+        MultiPlayer()->SessionManager->ConnectTcp(std::format("127.0.0.1:{}", port));
+        JoinListedRoom(name);
     }
 
     /// <summary>

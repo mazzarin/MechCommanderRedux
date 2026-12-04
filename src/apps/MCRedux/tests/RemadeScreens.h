@@ -235,20 +235,47 @@ namespace MCRemadeTest
         return screen;
     }
 
+    /// <summary>FieldMechs' chassis for the store's dearest 'Mech.</summary>
+    inline constexpr std::string_view DearestMech = "dearest";
+
+    /// <summary>The resource points a store row's price says ("12,500 RP": its digits).</summary>
+    inline int64_t PointsIn(std::string_view price)
+    {
+        int64_t points = 0;
+
+        for (const char c : price)
+        {
+            if (c >= '0' && c <= '9')
+            {
+                points = points * 10 + (c - '0');
+            }
+        }
+
+        return points;
+    }
+
     /// <summary>
     /// A match's force of <paramref name="mechs"/> 'Mechs, as a player makes it (a match starts with none): each the
     /// store's first, and the store's first MechWarrior, bought at PURCHASING, then at the 'MECH BAY the 'Mech sent
     /// into the force from the INVENTORY (its right button) and given the MechWarrior. They wait in BRIEFING's READY AREA.
+    /// With <paramref name="asPointsBuy"/>, only as many as the resource points buy (a player's room may give fewer than
+    /// they cost): the store's refusal answered and the buying stopped. With <paramref name="chassis"/>, that 'Mech in
+    /// place of the store's first ("Mauler"; a side's store sells its own side's), or <see cref="DearestMech"/> the
+    /// store's dearest. The 'Mechs fielded.
     /// </summary>
-    inline void FieldMechs(MCCampaignScreen& screen, size_t mechs)
+    inline size_t FieldMechs(MCCampaignScreen& screen, size_t mechs, bool asPointsBuy = false,
+                             std::string_view chassis = {})
     {
         // A player's frame: the cards and windows fade by it.
         constexpr float FlowFrame = 1.0f / 60.0f;
         MCLogisticsTabs& tabs = screen.Logistics();
 
-        for (size_t bought = 0; bought < mechs; ++bought)
+        size_t fielded = 0;
+
+        for (; fielded < mechs; ++fielded)
         {
             screen.ChooseTab(MCCampaignScreen::MCTab::Purchasing);
+            bool refused = false;
 
             for (const MCLogisticsTabs::MCKind kind :
                  {MCLogisticsTabs::MCKind::Mechs, MCLogisticsTabs::MCKind::MechWarriors})
@@ -256,11 +283,44 @@ namespace MCRemadeTest
                 tabs.ChooseKind(kind);
                 MCTestGame::RunFrame(FlowFrame);
                 REQUIRE(!tabs.StoreGoods().empty());
-                tabs.Pick(MCLogisticsTabs::MCPlace::Store, 0);
+                const std::vector<MCLogisticsTabs::MCGood>& goods = tabs.StoreGoods();
+                const bool first = kind != MCLogisticsTabs::MCKind::Mechs || chassis.empty();
+                const auto named = chassis == DearestMech
+                                       ? std::ranges::max_element(goods, {}, [](const MCLogisticsTabs::MCGood& good)
+                                                                  { return good.Off ? -1 : PointsIn(good.Price); })
+                                       : std::ranges::find_if(goods, [chassis](const MCLogisticsTabs::MCGood& good)
+                                                              { return good.Who == chassis; });
+
+                if (!first && named == goods.end())
+                {
+                    std::string sold;
+
+                    for (const MCLogisticsTabs::MCGood& good : goods)
+                    {
+                        sold += std::format(" {}", good.Who);
+                    }
+
+                    FAIL(std::format("the store sells no {}; it sells{}", chassis, sold));
+                }
+
+                tabs.Pick(MCLogisticsTabs::MCPlace::Store, first ? 0 : static_cast<size_t>(named - goods.begin()));
                 tabs.PressDeal();
+
+                if (asPointsBuy && !tabs.DealOpen())
+                {
+                    AnswerDialog();
+                    refused = true;
+                    break;
+                }
+
                 REQUIRE(tabs.DealOpen());
                 tabs.DealConfirm();
                 MCTestGame::RunFrame(FlowFrame);
+            }
+
+            if (refused)
+            {
+                break;
             }
 
             screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
@@ -276,6 +336,7 @@ namespace MCRemadeTest
             MCTestGame::RunFrame(FlowFrame);
         }
 
-        REQUIRE_EQ(MCDeploy::ReadyUnits().size(), mechs);
+        REQUIRE_EQ(MCDeploy::ReadyUnits().size(), fielded);
+        return fielded;
     }
 }

@@ -121,10 +121,10 @@ namespace
         return number;
     }
 
-    /// <summary>The 'Mechs each player buys and drops: --match-mechs (1 to a drop zone's 4), else <see cref="Mechs"/>.</summary>
+    /// <summary>The 'Mechs each player buys and drops: --match-mechs (1 to the drop's 12), else <see cref="Mechs"/>.</summary>
     size_t MechsFielded()
     {
-        constexpr int32_t MostMechs = 4;
+        constexpr auto MostMechs = static_cast<int32_t>(MCDeploy::Slots);
         return static_cast<size_t>(NumberOption(MechsOption, 1, MostMechs).value_or(static_cast<int32_t>(Mechs)));
     }
 
@@ -134,6 +134,22 @@ namespace
     /// <summary>The match's seconds in one of the clock's, the same in both games, and the least time a frame takes.</summary>
     constexpr float MatchSpeed = 4.0f;
     constexpr std::chrono::milliseconds LeastFrame{16};
+
+    /// <summary>
+    /// Port-only (Redux HD): the port of a LAN room a player's game hosts on this machine, which this test's game joins as
+    /// an idle guest (the game's own port: <c>--match-join 28800</c>).
+    /// </summary>
+    constexpr std::string_view JoinOption = "match-join";
+    /// <summary>How long an idle guest waits for the player: the room, the drop and a whole match.</summary>
+    constexpr std::chrono::hours PlayerWait{2};
+    /// <summary>The speed this game plays at (<see cref="MatchSpeed"/>; a player's game plays at the clock's).</summary>
+    float Speed = MatchSpeed;
+    /// <summary>How long this game waits for the other (<see cref="PeerWait"/>; a player takes longer).</summary>
+    std::chrono::seconds Patience = PeerWait;
+    /// <summary>Whether this game fields only the 'Mechs its points buy (a player's room sets the points).</summary>
+    bool FieldAsPointsBuy = false;
+    /// <summary>Port-only (Redux HD): the 'Mech this game buys in place of the store's first: <c>--match-store-mech Mauler</c>.</summary>
+    constexpr std::string_view StoreMechOption = "match-store-mech";
 
     /// <summary>A match's result with neither side the winner (MCMissionEnd).</summary>
     constexpr uint32_t BothSidesLost = 3;
@@ -409,7 +425,7 @@ namespace
     MCComputerWatch Watch;
 
     /// <summary>
-    /// Runs a frame as long as the clock's time since the last (at <see cref="MatchSpeed"/>), so that both games' matches
+    /// Runs a frame as long as the clock's time since the last (at <see cref="Speed"/>), so that both games' matches
     /// go on together: the tests' frames are a fixed length, however fast each game runs them.
     /// </summary>
     void PlayFrame()
@@ -417,7 +433,7 @@ namespace
         static std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
         std::this_thread::sleep_until(last + LeastFrame);
         const auto now = std::chrono::steady_clock::now();
-        const float seconds = std::chrono::duration<float>(now - last).count() * MatchSpeed;
+        const float seconds = std::chrono::duration<float>(now - last).count() * Speed;
         last = now;
         MCTestGame::RunFrame(std::min(seconds, MCScenario::MaxFrameLength));
 
@@ -432,12 +448,12 @@ namespace
     std::filesystem::path HostEnded;
 
     /// <summary>
-    /// Plays until <paramref name="done"/>, for <see cref="PeerWait"/> at most, and no longer than the host's test: whether
+    /// Plays until <paramref name="done"/>, for <see cref="Patience"/> at most, and no longer than the host's test: whether
     /// it did.
     /// </summary>
     bool PlayUntil(const std::function<bool()>& done)
     {
-        const auto deadline = std::chrono::steady_clock::now() + PeerWait;
+        const auto deadline = std::chrono::steady_clock::now() + Patience;
 
         while (!done())
         {
@@ -527,7 +543,8 @@ namespace
         // A map may bring each side's force, already in the drop.
         if (!MCDeploy::CanBegin())
         {
-            MCRemadeTest::FieldMechs(screen, MechsFielded());
+            MCRemadeTest::FieldMechs(screen, MechsFielded(), FieldAsPointsBuy,
+                                     MCTest::Option(StoreMechOption).value_or(std::string_view()));
         }
 
         screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
@@ -1613,4 +1630,56 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     CHECK(ann.Passed(MCTest::Option(MapOption).has_value()));
     std::ifstream guestPlaces(folder.Path() / GuestPlacesFile);
     CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestPlaces), {}), places);
+}
+
+/// <summary>
+/// Port-only (Redux HD): an idle guest for a player's own match on screen: joins the LAN room the player's game hosts on
+/// this machine (--match-join), drops --match-mechs 'Mechs (up to the drop's 12) on the team the host gives it, and
+/// stands still to the match's end. A playtest of a map with full drops: the Starbase at 12 'Mechs a side fills the
+/// game's 64 units.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --match-join plays an idle guest in a player's LAN room on this machine")
+{
+    const std::optional<std::string_view> port = MCTest::Option(JoinOption);
+
+    if (!port.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    Speed = 1.0f;
+    Patience = PlayerWait;
+    FieldAsPointsBuy = true;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    MultiPlayer()->SessionManager->ConnectTcp(std::format("127.0.0.1:{}", *port));
+    const MCGuiHandle<MCGamesScreen> lan = MCTestGuest::Games(MCGamesWhere::Lan);
+    REQUIRE(lan);
+    std::cout << std::format("  waiting for a room on port {}\n", *port) << std::flush;
+    PlayTo("the player's room", [&lan] { return !lan->Seen().Rows.empty(); });
+    MCTestGuest::JoinListedRoom(GuestName);
+    std::cout << std::format("  {} in the room: waiting for BEGIN PLANNING\n", GuestName) << std::flush;
+    IntoTheBattle();
+    std::cout << std::format(
+                     "  in the battle: this game's {} 'Mechs, the player's {}, {} units in all; standing still\n",
+                     Side(true).size(), Side(false).size(), MultiPlayer()->NumMovers)
+              << std::flush;
+    PlayTo("the match's end", [] { return Over() || !MCTestGuest::DialogText().empty(); });
+
+    if (!Over())
+    {
+        FAIL(std::format("the match stopped: \"{}\"", MCTestGuest::DialogText()));
+    }
+
+    PlayTo("the results", [] { return Mission()->ResultsUp(); });
+    const auto results = MCRemadeTest::OnTop<MCResultsScreen>(MCRemadeTest::MCLayer::Mission);
+    REQUIRE(results != nullptr);
+
+    for (const MCResultsScreen::MCPlaceRow& place : results->Places())
+    {
+        std::cout << std::format("  {} {} {} kills, side {}\n", place.At, place.Name, place.Kills, place.Side);
+    }
+
+    results->MoveOn();
+    PlayTo("the LAN games", [] { return MCTestGuest::OnLan(); });
 }

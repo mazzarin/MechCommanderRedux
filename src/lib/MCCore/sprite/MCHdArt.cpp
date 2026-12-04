@@ -3981,9 +3981,11 @@ namespace
 
     /// <summary>
     /// Port-only (SPEC-memory.md's plan): the colours the frames kept may always hold past their records: those read
-    /// ahead for the next few draws.
+    /// ahead for the next few draws. It binds only when the room leaves the colours nothing (8 GB in a big fight), and
+    /// is where more stopped mattering there: the canyon's battle at 8 GB unpacked 88 ms of frames on the game's thread
+    /// at 64 MB, 61 ms at 256 and 59 ms at 512, while the hold gave way and the readers' disk reads doubled each step.
     /// </summary>
-    constexpr uint64_t ColourFloorBytes = uint64_t{64} << 20;
+    constexpr uint64_t ColourFloorBytes = uint64_t{256} << 20;
 
     /// <summary><paramref name="from"/> less <paramref name="take"/>, 0 when it takes it all.</summary>
     constexpr uint64_t Less(uint64_t from, uint64_t take)

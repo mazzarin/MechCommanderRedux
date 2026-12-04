@@ -3,7 +3,6 @@
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "gui/MCGuiSystem.h"
-#include "gui/MCGuiChatWindow.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCDice.h"
 #include "lib/MCFatal.h"
@@ -124,9 +123,11 @@ auto ExecStdPrint(MCAblRuntime& abl) -> void
         return;
     }
 
-    if (TacticalMap() && TacticalMap()->ChatWindow)
+    // Port-only (Redux HD): in a match, the game's own line on the chat page, the tab blinking (the original wrote it as
+    // a chat message from "?", unannounced). A script's prints are compiled only where it turns them on (#print_on).
+    if (TacticalMap())
     {
-        TacticalMap()->ChatWindow->ProcessChatString(0, text.data(), -1);
+        TacticalMap()->ShowScriptLine(text);
     }
 
     abl.GetCodeToken();

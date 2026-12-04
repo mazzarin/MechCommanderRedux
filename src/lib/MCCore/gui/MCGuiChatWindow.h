@@ -66,6 +66,11 @@ public:
     void HandleNetworkMessage(uint32_t fromID, std::span<const uint8_t> data);
     /// <summary>Shows <paramref name="text"/> from player <paramref name="playerId"/> (0: the game) in <paramref name="color"/> (-1: 6).</summary>
     void ProcessChatString(uint32_t playerId, std::string_view text, int32_t color);
+    /// <summary>
+    /// Port-only (Redux HD): shows <paramref name="text"/> as the game's own line, without a sender, in a message to
+    /// all's colour (a mission script's print, which the original showed as from "?").
+    /// </summary>
+    void ProcessNotice(std::string_view text);
 
     /// <summary>
     /// Port: draws the lines from the bottom up, each above the next. (The original scrolled its picture up by a
@@ -89,6 +94,10 @@ public:
 
     /// <summary>Port: the lines still (partly) on show, oldest first.</summary>
     std::vector<ChatLine> ChatLines;
+
+private:
+    /// <summary>Port: adds <paramref name="line"/> (formatted) at the bottom, dropping lines scrolled off the top.</summary>
+    void AddLine(std::string line);
 };
 
 /// <summary>The network callback for chat messages during a scenario.</summary>

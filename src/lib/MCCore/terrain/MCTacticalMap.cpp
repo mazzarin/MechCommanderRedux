@@ -2257,7 +2257,22 @@ auto MCTacticalMap::ToggleZoom() -> void
 auto MCTacticalMap::HandleChatMessage(uint32_t fromID, std::span<const uint8_t> message) -> void
 {
     ChatWindow->HandleNetworkMessage(fromID, message);
+    NoteChatLine();
+}
 
+auto MCTacticalMap::ShowScriptLine(std::string_view text) -> void
+{
+    if (ChatWindow == nullptr)
+    {
+        return;
+    }
+
+    ChatWindow->ProcessNotice(text);
+    NoteChatLine();
+}
+
+auto MCTacticalMap::NoteChatLine() -> void
+{
     if (IsHidden() != 0 || DisplayType != MCTacmapPage::Salvage)
     {
         // Not on show: blink the chat tab.

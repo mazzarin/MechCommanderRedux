@@ -387,6 +387,12 @@ namespace MCHdArt
     void SetCacheBudget(size_t bytes);
 
     /// <summary>
+    /// Port-only, for the tests: the most bytes of frames read ahead and not kept yet, the oldest dropped past it (0: the
+    /// game's own cap again).
+    /// </summary>
+    void SetMaxAheadBytes(size_t bytes);
+
+    /// <summary>
     /// Port-only: a frame begins (the renderer's, as it starts recording one). The HD art's room is shared out
     /// (SPEC-memory.md's plan: MCMemoryRoom::ArtRoom): past their shares the least recently used frames go, then the
     /// hold's runs asked for least recently (it reads no more this mission), MCMemoryRoom::TrimmedBytesPerFrame a frame

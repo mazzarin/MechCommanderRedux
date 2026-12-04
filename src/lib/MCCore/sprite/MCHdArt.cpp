@@ -745,6 +745,8 @@ namespace
         std::unordered_map<FrameKey, ReadyFrame, FrameKeyHash> Ready;
         std::list<FrameKey> Order;
         size_t Bytes = 0;
+        /// <summary>The most bytes Ready holds: MaxAheadBytes, unless a test set less (MCHdArt::SetMaxAheadBytes).</summary>
+        size_t MaxBytes = MaxAheadBytes;
         /// <summary>
         /// Port-only (MCHdArt::MCAskedPackets): the folders of frames read ahead and dropped before the game's thread kept
         /// them (Hold), and of those left out of a read ahead for want of room (ExpandAsks), which the game's thread counts
@@ -2726,7 +2728,7 @@ namespace
 
     /// <summary>
     /// Keeps <paramref name="frame"/>, read ahead as <paramref name="key"/>, for the game's thread, dropping the oldest
-    /// kept past MaxAheadBytes. Call with ReadAhead::Lock held.
+    /// kept past ReadAhead::MaxBytes. Call with ReadAhead::Lock held.
     /// </summary>
     void Hold(ReadAhead& ahead, const FrameKey& key, std::shared_ptr<MCHdArt::Frame>&& frame)
     {
@@ -2740,13 +2742,14 @@ namespace
         ahead.Bytes += bytes;
         ahead.Ready.at(key).InOrder = ahead.Order.insert(ahead.Order.end(), key);
 
-        while (ahead.Bytes > MaxAheadBytes && ahead.Order.size() > 1)
+        while (ahead.Bytes > ahead.MaxBytes && ahead.Order.size() > 1)
         {
             if (const auto oldest = ahead.Ready.find(ahead.Order.front()); oldest != ahead.Ready.end())
             {
+                const uint32_t folder = oldest->first.Folder;
                 ahead.Bytes -= oldest->second.Frame->Bytes();
                 ahead.Ready.erase(oldest);
-                ahead.LostFolders.push_back(oldest->first.Folder);
+                ahead.LostFolders.push_back(folder);
             }
 
             ahead.Order.pop_front();
@@ -9661,6 +9664,13 @@ void MCHdArt::SetCacheBudget(size_t bytes)
 {
     TheState().Budget = bytes;
     Trim();
+}
+
+void MCHdArt::SetMaxAheadBytes(size_t bytes)
+{
+    ReadAhead& ahead = TheState().Ahead;
+    std::scoped_lock lock(ahead.Lock);
+    ahead.MaxBytes = bytes != 0 ? bytes : MaxAheadBytes;
 }
 
 std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)

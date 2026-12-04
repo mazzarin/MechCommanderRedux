@@ -2059,6 +2059,10 @@ namespace
     constexpr int32_t AheadWidth = 60;
     constexpr int32_t AheadHeight = 50;
     constexpr int32_t AheadScale = 8;
+    /// <summary>A second shape table of the same frames, in its own folder: a packet's whose frames aren't lost.</summary>
+    constexpr uint64_t OtherAheadTable = AheadTable + 1;
+    /// <summary>MCHdArt.cpp's AskAgainFrames: the fewest frames between two asks of a packet whose folder lost frames.</summary>
+    constexpr int AskAgainFrames = 30;
 
     /// <summary>A frame of the read-ahead pack: its number and step, as MCHdArt::FindShape takes them.</summary>
     using AheadKey = std::pair<int32_t, int32_t>;
@@ -2370,19 +2374,16 @@ TEST_CASE("hd art: a packet read ahead whole is found at its draws without a rea
 /// </summary>
 TEST_CASE("hd art: a packet whose folder lost frames is asked for again alone, a few frames apart at most")
 {
-    constexpr uint64_t OtherTable = AheadTable + 1;
     constexpr uint64_t Losing = 1;
     constexpr uint64_t Keeping = 2;
-    // MCHdArt.cpp's AskAgainFrames.
-    constexpr int AskAgainFrames = 30;
     const ScratchFolder scratch("packet-asked-again");
     WriteAheadPack(scratch.Path(), 0);
-    WriteAheadPack(scratch.Path(), 0, OtherTable);
+    WriteAheadPack(scratch.Path(), 0, OtherAheadTable);
     const int previous = GHdArt;
     GHdArt = 1;
     MCHdArt::SetPackFolder(scratch.Path());
     const std::filesystem::path losing = MCHdArt::ShapeTableFolder(AheadTable);
-    const std::filesystem::path keeping = MCHdArt::ShapeTableFolder(OtherTable);
+    const std::filesystem::path keeping = MCHdArt::ShapeTableFolder(OtherAheadTable);
     MCHdArt::MCAskedPackets asker;
     const auto ask = [&](uint64_t packet, const std::filesystem::path& folder)
     {
@@ -2439,6 +2440,49 @@ TEST_CASE("hd art: a packet whose folder lost frames is asked for again alone, a
     MCHdArt::SetPackFolder(scratch.Path());
     CHECK(ask(Keeping, keeping));
     CHECK(ask(Losing, losing));
+    GHdArt = previous;
+    MCHdArt::SetPackFolder({});
+}
+
+/// <summary>
+/// Port-only (the A10's Starbase, 4 Dec): frames read ahead after a first draw and pushed out past the cap
+/// (MaxAheadBytes) before the game's thread kept them count as their folder's lost, so a packet asked for in that folder
+/// is asked for again AskAgainFrames frames on, and one in another folder isn't.
+/// </summary>
+TEST_CASE("hd art: frames read ahead pushed out past the cap have their packet asked for again")
+{
+    constexpr uint64_t Losing = 1;
+    constexpr uint64_t Keeping = 2;
+    const ReaderScope oneReader({.Readers = 1});
+    const ScratchFolder scratch("packet-pushed-out");
+    WriteAheadPack(scratch.Path(), 0);
+    WriteAheadPack(scratch.Path(), 0, OtherAheadTable);
+    const int previous = GHdArt;
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(scratch.Path());
+    MCHdArt::MCAskedPackets asker;
+    REQUIRE(asker.Ask(Losing));
+    asker.NoteFolder(Losing, MCHdArt::ShapeTableFolder(AheadTable));
+    REQUIRE(asker.Ask(Keeping));
+    asker.NoteFolder(Keeping, MCHdArt::ShapeTableFolder(OtherAheadTable));
+
+    // Frame 0 drawn the first time: the rest of its steps and frame 1's are read ahead, each pushing the one before out
+    // past a cap of a byte before the game's thread keeps them.
+    const size_t reads = MCHdArt::ReaderReads();
+    MCHdArt::SetMaxAheadBytes(1);
+    REQUIRE(FindAhead({0, 0}) != nullptr);
+    MCHdArt::WaitForReadAhead();
+    MCHdArt::SetMaxAheadBytes(0);
+    REQUIRE(MCHdArt::ReaderReads() > reads);
+
+    for (int frame = 0; frame < AskAgainFrames; ++frame)
+    {
+        MCHdArt::NextFrame(false);
+    }
+
+    CHECK(!asker.Ask(Keeping));
+    CHECK(asker.Ask(Losing));
+    CHECK(!asker.Ask(Losing));
     GHdArt = previous;
     MCHdArt::SetPackFolder({});
 }

@@ -602,29 +602,48 @@ namespace MCHdArt
     void ReadPacketAhead(const std::filesystem::path& folder, std::optional<int32_t> frames = std::nullopt);
 
     /// <summary>
-    /// Port-only: counts the times the readers forgot what they read and were asked (the pack set), and the times some of
-    /// what was asked for ahead was dropped or left out for want of room (at most every few frames: NextFrame): an ask
-    /// made before is asked again. The game's thread's, without the readers' lock.
+    /// Port-only: counts the times the readers forgot what they read and were asked (the pack set): every ask made before
+    /// is asked again. The game's thread's, without the readers' lock.
     /// </summary>
     uint64_t AheadGeneration();
 
     /// <summary>
     /// Port-only (SPEC-first-use.md: the camera's surroundings): the packets an asker has had read ahead, each asked for
     /// once while the readers remember what they read (AheadGeneration), so an appearance can ask for what it draws every
-    /// frame and only a packet it hasn't asked for costs a look in the archive.
+    /// frame and only a packet it hasn't asked for costs a look in the archive. A packet whose folder (NoteFolder) lost
+    /// frames since it was asked for (dropped from the cache, from what the readers read ahead or by the GPU, or left out
+    /// of a read for want of room) is asked for again, alone, at most every few frames.
     /// </summary>
     class MCAskedPackets
     {
     public:
         /// <summary>
-        /// Whether <paramref name="packet"/> (a number naming it to the asker) is yet to be asked for since the readers
-        /// last forgot; it is noted as asked.
+        /// Whether <paramref name="packet"/> (a number naming it to the asker) is to be asked for now: not asked for since
+        /// the readers last forgot, or its folder lost frames since it was; it is noted as asked.
         /// </summary>
         bool Ask(uint64_t packet);
 
+        /// <summary>
+        /// Notes <paramref name="folder"/> (a folder of the pack's, as <see cref="ReadPacketAhead"/> takes it) as that of
+        /// <paramref name="packet"/>, just asked for (<see cref="Ask"/>): frames of it lost later have the packet asked
+        /// for again. Does nothing while the pack's folders are off.
+        /// </summary>
+        void NoteFolder(uint64_t packet, const std::filesystem::path& folder);
+
     private:
-        /// <summary>Each packet asked for: the generation it was asked in, plus one.</summary>
-        std::unordered_map<uint64_t, uint64_t> _Asked;
+        /// <summary>
+        /// A packet asked for: the readers' generation it was asked in (AheadGeneration), its folder (State::Folders'
+        /// index, once noted) and the frames that folder had lost then, and the frame it was last asked for in.
+        /// </summary>
+        struct MCAsked
+        {
+            uint64_t Generation = 0;
+            std::optional<uint32_t> Folder;
+            uint64_t Lost = 0;
+            uint64_t Frame = 0;
+        };
+
+        std::unordered_map<uint64_t, MCAsked> _Asked;
     };
 
     /// <summary>

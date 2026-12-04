@@ -110,10 +110,16 @@ namespace
     /// </summary>
     constexpr size_t AskChunk = 256;
     /// <summary>
-    /// Port-only (MCHdArt::AheadGeneration): the fewest frames between two times the askers ask again for what was asked
-    /// ahead, when some of it was dropped or left out for want of room since (a quarter of a second at 120 Hz).
+    /// Port-only (MCHdArt::MCAskedPackets): the fewest frames between two asks for one packet, when its folder lost frames
+    /// since (a quarter of a second at 120 Hz), so a folder losing frames every frame (a card too small for the view's
+    /// pictures) isn't asked for every frame.
     /// </summary>
     constexpr uint64_t AskAgainFrames = 30;
+    /// <summary>
+    /// Port-only: the frame log's count of the packets asked for again for frames their folders lost
+    /// (MCHdArt::MCAskedPackets).
+    /// </summary>
+    constexpr std::string_view FrameLogAskedAgain = "HD packets asked again";
     /// <summary>
     /// Port-only (SPEC-memory.md's indices): the frames a frame's record keeps its indices after the GPU took its
     /// picture, so that code on the CPU reading them in the same frame (the weather's measure of a unit just drawn, HD
@@ -279,6 +285,12 @@ namespace
 
         /// <summary>The archive its frames are in (found once: ArchiveOf; none there: null).</summary>
         std::optional<InArchive> Archived;
+        /// <summary>
+        /// Port-only (MCHdArt::MCAskedPackets): how many times a numbered folder lost frames: dropped from the cache (Drop:
+        /// trimmed, or their pictures let go by the GPU) or from what the readers read ahead (Hold), or left out of a read
+        /// ahead for want of room (ExpandAsks). A packet asked for before is asked for again. The game's thread's.
+        /// </summary>
+        uint64_t Lost = 0;
     };
 
     /// <summary>
@@ -734,6 +746,13 @@ namespace
         std::list<FrameKey> Order;
         size_t Bytes = 0;
         /// <summary>
+        /// Port-only (MCHdArt::MCAskedPackets): the folders of frames read ahead and dropped before the game's thread kept
+        /// them (Hold), and of those left out of a read ahead for want of room (ExpandAsks), which the game's thread counts
+        /// as lost (FrameFolder::Lost; the left out once there's room again: CountLostFolders).
+        /// </summary>
+        std::vector<uint32_t> LostFolders;
+        std::unordered_set<uint32_t> LeftOutFolders;
+        /// <summary>
         /// Port-only: the pictures read ahead (Follow::Entries), kept apart from Ready (MCHdArt::ReadPicturesAhead
         /// bounds them, not MaxAheadBytes) until the game's thread keeps them (MCHdArt::KeepReadAhead) or a draw
         /// takes one; and those asked for and not read yet.
@@ -1050,14 +1069,6 @@ namespace
         /// own: MCHdArt::AheadGeneration reads it without their lock).
         /// </summary>
         uint64_t Forgets = 0;
-        /// <summary>
-        /// Port-only: whether some of what was asked for ahead was dropped (from the cache or the readers' own) or left
-        /// out for want of room (set by the readers too), and the times and frame the askers were last told to ask
-        /// again for it all (MCHdArt::NextFrame, at most every AskAgainFrames).
-        /// </summary>
-        std::atomic<bool> AskAgain = false;
-        uint64_t ReAsks = 0;
-        uint64_t AskAgainAt = 0;
         std::chrono::nanoseconds ReadTime{0};
         /// <summary>The folders whose problems were logged (once each).</summary>
         std::set<std::filesystem::path> Logged;
@@ -2510,9 +2521,9 @@ namespace
         cached.OnGpu = false;
 
         // Port-only: a unit's packet near the view may hold it (MCHdArt::MCAskedPackets).
-        if (state.Folders.at(key.Folder).Names == Naming::Number)
+        if (FrameFolder& folder = state.Folders.at(key.Folder); folder.Names == Naming::Number)
         {
-            state.AskAgain = true;
+            ++folder.Lost;
         }
 
         std::scoped_lock lock(state.Ahead.Lock);
@@ -2733,7 +2744,7 @@ namespace
             {
                 ahead.Bytes -= oldest->second.Frame->Bytes();
                 ahead.Ready.erase(oldest);
-                TheState().AskAgain = true;
+                ahead.LostFolders.push_back(oldest->first.Folder);
             }
 
             ahead.Order.pop_front();
@@ -4587,7 +4598,7 @@ namespace
     /// with theirs, those not kept, read, looked at or asked for already, in order, while they take at most the batch's
     /// room (an entry's unpacked bytes are about its frame's). Looks in the archives without ReadAhead::Lock
     /// (<paramref name="lock"/>; an archive's directory never changes once read), then takes it AskChunk frames at a
-    /// time. Some left out for want of room are asked for again later (State::AskAgain).
+    /// time. Those left out for want of room are asked for again once there's room (ReadAhead::LeftOutFolders).
     /// </summary>
     void ExpandAsks(ReadAhead& ahead, std::unique_lock<std::mutex>& lock, AskBatch&& batch)
     {
@@ -4638,6 +4649,7 @@ namespace
         std::unordered_set<FrameKey, FrameKeyHash> named;
         size_t asked = 0;
         bool full = false;
+        size_t fullAt = 0;
 
         for (size_t start = 0;;)
         {
@@ -4667,6 +4679,7 @@ namespace
                 if (asked + next.Bytes > batch.Room)
                 {
                     full = true;
+                    fullAt = at;
                     break;
                 }
 
@@ -4697,9 +4710,14 @@ namespace
             lock.unlock();
         }
 
-        if (full)
+        // The folders of those left out, asked for again once there's room (MCHdArt::NextFrame); none of a pack forgotten
+        // meanwhile.
+        if (full && ahead.Generation == batch.Generation)
         {
-            TheState().AskAgain = true;
+            for (size_t at = fullAt; at < found.size(); ++at)
+            {
+                ahead.LeftOutFolders.insert(batch.Follows[found[at].From]->Key.Folder);
+            }
         }
 
         ahead.LoadAsks -= batch.Kind == AheadKind::Load ? 1 : 0;
@@ -4882,6 +4900,8 @@ namespace
         ahead.Ready.clear();
         ahead.Order.clear();
         ahead.Bytes = 0;
+        ahead.LostFolders.clear();
+        ahead.LeftOutFolders.clear();
         ahead.Pictures.clear();
         ahead.PictureBytes = 0;
         ahead.PicturesAsked.clear();
@@ -7537,22 +7557,46 @@ size_t MCHdArt::ArchivesOpenedAhead()
 
 uint64_t MCHdArt::AheadGeneration()
 {
-    const State& state = TheState();
-    return state.Forgets + state.ReAsks;
+    return TheState().Forgets;
 }
 
 bool MCHdArt::MCAskedPackets::Ask(uint64_t packet)
 {
-    const uint64_t generation = AheadGeneration() + 1;
-    const auto [asked, added] = _Asked.try_emplace(packet, generation);
+    const State& state = TheState();
+    const auto [found, added] = _Asked.try_emplace(packet);
+    MCAsked& asked = found->second;
 
-    if (!added && asked->second == generation)
+    if (added || asked.Generation != state.Forgets)
+    {
+        asked = MCAsked{.Generation = state.Forgets, .Frame = state.Frame};
+        return true;
+    }
+
+    // Port-only: its folder's frames lost since (FrameFolder::Lost), asked for alone, at most every AskAgainFrames.
+    if (!asked.Folder.has_value() || *asked.Folder >= state.Folders.size() ||
+        state.Folders[*asked.Folder].Lost == asked.Lost || state.Frame < asked.Frame + AskAgainFrames)
     {
         return false;
     }
 
-    asked->second = generation;
+    asked.Lost = state.Folders[*asked.Folder].Lost;
+    asked.Frame = state.Frame;
+    MCFrameLog::Count(FrameLogAskedAgain);
     return true;
+}
+
+void MCHdArt::MCAskedPackets::NoteFolder(uint64_t packet, const std::filesystem::path& folder)
+{
+    const auto found = _Asked.find(packet);
+
+    if (!NumberedFolders() || found == _Asked.end())
+    {
+        return;
+    }
+
+    const uint32_t index = FolderIndex(PackFolder() / folder, Naming::Number);
+    found->second.Folder = index;
+    found->second.Lost = TheState().Folders.at(index).Lost;
 }
 
 size_t MCHdArt::FramesReadAhead()
@@ -9450,6 +9494,36 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (MCHdArt::MCAskedPackets): counts the folders of the frames the readers dropped since as lost
+    /// (FrameFolder::Lost), and those of frames left out of a read ahead for want of room once there's
+    /// <paramref name="room"/> for a set's reads, so the packets asked for before are asked for again.
+    /// </summary>
+    void CountLostFolders(State& state, bool room)
+    {
+        std::vector<uint32_t> lost;
+
+        {
+            ReadAhead& ahead = state.Ahead;
+            std::scoped_lock lock(ahead.Lock);
+            lost.swap(ahead.LostFolders);
+
+            if (room && !ahead.LeftOutFolders.empty())
+            {
+                lost.insert(lost.end(), ahead.LeftOutFolders.begin(), ahead.LeftOutFolders.end());
+                ahead.LeftOutFolders.clear();
+            }
+        }
+
+        for (const uint32_t folder : lost)
+        {
+            if (folder < state.Folders.size())
+            {
+                ++state.Folders[folder].Lost;
+            }
+        }
+    }
+
+    /// <summary>
     /// Port-only (SPEC-memory.md's give-back): the hold lets go of up to <paramref name="bytes"/>, its runs asked for
     /// least recently first, and reads no more this mission (its room is short), saying so in the frame log.
     /// </summary>
@@ -9614,14 +9688,6 @@ std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)
         ahead.Ledger.SetBytes(ahead.Bytes + ahead.PictureBytes);
     }
 
-    // Port-only: what was asked for ahead and dropped since, or left out for want of room, asked for again, at most
-    // every AskAgainFrames (MCHdArt::MCAskedPackets asks again in a new generation).
-    if (state.Frame >= state.AskAgainAt && state.AskAgain.exchange(false))
-    {
-        ++state.ReAsks;
-        state.AskAgainAt = state.Frame + AskAgainFrames;
-    }
-
     if (Tracing())
     {
         Trace& trace = TheTrace();
@@ -9647,6 +9713,7 @@ std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)
     const size_t budget = memoryShort ? 0 : (state.Budget != 0 ? state.Budget : plan.FrameBytes);
     const size_t freed = state.Bytes > budget ? TrimFrames(state, budget) : 0;
     const size_t left = MCMemoryRoom::TrimmedBytesPerFrame - std::min(freed, MCMemoryRoom::TrimmedBytesPerFrame);
+    CountLostFolders(state, budget / SetsAheadBudgetShare > state.Bytes);
     const size_t holdOver = memoryShort ? left : std::min(static_cast<size_t>(plan.HoldOver), left);
 
     if (holdOver > 0)

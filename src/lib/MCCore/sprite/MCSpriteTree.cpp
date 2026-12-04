@@ -780,8 +780,9 @@ auto MCSpriteTree::PacketsAhead(int32_t gesture, int32_t part, float rotation, b
     const auto add = [&](uint32_t packet)
     {
         const uint64_t startKey = !start.has_value() ? 0 : start->FromEnd ? LastFramesKey : FirstFramesKey;
+        const uint64_t key = static_cast<uint64_t>(where->FilePart) << PartKeyShift | packet | startKey;
 
-        if (!_AskedAhead.Ask(static_cast<uint64_t>(where->FilePart) << PartKeyShift | packet | startKey))
+        if (!_AskedAhead.Ask(key))
         {
             return;
         }
@@ -796,9 +797,11 @@ auto MCSpriteTree::PacketsAhead(int32_t gesture, int32_t part, float rotation, b
         {
             const auto frames = static_cast<int32_t>(Gestures[gesture].NumFrames);
             const int32_t count = start.has_value() ? std::clamp(start->Count, 0, frames) : frames;
-            packets.push_back(MCHdArt::PacketAhead{
-                MCHdArt::FolderOf(MCHdArt::MechShapeKey{*partFile, FileNumbers[where->FilePart], packet}), count, legs,
-                start.has_value() && start->FromEnd ? frames - count : 0});
+            std::filesystem::path folder =
+                MCHdArt::FolderOf(MCHdArt::MechShapeKey{*partFile, FileNumbers[where->FilePart], packet});
+            _AskedAhead.NoteFolder(key, folder);
+            packets.push_back(MCHdArt::PacketAhead{std::move(folder), count, legs,
+                                                   start.has_value() && start->FromEnd ? frames - count : 0});
         }
     };
 

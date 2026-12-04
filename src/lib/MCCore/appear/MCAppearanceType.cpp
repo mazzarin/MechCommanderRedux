@@ -153,6 +153,9 @@ auto MCAppearanceType::AskPacketAhead(uint32_t packet) -> void
 
     if (!shapeFile.empty())
     {
-        MCHdArt::ReadPacketAhead(MCHdArt::FolderOf(MCHdArt::ObjectShapeKey{shapeFile, ShapeFileNum(), packet}));
+        const std::filesystem::path folder =
+            MCHdArt::FolderOf(MCHdArt::ObjectShapeKey{shapeFile, ShapeFileNum(), packet});
+        _AskedAhead.NoteFolder(packet, folder);
+        MCHdArt::ReadPacketAhead(folder);
     }
 }

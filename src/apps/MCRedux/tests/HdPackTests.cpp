@@ -2362,6 +2362,88 @@ TEST_CASE("hd art: a packet read ahead whole is found at its draws without a rea
 }
 
 /// <summary>
+/// Port-only (SPEC-first-use.md: the camera's surroundings; the A10's Starbase, 4 Dec): a packet asked for ahead
+/// (MCHdArt::MCAskedPackets) is asked for once; when its folder loses frames (the cache drops them, as it does a frame
+/// whose picture the GPU lets go of), it alone is asked for again, and its frames read again, at the soonest
+/// AskAgainFrames frames after its last ask, while a packet whose folder lost none isn't; with the pack set again, every
+/// packet is.
+/// </summary>
+TEST_CASE("hd art: a packet whose folder lost frames is asked for again alone, a few frames apart at most")
+{
+    constexpr uint64_t OtherTable = AheadTable + 1;
+    constexpr uint64_t Losing = 1;
+    constexpr uint64_t Keeping = 2;
+    // MCHdArt.cpp's AskAgainFrames.
+    constexpr int AskAgainFrames = 30;
+    const ScratchFolder scratch("packet-asked-again");
+    WriteAheadPack(scratch.Path(), 0);
+    WriteAheadPack(scratch.Path(), 0, OtherTable);
+    const int previous = GHdArt;
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(scratch.Path());
+    const std::filesystem::path losing = MCHdArt::ShapeTableFolder(AheadTable);
+    const std::filesystem::path keeping = MCHdArt::ShapeTableFolder(OtherTable);
+    MCHdArt::MCAskedPackets asker;
+    const auto ask = [&](uint64_t packet, const std::filesystem::path& folder)
+    {
+        if (!asker.Ask(packet))
+        {
+            return false;
+        }
+
+        asker.NoteFolder(packet, folder);
+        MCHdArt::ReadPacketAhead(folder, AheadFrames);
+        MCHdArt::WaitForReadAhead();
+        MCHdArt::KeepReadAhead();
+        return true;
+    };
+
+    // The cache's room cut to a frame drops all but the frame kept last.
+    const auto loseFrames = []
+    {
+        MCHdArt::SetCacheBudget(1);
+        MCHdArt::SetCacheBudget(0);
+    };
+
+    const auto nextFrames = [](int frames)
+    {
+        for (int frame = 0; frame < frames; ++frame)
+        {
+            MCHdArt::NextFrame(false);
+        }
+    };
+
+    CHECK(ask(Losing, losing));
+    CHECK(!ask(Losing, losing));
+    loseFrames();
+    CHECK(ask(Keeping, keeping));
+    CHECK(!ask(Keeping, keeping));
+
+    // Its folder's frames dropped since: asked for again once AskAgainFrames have passed since its ask, read again.
+    nextFrames(AskAgainFrames);
+    const size_t ahead = MCHdArt::FramesReadAhead();
+    CHECK(!ask(Keeping, keeping));
+    CHECK(ask(Losing, losing));
+    CHECK(MCHdArt::FramesReadAhead() > ahead);
+    CHECK(!ask(Losing, losing));
+
+    // Losing frames again at once: not asked for again until AskAgainFrames have passed.
+    loseFrames();
+    CHECK(!ask(Losing, losing));
+    nextFrames(AskAgainFrames - 1);
+    CHECK(!ask(Losing, losing));
+    nextFrames(1);
+    CHECK(ask(Losing, losing));
+
+    // The pack set again: every packet asked for again at once.
+    MCHdArt::SetPackFolder(scratch.Path());
+    CHECK(ask(Keeping, keeping));
+    CHECK(ask(Losing, losing));
+    GHdArt = previous;
+    MCHdArt::SetPackFolder({});
+}
+
+/// <summary>
 /// Port-only (SPEC-first-use.md: a gesture's start, MCSpriteTree::PacketsAhead): a packet read ahead from a frame on
 /// (PacketAhead::First, a gesture played backwards from its end) reads those frames alone (the count read ahead), with
 /// their in-betweens, each found at its draw without a read.

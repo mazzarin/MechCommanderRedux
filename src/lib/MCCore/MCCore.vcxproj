@@ -316,6 +316,7 @@
     <ClCompile Include="object\MCBattleMechNetwork.cpp" />
     <ClCompile Include="object\MCBattleMechType.cpp" />
     <ClCompile Include="object\MCBigGameObject.cpp" />
+    <ClCompile Include="object\MCBrainSchedule.cpp" />
     <ClCompile Include="object\MCBuilding.cpp" />
     <ClCompile Include="object\MCBuildingMarines.cpp" />
     <ClCompile Include="object\MCBuildingType.cpp" />
@@ -839,6 +840,7 @@
     <ClInclude Include="object\MCBattleMech.h" />
     <ClInclude Include="object\MCBattleMechType.h" />
     <ClInclude Include="object\MCBigGameObject.h" />
+    <ClInclude Include="object\MCBrainSchedule.h" />
     <ClInclude Include="object\MCBuilding.h" />
     <ClInclude Include="object\MCBuildingMarines.h" />
     <ClInclude Include="object\MCBuildingType.h" />

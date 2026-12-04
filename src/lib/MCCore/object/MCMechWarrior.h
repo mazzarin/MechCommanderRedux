@@ -3,6 +3,7 @@
 #include "abl/MCAblModule.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCTacticalOrder.h"
+#include "object/MCBrainSchedule.h"
 #include "object/MCPilotAlarm.h"
 #include "object/MCPilotOrders.h"
 #include "object/MCTacOrderQueue.h"
@@ -475,6 +476,11 @@ public:
 
     /// <summary>Pilots alive (a new pilot's updates are staggered by it).</summary>
     static int32_t NumWarriors;
+    /// <summary>
+    /// Port-only (SPEC-unit-ai.md's "When pilots think"): which frame each brain fallen due runs on; started afresh as
+    /// each scenario loads.
+    /// </summary>
+    static MCBrainSchedule BrainSchedule;
 };
 
 /// <summary>The skill names as the pilot files spell them.</summary>

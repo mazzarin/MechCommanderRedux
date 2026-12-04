@@ -20,6 +20,7 @@
 
 const std::array<std::string_view, NumSkills> SkillsTable = {"Piloting", "Jumping", "Sensors", "Gunnery"};
 int32_t MCMechWarrior::NumWarriors = 0;
+MCBrainSchedule MCMechWarrior::BrainSchedule;
 int32_t LastMoveCalcErr = 0;
 
 MCMechWarrior::MCMechWarrior()

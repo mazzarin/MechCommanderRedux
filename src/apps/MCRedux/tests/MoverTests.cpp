@@ -10,6 +10,7 @@
 #include "lib/MCFitIniFile.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
+#include "object/MCBrainSchedule.h"
 #include "object/MCElementalDynamics.h"
 #include "object/MCGroundVehicleDynamics.h"
 #include "object/MCMechDynamics.h"
@@ -270,6 +271,268 @@ TEST_CASE("pilot: attackers are remembered by id, up to fifty, with the time of 
     CHECK(pilot->GetAttackerInfo(0x400 + MCMechWarrior::MaxAttackers - 3).has_value());
     CHECK(!pilot->GetAttackerInfo(0x400 + MCMechWarrior::MaxAttackers - 2).has_value());
     ScenarioTime = savedTime;
+}
+
+namespace
+{
+    /// <summary>A brain's run in <see cref="ThinkBrains"/>: its frame (from 1), the frame's start, the pilot, its due time.</summary>
+    struct MCBrainRun
+    {
+        int32_t Frame = 0;
+        float Time = 0.0f;
+        size_t Pilot = 0;
+        float Due = 0.0f;
+
+        bool operator==(const MCBrainRun&) const = default;
+    };
+
+    /// <summary><see cref="ThinkBrains"/>' frames: the brains run, and per frame its length and the brains left waiting.</summary>
+    struct MCBrainFrames
+    {
+        std::vector<MCBrainRun> Runs;
+        std::vector<float> Lengths;
+        std::vector<int32_t> Waiting;
+    };
+
+    /// <summary>
+    /// <paramref name="pilots"/> pilots, made as a mission's are (each first due in its slot), each asked in that order
+    /// every frame, as their updates ask, for <paramref name="frames"/> frames of <paramref name="lengthOf"/>(frame)
+    /// seconds; by MCBrainSchedule, or with <paramref name="scheduled"/> false the original's way (each brain runs on
+    /// the frame it falls due). <paramref name="setup"/> may change the pilots' due times first.
+    /// </summary>
+    MCBrainFrames ThinkBrains(size_t pilots, int32_t frames, const std::function<float(int32_t)>& lengthOf,
+                              bool scheduled,
+                              const std::function<void(std::vector<std::shared_ptr<MCMechWarrior>>&)>& setup = {})
+    {
+        std::vector<std::shared_ptr<MCMechWarrior>> made;
+
+        for (size_t i = 0; i < pilots; i++)
+        {
+            made.push_back(std::make_shared<MCMechWarrior>());
+        }
+
+        if (setup)
+        {
+            setup(made);
+        }
+
+        MCBrainSchedule schedule;
+        MCBrainFrames result;
+        float time = 0.0f;
+
+        for (int32_t frame = 1; frame <= frames; frame++)
+        {
+            const float length = lengthOf(frame);
+            // As MCScenario::Update moves the clock on.
+            time = time + length;
+            int32_t waiting = 0;
+
+            for (size_t i = 0; i < made.size(); i++)
+            {
+                MCMechWarrior& pilot = *made[i];
+                const float due = pilot.BrainUpdateTime;
+                const bool runs =
+                    scheduled ? schedule.Runs(frame, time, length, due, BrainUpdateFrequency) : due <= time;
+
+                if (runs)
+                {
+                    result.Runs.push_back({.Frame = frame, .Time = time, .Pilot = i, .Due = due});
+                    pilot.BrainUpdateTime = BrainUpdateFrequency + pilot.BrainUpdateTime;
+                }
+                else if (due <= time)
+                {
+                    waiting++;
+                }
+            }
+
+            result.Lengths.push_back(length);
+            result.Waiting.push_back(waiting);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The schedule's rule over <paramref name="brains"/>: no frame runs two brains when a later frame could (the next
+    /// frame, starting this frame's length on, would be a tick or more after each one's due time), no frame runs none
+    /// while a brain waits, and pilots due together run in their order. With <paramref name="steady"/> (frames all one
+    /// length), no brain that fell due in the run runs a tick or more after its due time. Returns the most brains a
+    /// frame ran.
+    /// </summary>
+    size_t CheckBrainFrames(const MCBrainFrames& brains, bool steady)
+    {
+        std::map<int32_t, std::vector<MCBrainRun>> byFrame;
+        std::map<float, std::vector<size_t>> byDue;
+
+        for (const MCBrainRun& run : brains.Runs)
+        {
+            byFrame[run.Frame].push_back(run);
+            byDue[run.Due].push_back(run.Pilot);
+        }
+
+        size_t most = 0;
+
+        for (int32_t frame = 1; frame <= std::ssize(brains.Lengths); frame++)
+        {
+            MCTest::Scope scope(std::format("frame {}", frame));
+            const float length = brains.Lengths[static_cast<size_t>(frame - 1)];
+            const auto found = byFrame.find(frame);
+            const size_t ran = found != byFrame.end() ? found->second.size() : 0;
+            most = std::max(most, ran);
+
+            if (ran == 0)
+            {
+                CHECK_EQ(brains.Waiting[static_cast<size_t>(frame - 1)], 0);
+                continue;
+            }
+
+            for (const MCBrainRun& run : found->second)
+            {
+                if (ran > 1)
+                {
+                    CHECK(run.Due + LockedFrameLength <= run.Time + length);
+                }
+
+                if (steady && run.Due >= 0.0f)
+                {
+                    CHECK(run.Time < run.Due + LockedFrameLength);
+                }
+            }
+        }
+
+        for (const auto& [due, pilots] : byDue)
+        {
+            CHECK(std::ranges::is_sorted(pilots));
+        }
+
+        return most;
+    }
+
+    /// <summary>The most brains a frame of <paramref name="brains"/> ran.</summary>
+    size_t MostAFrame(const MCBrainFrames& brains)
+    {
+        std::map<int32_t, size_t> byFrame;
+
+        for (const MCBrainRun& run : brains.Runs)
+        {
+            byFrame[run.Frame]++;
+        }
+
+        return std::ranges::max(byFrame | std::views::values);
+    }
+
+    /// <summary>Each pilot's due times, in the order its brain ran.</summary>
+    std::map<size_t, std::vector<float>> DueTimes(const MCBrainFrames& brains)
+    {
+        std::map<size_t, std::vector<float>> dues;
+
+        for (const MCBrainRun& run : brains.Runs)
+        {
+            dues[run.Pilot].push_back(run.Due);
+        }
+
+        return dues;
+    }
+
+    /// <summary>A frame rate's frames, each the same length.</summary>
+    std::function<float(int32_t)> FramesAt(int32_t rate)
+    {
+        return [rate](int32_t) { return 1.0f / static_cast<float>(rate); };
+    }
+
+    /// <summary>The brain schedule's tests' fast frame rate.</summary>
+    constexpr int32_t FastRate = 240;
+    /// <summary>The seconds the brain schedule's tests run.</summary>
+    constexpr int32_t ScheduleSeconds = 20;
+}
+
+/// <summary>
+/// Port-only (SPEC-unit-ai.md's "When pilots think"): above 15 frames a second a pilot's brain that falls due runs on
+/// the first frame no other brain runs on, or on the last frame before it would be a tick of the original's 15 frames
+/// a second late. At 240 a second, with four pilots in each of the original's ten slots, every frame runs at most one;
+/// at 60, with eight a slot, a slot's last pilots run together on its fourth frame, none later; with frames of mixed
+/// lengths no frame runs two when one could wait. A pilot's brain still runs every 2 s from its due times, as the
+/// original's do: none drifts.
+/// </summary>
+TEST_CASE("pilot: above 15 frames a second one brain runs a frame, none more than a tick after it falls due")
+{
+    constexpr size_t SlotsOfFour = 40;
+    constexpr size_t SlotsOfEight = 80;
+    constexpr int32_t FastFrames = FastRate * ScheduleSeconds;
+    const MCBrainFrames fast = ThinkBrains(SlotsOfFour, FastFrames, FramesAt(FastRate), true);
+    const MCBrainFrames original = ThinkBrains(SlotsOfFour, FastFrames, FramesAt(FastRate), false);
+    CHECK_EQ(CheckBrainFrames(fast, true), 1u);
+    // The original ran a slot's four on one frame.
+    CHECK_EQ(MostAFrame(original), 4u);
+
+    // Each pilot's brain ran at the original's due times, all but the last that fell due before the end.
+    const auto fastDues = DueTimes(fast);
+    const auto originalDues = DueTimes(original);
+    REQUIRE_EQ(fastDues.size(), SlotsOfFour);
+
+    for (const auto& [pilot, dues] : fastDues)
+    {
+        MCTest::Scope scope(std::format("pilot {}", pilot));
+        const std::vector<float>& expected = originalDues.at(pilot);
+        REQUIRE(dues.size() + 1 >= expected.size());
+        CHECK(std::ranges::equal(dues, std::span(expected).first(dues.size())));
+    }
+
+    {
+        MCTest::Scope scope("60 a second, eight a slot");
+        constexpr int32_t CrowdedRate = 60;
+        const MCBrainFrames crowded =
+            ThinkBrains(SlotsOfEight, CrowdedRate * ScheduleSeconds, FramesAt(CrowdedRate), true);
+        CHECK(CheckBrainFrames(crowded, true) > 1);
+    }
+
+    {
+        MCTest::Scope scope("frames of mixed lengths");
+        constexpr std::array<int32_t, 5> Rates = {240, 144, 60, 30, 90};
+        const MCBrainFrames mixed = ThinkBrains(
+            SlotsOfEight, FastFrames, [&](int32_t frame)
+            { return 1.0f / static_cast<float>(Rates[static_cast<size_t>(frame) % Rates.size()]); }, true);
+        CheckBrainFrames(mixed, false);
+    }
+
+    {
+        // A pilot 20 s behind (its unit asleep since the start) runs every frame until it has caught up, as in the
+        // original; the brains falling due meanwhile leave those frames to it, though they come before it.
+        MCTest::Scope scope("a brain catching up");
+        constexpr float Behind = 20.0f;
+        constexpr float Later = 1.0f / 60.0f;
+        const MCBrainFrames catching = ThinkBrains(SlotsOfFour, FastFrames, FramesAt(FastRate), true,
+                                                   [&](std::vector<std::shared_ptr<MCMechWarrior>>& pilots)
+                                                   {
+                                                       for (const std::shared_ptr<MCMechWarrior>& pilot : pilots)
+                                                       {
+                                                           pilot->BrainUpdateTime += Later;
+                                                       }
+
+                                                       pilots.back()->BrainUpdateTime = -Behind;
+                                                   });
+        CHECK_EQ(CheckBrainFrames(catching, true), 1u);
+        CHECK_EQ(DueTimes(catching).at(SlotsOfFour - 1).front(), -Behind);
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-unit-ai.md's "When pilots think"): at 15 frames a second, or fewer, every frame is already the
+/// original's tick, so every brain runs on the frame it falls due, as the original's: the same runs on the same frames.
+/// </summary>
+TEST_CASE("pilot: at 15 frames a second or fewer every brain runs on the frame it falls due, as in the original")
+{
+    constexpr size_t Pilots = 80;
+
+    for (const int32_t rate : {15, 10, 4})
+    {
+        MCTest::Scope scope(std::format("{} a second", rate));
+        const int32_t frames = rate * ScheduleSeconds;
+        const MCBrainFrames scheduled = ThinkBrains(Pilots, frames, FramesAt(rate), true);
+        const MCBrainFrames original = ThinkBrains(Pilots, frames, FramesAt(rate), false);
+        CHECK(!scheduled.Runs.empty());
+        CHECK(scheduled.Runs == original.Runs);
+    }
 }
 
 TEST_CASE("mover: an offset move goal steps off a blocked cell toward the target, onto the first open cell")

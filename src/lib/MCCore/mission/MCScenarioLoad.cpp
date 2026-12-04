@@ -180,6 +180,8 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     // without debug info, debugger or profile log. Its debugger print callback did nothing.
     AblInit({.DebuggerPrint = [](std::string_view) {}});
     Turn = 0;
+    // Port-only (SPEC-unit-ai.md's "When pilots think"): the brains' frames counted afresh with the turns.
+    MCMechWarrior::BrainSchedule = MCBrainSchedule();
 
     // The objects placed now but brought into play later by the script.
     ScenarioObjectList = std::make_unique<MCObjectQueue>();

@@ -283,6 +283,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   The original timed how long the target had stood by adding the frame's length at each to-hit check (a few times a
   second, and at each shot), not by the clock, so the higher the frame rate, the slower the bonus built: at 120 frames
   a second, 8 times slower than at 15 (OB-193). At 15 frames a second nothing changes.
+- Above 15 frames a second, the units' pilots rethink their plans one a frame. Every 2 seconds each pilot rethinks,
+  with a group of others that falls due at the same moment; the original ran the whole group on one frame, which at 60
+  or 240 frames a second made that frame several times slower than the rest, a hitch five times a second in a big
+  battle. A pilot now waits for a frame no other pilot rethinks on, never past the 1/15 of a second it would have
+  waited in the original. Orders are taken at once, as before. At 15 frames a second nothing changes.
 - A mech component that was already destroyed and then hit again, for example when its limb was blown off, no longer
   shows in its normal colour on the payload page. Its health wrapped around instead of staying at 0, so a destroyed
   Gauss rifle (railgun) could look undamaged while a destroyed ER laser showed red.

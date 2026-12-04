@@ -5,7 +5,10 @@
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "TestGame.h"
+#include "ai/MCMoveSystem.h"
+#include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
+#include "gui/MCGuiChatWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCTacticalInterface.h"
@@ -25,6 +28,7 @@
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
+#include "object/MCGameObject.h"
 #include "object/MCMechGameSystem.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -34,6 +38,7 @@
 #include "object/MCTurretType.h"
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
+#include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 
 // A LAN match between two games, each a process of its own, on the loopback: the room, the load, a minute's battle, the
@@ -92,26 +97,35 @@ namespace
     /// <summary>The 'Mechs each player buys and drops, unless --match-mechs says otherwise.</summary>
     constexpr size_t Mechs = 2;
 
-    /// <summary>The 'Mechs each player buys and drops: --match-mechs (1 to a drop zone's 4), else <see cref="Mechs"/>.</summary>
-    size_t MechsFielded()
+    /// <summary>
+    /// The number the option <paramref name="name"/> gives, from <paramref name="least"/> to <paramref name="most"/>; none
+    /// when not given.
+    /// </summary>
+    std::optional<int32_t> NumberOption(std::string_view name, int32_t least, int32_t most)
     {
-        constexpr size_t MostMechs = 4;
-        const std::optional<std::string_view> given = MCTest::Option(MechsOption);
+        const std::optional<std::string_view> given = MCTest::Option(name);
 
         if (!given.has_value())
         {
-            return Mechs;
+            return std::nullopt;
         }
 
-        size_t mechs = 0;
-        const auto [end, error] = std::from_chars(given->data(), given->data() + given->size(), mechs);
+        int32_t number = 0;
+        const auto [end, error] = std::from_chars(given->data(), given->data() + given->size(), number);
 
-        if (error != std::errc() || end != given->data() + given->size() || mechs == 0 || mechs > MostMechs)
+        if (error != std::errc() || end != given->data() + given->size() || number < least || number > most)
         {
-            FAIL(std::format("--{} takes 1 to {} 'Mechs, not \"{}\"", MechsOption, MostMechs, *given));
+            FAIL(std::format("--{} takes {} to {}, not \"{}\"", name, least, most, *given));
         }
 
-        return mechs;
+        return number;
+    }
+
+    /// <summary>The 'Mechs each player buys and drops: --match-mechs (1 to a drop zone's 4), else <see cref="Mechs"/>.</summary>
+    size_t MechsFielded()
+    {
+        constexpr int32_t MostMechs = 4;
+        return static_cast<size_t>(NumberOption(MechsOption, 1, MostMechs).value_or(static_cast<int32_t>(Mechs)));
     }
 
     /// <summary>The match's players: the host and the guest.</summary>
@@ -123,6 +137,68 @@ namespace
 
     /// <summary>A match's result with neither side the winner (MCMissionEnd).</summary>
     constexpr uint32_t BothSidesLost = 3;
+    /// <summary>A match's result with the Clan (team 2, the guest's) the winner.</summary>
+    constexpr uint32_t ClanWon = 2;
+
+    /// <summary>
+    /// Port-only (Redux HD): the Starbase's hold (SPEC-starbase-hold.md) played in place of the minute's battle, to the
+    /// time limit this gives in the match's seconds, in place of the map's twenty minutes:
+    /// <c>--match-map STARBASE --match-hold 480</c>.
+    /// </summary>
+    constexpr std::string_view HoldOption = "match-hold";
+    /// <summary>The Starbase's own time limit (its mission's TimeLeft), in seconds.</summary>
+    constexpr int32_t StarbaseLimit = 1200;
+    /// <summary>
+    /// The landing pad's air control tower, where the Starbase's script finds it (getTerrainObjectPartId(41,141)), and the
+    /// pad's middle, which its garrison guards and the alarm and the waves walk to, in world units.
+    /// </summary>
+    constexpr float TowerX = -2368.0f;
+    constexpr float TowerY = 6720.0f;
+    constexpr float PadX = -1858.0f;
+    constexpr float PadY = 6259.0f;
+    /// <summary>The teams' sides: the host's (team 1, the Inner Sphere) and the guest's (team 2, the Clan).</summary>
+    constexpr int32_t HostSide = 1;
+    constexpr int32_t GuestSide = -1;
+    /// <summary>
+    /// The brains (their MechWarriors' "Brain") of the Renegades' groups the hold is about: the pad's garrison, the
+    /// patrols at the teams' landings (four groups, their brains' names so begun), the three groups the alarm sends to
+    /// the pad, and the two waves.
+    /// </summary>
+    constexpr std::string_view GarrisonBrain = "sbpad";
+    constexpr std::string_view PatrolBrain = "m0506patrol";
+    constexpr std::array<std::string_view, 3> AlarmBrains = {"sbveh", "sbgate", "sbnorth"};
+    constexpr std::string_view WaveBrain = "sbwave";
+    /// <summary>The 'Mechs in each of the two waves.</summary>
+    constexpr size_t WaveUnits = 4;
+    /// <summary>The script's lines on the chat page: a team took the tower (its own, the other's); a wave comes.</summary>
+    constexpr std::string_view OursLine = "Your team holds the tower.";
+    constexpr std::string_view TheirsLine = "The enemy holds the tower.";
+    constexpr std::string_view WaveLine = "Renegade reinforcements head for the tower.";
+    /// <summary>
+    /// How far from the tower a team's 'Mechs are set down to capture it: on the pad past its walled yard (about 90
+    /// meters out on the line to the pad's middle), so a capture walks in through the yard's gap to end 30 meters from
+    /// it. The spacing between units set down, and the step out from a spot that isn't open ground, in meters.
+    /// </summary>
+    constexpr float CapturersMeters = 100.0f;
+    constexpr float AbreastMeters = 20.0f;
+    constexpr float OpenStepMeters = 5.0f;
+    /// <summary>
+    /// A guard blocking a capture is set down at this share of the range a guard blocks within: in the tower's yard.
+    /// </summary>
+    constexpr float GuardShare = 0.5f;
+    /// <summary>
+    /// How long a capture order is watched being refused, in the match's seconds: a refusal is the order's own (as it's
+    /// given), and the guard fires at the capturers meanwhile.
+    /// </summary>
+    constexpr float RefusedSeconds = 3.0f;
+    /// <summary>
+    /// The hold's signals: the host's word that the guest's 'Mechs stand by the tower, to order its capture (the first
+    /// try a guard blocks, the second goes through), and the guest's that it has; the try's number follows.
+    /// </summary>
+    constexpr std::string_view HoldCaptureSignal = "hold-capture-";
+    constexpr std::string_view HoldOrderedSignal = "hold-ordered-";
+    constexpr int32_t BlockedTry = 1;
+    constexpr int32_t ClearTry = 2;
 
     /// <summary>Whether <paramref name="mover"/> is one of the map's computer units (its commander no player's).</summary>
     bool IsComputerUnit(MCMover& mover)
@@ -537,14 +613,11 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): the server captures for this game's player the Renegades' turret control nearest
-    /// <paramref name="near"/> (<paramref name="what"/>), as a capture order ends (MCTacticalOrder: the building captured,
-    /// on the capturer's side and commander). The map's script then turns that control's turrets to the side, in every
-    /// game.
+    /// Port-only (Redux HD): the Renegades' captureable buildings (a script puts them on the Renegades' side,
+    /// captureable): the one nearest <paramref name="near"/>, and how many there are.
     /// </summary>
-    void CaptureControlNear(const MCVector3D& near, std::string_view what)
+    std::pair<std::shared_ptr<MCGameObject>, size_t> NearestRenegadesCaptureable(const MCVector3D& near)
     {
-        // The Renegades' controls: a script puts them on the Renegades' side, captureable.
         std::set<int32_t> parts;
         static_cast<void>(ObjectList()->FindIf(
             [&parts](MCBaseObject& object)
@@ -575,13 +648,25 @@ namespace
             }
         }
 
+        return {nearest, parts.size()};
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the server captures for this game's player the Renegades' turret control nearest
+    /// <paramref name="near"/> (<paramref name="what"/>), as a capture order ends (MCTacticalOrder: the building captured,
+    /// on the capturer's side and commander). The map's script then turns that control's turrets to the side, in every
+    /// game.
+    /// </summary>
+    void CaptureControlNear(const MCVector3D& near, std::string_view what)
+    {
+        const auto [nearest, count] = NearestRenegadesCaptureable(near);
         REQUIRE(nearest != nullptr);
         const std::shared_ptr<MCMover> mine = Side(true).front();
         nearest->SetCaptured();
         nearest->SetAlignment(mine->GetAlignment());
         nearest->SetCommanderId(mine->GetCommanderId());
         std::cout << std::format("  captured the Renegades' turret control {} (of {}) for side {}, {:.0f} from {}\n",
-                                 nearest->PartId, parts.size(), mine->GetAlignment(),
+                                 nearest->PartId, count, mine->GetAlignment(),
                                  (nearest->GetPosition() - near).Magnitude(), what);
     }
 
@@ -807,40 +892,6 @@ namespace
         return places;
     }
 
-    /// <summary>The guest's game: joins the host's room, plays, and says where its game has the match's units.</summary>
-    void PlayAsGuest(const std::filesystem::path& folder, std::string_view port)
-    {
-        HostEnded = folder / HostEndedSignal;
-        REQUIRE(MCTestGame::StartLogistics());
-        MCTestGuest::OpenLan();
-        PlayTo("the host's room", [&folder] { return std::filesystem::exists(folder / HostingSignal); });
-        MCTestGuest::JoinFromLan(port, GuestName);
-        IntoTheBattle();
-        const std::vector<MCUnit> end = Battle();
-
-        // Port-only (Redux HD): what it saw of the Renegades, however the battle ended (they may end it).
-        if (RenegadesMatch)
-        {
-            Say(folder / GuestRenegadesFile, RenegadesWatch.Said());
-        }
-
-        if (!Over())
-        {
-            std::string units;
-
-            for (const MCUnit& unit : end)
-            {
-                units += std::format("{} {} {}\n", unit.PartId, unit.At.X, unit.At.Y);
-            }
-
-            Say(folder / GuestComputerFile, Watch.Said());
-
-            Say(folder / GuestUnitsFile, units);
-        }
-
-        Say(folder / GuestPlacesFile, Leave());
-    }
-
     /// <summary>
     /// Where this game had the units at the battle's end (<paramref name="units"/>) against where the guest's had them
     /// then: the players' within a tile, standing still; the map's computer units, which may be on the move, within
@@ -1008,6 +1059,462 @@ namespace
             MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
         }
     }
+
+    /// <summary>Port-only (Redux HD): the time limit --match-hold gives the Starbase's hold, in the match's seconds.</summary>
+    std::optional<int32_t> HoldLimit()
+    {
+        return NumberOption(HoldOption, 1, StarbaseLimit - 1);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the hold's tower, once found; weak, so the game's teardown frees it (a strong one would
+    /// destroy it at exit, after the game's appearance lists).
+    /// </summary>
+    std::weak_ptr<MCGameObject> HoldTower;
+
+    /// <summary>
+    /// Port-only (Redux HD): the players' units as this game has them: each one's part, how far from the tower (meters),
+    /// its pilot's order, and whether it's disabled; the tower's side and the chat page's lines.
+    /// </summary>
+    std::string DescribePlayers()
+    {
+        std::string text;
+
+        for (const bool mine : {true, false})
+        {
+            for (const std::shared_ptr<MCMover>& unit : Side(mine))
+            {
+                const MCVector3D at = unit->GetPosition();
+                const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+                text += std::format(" {} {:.0f}m order {}{};", unit->PartId,
+                                    std::hypot(at.X - TowerX, at.Y - TowerY) / WorldUnitsPerMeter,
+                                    pilot != nullptr ? std::to_underlying(pilot->CurTacOrder.Code) : -1,
+                                    unit->IsDisabled() != 0 ? " disabled" : "");
+            }
+        }
+
+        if (const std::shared_ptr<MCGameObject> tower = HoldTower.lock(); tower != nullptr)
+        {
+            text += std::format(" the tower {} side {}, captured {};", tower->PartId, tower->GetAlignment(),
+                                tower->IsCaptured());
+        }
+
+        for (const MCGuiChatWindow::ChatLine& line : TacticalMap()->ChatWindow->ChatLines)
+        {
+            text += std::format(" \"{}\"", line.Text);
+        }
+
+        return std::format("at the match's second {:.0f}:{}", Scenario()->RunningTime, text);
+    }
+
+    /// <summary>Port-only (Redux HD): plays until <paramref name="done"/> as <see cref="PlayTo"/>, the match not to end first.</summary>
+    void PlayToInHold(std::string_view what, const std::function<bool()>& done)
+    {
+        PlayTo(what, [&done] { return Over() || done(); });
+
+        if (Over())
+        {
+            FAIL(std::format("the match ended, result {}, before {}; the players' units {}", ScenarioResult, what,
+                             DescribePlayers()));
+        }
+    }
+
+    /// <summary>Port-only (Redux HD): how far <paramref name="unit"/> stands from the pad's middle, in world units.</summary>
+    float FromPad(MCMover& unit)
+    {
+        const MCVector3D at = unit.GetPosition();
+        return std::hypot(at.X - PadX, at.Y - PadY);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the Renegades' standing units whose MechWarriors' brains are named <paramref name="brain"/> (or
+    /// begin so), by part id; a wave's too before the script brings it into play.
+    /// </summary>
+    std::vector<std::shared_ptr<MCMover>> RenegadesBy(std::string_view brain)
+    {
+        std::vector<std::shared_ptr<MCMover>> units;
+
+        for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
+        {
+            const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+
+            if (unit->GetTeam() == RenegadesTeam() && unit->IsDisabled() == 0 && pilot != nullptr &&
+                pilot->BrainStr.starts_with(brain))
+            {
+                units.push_back(unit);
+            }
+        }
+
+        std::ranges::sort(units, {}, &MCMover::PartId);
+        return units;
+    }
+
+    /// <summary>Port-only (Redux HD): whether the script has brought every unit of <paramref name="wave"/> into play.</summary>
+    bool InPlay(std::span<const std::shared_ptr<MCMover>> wave)
+    {
+        return std::ranges::all_of(wave, [](const std::shared_ptr<MCMover>& unit) { return unit->GetExists() != 0; });
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): sets <paramref name="units"/> down by the tower on its line to the pad's middle, the first
+    /// <paramref name="meters"/> out (or further, on open ground), each next <see cref="AbreastMeters"/> past the last. On
+    /// the server, whose moves the other game's units warp to (MCBattleMech: a move chunk far from where a mech stands).
+    /// </summary>
+    void SetDownByTower(const std::vector<std::shared_ptr<MCMover>>& units, float meters)
+    {
+        const float length = std::hypot(PadX - TowerX, PadY - TowerY);
+        const float mostMeters = length / WorldUnitsPerMeter;
+        const auto spotAt = [length](float out)
+        {
+            const float along = out * WorldUnitsPerMeter / length;
+            return MCVector3D(TowerX + (PadX - TowerX) * along, TowerY + (PadY - TowerY) * along, 0.0f);
+        };
+
+        float out = meters;
+
+        for (const std::shared_ptr<MCMover>& unit : units)
+        {
+            MCVector3D spot = spotAt(out);
+
+            while (!GameMap().CellPassable(spot) && out < mostMeters)
+            {
+                out += OpenStepMeters;
+                spot = spotAt(out);
+            }
+
+            REQUIRE(GameMap().CellPassable(spot));
+            spot.Z = MCTerrain::GetTerrainElevation(spot);
+            unit->SetPosition(spot);
+            std::cout << std::format("  unit {} set down {:.0f} meters from the tower\n", unit->PartId, out);
+            out += AbreastMeters;
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="units"/> set down again where they stood in <paramref name="start"/> (the
+    /// match's units as the hold began), on the server.
+    /// </summary>
+    void SetBack(const std::vector<std::shared_ptr<MCMover>>& units, const std::vector<MCUnit>& start)
+    {
+        for (const std::shared_ptr<MCMover>& unit : units)
+        {
+            const auto was = std::ranges::find(start, unit->PartId, &MCUnit::PartId);
+            REQUIRE(was != start.end());
+            MCVector3D at = was->At;
+            unit->SetPosition(at);
+        }
+    }
+
+    /// <summary>Port-only (Redux HD): this player's units ordered to capture <paramref name="prize"/>, as a click on it orders.</summary>
+    void OrderCapture(const std::shared_ptr<MCGameObject>& prize)
+    {
+        MCTacticalOrder capture;
+        capture.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+        capture.Target = prize;
+        capture.MoveParams.WayPath.Mode[0] = 1;
+        OrderMine(capture);
+    }
+
+    /// <summary>Port-only (Redux HD): the chat page's last line as the window keeps it (its colour codes first).</summary>
+    std::string LastChatLine()
+    {
+        const std::vector<MCGuiChatWindow::ChatLine>& lines = TacticalMap()->ChatWindow->ChatLines;
+        return lines.empty() ? std::string() : lines.back().Text;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): plays until <paramref name="tower"/> is on <paramref name="side"/> and the chat page's last line
+    /// says so as this game's team (<paramref name="mine"/>) sees it.
+    /// </summary>
+    void PlayToTowerHeld(MCGameObject& tower, int32_t side, int32_t mine)
+    {
+        const std::string_view line = side == mine ? OursLine : TheirsLine;
+        PlayToInHold(std::format("the tower held by side {}, \"{}\" on the chat page", side, line),
+                     [&tower, side, line] { return tower.GetAlignment() == side && LastChatLine().ends_with(line); });
+        std::cout << std::format("  the tower held by side {} at the match's second {:.0f}: \"{}\"\n", side,
+                                 Scenario()->RunningTime, line);
+    }
+
+    /// <summary>Port-only (Redux HD): the hold's signal <paramref name="signal"/> for try <paramref name="attempt"/>.</summary>
+    std::filesystem::path HoldSignal(const std::filesystem::path& folder, std::string_view signal, int32_t attempt)
+    {
+        return folder / std::format("{}{}", signal, attempt);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): of <paramref name="units"/> (by part id, how far from the pad's middle each stood), how many
+    /// came more than a tile nearer it, standing or where they fell.
+    /// </summary>
+    size_t CameNearer(const std::map<int32_t, float>& units)
+    {
+        return static_cast<size_t>(std::ranges::count_if(
+            units,
+            [](const std::pair<const int32_t, float>& unit)
+            {
+                const auto mover = std::dynamic_pointer_cast<MCMover>(ObjectList()->FindObjectFromPart(unit.first));
+                return mover != nullptr && FromPad(*mover) < unit.second - MCTerrain::MetersPerVertex;
+            }));
+    }
+
+    /// <summary>Port-only (Redux HD): how far from the pad's middle each of <paramref name="units"/> stands, by part id.</summary>
+    std::map<int32_t, float> FromPadByPart(std::span<const std::shared_ptr<MCMover>> units)
+    {
+        std::map<int32_t, float> from;
+
+        for (const std::shared_ptr<MCMover>& unit : units)
+        {
+            from.emplace(unit->PartId, FromPad(*unit));
+        }
+
+        return from;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the Starbase's hold as both teams play it, to the time limit --match-hold gives, the server's
+    /// part done in the host's game: the pad's garrison destroyed as the host's 'Mechs would, and the patrols at the
+    /// landings, where the teams' 'Mechs wait out the hold. The host's 'Mechs, set down by the tower, capture it with a
+    /// player's order, walking into its walled yard through the gap; both games see it change side, each team's line on
+    /// the chat page, and the alarm send its three
+    /// groups toward the pad. The first wave three minutes on, in both games; the alarm's groups destroyed, as the
+    /// holders would; the guest's capture refused with a guard set down by the tower, let through once no guard is near; the second wave three minutes after the first, the first on
+    /// its way; and at time-out, the guest's team, holding the tower, wins.
+    /// </summary>
+    void Hold(const std::filesystem::path& folder)
+    {
+        const std::optional<int32_t> limit = HoldLimit();
+        REQUIRE(limit.has_value());
+        const bool server = MultiPlayer()->IsServer != 0;
+        const int32_t mine = server ? HostSide : GuestSide;
+        RenegadesMatch = RenegadesTeam() != nullptr;
+        REQUIRE(RenegadesMatch);
+        CHECK_EQ(Scenario()->TimeLimit, StarbaseLimit);
+        Scenario()->TimeLimit = *limit;
+        const MCVector3D towerAt(TowerX, TowerY, 0.0f);
+        const std::shared_ptr<MCGameObject> tower = NearestRenegadesCaptureable(towerAt).first;
+        REQUIRE(tower != nullptr);
+        HoldTower = tower;
+        std::cout << std::format(
+            "  the tower: part {}, {:.0f} from where the script finds it; a guard blocks a capture "
+            "within {:.0f} meters\n",
+            tower->PartId, std::hypot(tower->GetPosition().X - TowerX, tower->GetPosition().Y - TowerY),
+            BlockCaptureRange);
+        const std::vector<std::shared_ptr<MCMover>> waves = RenegadesBy(WaveBrain);
+        REQUIRE_EQ(waves.size(), WaveUnits * 2);
+        const std::span<const std::shared_ptr<MCMover>> waveOne(waves.data(), WaveUnits);
+        const std::span<const std::shared_ptr<MCMover>> waveTwo(waves.data() + WaveUnits, WaveUnits);
+        CHECK(!InPlay(waveOne));
+        CHECK(!InPlay(waveTwo));
+        const std::vector<MCUnit> start = Units();
+
+        if (server)
+        {
+            Destroy(RenegadesBy(GarrisonBrain));
+            Destroy(RenegadesBy(PatrolBrain));
+            SetDownByTower(Side(true), CapturersMeters);
+
+            if (const std::shared_ptr<MCGameObject> blocker = tower->GetCaptureBlocker(HostSide); blocker != nullptr)
+            {
+                std::cout << std::format("  unit {} blocks the host's capture\n", blocker->PartId);
+            }
+
+            REQUIRE(tower->GetCaptureBlocker(HostSide) == nullptr);
+            OrderCapture(tower);
+            std::cout << std::format("  the players' units as the host's capture is ordered {}\n", DescribePlayers());
+            const float look = Scenario()->RunningTime + RefusedSeconds;
+            PlayToInHold("the capture's first seconds", [look, &tower]
+                         { return Scenario()->RunningTime >= look || tower->GetAlignment() == HostSide; });
+            std::cout << std::format("  the players' units {}\n", DescribePlayers());
+        }
+
+        PlayToTowerHeld(*tower, HostSide, mine);
+        std::array<std::map<int32_t, float>, AlarmBrains.size()> alarm;
+
+        for (size_t group = 0; group < AlarmBrains.size(); ++group)
+        {
+            alarm[group] = FromPadByPart(RenegadesBy(AlarmBrains[group]));
+            CHECK(!alarm[group].empty());
+        }
+
+        if (server)
+        {
+            SetBack(Side(true), start);
+        }
+
+        PlayToInHold("the first wave", [&waveOne] { return InPlay(waveOne); });
+        std::cout << std::format("  the first wave at the match's second {:.0f}\n", Scenario()->RunningTime);
+        CHECK(!InPlay(waveTwo));
+        CHECK(LastChatLine().ends_with(WaveLine));
+
+        for (size_t group = 0; group < AlarmBrains.size(); ++group)
+        {
+            const size_t nearer = CameNearer(alarm[group]);
+            std::cout << std::format("  the alarm's {} group: {} of {} came nearer the pad\n", AlarmBrains[group],
+                                     nearer, alarm[group].size());
+            CHECK(nearer > 0);
+        }
+
+        const std::map<int32_t, float> waveFrom = FromPadByPart(waveOne.subspan(1));
+
+        if (server)
+        {
+            // The alarm's groups destroyed, as the team holding the pad would, before the guest's team comes at it.
+            for (const std::string_view brain : AlarmBrains)
+            {
+                Destroy(RenegadesBy(brain));
+            }
+
+            SetDownByTower({waveOne.front()}, BlockCaptureRange * GuardShare);
+            SetDownByTower(Side(false), CapturersMeters);
+            REQUIRE(tower->GetCaptureBlocker(GuestSide) != nullptr);
+            Say(HoldSignal(folder, HoldCaptureSignal, BlockedTry), "1");
+            const std::filesystem::path ordered = HoldSignal(folder, HoldOrderedSignal, BlockedTry);
+            PlayToInHold("the guest's first capture order", [&ordered] { return std::filesystem::exists(ordered); });
+            const float refused = Scenario()->RunningTime + RefusedSeconds;
+            PlayToInHold("the refused capture's wait", [refused] { return Scenario()->RunningTime >= refused; });
+            std::cout << std::format("  the players' units after the refused capture {}\n", DescribePlayers());
+            CHECK_EQ(tower->GetAlignment(), HostSide);
+
+            // Every guard near enough to block it destroyed.
+            for (size_t guards = 0; guards < ComputerUnits().size(); ++guards)
+            {
+                const std::shared_ptr<MCGameObject> guard = tower->GetCaptureBlocker(GuestSide);
+
+                if (guard == nullptr)
+                {
+                    break;
+                }
+
+                Destroy({std::static_pointer_cast<MCMover>(guard)});
+            }
+
+            REQUIRE(tower->GetCaptureBlocker(GuestSide) == nullptr);
+            Say(HoldSignal(folder, HoldCaptureSignal, ClearTry), "1");
+        }
+        else
+        {
+            // Each try once this game sees what the host's did: a guard by the tower, then none.
+            for (const int32_t attempt : {BlockedTry, ClearTry})
+            {
+                const std::filesystem::path word = HoldSignal(folder, HoldCaptureSignal, attempt);
+                const bool guarded = attempt == BlockedTry;
+                PlayToInHold(std::format("the host's word for capture try {}, {} by the tower", attempt,
+                                         guarded ? "a guard" : "no guard"),
+                             [&word, &tower, guarded]
+                             {
+                                 return std::filesystem::exists(word) &&
+                                        (tower->GetCaptureBlocker(GuestSide) != nullptr) == guarded;
+                             });
+                CHECK_EQ(tower->GetAlignment(), HostSide);
+                OrderCapture(tower);
+                Say(HoldSignal(folder, HoldOrderedSignal, attempt), "1");
+            }
+        }
+
+        PlayToTowerHeld(*tower, GuestSide, mine);
+
+        if (server)
+        {
+            SetBack(Side(false), start);
+        }
+
+        PlayToInHold("the second wave", [&waveTwo] { return InPlay(waveTwo); });
+        std::cout << std::format(
+            "  the second wave at the match's second {:.0f}; {} of the first's came nearer the pad\n",
+            Scenario()->RunningTime, CameNearer(waveFrom));
+        CHECK(LastChatLine().ends_with(WaveLine));
+        CHECK(CameNearer(waveFrom) > 0);
+
+        PlayTo("the time limit's result", Over);
+        std::cout << std::format("  the match ended at its second {:.0f}, result {}\n", Scenario()->RunningTime,
+                                 ScenarioResult);
+        CHECK_EQ(ScenarioResult, ClanWon);
+    }
+
+    /// <summary>
+    /// The host's minute's battle (<see cref="Battle"/>), then the units, the computer units and the Renegades' shots
+    /// against what the guest's game saw, in <paramref name="folder"/>, and the match ended.
+    /// </summary>
+    void HostBattle(const std::filesystem::path& folder)
+    {
+        const std::vector<MCUnit> end = Battle();
+
+        if (!Over())
+        {
+            const std::filesystem::path guestUnits = folder / GuestUnitsFile;
+            PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits) || Over(); });
+
+            if (!Over())
+            {
+                CompareUnits(guestUnits, end);
+
+                if (!Watch.Start.empty())
+                {
+                    CompareComputerUnits(folder / GuestComputerFile);
+                }
+
+                if (RenegadesMatch)
+                {
+                    CompareRenegades(folder / GuestRenegadesFile);
+                }
+
+                EndTheMatch();
+            }
+        }
+        else if (RenegadesMatch)
+        {
+            // Port-only (Redux HD): the Renegades ended the battle, a players' team gone to their guards and turrets: the
+            // script ended the match with guards standing.
+            const int32_t standing = RenegadesStanding();
+            std::cout << std::format("  {} of the Renegades' guards stand\n", standing);
+            CHECK(standing > 0);
+            const std::filesystem::path guestSaw = folder / GuestRenegadesFile;
+            PlayTo("the guest's shots seen", [&guestSaw] { return std::filesystem::exists(guestSaw); });
+            CompareRenegades(guestSaw);
+        }
+    }
+
+    /// <summary>The guest's game: joins the host's room, plays, and says where its game has the match's units.</summary>
+    void PlayAsGuest(const std::filesystem::path& folder, std::string_view port)
+    {
+        HostEnded = folder / HostEndedSignal;
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGuest::OpenLan();
+        PlayTo("the host's room", [&folder] { return std::filesystem::exists(folder / HostingSignal); });
+        MCTestGuest::JoinFromLan(port, GuestName);
+        IntoTheBattle();
+
+        // Port-only (Redux HD): the Starbase's hold in place of the minute's battle.
+        if (HoldLimit().has_value())
+        {
+            Hold(folder);
+            Say(folder / GuestPlacesFile, Leave());
+            return;
+        }
+
+        const std::vector<MCUnit> end = Battle();
+
+        // Port-only (Redux HD): what it saw of the Renegades, however the battle ended (they may end it).
+        if (RenegadesMatch)
+        {
+            Say(folder / GuestRenegadesFile, RenegadesWatch.Said());
+        }
+
+        if (!Over())
+        {
+            std::string units;
+
+            for (const MCUnit& unit : end)
+            {
+                units += std::format("{} {} {}\n", unit.PartId, unit.At.X, unit.At.Y);
+            }
+
+            Say(folder / GuestComputerFile, Watch.Said());
+
+            Say(folder / GuestUnitsFile, units);
+        }
+
+        Say(folder / GuestPlacesFile, Leave());
+    }
 }
 
 /// <summary>A match map's ready-made force may name a 'Mech version the game never had (the fan map GSKothDM's Loki).</summary>
@@ -1031,7 +1538,8 @@ TEST_CASE_ISOLATED("logistics: a mech version the game never had is its mech's s
 /// results on both, and each back at the LAN games. Port-only (Redux HD): on a map with the Renegades
 /// (MCMatchFeature::Renegades, --match-map), both games see their turrets and guards fire at both teams and never at each
 /// other, turret controls the host captures turn their turrets on the guest's side and the guards, the match end with
-/// guards standing, and the Renegades' line in the results.
+/// guards standing, and the Renegades' line in the results. With --match-hold, the Starbase's hold in place of the
+/// battle (Hold).
 /// </summary>
 TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the results and back")
 {
@@ -1090,40 +1598,15 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     screen->PressBegin();
 
     IntoTheBattle();
-    const std::vector<MCUnit> end = Battle();
 
-    if (!Over())
+    // Port-only (Redux HD): the Starbase's hold in place of the minute's battle.
+    if (HoldLimit().has_value())
     {
-        const std::filesystem::path guestUnits = folder.Path() / GuestUnitsFile;
-        PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits) || Over(); });
-
-        if (!Over())
-        {
-            CompareUnits(guestUnits, end);
-
-            if (!Watch.Start.empty())
-            {
-                CompareComputerUnits(folder.Path() / GuestComputerFile);
-            }
-
-            if (RenegadesMatch)
-            {
-                CompareRenegades(folder.Path() / GuestRenegadesFile);
-            }
-
-            EndTheMatch();
-        }
+        Hold(folder.Path());
     }
-    else if (RenegadesMatch)
+    else
     {
-        // Port-only (Redux HD): the Renegades ended the battle, a players' team gone to their guards and turrets: the
-        // script ended the match with guards standing.
-        const int32_t standing = RenegadesStanding();
-        std::cout << std::format("  {} of the Renegades' guards stand\n", standing);
-        CHECK(standing > 0);
-        const std::filesystem::path guestSaw = folder.Path() / GuestRenegadesFile;
-        PlayTo("the guest's shots seen", [&guestSaw] { return std::filesystem::exists(guestSaw); });
-        CompareRenegades(guestSaw);
+        HostBattle(folder.Path());
     }
 
     const std::string places = Leave();

@@ -754,11 +754,11 @@ auto MCAblRuntime::AllocLocal(MCAblTypeId typePtr) -> void
     {
         PushByte(0);
     }
-    else if (Type(typePtr).Form == MCAblTypeForm::Enum)
+    else if (FormOf(typePtr) == MCAblTypeForm::Enum)
     {
         PushInteger(0);
     }
-    else if (Type(typePtr).Form == MCAblTypeForm::Array)
+    else if (FormOf(typePtr) == MCAblTypeForm::Array)
     {
         PushAddress(AllocateArray(Type(typePtr).Size, "local array"));
     }
@@ -767,7 +767,7 @@ auto MCAblRuntime::AllocLocal(MCAblTypeId typePtr) -> void
 auto MCAblRuntime::FreeLocal(const MCAblSymbol& idPtr) -> void
 {
     // Only local arrays own memory; a reference parameter's array belongs to the caller.
-    if (Type(idPtr.Type).Form == MCAblTypeForm::Array && idPtr.Defn.Key != MCAblSymbolKind::RefParam)
+    if (FormOf(idPtr.Type) == MCAblTypeForm::Array && idPtr.Defn.Key != MCAblSymbolKind::RefParam)
     {
         if (idPtr.Defn.Info.Data.VarType != MCAblStorage::Normal)
         {

@@ -228,6 +228,25 @@ public:
     /// <summary>Type <paramref name="id"/> (not none).</summary>
     const MCAblType& Type(MCAblTypeId id) const { return _Symbols->Type(id); }
 
+    /// <summary>
+    /// Type <paramref name="id"/>'s form: the predefined types' without a look-up (integer, char and real are scalars,
+    /// boolean an enumeration, as the symbol table makes them).
+    /// </summary>
+    MCAblTypeForm FormOf(MCAblTypeId id) const
+    {
+        switch (id)
+        {
+            case MCAblTypeId::Integer:
+            case MCAblTypeId::Char:
+            case MCAblTypeId::Real:
+                return MCAblTypeForm::Scalar;
+            case MCAblTypeId::Boolean:
+                return MCAblTypeForm::Enum;
+            default:
+                return Type(id).Form;
+        }
+    }
+
     // ---- Running ---------------------------------------------------------------------------------------------------
 
     /// <summary>

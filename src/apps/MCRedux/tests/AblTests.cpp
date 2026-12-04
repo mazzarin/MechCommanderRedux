@@ -139,6 +139,13 @@ TEST_CASE("abl: AblClose takes down the runtime and the symbol table AblInit mad
     CHECK_EQ(AblSymbols().Type(MCAblTypeId::Integer).Size, 4);
     CHECK_EQ(AblSymbols().Type(MCAblTypeId::Char).Size, 1);
     CHECK(AblSymbols().Type(MCAblTypeId::Boolean).Form == MCAblTypeForm::Enum);
+
+    // The runtime answers the predefined types' forms without the table: the same as the table's.
+    for (const MCAblTypeId id : {MCAblTypeId::Integer, MCAblTypeId::Char, MCAblTypeId::Real, MCAblTypeId::Boolean})
+    {
+        CHECK(AblRuntime()->FormOf(id) == AblSymbols().Type(id).Form);
+    }
+
     CHECK_EQ(AblRuntime()->ModuleCount(), 0);
     CHECK(AblRuntime()->Debugger() == nullptr);
 

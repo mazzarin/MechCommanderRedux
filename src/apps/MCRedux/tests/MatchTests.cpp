@@ -41,6 +41,10 @@
 #include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
 #include <ctime>
+#include <csignal>
+#include <execinfo.h>
+#include <mach-o/dyld.h>
+#include <unistd.h>
 #include "platform/MCFileSystem.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -621,6 +625,26 @@ namespace
     };
 
     MCCostProbe Probe;
+
+    /// <summary>SCRATCH: a crash's frames to stderr (the guest's goes to the host's log), with the image's slide for atos.</summary>
+    void ProbeCrash(int signal)
+    {
+        std::array<void*, 64> frames{};
+        const int count = backtrace(frames.data(), static_cast<int>(frames.size()));
+        std::array<char, 160> line{};
+        const int length = std::snprintf(line.data(), line.size(), "PROBE CRASH signal %d slide 0x%lx\n", signal,
+                                         static_cast<long>(_dyld_get_image_vmaddr_slide(0)));
+        static_cast<void>(write(2, line.data(), static_cast<size_t>(length)));
+        backtrace_symbols_fd(frames.data(), count, 2);
+        _exit(128 + signal);
+    }
+
+    const bool ProbeCrashInstalled = []
+    {
+        std::signal(SIGSEGV, ProbeCrash);
+        std::signal(SIGBUS, ProbeCrash);
+        return true;
+    }();
 
     /// <summary>
     /// Runs a frame as long as the clock's time since the last (at <see cref="Speed"/>), so that both games' matches

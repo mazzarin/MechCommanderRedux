@@ -516,7 +516,7 @@ public:
     /// mission's name, the fire and critical hits in pages of <see cref="MaxMovers1998"/>, the mover update in the wide
     /// mover update (network/MCWideMoverMessages.h).
     /// </summary>
-    static constexpr int32_t MaxMovers = 256; // SCRATCH (units past 64): was 64
+    static constexpr int32_t MaxMovers = 64;
     /// <summary>
     /// Port-only (Redux HD): the bits of a mover's roster index where a chunk or message names one (six, for
     /// <see cref="MaxMovers"/>); 1998's readers took five, which hold every index of a roster of 24.

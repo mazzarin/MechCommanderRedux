@@ -416,28 +416,9 @@ void MCSessionManager::SendMessageToServer(std::span<uint8_t> message)
     }
 }
 
-// SCRATCH probe (units past 64): by message type, what this game sends: messages, bytes as built and as sent (cut at
-// 0x200), the largest built, and how many were cut.
-std::array<uint64_t, 0x400> MCProbeSentBytes{};
-std::array<uint64_t, 0x400> MCProbeBuiltBytes{};
-std::array<uint64_t, 0x400> MCProbeSentMessages{};
-std::array<uint64_t, 0x400> MCProbeLargest{};
-std::array<uint64_t, 0x400> MCProbeCut{};
-
 int32_t MCSessionManager::SendPlainMessage(uint32_t toID, std::span<const uint8_t> message)
 {
     std::scoped_lock lock(CriticalSection);
-
-    if (message.size() >= 2)
-    {
-        const size_t type = LinkupHeaderOf(message) & FIMSG_TYPE_MASK;
-        MCProbeSentBytes[type] += std::min<size_t>(message.size(), 0x200);
-        MCProbeBuiltBytes[type] += message.size();
-        MCProbeSentMessages[type]++;
-        MCProbeLargest[type] = std::max<uint64_t>(MCProbeLargest[type], message.size());
-        MCProbeCut[type] += message.size() > 0x200 ? 1 : 0;
-    }
-
     return static_cast<int32_t>(
         DirectPlay->Send(MyPlayerID, toID, 0, message.first(std::min<size_t>(message.size(), 0x200))));
 }

@@ -8,6 +8,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFrameOfRef.h"
 #include "lib/MCVector2D.h"
+#include "main/MCGameContext.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -70,7 +71,9 @@ auto FindObject(MCAblRuntime& abl, int32_t partId) -> std::shared_ptr<MCGameObje
         return abl.Brain.Object();
     }
 
-    return std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
+    // The object lists borrowed, not shared: a brain looks up each of its contacts several times a run.
+    return std::static_pointer_cast<MCGameObject>(
+        MCGameContext::Current().BorrowedObjectSystem()->get().Lists->FindObjectFromPart(partId));
 }
 
 auto IsGroupId(int32_t partId) -> bool

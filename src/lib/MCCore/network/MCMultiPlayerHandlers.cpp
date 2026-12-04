@@ -125,7 +125,8 @@ namespace
     /// Gives the movers from roster index <paramref name="first"/> on (a client's) what a mover update says of them:
     /// each its move chunk, then each its status chunk (<paramref name="updateAge"/> updates after the last one taken),
     /// then each pilot its order id. A roster slot whose mover is gone is skipped (the original went on through the
-    /// null).
+    /// null). Port-only (Redux HD): so is the chunks' mover not in play here (a match map's computer unit its script
+    /// hasn't brought in yet, which the server sends empty chunks for: MCMultiPlayer::SendMoverUpdate).
     /// </summary>
     void HandOutMoverStates(const MCMultiPlayer& game, int32_t first, int32_t updateAge,
                             std::span<const MCMoverState> movers)
@@ -135,7 +136,7 @@ namespace
             const std::shared_ptr<MCMover> mover = game.RosterMover(first + static_cast<int32_t>(i));
             Assert(mover != nullptr, 0, " handleAppMoveUpdate: No Mover ");
 
-            if (mover != nullptr)
+            if (mover != nullptr && mover->GetExists() != 0)
             {
                 mover->HandleMoveChunk(movers[i].Move);
             }
@@ -143,7 +144,8 @@ namespace
 
         for (size_t i = 0; i < movers.size(); i++)
         {
-            if (const std::shared_ptr<MCMover> mover = game.RosterMover(first + static_cast<int32_t>(i)))
+            if (const std::shared_ptr<MCMover> mover = game.RosterMover(first + static_cast<int32_t>(i));
+                mover != nullptr && mover->GetExists() != 0)
             {
                 mover->HandleStatusChunk(updateAge, movers[i].Status);
             }

@@ -567,22 +567,32 @@ int32_t MCMultiPlayer::SendPlayerArtillery(int32_t strikeType, const MCVector3D&
 
 int32_t MCMultiPlayer::SendMoverUpdate()
 {
-    // Each mover's move chunk, each one's status chunk, each pilot's order id.
+    // Each mover's move chunk, each one's status chunk, each pilot's order id. Port-only (Redux HD): a match map's
+    // computer unit its script hasn't brought into play yet (its Exists 0, objectCreate) has no place on the map: its
+    // chunks stay empty, and the other games leave it be (HandOutMoverStates).
     std::vector<MCMoverState> movers(static_cast<size_t>(NumMovers));
 
     for (int32_t i = 0; i < NumMovers; i++)
     {
         const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[i]);
         Assert(mover != nullptr, 0, " SendMoverUpdate: No Mover ");
-        mover->BuildMoveChunk();
-        movers[static_cast<size_t>(i)].Move = mover->GetMoveChunk().Data;
+
+        if (mover->GetExists() != 0)
+        {
+            mover->BuildMoveChunk();
+            movers[static_cast<size_t>(i)].Move = mover->GetMoveChunk().Data;
+        }
     }
 
     for (int32_t i = 0; i < NumMovers; i++)
     {
         const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[i]);
-        mover->BuildStatusChunk();
-        movers[static_cast<size_t>(i)].Status = mover->GetStatusChunk().Data;
+
+        if (mover->GetExists() != 0)
+        {
+            mover->BuildStatusChunk();
+            movers[static_cast<size_t>(i)].Status = mover->GetStatusChunk().Data;
+        }
     }
 
     for (int32_t i = 0; i < NumMovers; i++)

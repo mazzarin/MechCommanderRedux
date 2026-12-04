@@ -885,6 +885,20 @@ namespace
 
         std::cout << std::format("  the results:\n{}", places);
 
+        // Each side's pilots in the twelve boxes, a side at a time: this game's player's first, C the enemy's, round.
+        REQUIRE_EQ(results->Pages().size(), 2u);
+        CHECK_EQ(results->PageShown(), 0u);
+
+        for (const size_t page : {1u, 0u})
+        {
+            CHECK(!results->Pilots().empty());
+            CHECK(std::ranges::all_of(results->Pilots(), [](const MCResultsScreen::MCPilotCard& card)
+                                      { return card.Shown && !card.Name.empty() && !card.Promoted; }));
+            MCScreenInput::RealKey(SDL_SCANCODE_C);
+            MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
+            CHECK_EQ(results->PageShown(), page);
+        }
+
         results->MoveOn();
         PlayTo("the LAN games", [] { return MCTestGuest::OnLan(); });
         CHECK(Scenario() == nullptr);

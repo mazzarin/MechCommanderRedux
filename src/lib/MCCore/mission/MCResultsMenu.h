@@ -5,9 +5,10 @@
 // player, as 1998's screen: the mission's name and MISSION SUCCESSFUL or MISSION FAILED and the RP earned along the top;
 // the battle's five numbers, the objectives and the salvage at the left; every pilot who dropped at the right (a card
 // each with their 'Mech as the battle left it, two columns of six), counted up a step at a time as 1998's
-// (MCResultsCount; Escape shows the rest at once), then NEXT MISSION or REPLAY MISSION. A match's: its numbers for the
-// player's team, the commanders by kills, the best pilot, every pilot by kills; REMATCH (the host's, when a guest can
-// have it) and DONE. What it shows is worked out once (mission/MCMissionEnd, as the 1998 screen's), what it reads of
+// (MCResultsCount; Escape shows the rest at once), then NEXT MISSION or REPLAY MISSION. A match's, as 1998's: its
+// numbers for the player's team, the commanders by kills and the best pilot at the left; at the right the same boxes, a
+// side's pilots at a time (a switch over them, Z and C: FRIENDLY first, then ENEMY); REMATCH (the host's, when a guest
+// can have it) and DONE. What it shows is worked out once (mission/MCMissionEnd, as the 1998 screen's), what it reads of
 // the battle's interface through mission/MCResultsReads; its presses go the 1998 screen's ways
 // (MCMission::LeaveResults, MCRoomEnd::Rematch). The 1998 screen (mission/MCMissionResultsScreen) is no longer made.
 
@@ -62,7 +63,10 @@ public:
         float Gained = 0.0f;
     };
 
-    /// <summary>A single-player pilot's card: the pilot and the 'Mech as the battle left them.</summary>
+    /// <summary>
+    /// A pilot's card: the pilot and the 'Mech as the battle left them (a mission's the player's pilots; a match's a
+    /// side's, their skills as they stand: a match changes none).
+    /// </summary>
     struct MCPilotCard
     {
         /// <summary>The 'Mech's outline in its damage's colours, and the face, as decorators.</summary>
@@ -97,14 +101,17 @@ public:
         std::string Kills;
     };
 
-    /// <summary>A match's pilot in the list by kills.</summary>
-    struct MCListRow
+    /// <summary>
+    /// The pilots' twelve boxes' cards, a page at a time: single player's one page, every pilot who dropped. A match's
+    /// (the user's, 4 Dec: "I thought we had the mech cards on the mission end screen like they did in 1998"; "shouldn't
+    /// it be us/them"), as 1998's switch between FRIENDLY UNIT STATISTICS and ENEMY UNIT STATISTICS: a side's pilots by
+    /// kills, named by its side, the player's first; port fix: a side of more than twelve (two players' drops) a page
+    /// for each twelve, named by its pilots' places ("Friendly 13-24"), where 1998's drew them past its boxes.
+    /// </summary>
+    struct MCPilotPage
     {
         std::string Name;
-        std::string Mech;
-        std::string Who;
-        std::string WhoColour;
-        std::string Kills;
+        std::vector<MCPilotCard> Cards;
     };
 
     MCResultsScreen();
@@ -139,9 +146,13 @@ public:
     const std::vector<MCFigure>& Figures() const { return _Figures; }
     const std::vector<MCObjectiveRow>& Objectives() const { return _Objectives; }
     const std::vector<MCSalvageRow>& Salvage() const { return _Salvage; }
-    const std::vector<MCPilotCard>& Pilots() const { return _Pilots; }
+    /// <summary>The shown page's cards (<see cref="Pages"/>).</summary>
+    const std::vector<MCPilotCard>& Pilots() const;
     const std::vector<MCPlaceRow>& Places() const { return _Places; }
-    const std::vector<MCListRow>& List() const { return _List; }
+    const std::vector<MCPilotPage>& Pages() const { return _Pages; }
+    size_t PageShown() const { return static_cast<size_t>(_PageShown); }
+    /// <summary>The boxes show page <paramref name="at"/> (<see cref="Pages"/>'s), as a match's switch does.</summary>
+    void ShowPage(size_t at);
     const std::string& MatchTime() const { return _MatchTime; }
     const MCMissionResults& Results() const { return _Results; }
 
@@ -156,6 +167,8 @@ private:
     /// <summary>Single player's rows, and a match's.</summary>
     void FillSinglePlayer();
     void FillMatch();
+    /// <summary>A match's side's pages: <paramref name="cards"/>, shown whole, twelve a page (<see cref="MCPilotPage"/>).</summary>
+    void AddPages(const std::string& side, std::vector<MCPilotCard> cards);
     /// <summary>What the count has reached shown; whether anything changed.</summary>
     bool ShowCounted();
 
@@ -180,11 +193,14 @@ private:
     bool _SalvageShown = false;
     bool _NoSalvage = false;
     std::string _NoSalvageText;
-    std::vector<MCPilotCard> _Pilots;
+    std::vector<MCPilotPage> _Pages;
+    /// <summary>The page the boxes show (<see cref="Pages"/>'s; bound as a match's switch's choice).</summary>
+    int _PageShown = 0;
+    /// <summary>Bound to declare the cards' row type before the pages' (it stays empty).</summary>
+    std::vector<MCPilotCard> _NoPilots;
     /// <summary>Bound to declare the skills' row type before the pilots' (it stays empty).</summary>
     std::vector<MCSkill> _NoSkills;
     std::vector<MCPlaceRow> _Places;
-    std::vector<MCListRow> _List;
     std::string _MatchTime;
     /// <summary>A match's best pilot: the card's lines and pictures, the kills, and the side and commander.</summary>
     bool _Best = false;

@@ -12,12 +12,14 @@
      with RETRY beside it: the same mission again with the same drop); the battle's five numbers, the objectives and the
      salvage in three wells at the left (a long salvage scrolling in its own); twelve pilots' boxes at the right, two
      columns of six, each the battle's own card of the pilot and their 'Mech as the battle left them, with their state,
-     rank, kills and skills; each counted up a step at a time. A match's: its numbers for the player's team, the
-     commanders by kills, the best pilot, every pilot by kills; REMATCH (the host's) and DONE. -->
+     rank, kills and skills; each counted up a step at a time. A match's, as 1998's: its numbers for the player's team,
+     the commanders by kills and the best pilot at the left; the same twelve boxes, a side's pilots at a time under a
+     switch of whose side (Z and C: Friendly first, then Enemy; past twelve a page each twelve); REMATCH (the host's)
+     and DONE. -->
 <body class="over-battle" data-model="results">
     <div class="veil light"></div>
     <div class="stage16">
-        <div id="results" class="content" data-class-solo="!match">
+        <div id="results" class="content cards">
             <div class="panel glass">
                 <div class="titlebar row bottom">
                     <div class="grow"><div class="eyebrow" data-if="eyebrow != ''">{{eyebrow}}</div>
@@ -26,13 +28,12 @@
                     <div class="data grey caps" data-if="match">Match time <span class="white">{{time}}</span></div>
                     <div class="ways row"><div class="button" id="rematch" data-if="rematch">Rematch</div><div class="button" id="retry" data-if="retry">Retry</div><div class="button main" id="move-on" data-first>{{moveOn}}</div></div>
                 </div>
-                <div class="battle" data-if="match"><div class="fig" data-for="f : figures"><div class="n" data-visible="f.shown">{{f.n}}</div><div class="what">{{f.what}}</div></div></div>
-                <div class="result-body solo" data-if="!match">
+                <div class="result-body cards">
                     <div class="outcome">
                         <div class="eyebrow">Battle statistics</div>
                         <div class="well stats" id="figures"><div class="stat" data-for="f : figures"><div class="grow">{{f.what}}</div><div class="n" data-visible="f.shown">{{f.n}}</div></div></div>
-                        <div class="eyebrow">Mission objectives</div>
-                        <div class="well objectives">
+                        <div class="eyebrow" data-if="!match">Mission objectives</div>
+                        <div class="well objectives" data-if="!match">
                             <div data-for="o : objectives">
                                 <div class="obj-head" data-if="o.head != ''" data-visible="o.shown">{{o.head}}</div>
                                 <div class="obj" data-attr-class="'obj ' + o.state" data-visible="o.shown">
@@ -43,8 +44,8 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="eyebrow">Salvage list</div>
-                        <div class="well salvage">
+                        <div class="eyebrow" data-if="!match">Salvage list</div>
+                        <div class="well salvage" data-if="!match">
                             <div class="scroll-box salvage-box" data-if="salvage.size > 0" data-visible="salvageShown">
                                 <div class="scroller reading" id="salvage">
                                     <div class="salvage-row" data-for="s : salvage">
@@ -55,11 +56,27 @@
                             </div>
                             <div class="none" data-if="noSalvage">{{noSalvageText}}</div>
                         </div>
+                        <div class="eyebrow" data-if="match">Commanders by kills</div>
+                        <div class="well places" data-if="match">
+                            <div class="place" data-for="c : places"><div class="at">{{c.at}}</div><div class="grow" data-attr-class="'grow ' + c.colour">{{c.name}}</div><div class="side">{{c.side}}</div><div class="n">{{c.kills}}</div></div>
+                        </div>
+                        <div class="eyebrow" data-if="match &amp;&amp; best">Best pilot</div>
+                        <div class="well best" data-if="match &amp;&amp; best">
+                            <div class="card unit grow">
+                                <div class="pics">
+                                    <div class="gauges"><div class="health"><div class="pip" data-class-lost="bestHealth &lt; 1"></div><div class="pip" data-class-lost="bestHealth &lt; 2"></div><div class="pip" data-class-lost="bestHealth &lt; 3"></div><div class="pip" data-class-lost="bestHealth &lt; 4"></div><div class="pip" data-class-lost="bestHealth &lt; 5"></div><div class="pip" data-class-lost="bestHealth &lt; 6"></div></div></div>
+                                    <div class="imgs"><div class="pic" data-style-decorator="bestMech"></div><div class="pic" data-style-decorator="bestFace"></div></div>
+                                </div>
+                                <div class="facts"><div class="who">{{bestWho}}</div><div class="what">{{bestWhat}}</div><div class="t">{{bestTons}}</div></div>
+                            </div>
+                            <div class="best-lines"><div class="data caps">{{bestKills}}</div><div class="data grey">{{bestSide}}<span data-if="bestCommander != ''">, <span data-attr-class="bestColour">{{bestCommander}}</span></span></div></div>
+                        </div>
                     </div>
-                    <div class="pilots">
+                    <div class="pilots" data-class-switched="match">
+                        <div class="switch small subtabs" id="pages" data-if="match" data-hint="Whose side"><div data-for="g, i : pages" data-class-on="i == pageShown">{{g.name}}</div></div>
                         <div class="pilot-grid"><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div><div class="pilot-cell"><div class="well"></div></div></div>
-                        <div class="pilot-grid">
-                            <div class="pilot-cell" data-for="p : pilots" data-visible="p.shown">
+                        <div class="pilot-grid" data-for="g, i : pages" data-if="i == pageShown">
+                            <div class="pilot-cell" data-for="p : g.cards" data-visible="p.shown">
                                 <div class="pilot-box">
                                     <div class="strip"><div class="state" data-attr-class="'state ' + p.statusColour">{{p.status}}</div><div class="rank" data-class-cream="p.promoted">{{p.rank}}</div><div class="kills">Kills <span class="white">{{p.kills}}</span></div></div>
                                     <div class="pilot-body">
@@ -74,34 +91,6 @@
                                     </div>
                                 </div>
                             </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="result-body" data-if="match">
-                    <div class="outcome">
-                        <div class="eyebrow">Commanders by kills</div>
-                        <div class="place" data-for="c : places"><div class="at">{{c.at}}</div><div class="grow" data-attr-class="'grow ' + c.colour">{{c.name}}</div><div class="side">{{c.side}}</div><div class="n">{{c.kills}}</div></div>
-                        <div data-if="best">
-                            <div class="eyebrow section best-head">Best pilot</div>
-                            <div class="best">
-                                <div class="card unit grow">
-                                    <div class="pics">
-                                        <div class="gauges"><div class="health"><div class="pip" data-class-lost="bestHealth &lt; 1"></div><div class="pip" data-class-lost="bestHealth &lt; 2"></div><div class="pip" data-class-lost="bestHealth &lt; 3"></div><div class="pip" data-class-lost="bestHealth &lt; 4"></div><div class="pip" data-class-lost="bestHealth &lt; 5"></div><div class="pip" data-class-lost="bestHealth &lt; 6"></div></div></div>
-                                        <div class="imgs"><div class="pic" data-style-decorator="bestMech"></div><div class="pic" data-style-decorator="bestFace"></div></div>
-                                    </div>
-                                    <div class="facts"><div class="who">{{bestWho}}</div><div class="what">{{bestWhat}}</div><div class="t">{{bestTons}}</div></div>
-                                </div>
-                                <div class="best-lines"><div class="data caps">{{bestKills}}</div><div class="data grey">{{bestSide}}<span data-if="bestCommander != ''">, <span data-attr-class="bestColour">{{bestCommander}}</span></span></div></div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="grow column">
-                        <div class="list-head row"><div class="cell grow">Pilot</div><div class="cell c-mech">'Mech</div><div class="cell c-who">Commander</div><div class="cell c-n">Kills</div></div>
-                        <div class="scroll-box grow">
-                            <div class="scroller">
-                                <div class="list-row row" data-for="r : list"><div class="cell grow">{{r.name}}</div><div class="cell c-mech grey">{{r.mech}}</div><div class="cell c-who" data-attr-class="'cell c-who ' + r.whoColour">{{r.who}}</div><div class="cell c-n">{{r.kills}}</div></div>
-                            </div>
-                            <div class="fade"></div>
                         </div>
                     </div>
                 </div>

@@ -8,6 +8,7 @@
 #include "gui/MCScreenFlow.h"
 #include "gui/MCUpdateDisplay.h"
 #include "iface/MCMechIcon.h"
+#include "linkup/MCFidpPlayer.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMatchMaps.h"
@@ -22,6 +23,7 @@
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
+#include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -332,6 +334,38 @@ namespace
         return nullptr;
     }
 
+    /// <summary>
+    /// The commander of the mission's first enemy unit under a commander a match's player could be, that unit woken (a
+    /// match's results count only units in the battle); -1 for none. (A test keeps no unit: one outliving the mission
+    /// would be destroyed after the game.)
+    /// </summary>
+    int32_t WakeFirstEnemy()
+    {
+        for (uint32_t number = 1; number <= Scenario()->NumWarriors(); number++)
+        {
+            const std::shared_ptr<MCMechWarrior> warrior = Scenario()->Warrior(number);
+            const auto mover = warrior != nullptr && warrior->OnHomeTeam() == 0
+                                   ? std::dynamic_pointer_cast<MCMover>(LockObject(warrior->Vehicle))
+                                   : nullptr;
+
+            if (mover != nullptr && MCForces::IsPlayerCommander(mover->GetCommanderId()))
+            {
+                mover->SetAwake(1);
+                return mover->GetCommanderId();
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>A player named <paramref name="name"/> in the session, ordering commander <paramref name="commander"/>.</summary>
+    void AddPlayer(MCSessionManager& session, uint32_t id, const char* name, int32_t commander)
+    {
+        const auto player = std::make_shared<MCFidpPlayer>(id, DPNAME{name, name}, 0);
+        player->PlayerNumber = commander;
+        session.Players.push_back(player);
+    }
+
     /// <summary>The campaign's briefing for mission <paramref name="mission"/>, the main menu under it.</summary>
     void CheckOnBriefing(int32_t mission)
     {
@@ -621,10 +655,11 @@ TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, ever
 
 /// <summary>
 /// A match's results, as a LAN guest's game ends its match: MISSION SUCCESSFUL or FAILED for the player's side, the
-/// match's time, its numbers at once, every pilot by kills with the best first; DONE alone (no REMATCH: a guest's);
-/// ENTER leaves the match's mission.
+/// match's time, its numbers at once, the player's side's pilots in 1998's twelve boxes as they stand (a match changes
+/// no pilot: no gains, no promotion), C the enemy's and round again; DONE alone (no REMATCH: a guest's); ENTER leaves
+/// the match's mission.
 /// </summary>
-TEST_CASE_ISOLATED("game: a match's results show every pilot by kills, the best pilot, and DONE leaves the match")
+TEST_CASE_ISOLATED("game: a match's results show each side's pilots' cards, and DONE leaves the match")
 {
     if (!MCTestGame::Available())
     {
@@ -640,6 +675,14 @@ TEST_CASE_ISOLATED("game: a match's results show every pilot by kills, the best 
     REQUIRE_EQ(game->Start(), 0);
     game->SessionManager->CurrentConnection = MCNetProtocol::TcpIp;
     game->InMission = true;
+    // The two players, BOB the player's commander, ANN the enemy's.
+    REQUIRE(HomeCommander() != nullptr);
+    const int32_t home = HomeCommander()->GetId();
+    const int32_t enemy = WakeFirstEnemy();
+    REQUIRE(enemy >= 0);
+    REQUIRE(enemy != home);
+    AddPlayer(*game->SessionManager, 1, "BOB", home);
+    AddPlayer(*game->SessionManager, 2, "ANN", enemy);
     EndMission(Won, false);
 
     std::shared_ptr<MCResultsScreen> results = TheResults();
@@ -652,14 +695,42 @@ TEST_CASE_ISOLATED("game: a match's results show every pilot by kills, the best 
     CHECK(!MCRemadeTest::Visible(*results, RetryId));
     CHECK_EQ(results->MatchTime().size(), 5u);
     CHECK(results->Objectives().empty());
-    CHECK(results->Pilots().empty());
-    CHECK(!results->List().empty());
-    // Each row's pilot is its MechWarrior's callsign (a match's movers carry their commander's name, its own column).
-    CHECK(
-        std::ranges::none_of(results->List(), [](const MCResultsScreen::MCListRow& row) { return row.Name.empty(); }));
+    // The pilots by side, as 1998's FRIENDLY UNIT STATISTICS and ENEMY UNIT STATISTICS: the player's first.
+    REQUIRE_EQ(results->Pages().size(), 2u);
+    CHECK(!results->Pages()[0].Name.empty());
+    CHECK(results->Pages()[0].Name != results->Pages()[1].Name);
+    const auto shows = [&results](size_t page)
+    {
+        REQUIRE_EQ(results->PageShown(), page);
+        CHECK(!results->Pilots().empty());
+        // Each card's name is its MechWarrior's callsign (a match's movers carry their commander's name).
+        CHECK(std::ranges::all_of(results->Pilots(),
+                                  [](const MCResultsScreen::MCPilotCard& card)
+                                  {
+                                      return card.Shown && !card.Name.empty() && !card.Promoted &&
+                                             std::ranges::all_of(
+                                                 card.Skills, [](const MCResultsScreen::MCSkill& skill)
+                                                 { return skill.Gain.empty() && skill.Gained == 0.0f; });
+                                  }));
+    };
+
+    shows(0);
     CHECK(std::ranges::all_of(results->Figures(), [](const MCResultsScreen::MCFigure& figure)
                               { return figure.Shown && !figure.Number.empty(); }));
     CheckLaidOut("results_match");
+
+    // C the enemy's side, C again the player's (round: RmlUi's pattern after the names is no choice), Z the enemy's.
+    for (const size_t page : {1u, 0u})
+    {
+        MCScreenInput::RealKey(SDL_SCANCODE_C);
+        RunFrames(1);
+        shows(page);
+    }
+
+    MCScreenInput::RealKey(SDL_SCANCODE_Z);
+    RunFrames(SettleFrames);
+    shows(1);
+    MCScreenInput::SaveWindowShot("results_match_enemy");
 
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     RunWhileChanging();

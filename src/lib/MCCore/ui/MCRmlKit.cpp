@@ -933,17 +933,24 @@ bool MCRmlKit::StepSubtab(Rml::ElementDocument& document, int step)
     document.QuerySelectorAll(switches, std::format(".{}.{}", SwitchClass, SubtabsClass));
 
     // Port-only (the user's, 26 Nov): the screen's first shown list switch, round from its last choice to its first as
-    // Q and E's tabs; its change sounds as a click on it does.
+    // Q and E's tabs; its change sounds as a click on it does. A data-for's choices are the shown ones before its
+    // pattern, which RmlUi keeps after them, never shown (a match's results' players).
     for (Rml::Element* control : switches)
     {
-        if (!control->IsVisible(true) || control->GetNumChildren() == 0 || control->IsClassSet(OffClass))
+        int count = control->GetNumChildren();
+
+        while (count > 0 && !control->GetChild(count - 1)->IsVisible())
+        {
+            --count;
+        }
+
+        if (!control->IsVisible(true) || count == 0 || control->IsClassSet(OffClass))
         {
             continue;
         }
 
-        const int count = control->GetNumChildren();
         Play(PressSound);
-        Choose(*control, (std::max(Choice(*control), 0) + step + count) % count, true);
+        Choose(*control, (std::clamp(Choice(*control), 0, count - 1) + step + count) % count, true);
         return true;
     }
 

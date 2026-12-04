@@ -35,6 +35,14 @@ namespace
     constexpr const char* MoveOnId = "move-on";
     constexpr const char* RematchId = "rematch";
     constexpr const char* RetryId = "retry";
+    /// <summary>A match's switch over the pilots' boxes: whose side; its keys (MCRmlLayer: a screen's list switch).</summary>
+    constexpr const char* PagesId = "pages";
+    constexpr std::string_view PagesKeys = "Z C";
+    constexpr std::string_view PagesKeysDo = "Change side";
+    /// <summary>The pilots' boxes, two columns of six (1998's): a page's cards.</summary>
+    constexpr size_t PilotBoxes = 12;
+    /// <summary>A side's page past its first twelve pilots: the side and the pilots' places ("Friendly 13-24").</summary>
+    constexpr std::string_view PageFormat = "{} {}-{}";
 
     /// <summary>The game's words: buffer, the warriors' ranks, an empty salvage, the best pilot's side.</summary>
     constexpr int StringBuffer = 0xfe;
@@ -190,6 +198,54 @@ namespace
     {
         return MCCampaignMenu::Pictured(MCCampaignMenu::PilotSource(warrior.Picture));
     }
+
+    /// <summary>
+    /// <paramref name="warrior"/>'s card: with <paramref name="before"/>, as the mission found them (a campaign's or solo
+    /// mission's: each skill's gain and a promotion), else as they stand (a match's, which changes no pilot).
+    /// </summary>
+    MCResultsScreen::MCPilotCard PilotCard(const MCMechWarrior& warrior,
+                                           MCOptionalRef<const MCMissionPilotResult> before = std::nullopt)
+    {
+        const std::shared_ptr<MCMover> mover = MoverOf(warrior);
+        const int32_t rank = static_cast<int8_t>(warrior.Rank);
+        const bool dead = warrior.Status == PilotDead;
+        const bool wounded = warrior.Wounds > WoundedPast;
+        const float condition = mover != nullptr ? Condition(*mover) : 0.0f;
+        MCResultsScreen::MCPilotCard card{
+            .Outline = mover != nullptr ? BattleOutline(*mover) : std::string(MCCampaignScreen::NoPicture),
+            .Face = Face(warrior),
+            .Condition = static_cast<int>(std::lround(condition * WholePercent)),
+            .Shade = MCCampaignMenu::ConditionShade(condition),
+            .Health = dead ? 0 : Health(warrior),
+            .Lost = mover != nullptr && mover->IsDisabled() != 0,
+            .Name = warrior.Callsign,
+            .Status = std::string(dead      ? MCResultsMenu::KilledWord
+                                  : wounded ? MCResultsMenu::WoundedWord
+                                            : MCResultsMenu::ActiveWord),
+            .StatusColour = dead      ? "red"
+                            : wounded ? "orange"
+                                      : "white",
+            .Kills = std::to_string(MCMissionEnd::Kills(warrior)),
+            .Rank =
+                rank >= 0 && rank <= HighestRank ? GameWord(RankStrings + static_cast<uint32_t>(rank)) : std::string(),
+            .Promoted = before.has_value() && before->get().OldRank < rank,
+            .Gone = dead};
+
+        for (size_t at = 0; at < ResultsSkillOrder.size(); ++at)
+        {
+            const int32_t skill = ResultsSkillOrder[at];
+            const auto now = static_cast<int32_t>(warrior.SkillRank[skill]);
+            const int32_t was = before.has_value() ? before->get().Skills[static_cast<size_t>(skill)] : now;
+            card.Skills.push_back(
+                MCResultsScreen::MCSkill{.Name = std::string(MCResultsMenu::SkillNames[at]),
+                                         .Value = std::to_string(now),
+                                         .Gain = now > was ? std::format("+{}", now - was) : std::string(),
+                                         .Fill = SkillPercent(was),
+                                         .Gained = std::max(SkillPercent(now) - SkillPercent(was), 0.0f)});
+        }
+
+        return card;
+    }
 }
 
 MCResultsScreen::MCResultsScreen()
@@ -230,7 +286,8 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.List("skillTypes", _NoSkills, std::pair{"name", &MCSkill::Name}, std::pair{"value", &MCSkill::Value},
                std::pair{"gain", &MCSkill::Gain}, std::pair{"fill", &MCSkill::Fill},
                std::pair{"gained", &MCSkill::Gained});
-    model.List("pilots", _Pilots, std::pair{"outline", &MCPilotCard::Outline},
+    // The cards' type, then the pages that hold them (it stays empty, as the skills' list).
+    model.List("pilotTypes", _NoPilots, std::pair{"outline", &MCPilotCard::Outline},
                std::pair{"condition", &MCPilotCard::Condition}, std::pair{"shade", &MCPilotCard::Shade},
                std::pair{"health", &MCPilotCard::Health}, std::pair{"lost", &MCPilotCard::Lost},
                std::pair{"face", &MCPilotCard::Face}, std::pair{"name", &MCPilotCard::Name},
@@ -241,9 +298,8 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.List("places", _Places, std::pair{"at", &MCPlaceRow::At}, std::pair{"name", &MCPlaceRow::Name},
                std::pair{"colour", &MCPlaceRow::Colour}, std::pair{"side", &MCPlaceRow::Side},
                std::pair{"kills", &MCPlaceRow::Kills});
-    model.List("list", _List, std::pair{"name", &MCListRow::Name}, std::pair{"mech", &MCListRow::Mech},
-               std::pair{"who", &MCListRow::Who}, std::pair{"whoColour", &MCListRow::WhoColour},
-               std::pair{"kills", &MCListRow::Kills});
+    model.List("pages", _Pages, std::pair{"name", &MCPilotPage::Name}, std::pair{"cards", &MCPilotPage::Cards});
+    model.Value("pageShown", _PageShown);
     model.Value("best", _Best);
     model.Value("bestWho", _BestWho);
     model.Value("bestWhat", _BestWhat);
@@ -262,6 +318,7 @@ void MCResultsScreen::OnLoaded(Rml::ElementDocument& /*document*/)
     OnClick(MoveOnId, [this] { MoveOn(); });
     OnClick(RematchId, [this] { Rematch(); });
     OnClick(RetryId, [this] { Retry(); });
+    OnChange(PagesId, [this](int at) { ShowPage(static_cast<size_t>(std::max(at, 0))); });
 }
 
 void MCResultsScreen::OnDestroy()
@@ -307,6 +364,12 @@ void MCResultsScreen::SetUp()
     else
     {
         FillSinglePlayer();
+    }
+
+    // A match's switch over the boxes, from the keys too.
+    if (_Pages.size() > 1)
+    {
+        Keys.push_back(MCRmlKeyHint{.Key = std::string(PagesKeys), .Does = std::string(PagesKeysDo)});
     }
 
     MCMissionEnd::SayResult();
@@ -414,7 +477,7 @@ void MCResultsScreen::FillSinglePlayer()
     }
 
     _NoSalvageText = MCRmlDialogs::SentenceCase(GameWord(NoSalvageString)) + ".";
-    _Pilots.clear();
+    std::vector<MCPilotCard> cards;
 
     for (const MCMissionPilotResult& result : _Results.Pilots)
     {
@@ -422,48 +485,16 @@ void MCResultsScreen::FillSinglePlayer()
 
         if (warrior == nullptr)
         {
-            _Pilots.emplace_back();
+            cards.emplace_back();
             continue;
         }
 
-        const std::shared_ptr<MCMover> mover = MoverOf(*warrior);
-        const int32_t rank = static_cast<int8_t>(warrior->Rank);
-        const bool dead = warrior->Status == PilotDead;
-        const bool wounded = warrior->Wounds > WoundedPast;
-        const float condition = mover != nullptr ? Condition(*mover) : 0.0f;
-        MCPilotCard row{.Outline = mover != nullptr ? BattleOutline(*mover) : std::string(MCCampaignScreen::NoPicture),
-                        .Face = Face(*warrior),
-                        .Condition = static_cast<int>(std::lround(condition * WholePercent)),
-                        .Shade = MCCampaignMenu::ConditionShade(condition),
-                        .Health = dead ? 0 : Health(*warrior),
-                        .Lost = mover != nullptr && mover->IsDisabled() != 0,
-                        .Name = warrior->Callsign,
-                        .Status = std::string(dead      ? MCResultsMenu::KilledWord
-                                              : wounded ? MCResultsMenu::WoundedWord
-                                                        : MCResultsMenu::ActiveWord),
-                        .StatusColour = dead      ? "red"
-                                        : wounded ? "orange"
-                                                  : "white",
-                        .Kills = std::to_string(MCMissionEnd::Kills(*warrior)),
-                        .Rank = rank >= 0 && rank <= HighestRank ? GameWord(RankStrings + static_cast<uint32_t>(rank))
-                                                                 : std::string(),
-                        .Promoted = result.OldRank < rank,
-                        .Gone = dead};
-
-        for (size_t at = 0; at < ResultsSkillOrder.size(); ++at)
-        {
-            const int32_t skill = ResultsSkillOrder[at];
-            const int32_t before = result.Skills[static_cast<size_t>(skill)];
-            const auto now = static_cast<int32_t>(warrior->SkillRank[skill]);
-            row.Skills.push_back(MCSkill{.Name = std::string(MCResultsMenu::SkillNames[at]),
-                                         .Value = std::to_string(now),
-                                         .Gain = now > before ? std::format("+{}", now - before) : std::string(),
-                                         .Fill = SkillPercent(before),
-                                         .Gained = std::max(SkillPercent(now) - SkillPercent(before), 0.0f)});
-        }
-
-        _Pilots.push_back(std::move(row));
+        cards.push_back(PilotCard(*warrior, result));
     }
+
+    // Every pilot who dropped on the one page, twelve at most (MCDeploy's slots).
+    _Pages = {MCPilotPage{.Cards = std::move(cards)}};
+    _PageShown = 0;
 }
 
 void MCResultsScreen::FillMatch()
@@ -472,7 +503,6 @@ void MCResultsScreen::FillMatch()
     _Objectives.clear();
     _ObjectiveSteps.clear();
     _Salvage.clear();
-    _Pilots.clear();
     _MatchTime = MCMissionEnd::MatchTime();
     const std::shared_ptr<MCTeam> home = HomeTeam();
     const std::vector<MCMissionEnd::MCCommanderLine> commanders = MCMissionEnd::CommanderLines(_Results);
@@ -497,54 +527,95 @@ void MCResultsScreen::FillMatch()
                                      .Kills = std::to_string(line.Score)});
     }
 
-    _List.clear();
-    _Best = false;
+    // The best pilot: the pilots' first, by kills (1998's). Port fix as the 1998 screen's: none when there's none.
+    const std::shared_ptr<MCMechWarrior> warrior =
+        _Results.Pilots.empty() ? nullptr : _Results.Pilots.front().Warrior.lock();
+    const std::shared_ptr<MCMover> mover = warrior != nullptr ? MoverOf(*warrior) : nullptr;
+    _Best = mover != nullptr;
 
-    for (size_t at = 0; at < _Results.Pilots.size(); ++at)
+    if (_Best)
     {
-        const MCMissionPilotResult& result = _Results.Pilots[at];
-        const std::shared_ptr<MCMechWarrior> warrior = result.Warrior.lock();
-        const std::shared_ptr<MCMover> mover = warrior != nullptr ? MoverOf(*warrior) : nullptr;
-
-        if (mover == nullptr)
-        {
-            continue;
-        }
-
         const MCOptionalRef<const MCMissionEnd::MCCommanderLine> who = commander(mover->GetCommanderId());
-        const std::string whoName = who.has_value() ? who->get().Name : std::string();
-        const std::string whoColour = who.has_value() ? MCChatView::ColourOf(who->get().Number) : std::string();
-        // The MechWarrior's callsign (a match's movers carry their commander's name, the next column's).
-        _List.push_back(MCListRow{.Name = warrior->Callsign,
-                                  .Mech = std::string(mover->GetIfaceName()),
-                                  .Who = whoName,
-                                  .WhoColour = whoColour,
-                                  .Kills = std::to_string(MCMissionEnd::Kills(*warrior))});
+        const int32_t kills = _Results.Pilots.front().OldRank;
+        _BestWho = warrior->Callsign;
+        _BestWhat = mover->GetIfaceName();
+        _BestTons = Tons(mover->TonnageClass);
+        _BestMech = BattleOutline(*mover);
+        _BestFace = Face(*warrior);
+        _BestHealth = Health(*warrior);
+        _BestKills = kills == 1 ? std::string(MCResultsMenu::OneKill) : std::format(MCResultsMenu::KillsFormat, kills);
+        _BestSide = GameWord(home != nullptr && warrior->Alignment == home->Alignment ? FriendlyString : EnemyString);
+        _BestCommander = who.has_value() ? who->get().Name : std::string();
+        _BestColour = who.has_value() ? MCChatView::ColourOf(who->get().Number) : std::string();
+    }
 
-        // The best pilot: the list's first, by kills (1998's). Port fix as the 1998 screen's: none when there's none.
-        if (at == 0)
+    // The pilots by side (1998's FRIENDLY UNIT STATISTICS and ENEMY UNIT STATISTICS), each by kills, the results'
+    // order; the Renegades' have none (a map's computer units have no pilots' rows, MCMissionResults).
+    std::vector<MCPilotCard> friendly;
+    std::vector<MCPilotCard> enemy;
+
+    for (const MCMissionPilotResult& result : _Results.Pilots)
+    {
+        if (const std::shared_ptr<MCMechWarrior> pilot = result.Warrior.lock(); pilot != nullptr)
         {
-            const int32_t kills = result.OldRank;
-            _Best = true;
-            _BestWho = warrior->Callsign;
-            _BestWhat = mover->GetIfaceName();
-            _BestTons = Tons(mover->TonnageClass);
-            _BestMech = BattleOutline(*mover);
-            _BestFace = Face(*warrior);
-            _BestHealth = Health(*warrior);
-            _BestKills =
-                kills == 1 ? std::string(MCResultsMenu::OneKill) : std::format(MCResultsMenu::KillsFormat, kills);
-            _BestSide =
-                GameWord(home != nullptr && warrior->Alignment == home->Alignment ? FriendlyString : EnemyString);
-            _BestCommander = whoName;
-            _BestColour = whoColour;
+            const bool ours = home != nullptr && pilot->Alignment == home->Alignment;
+            (ours ? friendly : enemy).push_back(PilotCard(*pilot));
         }
     }
+
+    // The player's side first shown (1998's), every card at once (its match screen drew them whole).
+    _Pages.clear();
+    _PageShown = 0;
+    AddPages(GameWord(FriendlyString), std::move(friendly));
+    AddPages(GameWord(EnemyString), std::move(enemy));
 
     // The battle's numbers at once (1998's match screen drew them whole).
     for (MCFigure& figure : _Figures)
     {
         figure.Shown = true;
+    }
+}
+
+void MCResultsScreen::AddPages(const std::string& side, std::vector<MCPilotCard> cards)
+{
+    for (MCPilotCard& card : cards)
+    {
+        card.Shown = true;
+    }
+
+    // A side's twelve boxes at a time: past twelve, each page named by its pilots' places; a side without pilots still
+    // has its page (1998's switch always had both).
+    const size_t pages = std::max<size_t>((cards.size() + PilotBoxes - 1) / PilotBoxes, 1);
+
+    for (size_t page = 0; page < pages; ++page)
+    {
+        const size_t first = page * PilotBoxes;
+        const size_t last = std::min(first + PilotBoxes, cards.size());
+        _Pages.push_back(MCPilotPage{
+            .Name = pages == 1 ? side : std::format(PageFormat, side, first + 1, last),
+            .Cards = std::vector<MCPilotCard>(cards.begin() + static_cast<std::ptrdiff_t>(std::min(first, last)),
+                                              cards.begin() + static_cast<std::ptrdiff_t>(last))});
+    }
+}
+
+auto MCResultsScreen::Pilots() const -> const std::vector<MCPilotCard>&
+{
+    static const std::vector<MCPilotCard> none;
+    return PageShown() < _Pages.size() ? _Pages[PageShown()].Cards : none;
+}
+
+void MCResultsScreen::ShowPage(size_t at)
+{
+    if (at >= _Pages.size() || at == PageShown())
+    {
+        return;
+    }
+
+    _PageShown = static_cast<int>(at);
+
+    if (_Model != nullptr)
+    {
+        _Model->Changed();
     }
 }
 
@@ -582,11 +653,24 @@ bool MCResultsScreen::ShowCounted()
         set(_Objectives[at].Shown, _Count.ObjectiveShown(_ObjectiveSteps[at].first, _ObjectiveSteps[at].second));
     }
 
-    const int32_t pilots = _Count.PilotsShown(_Pilots.size());
+    // The pilots' boxes in their order (a single player's one page; a match's every page shown whole).
+    size_t cards = 0;
 
-    for (size_t at = 0; at < _Pilots.size(); ++at)
+    for (const MCPilotPage& page : _Pages)
     {
-        set(_Pilots[at].Shown, static_cast<int32_t>(at) < pilots);
+        cards += page.Cards.size();
+    }
+
+    const int32_t pilots = _Count.PilotsShown(cards);
+    int32_t at = 0;
+
+    for (MCPilotPage& page : _Pages)
+    {
+        for (MCPilotCard& card : page.Cards)
+        {
+            set(card.Shown, _Match || at < pilots);
+            ++at;
+        }
     }
 
     // The salvage with the debriefing, as 1998's text box came up.

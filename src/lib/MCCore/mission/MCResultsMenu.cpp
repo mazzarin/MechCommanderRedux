@@ -653,7 +653,7 @@ bool MCResultsScreen::ShowCounted()
         set(_Objectives[at].Shown, _Count.ObjectiveShown(_ObjectiveSteps[at].first, _ObjectiveSteps[at].second));
     }
 
-    // The pilots' boxes in their order (a single player's one page; a match's every page shown whole).
+    // The pilots' boxes in their order (a mission's one page; a match's are shown whole, AddPages).
     size_t cards = 0;
 
     for (const MCPilotPage& page : _Pages)
@@ -668,7 +668,7 @@ bool MCResultsScreen::ShowCounted()
     {
         for (MCPilotCard& card : page.Cards)
         {
-            set(card.Shown, _Match || at < pilots);
+            set(card.Shown, at < pilots);
             ++at;
         }
     }

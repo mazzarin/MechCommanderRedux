@@ -5,6 +5,7 @@
 
 class MCGuiSmackerWindow;
 class MCMechWarrior;
+struct MCHdMovieHold;
 struct MCSmackTag;
 
 /// <summary>
@@ -46,6 +47,11 @@ struct MCRadioMessage
     MCGuiHandle<MCGuiSmackerWindow> MovieWindow;
     /// <summary>The open Smacker video, until <see cref="MovieWindow"/> starts it.</summary>
     std::unique_ptr<MCSmackTag> Movie;
+    /// <summary>
+    /// Port-only: its HD frames read ahead (MCRadio::HdMovies), handed to <see cref="MovieWindow"/> with it; none when the
+    /// pack has none.
+    /// </summary>
+    std::shared_ptr<const MCHdMovieHold> HdMovie;
     /// <summary>The message type's priority: lower plays first.</summary>
     uint8_t Priority = 0;
     /// <summary>Scenario time after which it isn't worth playing.</summary>

@@ -220,6 +220,11 @@ void MCSoundChannel::CreateStreamBuffer(std::shared_ptr<MCSoundResource> newReso
     }
 }
 
+uint32_t MCSoundChannel::PrimeBytes(const tWAVEFORMATEX& format)
+{
+    return std::max(StreamBytes(format, STREAM_PRIME_MS), 1u);
+}
+
 void MCSoundChannel::PrimeStream()
 {
     if (_StreamPrimed)
@@ -243,7 +248,7 @@ void MCSoundChannel::PrimeStream()
         return;
     }
 
-    const uint32_t prime = std::min(_BufferSize, std::max(StreamBytes(resource->Format, STREAM_PRIME_MS), 1u));
+    const uint32_t prime = std::min(_BufferSize, PrimeBytes(resource->Format));
     _WritePos = WriteWave(*_Buffer, *resource, 0, prime, Looping) % _BufferSize;
     _FirstFill = prime < _BufferSize;
 }

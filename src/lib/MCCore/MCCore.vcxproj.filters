@@ -1285,6 +1285,9 @@
     <ClCompile Include="sound\MCHdAudio.cpp">
       <Filter>sound</Filter>
     </ClCompile>
+    <ClCompile Include="sound\MCMusicAhead.cpp">
+      <Filter>sound</Filter>
+    </ClCompile>
     <ClCompile Include="sound\MCRadio.cpp">
       <Filter>sound</Filter>
     </ClCompile>
@@ -2755,6 +2758,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="sound\MCHdAudio.h">
+      <Filter>sound</Filter>
+    </ClInclude>
+    <ClInclude Include="sound\MCMusicAhead.h">
       <Filter>sound</Filter>
     </ClInclude>
     <ClInclude Include="sound\MCRadio.h">

@@ -50,9 +50,11 @@
 #include "object/MCTrainCar.h"
 #include "object/MCTrainManager.h"
 #include "sound/MCHdAudio.h"
+#include "sound/MCMusicAhead.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCElementalActor.h"
 #include "sprite/MCHdArt.h"
+#include "sprite/MCHdMovie.h"
 #include "sprite/MCGVAppearance.h"
 #include "sprite/MCMechActor.h"
 #include "sprite/MCMechStops.h"
@@ -216,6 +218,9 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
         }
     }
 
+    // Port-only (the workspace's SPEC-first-use.md: music): the planet's tracks opened ahead, waited for at the end.
+    SoundSystem()->HoldMusicAhead();
+
     if (CurPlanet == 1)
     {
         // On this planet overlay types 1-15 cost nothing to cross, at every move level.
@@ -356,6 +361,9 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     SoundSystem()->PrepareThunder();
     SoundSystem()->PrepareRain();
     MCHdAudio::FinishPreparing();
+    // Port-only: and the pilots' HD videos held ahead as their radios were made (MCRadio::HdMovies).
+    MCHdMovie::FinishHolding();
+    MCMusicAhead::FinishHolding();
     UpdateDisplay(false, true, 30, true, 100);
 
     CameraList()->SetEye(CameraList()->ActivateAllReady());

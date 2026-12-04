@@ -24,6 +24,12 @@ enum class MCSoundResourceType : int32_t
 /// <remarks>Original source: <c>game os\sound renderer\sound resource.cpp</c>.</remarks>
 class MCSoundResource
 {
+    /// <summary>Only <see cref="OpenAhead"/> makes a stream resource that it opens itself.</summary>
+    struct Ahead
+    {
+        explicit Ahead() = default;
+    };
+
 public:
     /// <summary>
     /// A memory resource of the caller's RIFF WAVE image, copied (the original referred to the caller's memory, which
@@ -36,6 +42,17 @@ public:
     /// <summary>A file resource (read whole) or a stream resource (opened for reading as it plays). Fatal on a file
     /// that can't be opened or isn't a PCM wave.</summary>
     MCSoundResource(MCSoundResourceType type, std::string_view fileName);
+    /// <summary>A stream resource with nothing open yet (<see cref="OpenAhead"/>'s).</summary>
+    MCSoundResource(Ahead, std::string_view fileName);
+    /// <summary>
+    /// Port-only (the workspace's SPEC-first-use.md: music): the stream <paramref name="fileName"/> opened ahead of its
+    /// play, off the game's thread: its header read, the HD audio pack's music <paramref name="hdMusic"/>
+    /// (MCHdAudio::Music's, looked for on the game's thread) opened and checked in place of its samples when it fits,
+    /// and its first samples (MCSoundChannel::PrimeBytes) read into memory, so its play's prime reads nothing. None,
+    /// with the reason logged, for a file whose play would stop the game: the play opens it then, and stops there.
+    /// </summary>
+    static std::shared_ptr<MCSoundResource> OpenAhead(std::string_view fileName,
+                                                      const std::optional<std::filesystem::path>& hdMusic);
     /// <summary>Closes the stream.</summary>
     ~MCSoundResource();
 
@@ -83,6 +100,9 @@ public:
     /// <summary>A stream's length in ms.</summary>
     uint32_t DurationMs = 0;
 
+    /// <summary>Port-only: the bytes of a stream opened ahead that its reads take from memory (OpenAhead's).</summary>
+    size_t PrimedBytes() const { return _Primed.size(); }
+
 private:
     /// <summary>Reads the whole file into memory and finds its format and data. Fatal when it can't open it.
     /// </summary>
@@ -90,11 +110,19 @@ private:
     /// <summary>Walks <paramref name="image"/>'s RIFF WAVE chunks for "fmt " and "data". Fatal when it isn't one.
     /// </summary>
     void ReadWaveInfo(std::span<const uint8_t> image);
+    /// <summary>Why a stream can't be played: the code and message the game stops with.</summary>
+    struct MCOpenError
+    {
+        int32_t Code = -1;
+        std::string Message;
+    };
+
     /// <summary>
     /// Opens the file as a stream: checks RIFF/WAVE and PCM, reads the format, finds the data chunk, and works out
-    /// the duration. Fatal on a bad file.
+    /// the duration.
     /// </summary>
-    void OpenStream();
+    /// <returns>Its samples' frames, or why it can't be played (the original stopped the game there).</returns>
+    std::expected<uint64_t, MCOpenError> OpenStream();
     /// <summary>
     /// Plays the HD audio pack's replacement for the wave <paramref name="image"/> (of <paramref name="id"/>, when
     /// known), when there is one (<see cref="MCHdAudio::Sample"/>).
@@ -106,8 +134,18 @@ private:
     /// <paramref name="sourceFrames"/> and not cut short; the original's file is closed then.
     /// </summary>
     void TryHdStream(uint64_t sourceFrames);
+    /// <summary>Plays <paramref name="flac"/>, the HD music, in place of the stream's file, which is closed.</summary>
+    void UseHdStream(std::unique_ptr<MCFlac> flac);
     /// <summary>Read for the HD music: as the wave's, silence past the end unless it loops.</summary>
     void ReadFlac(std::span<uint8_t> buffer, bool loop);
+    /// <summary>Reads the stream's first <paramref name="bytes"/> of samples into memory (OpenAhead's prime).</summary>
+    void Prime(uint32_t bytes);
+    /// <summary>
+    /// Copies what the prime holds from the read's place on into <paramref name="buffer"/>; when the read goes on past
+    /// the prime, puts the file or HD music just past it first, if it was read elsewhere since.
+    /// </summary>
+    /// <returns>How many bytes it copied.</returns>
+    size_t ReadPrimed(std::span<uint8_t> buffer);
 
     /// <summary>The file name, for a file or stream.</summary>
     std::string _FileName;
@@ -123,6 +161,15 @@ private:
     int32_t _DataStart = 0;
     /// <summary>The HD music's decoder, when it plays in place of the stream's file.</summary>
     std::unique_ptr<MCFlac> _Flac;
+    /// <summary>
+    /// Port-only: a stream opened ahead's first samples (OpenAhead), which its reads take from memory; where the next
+    /// read in them starts, and whether the reads are in them (from its opening or a rewind till one goes past them);
+    /// and whether the file or HD music is just past them (else the read going past them puts it there).
+    /// </summary>
+    std::vector<uint8_t> _Primed;
+    size_t _PrimedAt = 0;
+    bool _ReadsPrimed = false;
+    bool _PastPrimed = false;
     /// <summary>Held while the stream is read or rewound (<see cref="LockStream"/>).</summary>
     mutable std::recursive_mutex _StreamLock;
 };

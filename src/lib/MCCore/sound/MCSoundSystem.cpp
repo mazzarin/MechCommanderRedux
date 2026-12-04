@@ -22,6 +22,7 @@
 #include "platform/MCFlac.h"
 #include "platform/MCSmacker.h"
 #include "sound/MCHdAudio.h"
+#include "sound/MCMusicAhead.h"
 #include "sprite/MCWeather.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -241,6 +242,9 @@ MCSoundSystem::MCSoundSystem(std::string_view soundFileName) : MCSoundSystem()
 
 MCSoundSystem::~MCSoundSystem()
 {
+    // Port-only: the tracks opened ahead go with the sound system (a test's game folder isn't the next one's).
+    MCMusicAhead::LetGo();
+
     if (UseSound == 0)
     {
         return;
@@ -371,6 +375,33 @@ void MCSoundSystem::PrepareHdSounds()
     }
 
     MCHdAudio::Prepare(std::move(waves), DigitalMusicIds);
+}
+
+void MCSoundSystem::HoldMusicAhead()
+{
+    std::vector<std::string> names;
+
+    if (UseSound != 0 && UseMusic != 0)
+    {
+        // As PlayDigitalMusic names the tracks: the planet's (the second's past SECOND_PLANET_MUSIC), "NONE" aside.
+        const int32_t planet = CurPlanet == 1 ? SECOND_PLANET_MUSIC : 0;
+
+        for (int32_t musicId = 0; musicId < SECOND_PLANET_MUSIC && musicId + planet < std::ssize(DigitalMusicIds);
+             musicId++)
+        {
+            const std::string& track = DigitalMusicIds[musicId + planet];
+
+            if (!track.starts_with("NONE"))
+            {
+                if (std::string name = GamePath(SoundPath, track, ".wav"); FileExists(name))
+                {
+                    names.push_back(std::move(name));
+                }
+            }
+        }
+    }
+
+    MCMusicAhead::Hold(names);
 }
 
 bool MCSoundSystem::PreloadSoundBite(int32_t biteId)
@@ -765,7 +796,7 @@ void MCSoundSystem::UpdateRadio()
 
     if (window != nullptr && CurrentMessage->Movie != nullptr && tacMap->IsHidden() == 0 &&
         tacMap->DisplayType == MCTacmapPage::Map &&
-        window->StartSmackerMovie(std::move(CurrentMessage->Movie), false) == 0)
+        window->StartSmackerMovie(std::move(CurrentMessage->Movie), false, std::move(CurrentMessage->HdMovie)) == 0)
     {
         // Shown in front of its depth (the original added it to the screen here).
         window->ShowGuiWindow(true);
@@ -1300,8 +1331,10 @@ int32_t MCSoundSystem::PlayDigitalMusic(int32_t musicId, bool loop)
     }
 
     const std::string musicName = GamePath(SoundPath, DigitalMusicIds[musicId], ".wav");
+    // Port-only (the workspace's SPEC-first-use.md: music): the track opened ahead (HoldMusicAhead), when it is.
+    std::shared_ptr<MCSoundResource> held = MCMusicAhead::Take(musicName);
 
-    if (FileExists(musicName))
+    if (held != nullptr || FileExists(musicName))
     {
         const int32_t channel = MUSIC_CHANNEL_A + stream;
 
@@ -1310,7 +1343,8 @@ int32_t MCSoundSystem::PlayDigitalMusic(int32_t musicId, bool loop)
             _Renderer.DestroyResource(*resource);
         }
 
-        _ChannelResource[channel] = _Renderer.CreateResource(MCSoundResourceType::Stream, musicName);
+        _ChannelResource[channel] = held != nullptr ? _Renderer.Adopt(std::move(held))
+                                                    : _Renderer.CreateResource(MCSoundResourceType::Stream, musicName);
 
         if (stream == 0)
         {

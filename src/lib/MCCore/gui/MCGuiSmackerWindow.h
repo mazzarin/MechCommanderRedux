@@ -21,10 +21,12 @@ public:
     /// <summary>
     /// Starts <paramref name="movie"/> (the window owns it from then on): full screen (<paramref name="fullScreen"/>) puts up the
     /// movie's own palette, otherwise its colours are remapped to the game palette. The movie decodes into a pane of
-    /// the window's size.
+    /// the window's size. Port-only: <paramref name="held"/>, the movie's HD frames read ahead (a pilot's video), are
+    /// opened from memory (<see cref="MCHdMovie::Over"/>).
     /// </summary>
     /// <returns>0, or <see cref="NoPane"/> when the window has no area.</returns>
-    int32_t StartSmackerMovie(std::unique_ptr<MCSmackTag> movie, bool fullScreen);
+    int32_t StartSmackerMovie(std::unique_ptr<MCSmackTag> movie, bool fullScreen,
+                              std::shared_ptr<const MCHdMovieHold> held = nullptr);
     /// <summary>Closes the movie and frees the pane.</summary>
     void OnDestroy() override;
     /// <summary>
@@ -76,8 +78,11 @@ public:
     std::unique_ptr<MCHdMovie> HdDropped;
 
 private:
-    /// <summary>Port-only: opens the HD art pack's frames for the movie (<see cref="HdMovie"/>), from the first.</summary>
-    void OpenHdMovie();
+    /// <summary>
+    /// Port-only: opens the HD art pack's frames for the movie (<see cref="HdMovie"/>), from the first: from
+    /// <paramref name="held"/> when they were read ahead.
+    /// </summary>
+    void OpenHdMovie(std::shared_ptr<const MCHdMovieHold> held);
     /// <summary>
     /// Port-only: shows the movie's frame <paramref name="shown"/>, just decoded into <paramref name="rect"/> of
     /// <paramref name="texture"/>, from its HD frame.

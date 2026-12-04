@@ -49,7 +49,8 @@ auto MCGuiSmackerWindow::Init(const tagRECT& area, std::optional<tagPOINT> posit
     return MCGuiObject::Init(left, top, area.right, area.bottom, {});
 }
 
-auto MCGuiSmackerWindow::StartSmackerMovie(std::unique_ptr<MCSmackTag> newMovie, bool fullScreen) -> int32_t
+auto MCGuiSmackerWindow::StartSmackerMovie(std::unique_ptr<MCSmackTag> newMovie, bool fullScreen,
+                                           std::shared_ptr<const MCHdMovieHold> held) -> int32_t
 {
     FullScreen = fullScreen;
     Movie = std::move(newMovie);
@@ -74,16 +75,16 @@ auto MCGuiSmackerWindow::StartSmackerMovie(std::unique_ptr<MCSmackTag> newMovie,
         RemapToGamePalette(*Movie);
     }
 
-    OpenHdMovie();
+    OpenHdMovie(std::move(held));
     return 0;
 }
 
-auto MCGuiSmackerWindow::OpenHdMovie() -> void
+auto MCGuiSmackerWindow::OpenHdMovie(std::shared_ptr<const MCHdMovieHold> held) -> void
 {
     HdMovie.reset();
     HdDropped.reset();
     HdNextFrame = 0;
-    HdMovie = MCHdMovie::Over(*Movie);
+    HdMovie = MCHdMovie::Over(*Movie, std::move(held));
 }
 
 auto MCGuiSmackerWindow::ShowHdFrame(MCTexture& texture, const MCRect& rect, uint32_t shown) -> void

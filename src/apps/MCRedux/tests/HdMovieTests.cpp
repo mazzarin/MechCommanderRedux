@@ -221,6 +221,58 @@ TEST_CASE("hd art: an HD movie longer than its frames decoded ahead comes out wh
 }
 
 /// <summary>
+/// Port-only (the workspace's SPEC-first-use.md: pilot videos): a movie held ahead (HoldAhead, waited for by
+/// FinishHolding) opens from memory, its file gone from the disk: its first frame there at once, then every frame in
+/// order and in its colour, past the frames decoded ahead. Opened again from the same hold, it plays from the first
+/// again. A file that isn't a movie is refused with its reason.
+/// </summary>
+TEST_CASE("hd art: an HD movie held ahead opens from memory, its first frame there at once, and plays whole in order")
+{
+    const MCScratch scratch("mc_tests_hd_movie_held");
+    const std::filesystem::path path = scratch.Path / "HELD.ivf";
+    const std::filesystem::path broken = scratch.Path / "BROKEN.ivf";
+    MCHdMovieFixture::Write(path, Repeated(LongTimes));
+    std::vector<uint8_t> riff = MCHdMovieFixture::Bytes();
+    std::ranges::copy(std::string_view("RIFF"), riff.begin());
+    MCHdMovieFixture::Write(broken, riff);
+    const std::shared_ptr<const MCHdMovieHold> held = MCHdMovie::HoldAhead(path);
+    const std::shared_ptr<const MCHdMovieHold> refused = MCHdMovie::HoldAhead(broken);
+    MCHdMovie::FinishHolding();
+    std::filesystem::remove(path);
+    const std::vector<uint8_t> original = Original();
+    const uint32_t frames = MCHdMovieFixture::Frames * LongTimes;
+    constexpr int32_t Plays = 2;
+
+    for (int32_t play = 0; play < Plays; ++play)
+    {
+        MCTest::Scope scope(std::format("play {}", play));
+        auto opened = MCHdMovie::Open(held);
+        REQUIRE(opened.has_value());
+        MCHdMovie& movie = **opened;
+        CHECK_EQ(movie.Frames(), frames);
+        CHECK_EQ(movie.ScaleOver(OriginalWidth, OriginalHeight), std::optional(2));
+        CHECK(movie.Ahead());
+        uint32_t wrong = 0;
+
+        for (uint32_t index = 0; index < frames; ++index)
+        {
+            const auto next = movie.Next(original, OriginalWidth, OriginalHeight, OriginalPitch, TestWait);
+            REQUIRE(next.has_value());
+            wrong += OffColor(**next, MCHdMovieFixture::Colors[index % MCHdMovieFixture::Frames]) == 0 ? 0 : 1;
+        }
+
+        CHECK_EQ(wrong, 0u);
+        const auto past = movie.Next(original, OriginalWidth, OriginalHeight, OriginalPitch, TestWait);
+        REQUIRE(!past.has_value());
+        CHECK(past.error().contains("no more frames"));
+    }
+
+    const auto failed = MCHdMovie::Open(refused);
+    REQUIRE(!failed.has_value());
+    CHECK(failed.error().contains("BROKEN.ivf isn't an IVF file"));
+}
+
+/// <summary>
 /// The pack check counts a movie's frames to its end; a file that isn't IVF, or holds another codec, isn't opened; one
 /// cut short fails where it ends, after the frames before; and a frame isn't made over an original it doesn't scale to,
 /// or given short. Each says why, naming the file.

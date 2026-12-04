@@ -5,12 +5,14 @@
 #include "gameos/MCSoundChannel.h"
 #include "gameos/MCSoundRenderer.h"
 #include "gameos/MCSoundResource.h"
+#include "lib/MCFirstUse.h"
 #include "lib/MCPacketFile.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
 #include "platform/MCFlac.h"
 #include "object/MCMechWarrior.h"
 #include "sound/MCHdAudio.h"
+#include "sound/MCMusicAhead.h"
 #include "sound/MCRadioMessage.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
@@ -674,6 +676,149 @@ TEST_CASE("HD audio: a stream filled at the timer's ticks plays every frame in o
     renderer.Stop(1);
     renderer.DestroyResource(*music);
     MCSoundRenderer::Uninstall();
+}
+
+namespace
+{
+    /// <summary>Counts the calling thread's first uses as the game's in play, while it lives.</summary>
+    struct MCCountedPlay
+    {
+        MCCountedPlay() { MCFirstUses::PlayStarted(); }
+        ~MCCountedPlay() { MCFirstUses::PlayEnded(); }
+        MCCountedPlay(const MCCountedPlay&) = delete;
+        MCCountedPlay& operator=(const MCCountedPlay&) = delete;
+    };
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-first-use.md: music): a track opened ahead (MCSoundResource::OpenAhead, as
+/// MCMusicAhead opens them) starts playing with nothing opened or read on the game's thread, its prime taken from
+/// memory, then plays every frame in order round the ring and round its own loop, its file read on from the prime's end
+/// and again from its start; a track opened as it plays opens and reads its file there.
+/// </summary>
+TEST_CASE(
+    "HD audio: music opened ahead starts reading nothing, then plays every frame in order round its ring and loop")
+{
+    Fixture fixture;
+    constexpr uint32_t Frames = RampRate * 6;
+    const auto source = fixture.Root / "RAMP.WAV";
+    Write(source, Ramp(Frames));
+    MCTestContextScope scope;
+    scope.Context().SetAudio(std::make_unique<MCNullAudioDevice>());
+    MCSoundRenderer& renderer = MCSoundRenderer::Install(2);
+    MCAudio& mixer = renderer.Mixer();
+    renderer.SetChannelLooping(1, true);
+
+    // The control: opened as it plays, the game's thread opens and reads the file.
+    {
+        const MCCountedPlay play;
+        const std::shared_ptr<MCSoundResource> opened =
+            renderer.CreateResource(MCSoundResourceType::Stream, source.string());
+        renderer.Play(1, opened);
+        CHECK(!MCFirstUses::Take().empty());
+        renderer.Stop(1);
+        renderer.DestroyResource(*opened);
+    }
+
+    const std::shared_ptr<MCSoundResource> music = MCSoundResource::OpenAhead(source.string(), std::nullopt);
+    REQUIRE(music != nullptr);
+    CHECK_EQ(music->PrimedBytes(), size_t{MCSoundChannel::PrimeBytes(music->Format)});
+
+    {
+        const MCCountedPlay play;
+        renderer.Play(1, renderer.Adopt(music));
+
+        for (const MCFirstUse& use : MCFirstUses::Take())
+        {
+            FAIL_CHECK(std::format("the game's thread at its start: {} {}", MCFirstUses::KindName(use.Kind), use.What));
+        }
+    }
+
+    // 15 s: nearly four laps of the ring and two and a half of the music; the ends are checked every 11th tick.
+    constexpr int32_t Ticks = 300;
+    size_t played = 0;
+    size_t inOrder = 0;
+
+    for (int32_t tick = 0; tick < Ticks; ++tick)
+    {
+        inOrder += MixedAsRamp(mixer, TickFrames, played, Frames);
+        played += TickFrames;
+        renderer.ServiceStreams(tick % 11 == 10);
+    }
+
+    CHECK_EQ(inOrder, played);
+    renderer.Stop(1);
+    renderer.DestroyResource(*music);
+    MCSoundRenderer::Uninstall();
+}
+
+/// <summary>
+/// Port-only (the workspace's SPEC-first-use.md: music): MCMusicAhead holds the tracks handed to it, gives each once
+/// opened, opens it again behind the one taken, opens it again for the HD audio setting the player changed to, and
+/// lets them all go; a track opened ahead with the pack's music plays it, from its prime on.
+/// </summary>
+TEST_CASE("HD audio: music held ahead is taken once opened, opened again behind it and for a changed setting")
+{
+    Fixture fixture;
+    const auto source = fixture.Root / "MUSIC02.WAV";
+    Write(source, Original());
+    Write(fixture.Root / "audio/music/stereo/MUSIC02.flac", Flac());
+    const std::string name = source.string();
+    const std::vector<std::string> names{name};
+    MCMusicAhead::Hold(names);
+    MCMusicAhead::FinishHolding();
+    std::shared_ptr<MCSoundResource> held = MCMusicAhead::Take(name);
+    REQUIRE(held != nullptr);
+    CHECK_EQ(held->Format.nSamplesPerSec, uint32_t{48000});
+    CHECK(held->PrimedBytes() > 0);
+    CHECK(MCMusicAhead::Take(fixture.Root.string() + "/MUSIC03.WAV") == nullptr);
+    // The one opened behind it, before the test's game context comes and goes.
+    MCMusicAhead::FinishHolding();
+
+    // The pack's music from the prime on (its fixture: 20 ms of a constant 1000, -2000, looped).
+    {
+        MCTestContextScope scope;
+        scope.Context().SetAudio(std::make_unique<MCNullAudioDevice>());
+        MCSoundRenderer& renderer = MCSoundRenderer::Install(2);
+        renderer.SetChannelLooping(1, true);
+        renderer.Play(1, renderer.Adopt(held));
+        std::vector<float> out(2 * (QuarterSecond + TickFrames));
+        renderer.Mixer().Render(out);
+        size_t heard = 0;
+
+        for (size_t frame = 0; frame < QuarterSecond + TickFrames; ++frame)
+        {
+            heard += out[2 * frame] == 1000.0f / 32768.0f && out[2 * frame + 1] == -2000.0f / 32768.0f;
+        }
+
+        CHECK_EQ(heard, QuarterSecond);
+        renderer.Stop(1);
+        renderer.DestroyResource(*held);
+        MCSoundRenderer::Uninstall();
+    }
+
+    // Another opened behind the one taken.
+    held = MCMusicAhead::Take(name);
+    REQUIRE(held != nullptr);
+    CHECK_EQ(held->Format.nSamplesPerSec, uint32_t{48000});
+
+    // With HD audio turned off since it was opened, the one held is let go of, and the original's opened in its place.
+    MCMusicAhead::FinishHolding();
+    GHdAudio = HdAudioOff;
+    CHECK(MCMusicAhead::Take(name) == nullptr);
+    MCMusicAhead::FinishHolding();
+    held = MCMusicAhead::Take(name);
+    REQUIRE(held != nullptr);
+    CHECK_EQ(held->Format.nSamplesPerSec, uint32_t{22050});
+
+    // A track no longer handed over, and every track at the end, is let go of.
+    MCMusicAhead::FinishHolding();
+    MCMusicAhead::Hold({});
+    CHECK(MCMusicAhead::Take(name) == nullptr);
+    MCMusicAhead::Hold(names);
+    MCMusicAhead::FinishHolding();
+    MCMusicAhead::LetGo();
+    CHECK(MCMusicAhead::Take(name) == nullptr);
 }
 
 /// <summary>

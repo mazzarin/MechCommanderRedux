@@ -296,6 +296,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** With `RepairWalkOut` in `PREFS.CFG`, a mech repaired at a repair bay walks out of it by itself, as the
   original's repair order means it to. The original powered the mech up in a way that dropped its walk out, so it stayed
   in the bay until ordered out (OB-197). Outside a match only: a match keeps the original's.
+- A unit sent far no longer stops at the first doorway on its way. A long move is planned leg by leg, from doorway to
+  doorway between the map's areas, and when the unit's path paused on the way (for a pivot, a mine or a group's wait),
+  the original planned it again to the leg's doorway alone, and the order ended there. The computer's units finish such
+  moves too (OB-272).
 
 ### Logistics and Menus
 

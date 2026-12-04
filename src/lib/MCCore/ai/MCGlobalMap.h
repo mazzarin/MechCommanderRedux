@@ -95,6 +95,18 @@ struct MCGlobalMapDoor
     int32_t FPrime = 0;
 };
 
+/// <summary>Port-only: which tiles the area builder (CalcAreas) leaves out of every area.</summary>
+/// <remarks>Each retail global map was built by one of the two editors: 1998's campaign and match maps by the first,
+/// the expansion's and Gold's (Achilles, Bakwoods, the mx maps) by the second.</remarks>
+enum class MCAreaRule
+{
+    /// <summary>1998's editor: a tile with no passable cell, a wall (overlay 60), overlay 62 or terrain 41 or 42.</summary>
+    Original,
+    /// <summary>MCX's (the Gold editor's): also a tile whose blocked cells cut it across, a whole row or column of its
+    /// 3x3.</summary>
+    Gold,
+};
+
 /// <summary>One step of a long-range path: an area to cross and the door to leave it by.</summary>
 /// <remarks>Original: <c>struct _GlobalPathStep</c>; the words at +0x0 and +0xc .. +0x20 were never accessed and are
 /// gone.</remarks>
@@ -153,9 +165,10 @@ public:
     /// <paramref name="pathFinder"/> for <paramref name="search"/>'s moving object (the bridge tiles cleared).
     /// </summary>
     /// <remarks>MCEditor.exe calls it as init(map, 0, 0, -1, -1): the two values after the map only went to the file
-    /// header's words 1 and 2, which nothing reads, and are gone; so are the height and width (always the map's).</remarks>
+    /// header's words 1 and 2, which nothing reads, and are gone; so are the height and width (always the map's).
+    /// Port-only: <paramref name="rule"/> picks the editor whose areas are built (MCX's by default).</remarks>
     MCGlobalMap(const MCScenarioMap& map, MCMoveMap& pathFinder, const MCPathSearch& search,
-                std::shared_ptr<MCPriorityQueue> openList);
+                std::shared_ptr<MCPriorityQueue> openList, MCAreaRule rule = MCAreaRule::Gold);
 
     /// <summary>Writes the global map file (recomputing the path cost table); header words 1 and 2 are written as 0,
     /// as the editor wrote them.</summary>
@@ -260,6 +273,8 @@ private:
 
     /// <summary>The A* open list (shared with the cell path finder).</summary>
     std::shared_ptr<MCPriorityQueue> _OpenList;
+    /// <summary>The tiles a computed map's areas leave out.</summary>
+    MCAreaRule _Rule = MCAreaRule::Gold;
     /// <summary>Tile bounds of the sector being filled.</summary>
     int32_t _MinTileR = 0;
     int32_t _MaxTileR = 0;

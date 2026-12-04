@@ -128,6 +128,9 @@
     <ClCompile Include="tests\GameSessionTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\GlobalMapBuildTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\GpuChannelsTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -488,6 +491,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCContentFixture.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCEditorOverlayWeights.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCFakeUpdaterBackend.h">

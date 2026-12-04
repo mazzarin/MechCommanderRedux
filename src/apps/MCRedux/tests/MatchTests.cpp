@@ -590,10 +590,16 @@ namespace
                 }
             }
 
-            // The map's computer units past the Starbase's own 40 (roster 48 on): how many moved and fired.
-            constexpr int32_t FirstAdded = 48;
-            const auto past = [](const std::set<int32_t>& units)
-            { return std::ranges::count_if(units, [](int32_t index) { return index >= FirstAdded; }); };
+            // The copies added to the Starbase (roster 40 on, before its two waves' 8, which the variants put last): how
+            // many moved and fired.
+            constexpr int32_t FirstAdded = 40;
+            constexpr int32_t Waves = 8;
+            const int32_t endAdded = MultiPlayer()->NumMovers - Waves;
+            const auto past = [endAdded](const std::set<int32_t>& units)
+            {
+                return std::ranges::count_if(units, [endAdded](int32_t index)
+                                             { return index >= FirstAdded && index < endAdded; });
+            };
             out << std::format("units {} computer {} in_play {} watched {} moved {} fired {} added_moved {} added_fired {} "
                                "frames {} match_seconds {:.1f} speed {} least_us {} over {}\n",
                                MultiPlayer()->NumMovers, computer, inPlay, watched, moved.size(), fired.size(),

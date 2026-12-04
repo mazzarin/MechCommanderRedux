@@ -19,7 +19,9 @@ namespace
     constexpr uint32_t MoverIndexHighBit = 27;
     constexpr uint32_t MoverIndexLowCount = 5;
 
-    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount == 1);
+    // SCRATCH (units past 64): index bits 5-7 in bits 27-29 (28-31 were spare).
+    constexpr uint32_t MoverIndexHighMask = 7;
+    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount <= MoverIndexHighMask);
 }
 
 auto MCWeaponHitChunk::BuildMoverTarget(MCBigGameObject& target, int32_t hitCause, float hitDamage, int32_t location,
@@ -156,7 +158,7 @@ auto MCWeaponHitChunk::Pack() -> void
 
     if (type == 0)
     {
-        Data |= ((static_cast<uint32_t>(TargetId) >> MoverIndexLowCount) & 1) << MoverIndexHighBit;
+        Data |= ((static_cast<uint32_t>(TargetId) >> MoverIndexLowCount) & MoverIndexHighMask) << MoverIndexHighBit;
     }
 }
 
@@ -171,7 +173,7 @@ auto MCWeaponHitChunk::Unpack() -> void
 
     if (TargetType == 0)
     {
-        const uint32_t sixth = ((packed >> MoverIndexHighBit) & 1) << MoverIndexLowCount;
+        const uint32_t sixth = ((packed >> MoverIndexHighBit) & MoverIndexHighMask) << MoverIndexLowCount;
         TargetId = static_cast<int32_t>((rest & MCMultiPlayer::MoverIndexBits1998) | sixth);
         Assert(TargetId < MultiPlayer()->NumMovers, TargetId, " WeaponHitChunk.unpack: bad targetId ");
         Cause = static_cast<int8_t>(((packed >> 17) & 7) - 7);

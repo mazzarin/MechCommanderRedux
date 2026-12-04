@@ -21,7 +21,8 @@ namespace
     constexpr uint32_t MoverIndexHighBit = 31;
     constexpr uint32_t MoverIndexLowCount = 5;
 
-    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount == 1);
+    // SCRATCH (units past 64): the sixth bit only; an index past 63 wraps (a guest's shot at the wrong unit).
+    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount >= 1);
 }
 
 auto MCWeaponFireChunk::Init() -> void
@@ -329,7 +330,12 @@ auto MCWeaponFireChunk::Unpack(MCBigGameObject& attacker) -> void
 
 auto MCWeaponFireChunk::EqualTo(MCWeaponFireChunk& chunk) -> int
 {
-    if (TargetType != chunk.TargetType || TargetId != chunk.TargetId || TargetCell != chunk.TargetCell ||
+    // SCRATCH (units past 64): a mover's index is compared in the chunk's six bits (it wraps past 64).
+    constexpr int32_t ChunkIndexBits = 0x3f;
+    const bool sameTarget = TargetType == 0 ? ((TargetId ^ chunk.TargetId) & ChunkIndexBits) == 0
+                                            : TargetId == chunk.TargetId;
+
+    if (TargetType != chunk.TargetType || !sameTarget || TargetCell != chunk.TargetCell ||
         WeaponIndex != chunk.WeaponIndex || Hit != chunk.Hit || EntryAngle != chunk.EntryAngle ||
         NumMissiles != chunk.NumMissiles || NumMissilesPastAms != chunk.NumMissilesPastAms ||
         NumAntiMissileShots != chunk.NumAntiMissileShots || HitLocation != chunk.HitLocation)

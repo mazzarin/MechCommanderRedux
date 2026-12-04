@@ -1,5 +1,9 @@
 #include "stdafx.h"
 #include "object/MCMechWarrior.h"
+#include "platform/MCFrameLog.h"
+
+// SCRATCH probe (units past 64): brains run this frame.
+int64_t MCProbeBrainRuns = 0;
 #include "abl/MCScrollingTextWindow.h"
 #include "lib/MCFatal.h"
 #include "main/MCGameSession.h"
@@ -322,6 +326,8 @@ auto MCMechWarrior::MainDecisionTree() -> int32_t
     {
         if (Alignment != -1 || Duh == 0)
         {
+            MCFrameLog::Scope probeBrain("probe.brains");
+            MCProbeBrainRuns++;
             RunBrain();
         }
 

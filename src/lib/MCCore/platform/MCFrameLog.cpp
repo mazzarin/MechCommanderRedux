@@ -1,6 +1,10 @@
 #include "stdafx.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCMemoryRoom.h"
+#include <map>
+
+// SCRATCH probe (units past 64): each scope's wall ms since the match probe last took them, by name.
+std::map<std::string, double, std::less<>> MCProbeFrameMs;
 
 #include <condition_variable>
 #include <stop_token>
@@ -720,6 +724,7 @@ namespace MCFrameLog
         if (log.Enabled && log.Generation == _Generation)
         {
             AddNamed(log.Parts, _Name, ticks);
+            MCProbeFrameMs[_Name] += toMs(ticks);
         }
     }
 }

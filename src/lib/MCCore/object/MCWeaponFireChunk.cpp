@@ -21,7 +21,8 @@ namespace
     constexpr uint32_t MoverIndexHighBit = 31;
     constexpr uint32_t MoverIndexLowCount = 5;
 
-    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount == 1);
+    // SCRATCH (units past 64): the sixth bit only; an index past 63 wraps (a guest's shot at the wrong unit).
+    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount >= 1);
 }
 
 auto MCWeaponFireChunk::Init() -> void

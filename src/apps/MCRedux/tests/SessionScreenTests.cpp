@@ -3600,7 +3600,7 @@ TEST_CASE_ISOLATED("game: a room on a map that needs Redux HD's features lets in
     CHECK_EQ(cal.Refusal(), std::string("TURRETS"));
     Settle();
     CHECK_EQ(manager.GetPlayers(nullptr).size(), players);
-    CHECK_EQ(lastLine(), squeezed("CAL CAN'T JOIN: CAL'S GAME DOESN'T HAVE THIS MATCH'S TURRETS."));
+    CHECK_EQ(lastLine(), squeezed("CAL can't join: this match's TURRETS need a newer Redux HD."));
     CHECK_EQ(MCRefusedText(cal.Refusal()),
              std::string("YOUR GAME DOESN'T HAVE THIS MATCH'S TURRETS. UPDATE YOUR GAME TO JOIN."));
 

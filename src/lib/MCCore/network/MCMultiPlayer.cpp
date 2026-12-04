@@ -1017,7 +1017,8 @@ namespace
     /// Port-only (hotfix 0.8.1): the line for a game the host refused at the door (RefusedLine), in the host's chat
     /// (MCMultiPlayer::AdmitJoiner) and in MCO's room for one its relay carried
     /// (MCMultiPlayer::SayRefusedInMco): its player's name, the rows as a sentence names them, "needs" or "need" (one
-    /// row or more), and the game that plays them: Redux HD, or a newer one for a Redux HD game (one with a join card).
+    /// row, or more or a map feature's plural: "TURRETS need"), and the game that plays them: Redux HD, or a newer one
+    /// for a Redux HD game (one with a join card).
     /// </summary>
     constexpr std::string_view RefusedLineFormat = "{} can't join: this match's {} {} {}.";
     constexpr std::string_view OneRowNeeds = "needs";
@@ -1034,7 +1035,8 @@ namespace
     {
         const std::string named = MCNamedInSentence(
             rows, [](const std::string&) { return true; }, [](const std::string& row) { return row; });
-        return std::format(RefusedLineFormat, name, named, rows.size() == 1 ? OneRowNeeds : RowsNeed,
+        const bool singular = rows.size() == 1 && !MCIsFeatureRow(rows.front());
+        return std::format(RefusedLineFormat, name, named, singular ? OneRowNeeds : RowsNeed,
                            card.has_value() ? NewerReduxHdNeeded : ReduxHdNeeded);
     }
 }
@@ -1263,13 +1265,10 @@ std::vector<std::string> MCMultiPlayer::RowsRefusing(uint32_t rules, uint32_t fe
         names.emplace_back(MCCapabilityOf(option).Name);
     }
 
-    // Port-only (Redux HD): what the room's map needs that the joiner's game lacks, as players see it; a need this
-    // build doesn't know is the host's own to lack, and keeps no one out.
-    if (const uint32_t lacking = RoomNeeds.Features & ~features; lacking != 0)
-    {
-        names.emplace_back(MCFeaturesShown(lacking));
-    }
-
+    // Port-only (Redux HD): what the room's map needs that the joiner's game lacks, a row each as players see it; a need
+    // this build doesn't know is the host's own to lack, and keeps no one out.
+    const std::vector<std::string> lacking = MCFeatureRows(RoomNeeds.Features & ~features);
+    names.insert(names.end(), lacking.begin(), lacking.end());
     return names;
 }
 

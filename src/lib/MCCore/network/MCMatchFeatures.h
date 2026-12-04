@@ -102,10 +102,18 @@ inline constexpr std::string_view MCMatchNeedsKey = "Needs";
 MCMatchNeeds MCMatchNeedsOf(std::string_view words);
 
 /// <summary>
-/// Port-only (Redux HD): what players see of <paramref name="features"/> (MCMatchFeatureName::Shown, each once, joined as
-/// a line names them: "TURRETS"); empty for none.
+/// Port-only (Redux HD): what players see of <paramref name="features"/>, a row each (MCMatchFeatureName::Shown, each
+/// once, in the features' order: "TURRETS", "UNITS"); none for none. Each names a plural ("TURRETS need").
+/// </summary>
+std::vector<std::string> MCFeatureRows(uint32_t features);
+
+/// <summary>
+/// Port-only (Redux HD): <see cref="MCFeatureRows"/> joined as a line names them ("TURRETS AND UNITS"); empty for none.
 /// </summary>
 std::string MCFeaturesShown(uint32_t features);
+
+/// <summary>Port-only (Redux HD): whether <paramref name="row"/> is a feature's (<see cref="MCFeatureRows"/>).</summary>
+bool MCIsFeatureRow(std::string_view row);
 
 /// <summary>
 /// Port-only (Redux HD): the alignment of the Renegades' side (MCMatchFeature::RogueTurrets for its turrets,

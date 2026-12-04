@@ -2052,9 +2052,13 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
     CHECK(MCMatchNeedsOf("") == MCMatchNeeds{});
     CHECK(MCMatchNeedsOf(" , ").Playable());
     CHECK_EQ(MCMatchNeedsOf("ManyTurrets").Features, MCMatchFeature::ManyTurrets);
-    // Both look the same to a player: named once.
+    // Both look the same to a player: named once. Turrets and units are a row each, each a plural a line names.
     CHECK_EQ(MCFeaturesShown(both), std::string("TURRETS"));
     CHECK_EQ(MCFeaturesShown(0), std::string());
+    CHECK((MCFeatureRows(both | MCMatchFeature::Renegades) == std::vector<std::string>{"TURRETS", "UNITS"}));
+    CHECK_EQ(MCFeaturesShown(both | MCMatchFeature::Renegades), std::string("TURRETS AND UNITS"));
+    CHECK(MCIsFeatureRow("UNITS"));
+    CHECK(!MCIsFeatureRow("WEATHER"));
     static_assert((MCMatchFeature::Supported & both) == both);
 
     // The join card: this build's says its rules, the player it was and its features. An earlier build reads its first

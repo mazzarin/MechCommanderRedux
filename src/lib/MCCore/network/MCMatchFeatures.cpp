@@ -30,7 +30,7 @@ MCMatchNeeds MCMatchNeedsOf(std::string_view words)
     return needs;
 }
 
-std::string MCFeaturesShown(uint32_t features)
+std::vector<std::string> MCFeatureRows(uint32_t features)
 {
     std::vector<std::string> shown;
 
@@ -42,5 +42,15 @@ std::string MCFeaturesShown(uint32_t features)
         }
     }
 
-    return MCNamesJoined(shown);
+    return shown;
+}
+
+std::string MCFeaturesShown(uint32_t features)
+{
+    return MCNamesJoined(MCFeatureRows(features));
+}
+
+bool MCIsFeatureRow(std::string_view row)
+{
+    return std::ranges::contains(MCMatchFeatureNames, row, &MCMatchFeatureName::Shown);
 }

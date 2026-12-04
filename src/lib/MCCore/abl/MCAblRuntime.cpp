@@ -598,56 +598,16 @@ auto MCAblRuntime::Run(MCAblModule& module, std::span<MCAblParam> params, MCAblS
     }
 }
 
-auto MCAblRuntime::PushItem() -> MCAblStackItem&
-{
-    if (++_Tos >= MaxStackItems)
-    {
-        RuntimeError(MCAblRuntimeError::StackOverflow);
-    }
-
-    // The original stored only the value's own bytes; the whole 8-byte slot is cleared first.
-    MCAblStackItem& item = Top();
-    item = MCAblStackItem{};
-    return item;
-}
-
-auto MCAblRuntime::PushInteger(int32_t value) -> void
-{
-    PushItem().Integer = value;
-}
-
-auto MCAblRuntime::PushReal(float value) -> void
-{
-    PushItem().Real = value;
-}
-
-auto MCAblRuntime::PushByte(char value) -> void
-{
-    PushItem().Byte = static_cast<uint8_t>(value);
-}
-
-auto MCAblRuntime::PushAddress(MCAblAddress address) -> void
-{
-    PushItem().Address = address;
-}
-
 auto MCAblRuntime::JumpTo(MCAblSegmentId segment, int32_t position) -> void
 {
     if (segment != _SegmentId)
     {
         _SegmentId = segment;
         _Segment = segment == MCAblSegmentId::None ? nullptr : _Symbols->CodeSegment(segment);
+        _Code = _Segment != nullptr ? _Segment->data() : nullptr;
     }
 
     _CodePosition = position;
-}
-
-auto MCAblRuntime::GetCodeSymbol() -> MCAblSymbol&
-{
-    MCAblSymbolId id = MCAblSymbolId::None;
-    std::memcpy(&id, &(*_Segment)[static_cast<size_t>(_CodePosition)], AblCodeSymbolSize);
-    _CodePosition += AblCodeSymbolSize;
-    return Symbol(id);
 }
 
 auto MCAblRuntime::GetCodeStatementMarker() -> int32_t
@@ -656,9 +616,8 @@ auto MCAblRuntime::GetCodeStatementMarker() -> int32_t
 
     if (_Token == MCAblToken::StatementMarker && _DebugInfo)
     {
-        const std::vector<char>& code = *_Segment;
-        _FileNumber = static_cast<uint8_t>(code[static_cast<size_t>(_CodePosition)]);
-        std::memcpy(&line, &code[static_cast<size_t>(_CodePosition) + 1], sizeof(line));
+        _FileNumber = static_cast<uint8_t>(_Code[_CodePosition]);
+        std::memcpy(&line, _Code + _CodePosition + 1, sizeof(line));
         _CodePosition += AblCodeStatementMarkerSize;
     }
 
@@ -672,7 +631,7 @@ auto MCAblRuntime::GetCodeAddressMarker() -> int32_t
     if (_Token == MCAblToken::AddressMarker)
     {
         int32_t offset = 0;
-        std::memcpy(&offset, &(*_Segment)[static_cast<size_t>(_CodePosition)], AblCodeAddressSize);
+        std::memcpy(&offset, _Code + _CodePosition, AblCodeAddressSize);
         position = _CodePosition + offset - 1;
         _CodePosition += AblCodeAddressSize;
     }
@@ -683,7 +642,7 @@ auto MCAblRuntime::GetCodeAddressMarker() -> int32_t
 auto MCAblRuntime::GetCodeInteger() -> int32_t
 {
     int32_t value = 0;
-    std::memcpy(&value, &(*_Segment)[static_cast<size_t>(_CodePosition)], AblCodeIntegerSize);
+    std::memcpy(&value, _Code + _CodePosition, AblCodeIntegerSize);
     _CodePosition += AblCodeIntegerSize;
     return value;
 }
@@ -691,7 +650,7 @@ auto MCAblRuntime::GetCodeInteger() -> int32_t
 auto MCAblRuntime::GetCodeAddress() -> int32_t
 {
     int32_t offset = 0;
-    std::memcpy(&offset, &(*_Segment)[static_cast<size_t>(_CodePosition)], AblCodeIntegerSize);
+    std::memcpy(&offset, _Code + _CodePosition, AblCodeIntegerSize);
     const int32_t position = _CodePosition + offset - 1;
     _CodePosition += AblCodeIntegerSize;
     return position;

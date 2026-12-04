@@ -63,10 +63,12 @@ namespace
         return *scope.Context().MultiPlayer();
     }
 
-    /// <summary>A mover whose network updates the test can watch.</summary>
+    /// <summary>A mover whose network updates the test can watch, in play (as the game sets a unit it creates).</summary>
     class FakeMover : public MCBattleMech
     {
     public:
+        FakeMover() { SetExists(1); }
+
         int32_t HandleMoveChunk(uint32_t chunk) override
         {
             MoveChunks(chunk);
@@ -556,7 +558,8 @@ TEST_CASE("network: a message built in the buffer keeps the bytes of the fields 
 
 /// <summary>
 /// A client applies the server's mover update: each rostered mover gets its move chunk, its status chunk with the
-/// update's age, and its pilot the id of the order it runs. An update older than the last one is dropped.
+/// update's age, and its pilot the id of the order it runs. An update older than the last one is dropped. Port-only
+/// (Redux HD): a mover not in play (a match map's unit its script hasn't brought in) gets no chunks.
 /// </summary>
 TEST_CASE("network: a client hands each mover its move and status chunks and drops an older update")
 {
@@ -599,6 +602,16 @@ TEST_CASE("network: a client hands each mover its move and status chunks and dro
     HandleAppMoverUpdate(1, update);
     CHECK_CALLED(first->MoveChunks, 1);
     CHECK_EQ(int{game.MoverUpdateSequence}, 9);
+
+    // Update 9 with the second mover not in play: only the first takes its chunks.
+    game.IsServer = false;
+    second->SetExists(0);
+    update[2] = 9;
+    HandleAppMoverUpdate(1, update);
+    CHECK_CALLED(first->MoveChunks, 2);
+    CHECK_CALLED(first->StatusChunks, 2);
+    CHECK_CALLED(second->MoveChunks, 1);
+    CHECK_CALLED(second->StatusChunks, 1);
 }
 
 /// <summary>

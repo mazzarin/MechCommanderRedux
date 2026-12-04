@@ -43,6 +43,7 @@
 #include <ctime>
 #include <csignal>
 #include <execinfo.h>
+#include <fcntl.h>
 #include <mach-o/dyld.h>
 #include <unistd.h>
 #include "platform/MCFileSystem.h"
@@ -439,7 +440,10 @@ extern std::array<uint64_t, 0x400> MCProbeBuiltBytes;
 extern std::array<uint64_t, 0x400> MCProbeSentMessages;
 extern std::array<uint64_t, 0x400> MCProbeLargest;
 extern std::array<uint64_t, 0x400> MCProbeCut;
-extern std::map<std::string, double, std::less<>> MCProbeFrameMs;
+namespace MCFrameLog
+{
+    std::map<std::string, double, std::less<>> ProbeTakeFrameMs();
+}
 extern int64_t MCProbeBrainRuns;
 
 namespace
@@ -520,7 +524,7 @@ namespace
             MCProbeLargest.fill(0);
             StartTime = Scenario()->RunningTime;
             MCFrameLog::Open(std::filesystem::path(File + ".framelog"));
-            MCProbeFrameMs.clear();
+            static_cast<void>(MCFrameLog::ProbeTakeFrameMs());
             MCProbeBrainRuns = 0;
 
             // MC_PROBE_NOVSYNC: the test window's presents never wait for the screen, so a frame takes its work alone.
@@ -534,18 +538,17 @@ namespace
         {
             Frame frame{second, workMs, cpuMs, shots, MCProbeBrainRuns, {}};
 
+            // Each part by its own name (a parent's time, draw's, holds its children's).
+            const std::map<std::string, double, std::less<>> parts = MCFrameLog::ProbeTakeFrameMs();
+
             for (size_t i = 0; i < ProbeParts.size(); ++i)
             {
-                for (const auto& [name, ms] : MCProbeFrameMs)
+                if (const auto part = parts.find(ProbeParts[i]); part != parts.end())
                 {
-                    if (name.starts_with(ProbeParts[i]))
-                    {
-                        frame.Parts[i] += ms;
-                    }
+                    frame.Parts[i] = part->second;
                 }
             }
 
-            MCProbeFrameMs.clear();
             MCProbeBrainRuns = 0;
             Frames.push_back(frame);
         }
@@ -632,23 +635,57 @@ namespace
 
     MCCostProbe Probe;
 
-    /// <summary>SCRATCH: a crash's frames to stderr (the guest's goes to the host's log), with the image's slide for atos.</summary>
-    void ProbeCrash(int signal)
+    /// <summary>SCRATCH: where a crash's report also goes (the cost file's path, ".crash.", the pid), made at start.</summary>
+    std::array<char, 1024> ProbeCrashPath{};
+
+    /// <summary>
+    /// SCRATCH: a crash's faulting address, pc and lr (the frame the backtrace skips) and its frames, with the image's slide
+    /// for atos; to stderr (the guest's reaches the host's log only when the host's test ends) and to ProbeCrashPath.
+    /// </summary>
+    void ProbeCrash(int signal, siginfo_t* info, void* context)
     {
+        const auto* machine = static_cast<ucontext_t*>(context)->uc_mcontext;
+        std::array<char, 320> line{};
+        const int length = std::snprintf(
+            line.data(), line.size(), "PROBE CRASH signal %d addr %p pc 0x%llx lr 0x%llx fp 0x%llx slide 0x%lx\n", signal,
+            info->si_addr, static_cast<unsigned long long>(arm_thread_state64_get_pc(machine->__ss)),
+            static_cast<unsigned long long>(arm_thread_state64_get_lr(machine->__ss)),
+            static_cast<unsigned long long>(arm_thread_state64_get_fp(machine->__ss)),
+            static_cast<long>(_dyld_get_image_vmaddr_slide(0)));
         std::array<void*, 64> frames{};
         const int count = backtrace(frames.data(), static_cast<int>(frames.size()));
-        std::array<char, 160> line{};
-        const int length = std::snprintf(line.data(), line.size(), "PROBE CRASH signal %d slide 0x%lx\n", signal,
-                                         static_cast<long>(_dyld_get_image_vmaddr_slide(0)));
-        static_cast<void>(write(2, line.data(), static_cast<size_t>(length)));
-        backtrace_symbols_fd(frames.data(), count, 2);
+        const int file = ProbeCrashPath[0] != 0 ? open(ProbeCrashPath.data(), O_WRONLY | O_CREAT | O_TRUNC, 0644) : -1;
+
+        for (const int fd : {2, file})
+        {
+            if (fd >= 0)
+            {
+                static_cast<void>(write(fd, line.data(), static_cast<size_t>(length)));
+                backtrace_symbols_fd(frames.data(), count, fd);
+            }
+        }
+
         _exit(128 + signal);
     }
 
     const bool ProbeCrashInstalled = []
     {
-        std::signal(SIGSEGV, ProbeCrash);
-        std::signal(SIGBUS, ProbeCrash);
+        if (const char* cost = std::getenv("MC_PROBE_MATCHCOST"); cost != nullptr)
+        {
+            std::snprintf(ProbeCrashPath.data(), ProbeCrashPath.size(), "%s.crash.%d", cost, static_cast<int>(getpid()));
+        }
+
+        // Its own stack, so an overflow's crash is reported too.
+        static std::array<char, 1 << 16> stack{};
+        stack_t alternate{};
+        alternate.ss_sp = stack.data();
+        alternate.ss_size = stack.size();
+        sigaltstack(&alternate, nullptr);
+        struct sigaction action{};
+        action.sa_sigaction = ProbeCrash;
+        action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        sigaction(SIGSEGV, &action, nullptr);
+        sigaction(SIGBUS, &action, nullptr);
         return true;
     }();
 
@@ -676,7 +713,7 @@ namespace
             RenegadesWatch.Look(true);
         }
 
-        if (Probe.On && Scenario() != nullptr)
+        if (const std::shared_ptr<MCScenario> scenario = Scenario(); Probe.On && scenario != nullptr)
         {
             int32_t shots = Watch.Shots;
 
@@ -688,7 +725,7 @@ namespace
                 }
             }
 
-            Probe.Take(Scenario()->RunningTime, workMs, cpuMs, shots);
+            Probe.Take(scenario->RunningTime, workMs, cpuMs, shots);
             MCFrameLog::NextFrame();
         }
     }

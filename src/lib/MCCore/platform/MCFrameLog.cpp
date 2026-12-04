@@ -727,4 +727,14 @@ namespace MCFrameLog
             MCProbeFrameMs[_Name] += toMs(ticks);
         }
     }
+
+    // SCRATCH probe (units past 64): the scopes' ms since the last take, taken under the log's lock (a render thread's
+    // scopes add to them as the game thread takes them).
+    std::map<std::string, double, std::less<>> ProbeTakeFrameMs()
+    {
+        std::map<std::string, double, std::less<>> taken;
+        const std::scoped_lock lock(state().Lock);
+        taken.swap(MCProbeFrameMs);
+        return taken;
+    }
 }

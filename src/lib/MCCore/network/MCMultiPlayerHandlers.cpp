@@ -185,7 +185,9 @@ namespace
             // Original behaviour (OB-106): -1 is no target, 0-127 a mover of the roster. The original's third case (a
             // part id from 0x80248 down) can't be reached with a signed byte, so building targets are misread. An index
             // past the roster (the original read past it) is no target.
-            turret->Target = game.RosterMover(static_cast<int8_t>(target));
+            // SCRATCH (units past 64): 0xff none, else the roster index unsigned (roster 255 reads as none).
+            constexpr uint8_t NoTarget = 0xff;
+            turret->Target = target == NoTarget ? std::shared_ptr<MCMover>() : game.RosterMover(target);
         }
     }
 
@@ -1035,8 +1037,9 @@ void HandleAppMoverWeaponFireUpdate(uint32_t, std::span<const uint8_t> msg)
         return;
     }
 
-    const auto firstMover = static_cast<int8_t>(ByteAt(msg, 8));
-    const auto numMovers = static_cast<int8_t>(ByteAt(msg, 9));
+    // SCRATCH (units past 64): the page's first mover and count unsigned, so pages from 144 (128 on) reach their movers.
+    const int32_t firstMover = ByteAt(msg, 8);
+    const int32_t numMovers = ByteAt(msg, 9);
     size_t chunkIndex = 0;
 
     for (int32_t i = 0; i < numMovers; i++)
@@ -1117,8 +1120,9 @@ void HandleAppMoverCriticalHitUpdate(uint32_t, std::span<const uint8_t> msg)
         return;
     }
 
-    const auto firstMover = static_cast<int8_t>(ByteAt(msg, 8));
-    const auto numMovers = static_cast<int8_t>(ByteAt(msg, 9));
+    // SCRATCH (units past 64): the page's first mover and count unsigned, so pages from 144 (128 on) reach their movers.
+    const int32_t firstMover = ByteAt(msg, 8);
+    const int32_t numMovers = ByteAt(msg, 9);
     size_t chunkIndex = 0;
 
     for (int32_t i = 0; i < numMovers; i++)

@@ -4238,7 +4238,8 @@ namespace
 /// <summary>
 /// A locked map (1998's [Lock]: CPTRLOCK, team 1 Inner Sphere with 360,000 RP against team 2 Clan with 300,000) holds
 /// the host's points boxes as it holds the tech base switches: each shows the map's points, grouped, takes no focus
-/// and no typing, and a click on it plays the refusal of something off; its plain map's boxes take the host's typing.
+/// and no typing, and a click on it plays the refusal of something off; its plain map's boxes take the host's typing,
+/// a click into one selecting its number (port-only, Redux HD).
 /// </summary>
 TEST_CASE_ISOLATED("game: a locked map holds the host's points boxes at its own points, as its tech bases")
 {
@@ -4321,6 +4322,13 @@ TEST_CASE_ISOLATED("game: a locked map holds the host's points boxes at its own 
     MCTestGuest::RealType("1");
     Settle();
     CHECK_EQ(model.Team1Points, 3'000'001);
+
+    // Port-only (Redux HD): the click that gives a box the focus selects its number, so what's typed replaces it.
+    MCTestGuest::RealClickOn(*points2);
+    CHECK(context->GetFocusElement() == points2);
+    MCTestGuest::RealType("450000");
+    Settle();
+    CHECK_EQ(model.Team2Points, 450'000);
 }
 
 namespace

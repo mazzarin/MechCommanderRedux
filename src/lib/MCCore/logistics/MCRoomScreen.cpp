@@ -28,6 +28,7 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Elements/ElementFormControlInput.h>
 
 namespace
 {
@@ -257,6 +258,38 @@ void MCRoomScreen::OnLoaded(Rml::ElementDocument& document)
 
     _ToSwitch = kept(ToId);
     _SayBox = kept(SayId);
+
+    // Port-only (Redux HD; you, 4 Dec: "when i click on rp ... it auto selects the entire thing so i can immediately begin
+    // typing a new one"): a points box takes the focus with its number selected, from the keys at once and from a press
+    // once its click is done; a later click in it puts the caret as usual.
+    for (size_t at = 0; at < PointsIds.size(); at++)
+    {
+        const auto select = [](Rml::Event& event)
+        {
+            if (auto* box = dynamic_cast<Rml::ElementFormControlInput*>(event.GetCurrentElement()); box != nullptr)
+            {
+                box->Select();
+            }
+        };
+
+        Listen(PointsIds[at], Rml::EventId::Focus,
+               [this, at, select](Rml::Event& event)
+               {
+                   _PointsJustFocused = at;
+                   select(event);
+               });
+        Listen(PointsIds[at], Rml::EventId::Click,
+               [this, at, select](Rml::Event& event)
+               {
+                   if (_PointsJustFocused == at)
+                   {
+                       select(event);
+                   }
+
+                   _PointsJustFocused.reset();
+               });
+        Listen(PointsIds[at], Rml::EventId::Blur, [this](Rml::Event&) { _PointsJustFocused.reset(); });
+    }
 
     OnClick("leave", [this] { PressLeave(); });
     // BEGIN PLANNING's button is LET IN while anyone waits on MCO: the same button, so the keys reach it the same way.

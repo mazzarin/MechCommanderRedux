@@ -273,6 +273,11 @@ private:
     std::array<Rml::ObserverPtr<Rml::Element>, TeamBoxes> _PointsBoxes;
     Rml::ObserverPtr<Rml::Element> _ToSwitch;
     Rml::ObserverPtr<Rml::Element> _SayBox;
+    /// <summary>
+    /// Port-only (Redux HD): the points box a press has just given the focus, whose number its click selects again (the
+    /// press put the caret where it landed); none once the box loses it.
+    /// </summary>
+    std::optional<size_t> _PointsJustFocused;
 };
 
 /// <summary>

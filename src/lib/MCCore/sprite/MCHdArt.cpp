@@ -2512,6 +2512,7 @@ namespace
         // Port-only: a unit's packet near the view may hold it (MCHdArt::MCAskedPackets).
         if (state.Folders.at(key.Folder).Names == Naming::Number)
         {
+            MCFrameLog::Count("scratch.drop.numbered"); // SCRATCH
             state.AskAgain = true;
         }
 
@@ -2733,6 +2734,7 @@ namespace
             {
                 ahead.Bytes -= oldest->second.Frame->Bytes();
                 ahead.Ready.erase(oldest);
+                MCFrameLog::Count("scratch.drop.ready"); // SCRATCH
                 TheState().AskAgain = true;
             }
 
@@ -4699,6 +4701,7 @@ namespace
 
         if (full)
         {
+            MCFrameLog::Count("scratch.ask.full"); // SCRATCH
             TheState().AskAgain = true;
         }
 
@@ -6662,6 +6665,8 @@ void MCHdArt::ReadPacketsAhead(std::span<const PacketAhead> packets, ReadAs as)
         }
     }
 
+    MCFrameLog::Count("scratch.packets.asked", static_cast<int64_t>(packets.size())); // SCRATCH
+    if (RoomIn(RoomFor(asked)) == 0) { MCFrameLog::Count("scratch.ask.noroom"); } // SCRATCH
     AskAhead(PacketAsks(packets), KindOf(asked), RoomIn(RoomFor(asked)));
 }
 
@@ -9618,6 +9623,7 @@ std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)
     // every AskAgainFrames (MCHdArt::MCAskedPackets asks again in a new generation).
     if (state.Frame >= state.AskAgainAt && state.AskAgain.exchange(false))
     {
+        MCFrameLog::Count("scratch.reask"); // SCRATCH
         ++state.ReAsks;
         state.AskAgainAt = state.Frame + AskAgainFrames;
     }
@@ -9766,6 +9772,7 @@ void MCHdArt::PictureDropped(uint64_t id)
             // (MCVulkanRenderer's TextureState::Hd) is read whole again by ColorsOf, as its colours alone were.
             if (cached.Frame != nullptr && cached.Colors.empty())
             {
+                MCFrameLog::Count("scratch.drop.picture"); // SCRATCH
                 Drop(state, numbered->second, cached);
             }
         }

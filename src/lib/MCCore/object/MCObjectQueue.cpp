@@ -35,6 +35,7 @@ auto MCObjectQueue::AddList(std::shared_ptr<MCObjectList> list) -> std::shared_p
     // A name's first list stays its own.
     _ListsByName.try_emplace(list->Name(), list);
     _BlockLists.clear();
+    _RecentParts.fill({});
     return _Lists.emplace_back(std::move(list));
 }
 
@@ -89,6 +90,7 @@ auto MCObjectQueue::DeleteList(MCObjectList& list) -> void
         std::shared_ptr<MCObjectList> owned = std::move(*position);
         _Lists.erase(position);
         _BlockLists.clear();
+        _RecentParts.fill({});
 
         // Its name goes to the next list of that name, if any.
         if (const auto named = _ListsByName.find(owned->Name()); named != _ListsByName.end() && named->second == owned)
@@ -250,26 +252,40 @@ auto MCObjectQueue::FindObjectFromPart(int32_t partId) -> std::shared_ptr<MCBase
         return nullptr;
     }
 
-    if (partId < 0x1000)
+    if (partId < MCObjectList::FirstListedPartId)
     {
         return GetMoverFromPartId(partId);
     }
 
+    // Port-only (Redux HD): a part id answered since the listed objects and the lists last changed is answered the same.
+    MCRecentPart& recent = _RecentParts[(static_cast<uint32_t>(partId) * RecentPartHash) >> (32 - RecentPartBits)];
+
+    if (const uint64_t changes = MCObjectList::ListedPartChanges();
+        recent.PartId != partId || recent.Changes != changes)
+    {
+        recent = {partId, changes, FindListedPart(partId)};
+    }
+
+    return recent.Slot != nullptr ? *recent.Slot : nullptr;
+}
+
+auto MCObjectQueue::FindListedPart(int32_t partId) const -> const std::shared_ptr<MCBaseObject>*
+{
     // The block's TBlk list (movers, light walls), then its RBlk list (buildings and the rest), then the first.
-    const int32_t blockNum = (partId - 0x1000) / 0xc80;
+    const int32_t blockNum = (partId - MCObjectList::FirstListedPartId) / 0xc80;
 
     for (const std::shared_ptr<MCObjectList>& list : FindBlockLists(blockNum))
     {
         if (list != nullptr)
         {
-            if (std::shared_ptr<MCBaseObject> object = list->FindPart(partId))
+            if (const std::shared_ptr<MCBaseObject>* slot = list->FindPartSlot(partId))
             {
-                return object;
+                return slot;
             }
         }
     }
 
-    return _Lists.front()->FindPart(partId);
+    return _Lists.front()->FindPartSlot(partId);
 }
 
 auto MCObjectQueue::FindObjectInGroup(std::shared_ptr<MCBaseObject> current, int32_t groupId)

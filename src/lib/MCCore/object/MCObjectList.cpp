@@ -388,6 +388,12 @@ auto MCObjectList::FindObject(MCVector3D position, float& distance) -> std::shar
 
 auto MCObjectList::FindPart(int32_t partId) const -> std::shared_ptr<MCBaseObject>
 {
+    const std::shared_ptr<MCBaseObject>* slot = FindPartSlot(partId);
+    return slot != nullptr ? *slot : nullptr;
+}
+
+auto MCObjectList::FindPartSlot(int32_t partId) const -> const std::shared_ptr<MCBaseObject>*
+{
     // The first slot holding the part id, walked to past the empty slots of removed objects.
     const auto walk = [this, partId]() -> std::optional<Objects::const_iterator>
     {
@@ -405,7 +411,7 @@ auto MCObjectList::FindPart(int32_t partId) const -> std::shared_ptr<MCBaseObjec
     if (!_PartsKept)
     {
         const std::optional<Objects::const_iterator> slot = walk();
-        return slot.has_value() ? **slot : nullptr;
+        return slot.has_value() ? &**slot : nullptr;
     }
 
     // Port-only (Redux HD): from the part index; a part id none of the objects has is answered without a walk. The
@@ -424,7 +430,7 @@ auto MCObjectList::FindPart(int32_t partId) const -> std::shared_ptr<MCBaseObjec
         slots.First = walk();
     }
 
-    return slots.First.has_value() ? **slots.First : nullptr;
+    return slots.First.has_value() ? &**slots.First : nullptr;
 }
 
 auto MCObjectList::FilePart(Objects::const_iterator slot) -> void
@@ -440,6 +446,7 @@ auto MCObjectList::FilePart(Objects::const_iterator slot) -> void
     }
 
     object._List = *this;
+    NoteListedPart(object.PartId);
     MCPartSlots& slots = _Parts[object.PartId];
 
     // Added at the end: the first of its part id only when it is the only one.
@@ -456,6 +463,7 @@ auto MCObjectList::UnfilePart(Objects::const_iterator slot, MCBaseObject& object
         object._List.reset();
     }
 
+    NoteListedPart(object.PartId);
     const auto entry = _Parts.find(object.PartId);
 
     if (entry == _Parts.end())

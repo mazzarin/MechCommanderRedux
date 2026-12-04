@@ -137,12 +137,37 @@ public:
     std::shared_ptr<MCBaseObject> FindObject(MCVector3D position, float& distance);
     /// <summary>The first object with part id <paramref name="partId"/> in the list's order, or null.</summary>
     std::shared_ptr<MCBaseObject> FindPart(int32_t partId) const;
+    /// <summary>The slot holding <see cref="FindPart"/>'s object, null for none.</summary>
+    const std::shared_ptr<MCBaseObject>* FindPartSlot(int32_t partId) const;
 
     /// <summary>The terrain block the objects belong to (checked against the blocks in use); -1 for none.</summary>
     int32_t BlockNumber = -1;
 
+    /// <summary>
+    /// Port-only (Redux HD): the lowest part id a part's look-up (<see cref="MCObjectQueue::FindObjectFromPart"/>)
+    /// answers from the lists; the movers' below it come from their table.
+    /// </summary>
+    static constexpr int32_t FirstListedPartId = 0x1000;
+
+    /// <summary>
+    /// Port-only (Redux HD): counts, over every list, each time an object with a part id from
+    /// <see cref="FirstListedPartId"/> was filed or unfiled, and each change of a part id to or from one: a part's
+    /// look-up answers the same while it stays.
+    /// </summary>
+    static uint64_t ListedPartChanges() { return _ListedPartChanges.load(std::memory_order_relaxed); }
+
 private:
     friend class MCBaseObject;
+
+    /// <summary>Counts a change of the objects with part id <paramref name="partId"/> in
+    /// <see cref="ListedPartChanges"/> when a look-up answers that part id from the lists.</summary>
+    static void NoteListedPart(int32_t partId)
+    {
+        if (partId >= FirstListedPartId)
+        {
+            _ListedPartChanges.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
 
     /// <summary>Port-only (Redux HD): a part id's objects in the list: how many, and the first's slot when known.</summary>
     struct MCPartSlots
@@ -177,6 +202,8 @@ private:
     /// list at a time); FindPart then walks the list, as before the index.
     /// </summary>
     bool _PartsKept = true;
+    /// <summary>Port-only (Redux HD): <see cref="ListedPartChanges"/>.</summary>
+    static inline std::atomic<uint64_t> _ListedPartChanges{0};
 };
 
 /// <summary>Whether terrain block <paramref name="blockNumber"/> is in use this frame (always, for -1).</summary>

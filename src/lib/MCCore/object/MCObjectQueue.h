@@ -94,4 +94,32 @@ private:
     mutable std::vector<std::optional<std::array<std::shared_ptr<MCObjectList>, 2>>> _BlockLists;
     /// <summary>The block numbers <see cref="_BlockLists"/> keeps; a higher one's lists are found by name.</summary>
     static constexpr int32_t BlockListsKept = 4096;
+
+    /// <summary>
+    /// The slot of the object with part id <paramref name="partId"/> (from MCObjectList::FirstListedPartId) that
+    /// <see cref="FindObjectFromPart"/> answers: in its block's TBlk list, its RBlk list, then the first; null for none.
+    /// </summary>
+    const std::shared_ptr<MCBaseObject>* FindListedPart(int32_t partId) const;
+
+    /// <summary>Port-only (Redux HD): a part id answered from the lists, and the slot found (null for none), when
+    /// MCObjectList::ListedPartChanges was <see cref="Changes"/>.</summary>
+    struct MCRecentPart
+    {
+        int32_t PartId = 0;
+        uint64_t Changes = 0;
+        const std::shared_ptr<MCBaseObject>* Slot = nullptr;
+    };
+
+    /// <summary>The bits of a part id's hash that place it in <see cref="_RecentParts"/>.</summary>
+    static constexpr uint32_t RecentPartBits = 8;
+    /// <summary>The golden ratio's 32-bit multiplier, which spreads part ids (eight apart for terrain objects) over
+    /// <see cref="_RecentParts"/>.</summary>
+    static constexpr uint32_t RecentPartHash = 0x9e3779b1u;
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="FindObjectFromPart"/>'s recent answers from the lists, each in the place its
+    /// part id's hash picks, given again while no list came or went and MCObjectList::ListedPartChanges stays: a
+    /// pilot's brain asks after each of its contacts several times a run, and a turret's look-up read three lists'
+    /// indexes.
+    /// </summary>
+    std::array<MCRecentPart, size_t{1} << RecentPartBits> _RecentParts{};
 };

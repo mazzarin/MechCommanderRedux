@@ -2527,6 +2527,7 @@ namespace
         // Port-only: a unit's packet near the view may hold it (MCHdArt::MCAskedPackets).
         if (FrameFolder& folder = state.Folders.at(key.Folder); folder.Names == Naming::Number)
         {
+            MCFrameLog::Count("scratch.drop.numbered"); // SCRATCH
             ++folder.Lost;
         }
 
@@ -2749,6 +2750,7 @@ namespace
                 const uint32_t folder = oldest->first.Folder;
                 ahead.Bytes -= oldest->second.Frame->Bytes();
                 ahead.Ready.erase(oldest);
+                MCFrameLog::Count("scratch.drop.ready"); // SCRATCH
                 ahead.LostFolders.push_back(folder);
             }
 
@@ -4025,7 +4027,9 @@ namespace
         ArtParts parts{.Room = MCMemoryRoom::ArtRoom(), .Held = MCFastFile::HeldBytes()};
         parts.Kept = AllocatedOf(MCHolder::HdKeptStreams);
         parts.Rest = parts.Kept + AllocatedOf(MCHolder::HdReadAhead) + AllocatedOf(MCHolder::HdFramesLetGo);
-        parts.Floor = AllocatedOf(MCHolder::HdFrames) + ColourFloorBytes;
+        // SCRATCH: the colours' floor from MC_SCRATCH_FLOOR_MB, for the sweep.
+        static const uint64_t scratchFloor = [] { const char* v = std::getenv("MC_SCRATCH_FLOOR_MB"); return v != nullptr ? std::strtoull(v, nullptr, 10) << 20 : ColourFloorBytes; }(); // SCRATCH
+        parts.Floor = AllocatedOf(MCHolder::HdFrames) + scratchFloor; // SCRATCH
         parts.Pictures = parts.Room.Shared ? AllocatedOf(MCHolder::GpuHdPictures) : 0;
         return parts;
     }
@@ -4739,6 +4743,7 @@ namespace
         // meanwhile.
         if (full && ahead.Generation == batch.Generation)
         {
+            MCFrameLog::Count("scratch.ask.full"); // SCRATCH
             for (size_t at = fullAt; at < found.size(); ++at)
             {
                 ahead.LeftOutFolders.insert(batch.Follows[found[at].From]->Key.Folder);
@@ -6707,6 +6712,8 @@ void MCHdArt::ReadPacketsAhead(std::span<const PacketAhead> packets, ReadAs as)
         }
     }
 
+    MCFrameLog::Count("scratch.packets.asked", static_cast<int64_t>(packets.size())); // SCRATCH
+    if (RoomIn(RoomFor(asked)) == 0) { MCFrameLog::Count("scratch.ask.noroom"); } // SCRATCH
     AskAhead(PacketAsks(packets), KindOf(asked), RoomIn(RoomFor(asked)));
 }
 
@@ -7607,6 +7614,7 @@ bool MCHdArt::MCAskedPackets::Ask(uint64_t packet)
     asked.Lost = state.Folders[*asked.Folder].Lost;
     asked.Frame = state.Frame;
     MCFrameLog::Count(FrameLogAskedAgain);
+    MCFrameLog::Count("scratch.reask"); // SCRATCH
     return true;
 }
 
@@ -9873,6 +9881,7 @@ void MCHdArt::PictureDropped(uint64_t id)
             // (MCVulkanRenderer's TextureState::Hd) is read whole again by ColorsOf, as its colours alone were.
             if (cached.Frame != nullptr && cached.Colors.empty())
             {
+                MCFrameLog::Count("scratch.drop.picture"); // SCRATCH
                 Drop(state, numbered->second, cached);
             }
         }

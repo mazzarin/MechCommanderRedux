@@ -4,6 +4,7 @@
 // (data/savegame/*.mpk, and the user folder's): each one's name, its file, the points each team starts with, its time
 // limit and its description, read as the room reads the one it loads (MCRoomModel::LoadMission).
 
+#include "network/MCMatchFeatures.h"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -50,9 +51,15 @@ struct MCMatchMap
     std::string By;
     /// <summary>
     /// Port-only (Redux HD): whether CHOOSE MAP lists it; a fan map the game's table leaves out (a copy of another, one
-    /// that can't load, an NA twin) isn't. A room whose host picked it (another build's) still loads it.
+    /// that can't load, an NA twin) isn't, nor a map that needs what this build doesn't know (<see cref="Needs"/>). A
+    /// room whose host picked it (another build's) still loads it.
     /// </summary>
     bool Listed = true;
+    /// <summary>
+    /// Port-only (Redux HD): what it needs of every game in its room beyond 1998's messages (its <c>Needs</c>,
+    /// MCMatchNeedsOf).
+    /// </summary>
+    MCMatchNeeds Needs;
 };
 
 /// <summary>The line an NA map's description has (CPTBASNA's, FORTNA's and the six others').</summary>

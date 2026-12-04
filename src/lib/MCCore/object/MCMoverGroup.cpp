@@ -338,6 +338,12 @@ auto CalcJumpGoals(MCVector3D goal, int32_t numGoals, std::span<MCVector3D> goal
     BlockMechCells(*InnerSphereMechList(), dfaTarget, cells, areaCellR, areaCellC);
     BlockMechCells(*ClanMechList(), dfaTarget, cells, areaCellR, areaCellC);
 
+    // Port-only (Redux HD): the Renegades' units (MCMatchFeature::Renegades).
+    if (const std::shared_ptr<MCObjectList> renegades = RenegadesMechList())
+    {
+        BlockMechCells(*renegades, dfaTarget, cells, areaCellR, areaCellC);
+    }
+
     // Each goal takes the first open cell on the spiral out from the goal's cell.
     for (int32_t i = 0; i < numGoals; i++)
     {

@@ -156,9 +156,18 @@ auto MCTurretType::HandleCollision(MCGameObject& collidee, MCGameObject& collide
                          (turretPosition.Y - targetPosition.Y) * (turretPosition.Y - targetPosition.Y);
     }
 
+    // Friends are a gap under 2: its own side, and the neutral side next to it. Port-only (Redux HD): the Renegades'
+    // side (MCRenegadesAlignment) is 2 or more from both teams', so its turrets target both, and theirs it.
     const int32_t alignmentGap = std::abs(collider.GetAlignment() - collidee.GetAlignment());
 
     if (alignmentGap <= 1)
+    {
+        return 1;
+    }
+
+    // Port-only (Redux HD): one on the Renegades' side targets the two teams' units, not no side's.
+    if (collidee.GetAlignment() == MCRenegadesAlignment && collider.GetAlignment() != 1 &&
+        collider.GetAlignment() != -1)
     {
         return 1;
     }

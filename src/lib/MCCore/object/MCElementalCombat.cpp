@@ -532,30 +532,17 @@ auto MCElemental::FireWeapon(std::shared_ptr<MCGameObject> target, float targetT
         targetPilot->TriggerAlarm(MCPilotAlarmType::TargetOfWeaponFire, static_cast<uint32_t>(PartId));
     }
 
-    // Firing gives an unrevealed elemental away to the other side's mechs within visual range.
-    std::shared_ptr<MCObjectList> enemies = nullptr;
-    uint8_t seenBy = 0;
-
-    if (Alignment == 1 && IsRevealed() == 0)
+    // Firing gives an unrevealed elemental away to the other side's mechs within visual range; Port-only (Redux HD): to
+    // each enemy side's so, where a match has the Renegades (EnemySidesOf).
+    for (const MCEnemySide& side : IsRevealed() == 0 ? EnemySidesOf(Alignment) : std::vector<MCEnemySide>())
     {
-        enemies = ClanMechList();
-        seenBy = 2;
-    }
-    else if (Alignment == -1 && IsRevealed() == 0)
-    {
-        enemies = InnerSphereMechList();
-        seenBy = 1;
-    }
-
-    if (enemies != nullptr)
-    {
-        for (std::shared_ptr<MCBaseObject> enemy : *enemies)
+        for (std::shared_ptr<MCBaseObject> enemy : *side.Units)
         {
             MCVector3D enemyPosition = static_cast<MCGameObject&>(*enemy).GetPosition();
 
             if (DistanceFrom(enemyPosition) < Scenario()->MaxVisualRange)
             {
-                Terrain()->MarkRadiusSeen(Position, Frame.J, 360.0f, Scenario()->FireVisualRange, seenBy);
+                Terrain()->MarkRadiusSeen(Position, Frame.J, 360.0f, Scenario()->FireVisualRange, side.SeenBy);
                 break;
             }
         }

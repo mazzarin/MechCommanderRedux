@@ -255,6 +255,7 @@
     <ClCompile Include="main\MCLogVehicleList.cpp" />
     <ClCompile Include="main\MCLogWarrior.cpp" />
     <ClCompile Include="main\MCLogWarriorList.cpp" />
+    <ClCompile Include="main\MCMatchComputerUnits.cpp" />
     <ClCompile Include="main\MCMissionGlobals.cpp" />
     <ClCompile Include="main\MCMPPlayerLights.cpp" />
     <ClCompile Include="main\MCPrefs.cpp" />
@@ -284,6 +285,7 @@
     <ClCompile Include="network\MCInternetLobby.cpp" />
     <ClCompile Include="network\MCIntroNote.cpp" />
     <ClCompile Include="network\MCLobbyUpdate.cpp" />
+    <ClCompile Include="network\MCMatchFeatures.cpp" />
     <ClCompile Include="network\MCMcoApi.cpp" />
     <ClCompile Include="network\MCMcoBridge.cpp" />
     <ClCompile Include="network\MCMcoContent.cpp" />
@@ -300,6 +302,8 @@
     <ClCompile Include="network\MCRejoinNote.cpp" />
     <ClCompile Include="network\MCRemove.cpp" />
     <ClCompile Include="network\MCRoomEnd.cpp" />
+    <ClCompile Include="network\MCWideMoverMessages.cpp" />
+    <ClCompile Include="network\MCWideTurretMessages.cpp" />
     <ClCompile Include="network\MCWorldStateChunk.cpp" />
     <ClCompile Include="object\MCAIControl.cpp" />
     <ClCompile Include="object\MCArtillery.cpp" />
@@ -312,6 +316,7 @@
     <ClCompile Include="object\MCBattleMechNetwork.cpp" />
     <ClCompile Include="object\MCBattleMechType.cpp" />
     <ClCompile Include="object\MCBigGameObject.cpp" />
+    <ClCompile Include="object\MCBrainSchedule.cpp" />
     <ClCompile Include="object\MCBuilding.cpp" />
     <ClCompile Include="object\MCBuildingMarines.cpp" />
     <ClCompile Include="object\MCBuildingType.cpp" />
@@ -775,6 +780,7 @@
     <ClInclude Include="main\MCLogVehicleList.h" />
     <ClInclude Include="main\MCLogWarrior.h" />
     <ClInclude Include="main\MCLogWarriorList.h" />
+    <ClInclude Include="main\MCMatchComputerUnits.h" />
     <ClInclude Include="main\MCMissionGlobals.h" />
     <ClInclude Include="main\MCMPPlayerLights.h" />
     <ClInclude Include="main\MCOriginalBugFixes.h" />
@@ -807,6 +813,7 @@
     <ClInclude Include="network\MCInternetPlace.h" />
     <ClInclude Include="network\MCIntroNote.h" />
     <ClInclude Include="network\MCLobbyUpdate.h" />
+    <ClInclude Include="network\MCMatchFeatures.h" />
     <ClInclude Include="network\MCMcoApi.h" />
     <ClInclude Include="network\MCMcoBridge.h" />
     <ClInclude Include="network\MCMcoContent.h" />
@@ -823,6 +830,8 @@
     <ClInclude Include="network\MCRejoinNote.h" />
     <ClInclude Include="network\MCRemove.h" />
     <ClInclude Include="network\MCRoomEnd.h" />
+    <ClInclude Include="network\MCWideMoverMessages.h" />
+    <ClInclude Include="network\MCWideTurretMessages.h" />
     <ClInclude Include="network\MCWorldStateChunk.h" />
     <ClInclude Include="object\MCAIControl.h" />
     <ClInclude Include="object\MCArtillery.h" />
@@ -832,6 +841,7 @@
     <ClInclude Include="object\MCBattleMech.h" />
     <ClInclude Include="object\MCBattleMechType.h" />
     <ClInclude Include="object\MCBigGameObject.h" />
+    <ClInclude Include="object\MCBrainSchedule.h" />
     <ClInclude Include="object\MCBuilding.h" />
     <ClInclude Include="object\MCBuildingMarines.h" />
     <ClInclude Include="object\MCBuildingType.h" />

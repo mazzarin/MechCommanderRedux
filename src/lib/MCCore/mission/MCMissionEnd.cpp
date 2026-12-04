@@ -283,6 +283,17 @@ auto MCMissionEnd::CommanderLines(const MCMissionResults& results) -> std::vecto
         const MCMissionCommanderScore& score = results.Commanders[static_cast<size_t>(i)];
         const auto player = score.Score < 0 ? nullptr : game->SessionManager->GetPlayerNumber(score.CommanderId);
 
+        // Port-only (Redux HD): the Renegades' line, by their kills among the players' (MCMatchFeature::Renegades).
+        if (score.CommanderId == MCForces::RenegadesCommander && score.Score >= 0)
+        {
+            lines.push_back({.Place = static_cast<int32_t>(lines.size()) + 1,
+                             .Name = std::string(MCRenegadesName),
+                             .Number = score.CommanderId,
+                             .Score = score.Score,
+                             .Losses = score.Losses});
+            continue;
+        }
+
         // Port-only (Redux HD): placed among the commanders listed, so a player gone before the results (no name left
         // to show) leaves no gap ("2. Falcon" alone).
         if (player != nullptr)

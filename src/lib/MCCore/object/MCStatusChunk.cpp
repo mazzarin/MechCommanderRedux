@@ -240,7 +240,8 @@ auto MCStatusChunk::Unpack() -> void
         switch (TargetType)
         {
             case 1:
-                TargetId = static_cast<int32_t>(bits >> 8 & 0x1f);
+                // Port-only (Redux HD): six bits, for MCMatchFeature::ManyUnits's movers past 32 (1998's took five).
+                TargetId = static_cast<int32_t>(bits >> 8 & MCMultiPlayer::MoverIndexBits);
                 break;
             case 2:
             {

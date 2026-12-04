@@ -9,6 +9,19 @@
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): where a hit on a mover keeps its roster index's sixth bit (MCMatchFeature::ManyUnits's
+    /// movers from 32 on): bit 27, the first above the refit flag, which no hit of 1998's sets; the low five stay where
+    /// 1998's chunk has them (bits 12-16).
+    /// </summary>
+    constexpr uint32_t MoverIndexHighBit = 27;
+    constexpr uint32_t MoverIndexLowCount = 5;
+
+    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount == 1);
+}
+
 auto MCWeaponHitChunk::BuildMoverTarget(MCBigGameObject& target, int32_t hitCause, float hitDamage, int32_t location,
                                         float angle, int isRefit) -> void
 {
@@ -115,7 +128,9 @@ auto MCWeaponHitChunk::Pack() -> void
             Data = 1;
         }
 
-        Data = ((static_cast<uint32_t>(EntryAngle) | Data << 2) << 12 | static_cast<uint32_t>(TargetId)) << 10 |
+        Data = ((static_cast<uint32_t>(EntryAngle) | Data << 2) << 12 |
+                (static_cast<uint32_t>(TargetId) & MCMultiPlayer::MoverIndexBits1998))
+                   << 10 |
                static_cast<uint32_t>((HitLocation + 2) * 0x40000) | static_cast<uint32_t>((Cause + 7) * 0x8000);
     }
     else if (type == 1)
@@ -138,6 +153,11 @@ auto MCWeaponHitChunk::Pack() -> void
 
     const uint32_t quarters = static_cast<uint32_t>(static_cast<int32_t>(static_cast<double>(Damage) * 4.0));
     Data = (quarters | Data) << 2 | type;
+
+    if (type == 0)
+    {
+        Data |= ((static_cast<uint32_t>(TargetId) >> MoverIndexLowCount) & 1) << MoverIndexHighBit;
+    }
 }
 
 auto MCWeaponHitChunk::Unpack() -> void
@@ -151,7 +171,8 @@ auto MCWeaponHitChunk::Unpack() -> void
 
     if (TargetType == 0)
     {
-        TargetId = static_cast<int32_t>(rest & 0x1f);
+        const uint32_t sixth = ((packed >> MoverIndexHighBit) & 1) << MoverIndexLowCount;
+        TargetId = static_cast<int32_t>((rest & MCMultiPlayer::MoverIndexBits1998) | sixth);
         Assert(TargetId < MultiPlayer()->NumMovers, TargetId, " WeaponHitChunk.unpack: bad targetId ");
         Cause = static_cast<int8_t>(((packed >> 17) & 7) - 7);
         Assert(Cause >= -7 && Cause <= 0, Cause, " WeaponHitChunk.unpack: bad cause ");

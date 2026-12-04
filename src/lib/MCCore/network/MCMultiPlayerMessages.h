@@ -56,7 +56,8 @@ enum class MCMPMessageType : uint16_t
     /// <summary>
     /// Port: a player's build's gameplay rules beyond the original and the match options it plays (<c>MCMatchRule</c>
     /// bits, a long), to the server as the session screen opens, with its answer to a file inquiry and before its
-    /// check-in. A build without them sends none, and ignores both rule messages.
+    /// check-in. A build without them sends none, and ignores both rule messages. Port-only (Redux HD): then the
+    /// features it has (<c>MCMPPlayerRulesMessage</c>), which an earlier build doesn't read.
     /// </summary>
     PlayerRules = 47,
     /// <summary>
@@ -132,7 +133,26 @@ enum class MCMPMessageType : uint16_t
     /// else's room opens again (MCRoomModel::WatchRoom). A host without it ignores it; a guest without it is shown the
     /// room again with everyone, by the 1998 game's messages.
     /// </summary>
-    SeatsInPlace = 60
+    SeatsInPlace = 60,
+    /// <summary>
+    /// Port-only (Redux HD): the turret update of a match whose map needs MCMatchFeature::ManyTurrets
+    /// (<c>MCMPWideTurretUpdateMessage</c>): 1998's TurretUpdate from a 16-bit roster index on, as many turrets as a
+    /// message holds, each message numbered as an update of its own. Sent only in such a match, so every game in it
+    /// knows it.
+    /// </summary>
+    WideTurretUpdate = 61,
+    /// <summary>
+    /// Port-only (Redux HD): the turret weapon fire of such a match (<c>MCMPWideTurretFireMessage</c>): each firing
+    /// turret's 16-bit roster index and number of chunks, then the chunks, in as many messages as it takes.
+    /// </summary>
+    WideTurretFire = 62,
+    /// <summary>
+    /// Port-only (Redux HD): the mover update of a match whose map needs MCMatchFeature::ManyUnits
+    /// (<c>MCMPWideMoverUpdateMessage</c>): 1998's MoverUpdate for the movers from a roster index on, as many as a
+    /// message holds, each message numbered as an update of its own. Sent only in such a match, so every game in it
+    /// knows it.
+    /// </summary>
+    WideMoverUpdate = 63
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -289,6 +309,18 @@ struct MCMPLongMessage : public MCFIGuaranteedMessageHeader
 static_assert(sizeof(MCMPLongMessage) == 0xc);
 
 /// <summary>
+/// Port-only (Redux HD): a player's rules message (MCMPMessageType::PlayerRules) with its second word, the features its
+/// build has (<c>MCMatchFeature</c> bits). A build that reads the rules alone (MCMPLongMessage) reads the first word and
+/// leaves the rest; an earlier build's message, the first word alone, says no feature.
+/// </summary>
+struct MCMPPlayerRulesMessage : public MCMPLongMessage
+{
+    uint32_t Features = 0;
+};
+
+static_assert(sizeof(MCMPPlayerRulesMessage) == 0x10);
+
+/// <summary>
 /// Port: what the match plays of the host's match options (guaranteed, <c>MCMatchOptions</c>, as far as every player's
 /// build plays them): the weather and time of day every player sees (<see cref="MissionOwn"/>: the mission's own; else an
 /// <c>MCWeatherKind</c>, an <c>MCTimeOfDay</c>) and the rules (<c>MCMatchRule</c> bits). A longer message (a later
@@ -307,6 +339,18 @@ struct MCMPMatchOptionsMessage : public MCFIGuaranteedMessageHeader
 
 static_assert(sizeof(MCMPMatchOptionsMessage) == 0xe);
 
+/// <summary>
+/// Port-only (Redux HD): the match options message with what the match's map needs of every game after it
+/// (MCMatchOptions::Features, <c>MCMatchFeature</c> bits); an earlier build reads the options and leaves it, and an
+/// earlier host's message says none.
+/// </summary>
+struct MCMPMatchFeaturesMessage : public MCMPMatchOptionsMessage
+{
+    uint32_t Features = 0;
+};
+
+static_assert(sizeof(MCMPMatchFeaturesMessage) == 0x12);
+
 /// <summary>Port: the players' rules as the host heard them (MCMPMessageType::PlayersRules), the first Count used.</summary>
 struct MCMPPlayersRulesMessage : public MCFIGuaranteedMessageHeader
 {
@@ -322,6 +366,17 @@ struct MCMPPlayersRulesMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPPlayersRulesMessage) == 0x39);
+
+/// <summary>
+/// Port-only (Redux HD): the players' rules message with each player's features after it (<c>MCMatchFeature</c> bits),
+/// in the players' order; an earlier build reads the rules and leaves them, and an earlier host's message says none.
+/// </summary>
+struct MCMPPlayersFeaturesMessage : public MCMPPlayersRulesMessage
+{
+    std::array<uint32_t, MaxLinkupPlayers> Features{};
+};
+
+static_assert(sizeof(MCMPPlayersFeaturesMessage) == 0x51);
 
 /// <summary>The most units a Lights message names: a player's movers (MCMultiPlayer::MaxLocalMovers).</summary>
 inline constexpr size_t MaxLightsParts = 12;
@@ -484,6 +539,56 @@ struct MCMPStartMatchMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPStartMatchMessage) == 0x37);
+
+/// <summary>
+/// Port-only (Redux HD): a wide turret update's head (MCMPMessageType::WideTurretUpdate, plain): then, to the message's
+/// end, a byte per turret from roster index <see cref="First"/> on, as 1998's TurretUpdate has for each from 0.
+/// </summary>
+struct MCMPWideTurretUpdateMessage
+{
+    uint16_t Header = 0;
+    /// <summary>The message's number (receivers drop older ones, as 1998's update's).</summary>
+    uint16_t Sequence = 0;
+    uint16_t First = 0;
+};
+
+static_assert(sizeof(MCMPWideTurretUpdateMessage) == 6);
+
+/// <summary>
+/// Port-only (Redux HD): a wide turret weapon fire's head (MCMPMessageType::WideTurretFire): then <see cref="Count"/>
+/// entries (<c>MCMPWideTurretFireEntry</c>), then their chunks in the entries' order.
+/// </summary>
+struct MCMPWideTurretFireMessage : public MCFIGuaranteedMessageHeader
+{
+    uint16_t Count = 0;
+};
+
+static_assert(sizeof(MCMPWideTurretFireMessage) == 0xa);
+
+/// <summary>Port-only (Redux HD): a firing turret in a wide turret weapon fire: its roster index and its chunks' number.</summary>
+struct MCMPWideTurretFireEntry
+{
+    uint16_t Index = 0;
+    uint8_t Chunks = 0;
+};
+
+static_assert(sizeof(MCMPWideTurretFireEntry) == 3);
+
+/// <summary>
+/// Port-only (Redux HD): a wide mover update's head (MCMPMessageType::WideMoverUpdate, plain): then, as 1998's
+/// MoverUpdate has them for every mover, the move chunks of the <see cref="Count"/> movers from roster index
+/// <see cref="First"/> on (a word each), their status chunks (a word each) and their pilots' order ids (a byte each).
+/// </summary>
+struct MCMPWideMoverUpdateMessage
+{
+    uint16_t Header = 0;
+    /// <summary>The message's number (receivers drop older ones, as 1998's update's).</summary>
+    uint16_t Sequence = 0;
+    uint8_t First = 0;
+    uint8_t Count = 0;
+};
+
+static_assert(sizeof(MCMPWideMoverUpdateMessage) == 6);
 
 #pragma pack(pop)
 

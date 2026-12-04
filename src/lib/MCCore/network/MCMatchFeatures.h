@@ -1,0 +1,131 @@
+#pragma once
+
+// Port-only (Redux HD): what a match map can need of every game in its room beyond 1998's messages (its room packet's
+// Needs), as the second rules word the games say they have: the gate that keeps a room on such a map to the builds
+// that play it, while rooms on any other map mix builds as before (network/MCMultiPlayer.h's join card and rules
+// messages carry the word).
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>
+/// Port-only (Redux HD): the second rules word, what a map can need of every game in its room (its room packet's
+/// <c>Needs</c>, <see cref="MCMatchNeedsOf"/>), as bits. A player's build says the features it has after its first rules
+/// word, in its join card and its rules message, which older builds read only as far as that first word; the host
+/// says every player's after their first words too. A room whose map needs a feature lets in only games that have
+/// it, and holds its start while anyone in it lacks one; any other map plays 1998's messages, so rooms on it mix
+/// builds as before. Each feature is a bit of its own and a word in <see cref="MCMatchFeatureNames"/>: a build that
+/// doesn't know a map's word can't play the map, and doesn't list it.
+/// </summary>
+namespace MCMatchFeature
+{
+    /// <summary>
+    /// More turrets than 1998's turret messages number (MCMultiPlayer::MaxTurrets1998): the roster up to
+    /// MCMultiPlayer::MaxWideTurrets, the turrets' targets and fire in the wide turret messages
+    /// (network/MCWideTurretMessages.h).
+    /// </summary>
+    inline constexpr uint32_t ManyTurrets = 1;
+    /// <summary>
+    /// Turrets on the Renegades' side (MCRenegadesAlignment), everyone's enemy: they fire on both teams' units and both
+    /// teams attack them, until a script changes their side (objectChangeSides).
+    /// </summary>
+    inline constexpr uint32_t RogueTurrets = 2;
+    /// <summary>
+    /// The map's own units, run by the computer (main/MCMatchComputerUnits.h): its mission's parts but the player's
+    /// stand-ins, in every game's start file, each side's under its computer commander (MCForces::ComputerCommander),
+    /// which no player orders; the server runs them by their brains, and the others see them by its updates.
+    /// </summary>
+    inline constexpr uint32_t ComputerUnits = 4;
+    /// <summary>
+    /// More units than 1998's messages number (MCMultiPlayer::MaxMovers1998): the roster up to MCMultiPlayer::MaxMovers,
+    /// their updates in the wide mover update (network/MCWideMoverMessages.h), the start flags, fire and critical hits
+    /// past 24 as 1998's messages go on to them, and the chunks' roster indexes in six bits.
+    /// </summary>
+    inline constexpr uint32_t ManyUnits = 8;
+    /// <summary>
+    /// The Renegades (MCRenegadesAlignment): a side of their own, the enemy of both players' teams, as a team of its own
+    /// (MCForces::RenegadesId) with its own eyes, sensors and contacts. The map's computer units on it (a mission part's
+    /// TeamId 3) go under its commander (MCForces::RenegadesCommander), whose line the results show; its turrets are
+    /// those a script puts on side 3. The players' team rosters (a script's 500 and 501) leave it out.
+    /// </summary>
+    inline constexpr uint32_t Renegades = 16;
+    /// <summary>Every feature this build has.</summary>
+    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades;
+} // namespace MCMatchFeature
+
+/// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
+struct MCMatchFeatureName
+{
+    uint32_t Bit = 0;
+    /// <summary>Its word in a room packet's <c>Needs</c> ("ManyTurrets"), case aside.</summary>
+    std::string_view Word;
+    /// <summary>
+    /// What a player sees of it, in a line naming what a game lacks ("THIS MATCH'S TURRETS"); features that look the
+    /// same to a player share it, and a line names it once.
+    /// </summary>
+    std::string_view Shown;
+};
+
+/// <summary>Port-only (Redux HD): every feature this build has, by its bit's order.</summary>
+inline constexpr std::array MCMatchFeatureNames = {
+    MCMatchFeatureName{.Bit = MCMatchFeature::ManyTurrets, .Word = "ManyTurrets", .Shown = "TURRETS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::RogueTurrets, .Word = "RogueTurrets", .Shown = "TURRETS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::ComputerUnits, .Word = "ComputerUnits", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::ManyUnits, .Word = "ManyUnits", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::Renegades, .Word = "Renegades", .Shown = "UNITS"},
+};
+
+/// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>
+struct MCMatchNeeds
+{
+    /// <summary>The features this build knows (MCMatchFeature bits).</summary>
+    uint32_t Features = 0;
+    /// <summary>Its words this build doesn't know (a later build's features): this build can't play the map.</summary>
+    std::vector<std::string> Unknown;
+
+    /// <summary>Whether this build can play the map: it knows every feature it needs.</summary>
+    bool Playable() const { return Unknown.empty(); }
+
+    bool operator==(const MCMatchNeeds&) const = default;
+};
+
+/// <summary>The key in a room packet's [Multiplayer] block that says what its map needs (<see cref="MCMatchNeedsOf"/>).</summary>
+inline constexpr std::string_view MCMatchNeedsKey = "Needs";
+
+/// <summary>
+/// Port-only (Redux HD): what <paramref name="words"/> (a room packet's <c>Needs</c>: feature words between blanks or
+/// commas, case aside) say a map needs.
+/// </summary>
+MCMatchNeeds MCMatchNeedsOf(std::string_view words);
+
+/// <summary>
+/// Port-only (Redux HD): what players see of <paramref name="features"/> (MCMatchFeatureName::Shown, each once, joined as
+/// a line names them: "TURRETS"); empty for none.
+/// </summary>
+std::string MCFeaturesShown(uint32_t features);
+
+/// <summary>
+/// Port-only (Redux HD): the alignment of the Renegades' side (MCMatchFeature::RogueTurrets for its turrets,
+/// MCMatchFeature::Renegades for its units and team), a script's <c>objectChangeSides(part, 3)</c>: 1 is the Inner
+/// Sphere's, -1 the Clans', 0 no side's. Two or more from both teams' alignments, so 1998's rules that take a gap under
+/// 2 for friends (a turret's targets, a pilot's alarms) take it for both teams' enemy, and both teams for its; each
+/// team's sensors see it (the allied contact list, as no side's), and its enemy contacts count it (MCTeam::GetContacts).
+/// </summary>
+inline constexpr int32_t MCRenegadesAlignment = 3;
+
+/// <summary>What players see of the Renegades: their line on a match's results, the cursor's owner line.</summary>
+inline constexpr std::string_view MCRenegadesName = "Renegades";
+
+/// <summary>
+/// Port-only (Redux HD): whether alignments <paramref name="a"/> and <paramref name="b"/> are enemies: both on a side
+/// (no side's, 0, is no one's enemy) and two or more apart, as 1998's rules take a gap under 2 for friends. The Inner
+/// Sphere (1) and the Clans (-1) are each other's; the Renegades (MCRenegadesAlignment) both teams'.
+/// </summary>
+constexpr bool MCAtWar(int32_t a, int32_t b)
+{
+    constexpr int32_t FriendsWithin = 2;
+    return a != 0 && b != 0 && (a > b ? a - b : b - a) >= FriendsWithin;
+}

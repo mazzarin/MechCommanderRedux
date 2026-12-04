@@ -114,6 +114,14 @@ namespace
         "Newer match options are off, and a difference in their game data won't be caught.";
 
     /// <summary>
+    /// Port-only (Redux HD): why the start waits for the map (MCRoomModel::MapHeldLine): players whose games lack what it
+    /// needs, by name and what players see of it ("Tell Ann to upgrade for this map's turrets."); this game's own lacking
+    /// what it needs (a later build's map).
+    /// </summary>
+    constexpr std::string_view UpgradeForMapFormat = "Tell {} to upgrade for this map's {}.";
+    constexpr std::string_view UpdateForMapLine = "Update your game to play this map.";
+
+    /// <summary>
     /// Port-only (hotfix 0.8.1): whether player <paramref name="playerId"/>'s game is Redux HD: it said the rules it
     /// plays by (every Redux HD release does, from 0.5.0; base Redux never does).
     /// </summary>
@@ -573,6 +581,13 @@ auto MCRoomModel::Tend() -> void
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
     {
         game->UpdateMatchOptions();
+    }
+
+    // Port-only (Redux HD): the start checked again when whom the map waits for changes (a player's features come, a
+    // player leaves).
+    if (Made() && MapHeldLine() != MapHeld)
+    {
+        CheckGoodToGo();
     }
 
     // MCO's refusal stays until LET IN asks again: its failure is said only while anyone still waits. Port-only
@@ -1923,6 +1938,8 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
 
     std::string text;
     uint32_t value = 0;
+    // Port-only (Redux HD): no map, no needs, until this one's are read.
+    MultiPlayer()->RoomNeeds = {};
     int32_t result = packetFile.Open(path);
     Assert(result == 0, static_cast<uint32_t>(result), " Couldn't open .MPK file ");
 
@@ -1988,6 +2005,17 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
         if (iniFile.ReadIdULong("MissionTime", value) == 0)
         {
             MissionTime = std::format("{}:{:02}", value / 60, value % 60);
+        }
+
+        // Port-only (Redux HD): what the map needs of every game in the room (MCMatchNeedsOf), on a guest too: the
+        // host's door and start check it, and a guest that takes the room over has it.
+        MultiPlayer()->RoomNeeds = MCMatchNeedsOf(iniFile.Read<std::string>(MCMatchNeedsKey).value_or(""));
+
+        if (MultiPlayer()->RoomNeeds != MCMatchNeeds{})
+        {
+            SDL_Log("Room: %.*s needs features 0x%x%s", static_cast<int>(fileName.size()), fileName.data(),
+                    MultiPlayer()->RoomNeeds.Features,
+                    MultiPlayer()->RoomNeeds.Playable() ? "" : " and some this game doesn't know");
         }
 
         result = iniFile.SeekBlock("ResourcePoints");
@@ -2166,8 +2194,13 @@ auto MCRoomModel::CancelMission() -> void
         seat.Files = MCFileStatus::NotAsked;
     }
 
-    // Port-only (Redux HD): no inquiry stays out for a map called off.
+    // Port-only (Redux HD): no inquiry stays out for a map called off, and it needs nothing.
     Inquiry = {};
+
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+    {
+        game->RoomNeeds = {};
+    }
 }
 
 auto MCRoomModel::PublishMatchState() -> void
@@ -2208,15 +2241,63 @@ auto MCRoomModel::CheckGoodToGo() -> void
                                        FindSlot(Team1Players, seat.Id) >= 0 || FindSlot(Team2Players, seat.Id) >= 0;
                             });
 
+    // Port-only (Redux HD): and every game in the room has what the map needs (MCMultiPlayer::RoomNeeds).
+    MapHeld = MapHeldLine();
     const bool goodToGo = everyonePlaced && !MissionFile.empty() && homeTeam.has_value() && filled(*homeTeam) &&
                           enemyTeam.has_value() && filled(*enemyTeam) && filled(Team1Players) && filled(Team2Players) &&
-                          AllShown() && !AskingFiles();
+                          AllShown() && !AskingFiles() && MapHeld.empty();
 
     // Port-only: while a guest away updating has its place kept, its line is in the update's line's place, and START
     // asks before it starts without it.
     StartWaits = MCLobbyUpdate::StartWaitsText();
     CanStart = goodToGo;
     ToView([](MCRoomView& view) { view.ShowStart(); });
+}
+
+auto MCRoomModel::MapHeldLine() const -> std::string
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr || !HasMission())
+    {
+        return {};
+    }
+
+    const MCMatchNeeds& needs = game->RoomNeeds;
+
+    if (!needs.Playable())
+    {
+        return std::string(UpdateForMapLine);
+    }
+
+    const std::vector<uint32_t> lacking =
+        needs.Features != 0 ? game->PlayersLacking(needs.Features) : std::vector<uint32_t>();
+
+    if (!Hosting() || lacking.empty())
+    {
+        return {};
+    }
+
+    MCSessionManager& manager = *game->SessionManager;
+    const std::string names = MCNamedInSentence(
+        lacking, [](uint32_t) { return true; },
+        [&manager](uint32_t id)
+        {
+            const std::shared_ptr<MCFidpPlayer> player = manager.GetPlayer(id);
+            return player != nullptr ? player->Name : std::string();
+        });
+    // What players see of the features they lack, in the line's small letters.
+    uint32_t missing = 0;
+
+    for (const uint32_t id : lacking)
+    {
+        const auto has = game->PlayerFeatures.find(id);
+        missing |= needs.Features & ~(has != game->PlayerFeatures.end() ? has->second : 0);
+    }
+
+    std::string shown = MCFeaturesShown(missing);
+    std::ranges::transform(shown, shown.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return std::format(UpgradeForMapFormat, names, shown);
 }
 
 auto MCRoomModel::SetTeamTechBase(int8_t team, int8_t techBase) -> void

@@ -365,11 +365,11 @@ auto ExecHbSelectContact(MCAblRuntime& abl) -> MCAblTypeId
     int32_t partId = abl.Top().Integer;
     abl.Top().Integer = -1;
 
-    if (IsMover(*abl.Brain.Object()))
+    if (const std::shared_ptr<MCGameObject> object = abl.Brain.Object(); IsMover(*object))
     {
         std::shared_ptr<MCGameObject> contact = FindObject(abl, partId);
 
-        if (contact && abl.Brain.Object()->GetTeam()->GetContactType(*contact) != 0)
+        if (contact && object->GetTeam()->GetContactType(*contact) != 0)
         {
             abl.Brain.SetContact(contact);
             abl.Top().Integer = 0;
@@ -422,7 +422,8 @@ auto ExecHbIsContact(MCAblRuntime& abl) -> MCAblTypeId
 
 auto ExecHbGetContactId(MCAblRuntime& abl) -> MCAblTypeId
 {
-    abl.PushInteger(abl.Brain.Contact() ? abl.Brain.Contact()->PartId : 0);
+    const std::shared_ptr<MCGameObject> contact = abl.Brain.Contact();
+    abl.PushInteger(contact ? contact->PartId : 0);
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }

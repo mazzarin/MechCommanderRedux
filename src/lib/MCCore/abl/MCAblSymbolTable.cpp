@@ -269,6 +269,7 @@ MCAblSymbolTable::MCAblSymbolTable()
 auto MCAblSymbolTable::MakeSymbol(std::string_view name, int32_t level) -> MCAblSymbol&
 {
     MCAblSymbol& symbol = _Symbols.emplace_back();
+    _SymbolsById.emplace_back(symbol);
     // The definition is a union: zero all of it, as the original's heap gave it (P1c). Zero ids are none.
     std::memset(&symbol.Defn, 0, sizeof(symbol.Defn));
     symbol.Id = static_cast<MCAblSymbolId>(_Symbols.size());
@@ -280,6 +281,7 @@ auto MCAblSymbolTable::MakeSymbol(std::string_view name, int32_t level) -> MCAbl
 auto MCAblSymbolTable::MakeType() -> MCAblType&
 {
     MCAblType& type = _Types.emplace_back();
+    _TypesById.emplace_back(type);
     type.Id = static_cast<MCAblTypeId>(_Types.size());
     return type;
 }

@@ -9,6 +9,12 @@
 
 // The original compares sums of squares on the x87 stack at extended precision; the port does those in double.
 
+namespace
+{
+    /// <summary>How many of the object queue's lists, from the first, go into the grid.</summary>
+    constexpr size_t CheckedListCount = 3;
+}
+
 auto MCCollisionSystem::Create(MCFitIniFile& scenarioFile)
     -> std::expected<std::unique_ptr<MCCollisionSystem>, std::string>
 {
@@ -37,12 +43,9 @@ auto MCCollisionSystem::Create(MCFitIniFile& scenarioFile)
 auto MCCollisionSystem::CheckObjects() -> void
 {
     Grid.Clear();
-    const std::vector<std::shared_ptr<MCObjectList>>& lists = ObjectList()->Lists();
-
-    // The first three lists (the loose objects and both sides' mechs) go into the grid.
-    for (size_t listIndex = 0; listIndex < lists.size() && listIndex <= 2; listIndex++)
+    const auto fileList = [this](MCObjectList& list)
     {
-        for (std::shared_ptr<MCBaseObject> object : *lists[listIndex])
+        for (std::shared_ptr<MCBaseObject> object : list)
         {
             // Port fix: the original went back to the list's first object after one without a type, which never
             // ends. Every object of these lists has a type.
@@ -54,6 +57,21 @@ auto MCCollisionSystem::CheckObjects() -> void
             Grid.Add(static_cast<MCGameObject&>(*object));
             object->HandleStaticCollision();
         }
+    };
+
+    // The first three lists (the loose objects and both sides' mechs) go into the grid.
+    const std::vector<std::shared_ptr<MCObjectList>>& lists = ObjectList()->Lists();
+
+    for (size_t listIndex = 0; listIndex < lists.size() && listIndex < CheckedListCount; listIndex++)
+    {
+        fileList(*lists[listIndex]);
+    }
+
+    // Port-only (Redux HD): and the Renegades' movers (MCMatchFeature::Renegades), on a list of their own, so turrets
+    // and the teams' movers meet them as they meet each other's.
+    if (const std::shared_ptr<MCObjectList> renegades = RenegadesMechList())
+    {
+        fileList(*renegades);
     }
 
     Grid.CheckPairs([this](MCGameObject& obj1, MCGameObject& obj2) { DetectCollision(obj1, obj2); });
@@ -82,12 +100,9 @@ auto MCCollisionSystem::DetectCollision(MCGameObject& obj1, MCGameObject& obj2) 
 
     const MCVector3D position1 = obj1.GetPosition();
     const MCVector3D position2 = obj2.GetPosition();
-    const float dx = position2.X - position1.X;
-    const float dy = position2.Y - position1.Y;
-    const float radius1 = obj1.GetExtentRadius();
-    const double reach = static_cast<double>(obj2.GetExtentRadius()) + radius1;
 
-    if (static_cast<double>(dx) * dx + static_cast<double>(dy) * dy < reach * reach)
+    if (MCCollisionGrid::InReach(position1.X, position1.Y, obj1.GetExtentRadius(), position2.X, position2.Y,
+                                 obj2.GetExtentRadius()))
     {
         CheckExtents(obj1, obj2);
     }
@@ -97,12 +112,9 @@ auto MCCollisionSystem::DetectStaticCollision(MCGameObject& obj1, MCGameObject& 
 {
     const MCVector3D position1 = obj1.GetPosition();
     const MCVector3D position2 = obj2.GetPosition();
-    const float dx = position2.X - position1.X;
-    const float dy = position2.Y - position1.Y;
-    const float radius1 = obj1.GetExtentRadius();
-    const double reach = static_cast<double>(obj2.GetExtentRadius()) + radius1;
 
-    if (!(static_cast<double>(dx) * dx + static_cast<double>(dy) * dy < reach * reach))
+    if (!MCCollisionGrid::InReach(position1.X, position1.Y, obj1.GetExtentRadius(), position2.X, position2.Y,
+                                  obj2.GetExtentRadius()))
     {
         return;
     }

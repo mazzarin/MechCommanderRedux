@@ -2129,6 +2129,10 @@ private:
     /// again).
     /// </summary>
     std::vector<DrawFields> _LaidDraws;
+    /// <summary>Port-only (Redux HD): an ellipse's runs and the rectangles drawn for them (<see cref="Ellipse"/>), kept
+    /// so their memory is made once.</summary>
+    std::vector<MCPixelRun> _EllipseRuns;
+    std::vector<Quad> _EllipseRects;
     /// <summary>Port-only: waits for a frame running, when frames may run on another thread (<see cref="WaitForRun"/>).</summary>
     void WaitForRunning() const;
     /// <summary>

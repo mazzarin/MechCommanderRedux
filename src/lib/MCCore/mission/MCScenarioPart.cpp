@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "mission/MCScenarioPart.h"
 #include "mission/MCScenarioReading.h"
+#include "network/MCMatchFeatures.h"
+#include "object/MCForces.h"
 
 auto ReadScenarioPart(MCFitIniFile& file, int32_t number) -> MCPart
 {
@@ -26,6 +28,13 @@ auto ReadScenarioPart(MCFitIniFile& file, int32_t number) -> MCPart
     else if (part.TeamId == 1)
     {
         part.Alignment = -1;
+    }
+    else if (part.TeamId == MCForces::RenegadesId)
+    {
+        // Port-only (Redux HD): the mission key of a unit of the Renegades (MCMatchFeature::Renegades), a value 1998's
+        // files never use: <c>c TeamId = 3</c>, of a part the match brings in as a computer unit (not PlayerPart). Its
+        // CommanderId is the match's to give (MCForces::RenegadesCommander); a load without the Renegades refuses it.
+        part.Alignment = MCRenegadesAlignment;
     }
     else
     {

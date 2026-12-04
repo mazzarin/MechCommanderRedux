@@ -26,6 +26,8 @@
 #include "terrain/MCTerrainWindow.h"
 #include "vfx/MCVfxFunctions.h"
 
+#include <random>
+
 namespace
 {
     /// <summary>The tiny maps' metres between two vertices, and a height level.</summary>
@@ -803,6 +805,7 @@ TEST_CASE("camera: a ground point projected to the view comes back through Inver
             window.Vertices[static_cast<size_t>(i)].Py = static_cast<int32_t>(std::floor(screen.Y));
         }
 
+        window.NoteProjected();
         camera.TerrainWindow = shared;
 
         for (const MCVector3D point : {MCVector3D(0.0f, 0.0f, 0.0f), MCVector3D(300.0f, 150.0f, 0.0f),
@@ -822,6 +825,90 @@ TEST_CASE("camera: a ground point projected to the view comes back through Inver
         CHECK_EQ(middle.X, camera.HalfWidth);
         CHECK_EQ(middle.Y, camera.HalfHeight);
     }
+}
+
+TEST_CASE("camera: the vertex nearest a screen point is the one the whole grid's search finds")
+{
+    // A grid of 40 vertices a side projected as the terrain's render does (each row a step down and across, its
+    // vertices a step down and the other way across), its heights lifting some, at the zooms' steps, its rows running
+    // either way; points on it, off it and far off.
+    constexpr int32_t Side = 40;
+    std::mt19937 random(1998);
+    const auto scan = [](const MCTerrainWindow& window, int32_t x, int32_t y)
+    {
+        // MCCamera::InverseProject's search as it was.
+        std::optional<uint32_t> found;
+        int32_t closest = 0x40000000;
+
+        for (size_t i = 0; i < window.Vertices.size(); i++)
+        {
+            const int32_t dx = x - window.Vertices[i].Px;
+            const int32_t dy = y - window.Vertices[i].Py;
+
+            if (dy * dy + dx * dx < closest)
+            {
+                closest = dy * dy + dx * dx;
+                found = static_cast<uint32_t>(i);
+            }
+        }
+
+        return found;
+    };
+
+    size_t looked = 0;
+
+    for (const int32_t way : {1, -1, 0})
+    {
+        for (const int32_t step : {1, 2, 5, 12, 40})
+        {
+            MCTest::Scope where(std::format("a step of {} pixels, rows running {}", step,
+                                            way == 1    ? "right"
+                                            : way == -1 ? "left"
+                                                        : "any way"));
+            MCTerrainWindow window(0, Side);
+            std::uniform_int_distribution<int32_t> lift(0, step * 3);
+            std::uniform_int_distribution<int32_t> anywhere(-step * Side, step * Side);
+
+            for (int32_t row = 0; row < Side; ++row)
+            {
+                for (int32_t col = 0; col < Side; ++col)
+                {
+                    MCVertex& vertex = window.Vertices[static_cast<size_t>(row * Side + col)];
+                    vertex.Px = 600 + (way == 0 ? anywhere(random) : way * (col - row) * step);
+                    vertex.Py = -200 + (col + row) * step / 2 - lift(random);
+                }
+            }
+
+            // Before the rows' way is noted (and where they run no one way), the whole grid is searched.
+            CHECK_EQ(window.NearestVertex(600, 300), scan(window, 600, 300));
+            window.NoteProjected();
+            std::uniform_int_distribution<int32_t> across(-2000, 3200);
+            std::uniform_int_distribution<int32_t> down(-1500, 2400);
+
+            for (int32_t i = 0; i < 1000; ++i)
+            {
+                const int32_t x = across(random);
+                const int32_t y = down(random);
+                CHECK_EQ(window.NearestVertex(x, y), scan(window, x, y));
+                ++looked;
+            }
+
+            // Each seventh vertex's own point, where ties are many.
+            for (size_t i = 0; i < window.Vertices.size(); i += 7)
+            {
+                CHECK_EQ(window.NearestVertex(window.Vertices[i].Px, window.Vertices[i].Py),
+                         scan(window, window.Vertices[i].Px, window.Vertices[i].Py));
+            }
+
+            // Points so far off that the squares' sums could pass 32 bits: the whole grid searched.
+            for (const auto& [x, y] : {std::pair{40000, 300}, std::pair{-30000, -30000}, std::pair{600, 45000}})
+            {
+                CHECK_EQ(window.NearestVertex(x, y), scan(window, x, y));
+            }
+        }
+    }
+
+    CHECK_EQ(looked, size_t{15000});
 }
 
 TEST_CASE("tacmap: the salvage list keeps every object, and drops one only once")

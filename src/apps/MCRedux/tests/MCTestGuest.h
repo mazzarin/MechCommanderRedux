@@ -343,6 +343,12 @@ namespace MCTestGuest
         void SayItWas(uint32_t id) { _Was = id; }
 
         /// <summary>
+        /// Port-only (Redux HD): the guest's join card (one with rules) says its game has <paramref name="features"/>
+        /// (MCMatchFeature bits), as this build's does; without, none, as an earlier build's.
+        /// </summary>
+        void SayItHas(uint32_t features) { _Features = features; }
+
+        /// <summary>
         /// Joins the session at <paramref name="address"/> (the game's <paramref name="host"/> pumped meanwhile), and
         /// pings as a game's guest does once its room's screen is up (<see cref="Ping"/>), unless
         /// <paramref name="pings"/> is false: a game still on its way to the room. A host that refuses it at the door
@@ -395,7 +401,8 @@ namespace MCTestGuest
             }
 
             const DPNAME name{_Name, std::nullopt};
-            const std::vector<uint8_t> card = _Card.has_value() ? MCJoinCard(*_Card, _Was) : std::vector<uint8_t>();
+            const std::vector<uint8_t> card =
+                _Card.has_value() ? MCJoinCard(*_Card, _Was, _Features) : std::vector<uint8_t>();
             uint32_t id = 0;
             _Refusal.clear();
 
@@ -436,6 +443,16 @@ namespace MCTestGuest
             return _MatchOptions;
         }
 
+        /// <summary>
+        /// Port-only (Redux HD): what the host's last match options message said the map needs after the options; none
+        /// from a host whose message doesn't say it, or before one.
+        /// </summary>
+        uint32_t MatchFeatures()
+        {
+            const std::lock_guard lock(_Mutex);
+            return _MatchFeatures;
+        }
+
         /// <summary>The last players' rules message the host sent, if any.</summary>
         std::optional<MCMPPlayersRulesMessage> PlayersRules()
         {
@@ -452,6 +469,19 @@ namespace MCTestGuest
             MCMPLongMessage message{};
             message.Header = PlainHeader(MCMPMessageType::PlayerRules);
             message.Value = static_cast<int32_t>(rules);
+            Send(hostId, message);
+        }
+
+        /// <summary>
+        /// Port-only (Redux HD): <see cref="SendRules"/> with the features its game has after them
+        /// (<paramref name="features"/>), as this build's rules message says them.
+        /// </summary>
+        void SendRules(uint32_t hostId, uint32_t rules, uint32_t features)
+        {
+            MCMPPlayerRulesMessage message{};
+            message.Header = PlainHeader(MCMPMessageType::PlayerRules);
+            message.Value = static_cast<int32_t>(rules);
+            message.Features = features;
             Send(hostId, message);
         }
 
@@ -750,17 +780,24 @@ namespace MCTestGuest
             {
                 const std::lock_guard lock(_Mutex);
                 _MatchOptions = options;
+                _MatchFeatures = message.size() >= sizeof(MCMPMatchFeaturesMessage)
+                                     ? ReadLinkupMessage<MCMPMatchFeaturesMessage>(message).Features
+                                     : 0;
             }
         }
 
         std::string _Name;
         /// <summary>The rules the guest's join card says, if it sends one, and the player it says it was (0 none).</summary>
         std::optional<uint32_t> _Card;
+        /// <summary>Port-only (Redux HD): the features its join card says its game has (<see cref="SayItHas"/>).</summary>
+        uint32_t _Features = 0;
         uint32_t _Was = 0;
         /// <summary>The host's refusal at the door (the test's thread's own, as is the join), and the session joined.</summary>
         std::string _Refusal;
         _GUID _Instance{};
         std::optional<MCMPMatchOptionsMessage> _MatchOptions;
+        /// <summary>Port-only (Redux HD): the map's needs the last match options message said (<see cref="MatchFeatures"/>).</summary>
+        uint32_t _MatchFeatures = 0;
         std::optional<MCMPPlayersRulesMessage> _PlayersRules;
         /// <summary>The host's messages taking every player to the session screen.</summary>
         std::atomic<int32_t> _SessionScreens = 0;

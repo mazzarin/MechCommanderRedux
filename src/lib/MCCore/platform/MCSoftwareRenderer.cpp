@@ -473,6 +473,82 @@ void MCEllipseRuns(const MCEllipseCommand& command, const std::function<void(int
     }
 }
 
+bool MCRunRects(std::span<MCPixelRun> runs, std::vector<std::array<int32_t, 4>>& rects)
+{
+    /// <summary>A rectangle that reaches a row: its columns, and its place in the rectangles.</summary>
+    struct Reaching
+    {
+        int32_t X0;
+        int32_t X1;
+        size_t Rect;
+    };
+
+    // The rectangles reaching the row above and this row, by column (kept for the next call's use).
+    thread_local std::vector<Reaching> above;
+    thread_local std::vector<Reaching> here;
+    rects.clear();
+    above.clear();
+
+    if (std::ranges::any_of(runs, [](const MCPixelRun& run) { return run.X1 < run.X0; }))
+    {
+        return false;
+    }
+
+    std::ranges::sort(runs,
+                      [](const MCPixelRun& a, const MCPixelRun& b) { return a.Y != b.Y ? a.Y < b.Y : a.X0 < b.X0; });
+    int32_t aboveY = 0;
+    size_t next = 0;
+
+    while (next < runs.size())
+    {
+        const int32_t y = runs[next].Y;
+        const bool stacks = !above.empty() && aboveY == y - 1;
+        size_t over = 0;
+        here.clear();
+
+        while (next < runs.size() && runs[next].Y == y)
+        {
+            const int32_t x0 = runs[next].X0;
+            int32_t x1 = runs[next].X1;
+            ++next;
+
+            // The runs touching it on the row, each starting past the last one's end.
+            for (; next < runs.size() && runs[next].Y == y && runs[next].X0 <= x1 + 1; ++next)
+            {
+                if (runs[next].X0 <= x1)
+                {
+                    rects.clear();
+                    return false;
+                }
+
+                x1 = runs[next].X1;
+            }
+
+            while (stacks && over < above.size() && above[over].X0 < x0)
+            {
+                ++over;
+            }
+
+            if (stacks && over < above.size() && above[over].X0 == x0 && above[over].X1 == x1)
+            {
+                rects[above[over].Rect][3] = y;
+                here.push_back(above[over]);
+                ++over;
+            }
+            else
+            {
+                here.push_back({x0, x1, rects.size()});
+                rects.push_back({x0, y, x1, y});
+            }
+        }
+
+        std::swap(above, here);
+        aboveY = y;
+    }
+
+    return true;
+}
+
 void MCSoftwareRenderer::Ellipse(MCWindow& target, const MCEllipseCommand& command)
 {
     MCSeeThrough seeThrough(target);

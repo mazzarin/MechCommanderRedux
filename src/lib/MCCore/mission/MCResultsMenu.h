@@ -262,6 +262,8 @@ namespace MCResultsMenu
     inline constexpr std::string_view WoundedWord = "Wounded";
     inline constexpr std::string_view KilledWord = "Killed";
     inline constexpr std::string_view TeamFormat = "Team {}";
+    /// <summary>Port-only (Redux HD): the Renegades' line's units lost, where a team's line says its team.</summary>
+    inline constexpr std::string_view LostFormat = "{} lost";
     inline constexpr std::string_view KillsFormat = "{} kills";
     inline constexpr std::string_view OneKill = "1 kill";
     /// <summary>The skills' names, in ResultsSkillOrder's order.</summary>

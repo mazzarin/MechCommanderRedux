@@ -3,6 +3,7 @@
 #include "ai/MCMoveSystem.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
 #include "object/MCObjectTypeManager.h"
@@ -355,38 +356,50 @@ auto MCGameObject::SetExtentRadius(float newRadius) -> void
 
 auto MCGameObject::GetCaptureBlocker(int32_t side) -> std::shared_ptr<MCGameObject>
 {
-    // Clan movers block only when they aren't marines.
+    // The other side's armed, live movers within range block; clan movers only when they aren't marines.
+    const auto blocker = [this](const MCObjectList& enemies, bool skipMarines) -> std::shared_ptr<MCGameObject>
+    {
+        for (std::shared_ptr<MCBaseObject> object : enemies)
+        {
+            if (!IsMoverClass(object->ObjectClass))
+            {
+                continue;
+            }
+
+            const auto mover = std::static_pointer_cast<MCMover>(object);
+
+            if (skipMarines && mover->IsMarine() != 0)
+            {
+                continue;
+            }
+
+            if (mover->NumWeapons == 0)
+            {
+                continue;
+            }
+
+            MCVector3D moverPosition = mover->GetPosition();
+
+            if (DistanceFrom(moverPosition) < BlockCaptureRange && mover->IsDestroyed() == 0 &&
+                mover->IsDisabled() == 0 && mover->GetAwake() != 0)
+            {
+                return mover;
+            }
+        }
+
+        return nullptr;
+    };
+
     const bool clan = side == 1;
 
-    for (std::shared_ptr<MCBaseObject> object : *(clan ? ClanMechList() : InnerSphereMechList()))
+    if (std::shared_ptr<MCGameObject> found = blocker(*(clan ? ClanMechList() : InnerSphereMechList()), clan))
     {
-        if (!IsMoverClass(object->ObjectClass))
-        {
-            continue;
-        }
-
-        const auto mover = std::static_pointer_cast<MCMover>(object);
-
-        if (clan && mover->IsMarine() != 0)
-        {
-            continue;
-        }
-
-        if (mover->NumWeapons == 0)
-        {
-            continue;
-        }
-
-        MCVector3D moverPosition = mover->GetPosition();
-
-        if (DistanceFrom(moverPosition) < BlockCaptureRange && mover->IsDestroyed() == 0 && mover->IsDisabled() == 0 &&
-            mover->GetAwake() != 0)
-        {
-            return mover;
-        }
+        return found;
     }
 
-    return nullptr;
+    // Port-only (Redux HD): the Renegades' units block either team's capture (MCMatchFeature::Renegades).
+    const std::shared_ptr<MCObjectList> renegades = RenegadesMechList();
+    return renegades != nullptr && side != MCRenegadesAlignment ? blocker(*renegades, true) : nullptr;
 }
 
 auto MCGameObject::ClearLineOfFire() -> void

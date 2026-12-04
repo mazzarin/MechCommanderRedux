@@ -30,6 +30,8 @@ namespace
     constexpr int16_t AltScanCode = 0x38;
     /// <summary>Where the text starts, past the team button.</summary>
     constexpr int32_t TextX = 0x14;
+    /// <summary>The text colour (the chat formatter's %fc) of a message to all, and of the game's own lines.</summary>
+    constexpr int32_t ToAllColor = 6;
 
     /// <summary>Whether <paramref name="key"/> can be typed into a chat line ('%' is the chat formatter's code character).</summary>
     bool IsChatCharacter(uint8_t key)
@@ -329,13 +331,20 @@ auto MCGuiChatWindow::ProcessChatString(uint32_t playerId, std::string_view text
 
     if (color == -1)
     {
-        color = 6;
+        color = ToAllColor;
     }
 
     text = text.substr(0, text.find('\0'));
-    std::string line =
-        std::format("%fc{}{}: %fc{}{}", PlayerColor[static_cast<size_t>(playerNumber)], name, color, text);
+    AddLine(std::format("%fc{}{}: %fc{}{}", PlayerColor[static_cast<size_t>(playerNumber)], name, color, text));
+}
 
+auto MCGuiChatWindow::ProcessNotice(std::string_view text) -> void
+{
+    AddLine(std::format("%fc{}{}", ToAllColor, text.substr(0, text.find('\0'))));
+}
+
+auto MCGuiChatWindow::AddLine(std::string line) -> void
+{
     // The original scrolled its picture up by the new text's height, wiped the bottom and wrote the text there; the
     // line is kept and Draw shows the lines that way. Lines scrolled wholly off the top are dropped.
     MCSmuti& formatter = GuiSystem().TextFormatter;

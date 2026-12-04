@@ -18,6 +18,7 @@
 #include "gui/MCGuiSystem.h"
 #include "lib/MCFile.h"
 #include "lib/MCFirstUse.h"
+#include "lib/MCPacketFile.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
@@ -3189,14 +3190,18 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // As the 1998 session screen sent them (recorded from it before the move; the same in every run), but for the
     // departure notice's mark after its NUL (Port-only, MCChatKind: without it, Ann's digest was 0x51131235166865e5),
     // and the mission's file asked (37) once the host's own hash of it is worked out (port-only, Redux HD: over the
-    // frames after the pick, so after the tech bases sent in the pick's frame; 1998 asked in that frame).
+    // frames after the pick, so after the tech bases sent in the pick's frame; 1998 asked in that frame). Port-only
+    // (Redux HD): each game's match features after the rules (MCMatchFeature: the join card's 4th word, the players'
+    // rules' (50) and the match options' (49) tails; before them, Ann's 0xe78ded3dcd9a0507 and Cal's 0x0edd1cbaad69d026;
+    // with the host's features 0x3, before ComputerUnits and ManyUnits, Ann's 0x06a6ac1ad2a0dc99 and Cal's
+    // 0xad81db96b88e025b; with 0xf, before Renegades, Ann's 0x383ad91e29d10c23 and Cal's 0xb1b1e0f2bf4f5a00).
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0xe78ded3dcd9a0507ull;
+    constexpr uint64_t AnnDigest = 0xfc656ca82f742c99ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0x0edd1cbaad69d026ull;
+    constexpr uint64_t CalDigest = 0xfc55fce774e5e5b9ull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -3443,6 +3448,193 @@ TEST_CASE_ISOLATED("game: a LAN room refuses at the door a joiner whose game can
 
 namespace
 {
+    /// <summary>The map needs test's port, its map (made for it) and the ordinary map it copies.</summary>
+    constexpr std::string_view NeedsHostAddress = "127.0.0.1:29043";
+    constexpr std::string_view NeedsMission = "ZZNEEDS";
+    constexpr std::string_view PlainMission = "CPTRBASE";
+
+    /// <summary>
+    /// Room packet <paramref name="file"/> written for a test as a copy of <paramref name="from"/>, its [Multiplayer]
+    /// block saying <c>Needs = </c><paramref name="needs"/>; taken away as the test ends.
+    /// </summary>
+    class MCNeedsMap
+    {
+    public:
+        MCNeedsMap(std::string_view from, std::string_view file, std::string_view needs)
+            : _Path(GamePath(SavePath, file, MCMatchMapExtension))
+        {
+            MCPacketFile in;
+            REQUIRE_EQ(in.Open(GamePath(SavePath, from, MCMatchMapExtension)), 0);
+            std::vector<std::vector<uint8_t>> packets;
+
+            for (int32_t packet = 0; packet < in.GetNumPackets(); ++packet)
+            {
+                REQUIRE_EQ(in.SeekPacket(packet), 0);
+                std::vector<uint8_t> bytes(static_cast<size_t>(in.GetPacketSize()));
+                REQUIRE_EQ(in.Read(bytes), static_cast<int32_t>(bytes.size()));
+                packets.push_back(std::move(bytes));
+            }
+
+            in.Close();
+            REQUIRE(!packets.empty());
+            constexpr std::string_view Block = "[Multiplayer]";
+            std::string facts(packets.front().begin(), packets.front().end());
+            const size_t at = facts.find(Block);
+            REQUIRE(at != std::string::npos);
+            facts.insert(at + Block.size(), std::format("\r\nst {} = \"{}\"", MCMatchNeedsKey, needs));
+            packets.front().assign(facts.begin(), facts.end());
+            MCPacketFile out;
+            REQUIRE_EQ(out.Create(_Path), 0);
+            out.Reserve(static_cast<int32_t>(packets.size()));
+
+            for (size_t packet = 0; packet < packets.size(); ++packet)
+            {
+                out.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
+            }
+
+            REQUIRE_EQ(out.Finish(), 0);
+        }
+
+        ~MCNeedsMap()
+        {
+            if (!MCFileSystem::RemoveFile(_Path))
+            {
+                SDL_Log("map needs test: %s not taken away", _Path.c_str());
+            }
+        }
+
+        MCNeedsMap(const MCNeedsMap&) = delete;
+        MCNeedsMap& operator=(const MCNeedsMap&) = delete;
+
+    private:
+        std::string _Path;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD): a room whose map needs Redux HD's new match features (its room packet's Needs) lets in only
+/// games that have them, and holds its start while anyone in it lacks one. CHOOSE MAP reads the needs; a map needing
+/// what this build doesn't know isn't listed. EVE's game, an older build's (its join says nothing), is in the room
+/// before the host switches to such a map: the room holds its start, naming her, and the host's word to the room plays
+/// none of the map's features; FAY's game, this build's, is let in; CAL's, an earlier Redux HD (its card says rules
+/// but no features), is refused at the door, told the match's TURRETS, and the host's chat says so. EVE's game says
+/// it has them (its new version's rules message): the start waits for no one, and the room plays the map's features.
+/// Back on an ordinary map, CAL's game joins as before.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room on a map that needs Redux HD's features lets in and starts only games that have them")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr uint32_t both = MCMatchFeature::ManyTurrets | MCMatchFeature::RogueTurrets;
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCNeedsMap needsMap(PlainMission, NeedsMission, "ManyTurrets RogueTurrets");
+    const MCNeedsMap laterMap(PlainMission, "ZZLATER", "ManyTurrets TimeTravel");
+    const std::optional<MCMatchMap> read = MCReadMatchMap(NeedsMission);
+    REQUIRE(read.has_value());
+    CHECK_EQ(read->Needs.Features, both);
+    CHECK(read->Listed);
+    const std::optional<MCMatchMap> later = MCReadMatchMap("ZZLATER");
+    REQUIRE(later.has_value());
+    CHECK(!later->Needs.Playable());
+    CHECK(!later->Listed);
+    REQUIRE(MCMatchMaps().size() > 1);
+    CHECK(
+        std::ranges::none_of(MCMatchMaps(), [](const MCMatchMap& map) { return map.File == "ZZLATER" && map.Listed; }));
+
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    manager.ConnectTcp(NeedsHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Needs game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
+    MCRoomModel& room = GlobalLog()->Room;
+    MCLogChat& chat = *GlobalLog()->Chat;
+    const uint32_t hostId = manager.MyPlayer()->Id;
+    const auto squeezed = [](std::string text)
+    {
+        std::erase_if(text, [](unsigned char c) { return c <= ' '; });
+        return text;
+    };
+
+    const auto lastLine = [&chat, &squeezed]
+    { return squeezed(chat.Lines.empty() ? std::string() : chat.Lines.back().Text); };
+    const auto sentFeatures = [](Guest& guest) -> std::optional<uint32_t>
+    {
+        const std::optional<MCMPMatchOptionsMessage> sent = guest.MatchOptions();
+        return sent.has_value() ? std::optional(guest.MatchFeatures()) : std::nullopt;
+    };
+
+    // EVE's game is an older build's: in the room before the map.
+    Guest eve("EVE");
+    REQUIRE(eve.Join(*manager.DirectPlay, NeedsHostAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShowsReady(eve.Id()); }));
+    CHECK(game.PlayersLacking(both) == std::vector{eve.Id()});
+
+    // The host switches to the map: the start waits for EVE, named; the room plays none of its features.
+    room.LoadMission(NeedsMission);
+    CHECK_EQ(game.RoomNeeds.Features, both);
+    REQUIRE(SettleUntil([&] { return !room.MapHeld.empty(); }));
+    CHECK_EQ(room.MapHeld, std::string("Tell EVE to upgrade for this map's turrets."));
+    CHECK(!room.CanStart);
+    CHECK_EQ(game.PlayedOptions().Features, 0u);
+
+    // FAY's game, this build's, is let in; CAL's, an earlier Redux HD's, is refused at the door for the map.
+    Guest fay("FAY", MCMatchRule::Supported);
+    fay.SayItHas(MCMatchFeature::Supported);
+    REQUIRE(fay.Join(*manager.DirectPlay, NeedsHostAddress));
+    CHECK(fay.Refusal().empty());
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            const auto said = game.PlayerFeatures.find(fay.Id());
+            return said != game.PlayerFeatures.end() && said->second == MCMatchFeature::Supported;
+        }));
+    const size_t players = manager.GetPlayers(nullptr).size();
+    Guest cal("CAL", MCMatchRule::Supported);
+    CHECK(!cal.Join(*manager.DirectPlay, NeedsHostAddress));
+    CHECK_EQ(cal.Refusal(), std::string("TURRETS"));
+    Settle();
+    CHECK_EQ(manager.GetPlayers(nullptr).size(), players);
+    CHECK_EQ(lastLine(), squeezed("CAL CAN'T JOIN: CAL'S GAME DOESN'T HAVE THIS MATCH'S TURRETS."));
+    CHECK_EQ(MCRefusedText(cal.Refusal()),
+             std::string("YOUR GAME DOESN'T HAVE THIS MATCH'S TURRETS. UPDATE YOUR GAME TO JOIN."));
+
+    // EVE's game says it has them (as its new version's would): nothing holds the map, and the room plays it.
+    eve.SendRules(hostId, MCMatchRule::Supported, MCMatchFeature::Supported);
+    REQUIRE(SettleUntil([&] { return room.MapHeld.empty(); }));
+    CHECK(game.PlayersLacking(both).empty());
+    REQUIRE(SettleUntil([&] { return sentFeatures(fay) == std::optional(both); }));
+    CHECK_EQ(game.Played.Features, both);
+
+    // An ordinary map: no needs, and CAL's game joins as before.
+    room.LoadMission(PlainMission);
+    CHECK(game.RoomNeeds == MCMatchNeeds{});
+    REQUIRE(SettleUntil([&] { return sentFeatures(fay) == std::optional(0u); }));
+    Guest gus("GUS", MCMatchRule::Supported);
+    CHECK(gus.Join(*manager.DirectPlay, NeedsHostAddress));
+    CHECK(gus.Refusal().empty());
+
+    // A map this build doesn't know all of: the host's own game lacks it, said whoever is in the room.
+    room.LoadMission("ZZLATER");
+    REQUIRE(SettleUntil([&] { return !room.MapHeld.empty(); }));
+    CHECK_EQ(room.MapHeld, std::string("Update your game to play this map."));
+    room.CancelMission();
+    CHECK(game.RoomNeeds == MCMatchNeeds{});
+    REQUIRE(SettleUntil([&] { return room.MapHeld.empty(); }));
+
+    gus.Leave();
+    fay.Leave();
+    eve.Leave();
+    Settle();
+}
+
+namespace
+{
     /// <summary>The rollover room test's port, and its host's role and the folder its two games signal through.</summary>
     constexpr std::string_view RolloverHostAddress = "127.0.0.1:28967";
     constexpr std::string_view RolloverRoleOption = "rollover-role";
@@ -3652,12 +3844,13 @@ TEST_CASE_ISOLATED(
     // taking the room over, in the same order and bytes as the 1998 session screen sent them (recorded from it before
     // the room's logic left it). Port-only (Redux HD): each chat line marked after its NUL, here the game's notices
     // (MCChatKind's "c7 4e"); the mission's file asked (37) once the host's own hash of it is worked out, after the
-    // tech bases sent in the pick's frame.
+    // tech bases sent in the pick's frame. Port-only (Redux HD): the match options' (49) features after the rules (before
+    // them, 0x8796541d0b17ddb4, and shown twice 0x5825698a105ce69b).
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
     constexpr std::array<uint16_t, 16> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigest = 0x8796541d0b17ddb4ull;
+    constexpr uint64_t CatDigest = 0x490a2674ca104ac4ull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
@@ -3665,7 +3858,7 @@ TEST_CASE_ISOLATED(
     // (Its digest worked out from the once-shown record's lines, the twelve repeated: LinesDigest's FNV-1a.)
     constexpr std::array<uint16_t, 28> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43,
                                                              42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 40};
-    constexpr uint64_t CatDigestShownTwice = 0x5825698a105ce69bull;
+    constexpr uint64_t CatDigestShownTwice = 0x9e5fea193f2a1c6bull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

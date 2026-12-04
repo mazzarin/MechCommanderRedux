@@ -33,9 +33,12 @@ struct MCPart
     float Rotation = 0;
     /// <summary><c>Gesture</c>.</summary>
     uint32_t GestureId = 0;
-    /// <summary>1 for team 0 or 2, -1 for team 1 (derived from <see cref="TeamId"/>).</summary>
+    /// <summary>
+    /// 1 for team 0 or 2, -1 for team 1 (derived from <see cref="TeamId"/>); Port-only (Redux HD): MCRenegadesAlignment
+    /// for team 3.
+    /// </summary>
     int8_t Alignment = 0;
-    /// <summary><c>TeamId</c>: 0 Inner Sphere, 1 Clan, 2 allied.</summary>
+    /// <summary><c>TeamId</c>: 0 Inner Sphere, 1 Clan, 2 allied; Port-only (Redux HD): 3 the Renegades (MCForces::RenegadesId).</summary>
     int8_t TeamId = 0;
     /// <summary><c>CommanderId</c> (read as a char, or failing that a long).</summary>
     int32_t CommanderId = 0;

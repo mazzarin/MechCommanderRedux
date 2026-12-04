@@ -106,7 +106,7 @@ MCMover::MCMover()
     // The base objects' fields (their inits are inline and not called).
     IdNumber = 0;
     Position = MCVector3D(0.0f, 0.0f, 0.0f);
-    PartId = -1;
+    AssignPartId(-1);
     ObjType = nullptr;
     Selected = 0;
     Alignment = 0;
@@ -127,7 +127,7 @@ MCMover::MCMover()
 
 auto MCMover::SetPartId(int32_t newPartId) -> void
 {
-    PartId = newPartId;
+    AssignPartId(newPartId);
 
     // The original stored ids under 0x200 before MoverRoster (see getMoverFromPartId).
     if (newPartId >= FirstPartId && newPartId < EndPartId)

@@ -1,8 +1,9 @@
 #include "stdafx.h"
 #include "object/MCForces.h"
 #include "main/MCGameContext.h"
+#include "network/MCMatchFeatures.h"
 
-MCForces::MCForces(bool allied)
+MCForces::MCForces(bool allied, bool renegades)
 {
     // The order the scenario made them in: clan, allied, Inner Sphere.
     Teams[ClanId] = std::make_shared<MCTeam>(ClanId, -1);
@@ -13,6 +14,11 @@ MCForces::MCForces(bool allied)
     }
 
     Teams[InnerSphereId] = std::make_shared<MCTeam>(InnerSphereId, 1);
+
+    if (renegades)
+    {
+        Teams[RenegadesId] = std::make_shared<MCTeam>(RenegadesId, MCRenegadesAlignment);
+    }
 }
 
 MCForces::~MCForces()
@@ -44,6 +50,11 @@ auto ClanTeam() -> std::shared_ptr<MCTeam>
 auto AlliedTeam() -> std::shared_ptr<MCTeam>
 {
     return TeamById(MCForces::AlliedId);
+}
+
+auto RenegadesTeam() -> std::shared_ptr<MCTeam>
+{
+    return TeamById(MCForces::RenegadesId);
 }
 
 auto InnerSphereTeam() -> std::shared_ptr<MCTeam>

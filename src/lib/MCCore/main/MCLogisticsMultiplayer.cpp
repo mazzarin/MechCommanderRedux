@@ -23,10 +23,12 @@
 #include "main/MCGamePaths.h"
 #include "main/MCLogisticsShared.h"
 #include "main/MCGameStrings.h"
+#include "main/MCMatchComputerUnits.h"
 #include "main/MCWeaponBans.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "object/MCMasterComponent.h"
 #include "sound/MCSoundSystem.h"
@@ -830,6 +832,22 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
         }
     }
 
+    // Port-only (Redux HD): a map whose match carries its computer units (MCMatchFeature::ComputerUnits, which every
+    // player's game has) has them after the players', on every machine alike, so the rosters number them alike.
+    const int32_t playersEnd = partNumber;
+    MCComputerUnitsText computerUnits;
+
+    if ((MultiPlayer()->Played.Features & MCMatchFeature::ComputerUnits) != 0)
+    {
+        const MCComputerUnits units = MCReadComputerUnits(file);
+        computerUnits = MCWriteComputerUnits(units, partNumber, numWarriors + 1, static_cast<uint32_t>(controlType));
+        out << computerUnits.Warriors << computerUnits.Parts;
+        partNumber += static_cast<int32_t>(units.Units.size());
+        numWarriors += static_cast<int32_t>(units.Units.size());
+        SDL_Log("MCLogistics: the match's start file carries its map's %zu computer units, parts %d to %d",
+                units.Units.size(), playersEnd, partNumber - 1);
+    }
+
     out << "[Parts]" << '\n';
     out << "ul NumParts = " << static_cast<int>(partNumber - 1) << '\n';
     out << "b AlliedTeam = False" << '\n';
@@ -839,7 +857,7 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
 
     // A group per commander and lance: the numbers of the parts that follow each other with the same commander,
     // split at every four slots (the next group of the same commander counts up).
-    partCommanders[static_cast<size_t>(partNumber)] = 0xff;
+    partCommanders[static_cast<size_t>(playersEnd)] = 0xff;
     int32_t currentCommander = partCommanders[1];
     int32_t partsSeen = 0;
 
@@ -898,6 +916,7 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
         }
     }
 
+    out << computerUnits.Groups;
     out << '\n';
     out << "FITend" << '\n' << '\n';
     out.WriteFile(outName);

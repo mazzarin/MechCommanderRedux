@@ -232,10 +232,10 @@ auto MCBigGameObject::GetContactType(int32_t teamId, int& tagged) -> int32_t
 {
     Assert(teamId > -1, -1, " Bad Team Id ");
 
-    if (PotentialContact.lock() != nullptr)
+    if (const std::shared_ptr<MCPotentialContact> contact = PotentialContact.lock())
     {
-        tagged = PotentialContact.lock()->LostVisual[teamId];
-        return static_cast<int32_t>(PotentialContact.lock()->ContactStatus[teamId]);
+        tagged = contact->LostVisual[teamId];
+        return static_cast<int32_t>(contact->ContactStatus[teamId]);
     }
 
     return 0;
@@ -245,9 +245,9 @@ auto MCBigGameObject::GetContactType(int32_t teamId) -> int32_t
 {
     Assert(teamId > -1, -1, " Bad Team Id ");
 
-    if (PotentialContact.lock() != nullptr)
+    if (const std::shared_ptr<MCPotentialContact> contact = PotentialContact.lock())
     {
-        return static_cast<int32_t>(PotentialContact.lock()->ContactStatus[teamId]);
+        return static_cast<int32_t>(contact->ContactStatus[teamId]);
     }
 
     return 0;

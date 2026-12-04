@@ -467,7 +467,7 @@ namespace
         RoomLeft = manager.CurrentSession()->SessionDesc.guidInstance;
         GlobalLog()->DestroyMultiplayer();
         game.LeaveSession();
-        game.PlayerRules.clear();
+        game.ForgetPlayersRules();
         // The places this guest saw kept: the room's guests back (or not) while it is away go unseen. Which places the
         // room has kept stands until this guest knows whether it comes back to the same room (TryHostAgain).
         Coming.clear();
@@ -492,7 +492,7 @@ namespace
                               .RelayOnly = relayOnly,
                               .Address = address,
                               .WasId = self != nullptr ? self->Id : 0};
-        manager.PlayerData = MCJoinCard(MCMatchRule::Supported, HostWait->WasId);
+        manager.PlayerData = MCOwnJoinCard(HostWait->WasId);
     }
 
     /// <summary>The guest's wait for its host is over: its joins' card says no player again.</summary>
@@ -502,7 +502,7 @@ namespace
 
         if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
         {
-            game->SessionManager->PlayerData = MCJoinCard(MCMatchRule::Supported);
+            game->SessionManager->PlayerData = MCOwnJoinCard();
         }
     }
 

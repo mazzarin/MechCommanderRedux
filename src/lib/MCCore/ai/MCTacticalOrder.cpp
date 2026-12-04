@@ -383,8 +383,10 @@ auto MCTacticalOrder::Unpack() -> void
             {
                 if (MultiPlayer() != nullptr)
                 {
-                    // Issue #25: an index past the roster (from another machine's order) is no target.
-                    Target = MultiPlayer()->RosterMover(static_cast<int32_t>(objectBits & 0x1f));
+                    // Issue #25: an index past the roster (from another machine's order) is no target. Port-only
+                    // (Redux HD): six bits, for MCMatchFeature::ManyUnits's movers past 32 (1998's took five).
+                    Target =
+                        MultiPlayer()->RosterMover(static_cast<int32_t>(objectBits & MCMultiPlayer::MoverIndexBits));
                 }
 
                 return;

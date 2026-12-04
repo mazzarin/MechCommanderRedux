@@ -11,6 +11,19 @@
 #include "object/MCTurret.h"
 #include "object/MCTurretType.h"
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): where a shot at a mover keeps its roster index's sixth bit (MCMatchFeature::ManyUnits's
+    /// movers from 32 on): the word's top bit, which no shot of 1998's sets (a shot at a missile's target fills bits
+    /// 0-30); the low five stay where 1998's chunk has them. That bit is the last: it bounds MCMultiPlayer::MaxMovers.
+    /// </summary>
+    constexpr uint32_t MoverIndexHighBit = 31;
+    constexpr uint32_t MoverIndexLowCount = 5;
+
+    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount == 1);
+}
+
 auto MCWeaponFireChunk::Init() -> void
 {
     HitLocation = -1;
@@ -134,7 +147,7 @@ auto MCWeaponFireChunk::Pack() -> void
         case 0:
         {
             packed = static_cast<uint32_t>((HitLocation + 2) * 0x20) | (static_cast<uint32_t>(EntryAngle) << 9) |
-                     static_cast<uint32_t>(TargetId);
+                     (static_cast<uint32_t>(TargetId) & MCMultiPlayer::MoverIndexBits1998);
             Data = packed;
 
             if (NumMissiles > 0)
@@ -200,6 +213,11 @@ auto MCWeaponFireChunk::Pack() -> void
     }
 
     Data = ((static_cast<uint32_t>(WeaponIndex) | Data << 5) << 2) | static_cast<uint32_t>(TargetType);
+
+    if (TargetType == 0)
+    {
+        Data |= ((static_cast<uint32_t>(TargetId) >> MoverIndexLowCount) & 1) << MoverIndexHighBit;
+    }
 }
 
 auto MCWeaponFireChunk::Unpack(MCBigGameObject& attacker) -> void
@@ -242,7 +260,8 @@ auto MCWeaponFireChunk::Unpack(MCBigGameObject& attacker) -> void
                 rest = packed >> 20;
             }
 
-            TargetId = static_cast<int32_t>(rest & 0x1f);
+            const uint32_t sixth = ((packed >> MoverIndexHighBit) & 1) << MoverIndexLowCount;
+            TargetId = static_cast<int32_t>((rest & MCMultiPlayer::MoverIndexBits1998) | sixth);
             HitLocation = static_cast<int8_t>(((rest >> 5) & 0xf) - 2);
             EntryAngle = static_cast<int8_t>((rest >> 9) & 3);
             return;

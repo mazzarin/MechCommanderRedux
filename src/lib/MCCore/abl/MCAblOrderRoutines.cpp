@@ -393,6 +393,16 @@ auto ExecHbObjectChangeSides(MCAblRuntime& abl) -> void
         Fatal(0, " Cannot ABL:ObjectChangeSides for Mover Units ");
     }
 
+    // Port-only (Redux HD): the Renegades' side (MCRenegadesAlignment) is played alike by every game in a match only
+    // when its map needs MCMatchFeature::RogueTurrets or MCMatchFeature::Renegades; an older game plays it as no side's.
+    if (alignment == MCRenegadesAlignment && MultiPlayer() != nullptr && !MCMatchHas(MCMatchFeature::RogueTurrets) &&
+        !MCMatchHas(MCMatchFeature::Renegades))
+    {
+        SDL_Log("ABL objectChangeSides: part %d put on the Renegades' side (%d) on a map that needs neither "
+                "RogueTurrets nor Renegades: older games in the match play it otherwise",
+                partId, alignment);
+    }
+
     std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
 
     if (object && object->GetObjectType())

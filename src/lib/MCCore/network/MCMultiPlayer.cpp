@@ -160,7 +160,7 @@ int32_t MCMultiPlayer::Start()
     SessionManager->ApplicationCallback = MultiPlayerApplicationCallback;
     SessionManager->SystemCallback = MultiPlayerSystemCallback;
     // Port: this game's rules go with its player as it joins, and as host it checks a joiner's at the door.
-    SessionManager->PlayerData = MCJoinCard(MCMatchRule::Supported);
+    SessionManager->PlayerData = MCOwnJoinCard();
     SessionManager->Admission = [](std::string_view name, std::span<const uint8_t> data,
                                    uint32_t ip) -> std::optional<std::string>
     {
@@ -301,9 +301,9 @@ int32_t MCMultiPlayer::NumPlayers() const
 int32_t MCMultiPlayer::SetupLobbyGame()
 {
     // Port-only (Redux HD): a guest's start again into its room says the player it was there, for this join alone.
-    SessionManager->PlayerData = MCJoinCard(MCMatchRule::Supported, std::exchange(LobbyLaunchArgs.WasPlayer, 0));
+    SessionManager->PlayerData = MCOwnJoinCard(std::exchange(LobbyLaunchArgs.WasPlayer, 0));
     const uint32_t result = SessionManager->SetupLobbyConnection(ShowConnectStatus, DestroyConnectStatusWindow);
-    SessionManager->PlayerData = MCJoinCard(MCMatchRule::Supported);
+    SessionManager->PlayerData = MCOwnJoinCard();
 
     if (result == 0)
     {
@@ -384,9 +384,13 @@ void MCMultiPlayer::AddToLocalMovers(std::shared_ptr<MCMover> mover)
 
 void MCMultiPlayer::AddToMoverRoster(std::shared_ptr<MCMover> mover)
 {
-    if (NumMovers == MaxMovers)
+    // Port-only (Redux HD): as many as the match's messages number.
+    const bool many = MCMatchHas(MCMatchFeature::ManyUnits);
+
+    if (NumMovers == (many ? MaxMovers : MaxMovers1998))
     {
-        Fatal(0, " Too many movers for multiplay ");
+        Fatal(NumMovers, many ? " Too many movers for the wide mover messages "
+                              : " Too many movers for multiplay: a map with more than 24 needs ManyUnits ");
     }
 
     MoverRoster[NumMovers] = mover;
@@ -409,12 +413,16 @@ void MCMultiPlayer::AddToPlayerMoverRoster(int32_t playerNumber, std::shared_ptr
 
 void MCMultiPlayer::AddToTurretRoster(std::shared_ptr<MCTurret> turret)
 {
-    if (NumTurrets == MaxTurrets)
+    // Port-only (Redux HD): as many as the match's turret messages number.
+    const bool wide = MCMatchHas(MCMatchFeature::ManyTurrets);
+
+    if (NumTurrets == (wide ? MaxWideTurrets : MaxTurrets1998))
     {
-        Fatal(0, " Too many turrets for multiplay ");
+        Fatal(NumTurrets,
+              wide ? " Too many turrets for the wide turret messages " : " Too many turrets for multiplay ");
     }
 
-    TurretRoster[NumTurrets] = turret;
+    TurretRoster.push_back(turret);
     turret->NetRosterIndex = NumTurrets;
     NumTurrets++;
 }
@@ -718,6 +726,45 @@ bool MCMatchPlays(uint32_t rules)
     return (RulesInForce() & rules) == rules;
 }
 
+namespace
+{
+    /// <summary>The features the mission being played has (MCSetMatchFeaturesInForce).</summary>
+    uint32_t& FeaturesInForce()
+    {
+        static uint32_t features = 0;
+        return features;
+    }
+}
+
+void MCSetMatchFeaturesInForce(uint32_t features)
+{
+    FeaturesInForce() = features;
+}
+
+bool MCMatchHas(uint32_t features)
+{
+    return (FeaturesInForce() & features) == features;
+}
+
+std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32_t> players,
+                                       const std::map<uint32_t, uint32_t>& said)
+{
+    std::vector<uint32_t> lacking;
+
+    for (const uint32_t player : players)
+    {
+        const auto has = said.find(player);
+        const uint32_t theirs = has == said.end() ? 0 : has->second;
+
+        if ((theirs & features) != features)
+        {
+            lacking.push_back(player);
+        }
+    }
+
+    return lacking;
+}
+
 uint32_t MCWantedRules(std::optional<uint32_t> chosen, bool prefsBraking)
 {
     const uint32_t rules = chosen.value_or(MCMatchRule::BrakingFromPrefs);
@@ -956,11 +1003,12 @@ namespace
     /// <summary>A join card's tag (MCJoinCard): "MCRJ" in a little-endian word.</summary>
     constexpr uint32_t JoinCardTag = 0x4a52434d;
     /// <summary>
-    /// Port-only (Redux HD): a join card's words (the tag, the rules, the player it was), and where the last is; an
-    /// older build's has the first two, and reads only those.
+    /// Port-only (Redux HD): a join card's words (the tag, the rules, the player it was, the features), and where the
+    /// last two are; an older build's has the first two or three, and reads only those.
     /// </summary>
-    constexpr size_t JoinCardWords = 3;
+    constexpr size_t JoinCardWords = 4;
     constexpr size_t JoinCardWasAt = 2 * sizeof(uint32_t);
+    constexpr size_t JoinCardFeaturesAt = 3 * sizeof(uint32_t);
     /// <summary>The most of a host's refusal a refused game shows (MCRefusedText): what the dialog's lines hold.</summary>
     constexpr size_t MostRefusalText = 96;
     /// <summary>The words round a refusal's options, as the refused game shows them (MCRefusedText).</summary>
@@ -981,28 +1029,34 @@ namespace
     /// The line for <paramref name="name"/>'s game refused for <paramref name="rows"/> (RefusedLineFormat); its join
     /// card's rules, if it had one, <paramref name="card"/>.
     /// </summary>
-    std::string RefusedLine(std::string_view name, std::span<const std::string_view> rows,
+    std::string RefusedLine(std::string_view name, std::span<const std::string> rows,
                             const std::optional<uint32_t>& card)
     {
         const std::string named = MCNamedInSentence(
-            rows, [](std::string_view) { return true; }, [](std::string_view row) { return std::string(row); });
+            rows, [](const std::string&) { return true; }, [](const std::string& row) { return row; });
         return std::format(RefusedLineFormat, name, named, rows.size() == 1 ? OneRowNeeds : RowsNeed,
                            card.has_value() ? NewerReduxHdNeeded : ReduxHdNeeded);
     }
 }
 
-std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was)
+std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
 {
     std::vector<uint8_t> card(JoinCardWords * sizeof(uint32_t));
     std::memcpy(card.data(), &JoinCardTag, sizeof(uint32_t));
     std::memcpy(card.data() + sizeof(uint32_t), &rules, sizeof(uint32_t));
     std::memcpy(card.data() + JoinCardWasAt, &was, sizeof(uint32_t));
+    std::memcpy(card.data() + JoinCardFeaturesAt, &features, sizeof(uint32_t));
     return card;
+}
+
+std::vector<uint8_t> MCOwnJoinCard(uint32_t was)
+{
+    return MCJoinCard(MCMatchRule::Supported, was, MCMatchFeature::Supported);
 }
 
 std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data)
 {
-    if (!MCJoinCardRules(data).has_value() || data.size() < JoinCardWords * sizeof(uint32_t))
+    if (!MCJoinCardRules(data).has_value() || data.size() < JoinCardWasAt + sizeof(uint32_t))
     {
         return std::nullopt;
     }
@@ -1010,6 +1064,18 @@ std::optional<uint32_t> MCJoinCardWas(std::span<const uint8_t> data)
     uint32_t was = 0;
     std::memcpy(&was, data.data() + JoinCardWasAt, sizeof(uint32_t));
     return was;
+}
+
+uint32_t MCJoinCardFeatures(std::span<const uint8_t> data)
+{
+    if (!MCJoinCardRules(data).has_value() || data.size() < JoinCardFeaturesAt + sizeof(uint32_t))
+    {
+        return 0;
+    }
+
+    uint32_t features = 0;
+    std::memcpy(&features, data.data() + JoinCardFeaturesAt, sizeof(uint32_t));
+    return features;
 }
 
 std::optional<uint32_t> MCJoinCardRules(std::span<const uint8_t> data)
@@ -1135,15 +1201,61 @@ void MCMultiPlayer::LearnRules(uint32_t playerId, uint32_t rules, std::string_vi
     LearnRules(playerId, rules, source, PlayerRules, name);
 }
 
+void MCMultiPlayer::LearnFeatures(uint32_t playerId, uint32_t features, std::string_view source,
+                                  const std::map<uint32_t, uint32_t>& before)
+{
+    // Asked before the features are kept: before may be PlayerFeatures itself.
+    const auto known = before.find(playerId);
+    const bool changed = known == before.end() || known->second != features;
+    PlayerFeatures[playerId] = features;
+
+    if (changed)
+    {
+        SDL_Log("MultiPlayer: player %u's game has features 0x%x, by %.*s", playerId, features,
+                static_cast<int>(source.size()), source.data());
+    }
+}
+
+void MCMultiPlayer::LearnFeatures(uint32_t playerId, uint32_t features, std::string_view source)
+{
+    LearnFeatures(playerId, features, source, PlayerFeatures);
+}
+
+void MCMultiPlayer::ForgetPlayersRules()
+{
+    PlayerRules.clear();
+    PlayerFeatures.clear();
+}
+
 std::vector<uint32_t> MCMultiPlayer::PlayersWithout(uint32_t rule) const
 {
     return MCPlayersWithout(rule, OtherPlayers(*SessionManager), PlayerRules);
 }
 
-std::vector<std::string_view> MCMultiPlayer::RowsRefusing(uint32_t rules) const
+std::vector<uint32_t> MCMultiPlayer::PlayersLacking(uint32_t features) const
+{
+    return MCPlayersLacking(features, OtherPlayers(*SessionManager), PlayerFeatures);
+}
+
+uint32_t MCMultiPlayer::AgreedFeatures(uint32_t features) const
+{
+    uint32_t agreed = features & MCMatchFeature::Supported;
+
+    for (const MCMatchFeatureName& feature : MCMatchFeatureNames)
+    {
+        if ((agreed & feature.Bit) != 0 && !PlayersLacking(feature.Bit).empty())
+        {
+            agreed &= ~feature.Bit;
+        }
+    }
+
+    return agreed;
+}
+
+std::vector<std::string> MCMultiPlayer::RowsRefusing(uint32_t rules, uint32_t features) const
 {
     // The joiner isn't in the session yet: the session's players are the room's.
-    std::vector<std::string_view> names;
+    std::vector<std::string> names;
 
     for (const MCMatchOption option :
          MCOptionsRefusing(MatchOptions, GMechBraking != 0, AgreedRules(MCMatchRule::Supported), rules))
@@ -1151,20 +1263,26 @@ std::vector<std::string_view> MCMultiPlayer::RowsRefusing(uint32_t rules) const
         names.emplace_back(MCCapabilityOf(option).Name);
     }
 
+    // Port-only (Redux HD): what the room's map needs that the joiner's game lacks, as players see it; a need this
+    // build doesn't know is the host's own to lack, and keeps no one out.
+    if (const uint32_t lacking = RoomNeeds.Features & ~features; lacking != 0)
+    {
+        names.emplace_back(MCFeaturesShown(lacking));
+    }
+
     return names;
 }
 
-std::optional<std::string> MCMultiPlayer::RefusalFor(uint32_t rules) const
+std::optional<std::string> MCMultiPlayer::RefusalFor(uint32_t rules, uint32_t features) const
 {
-    const std::vector<std::string_view> rows = RowsRefusing(rules);
-    const std::vector<std::string> names(rows.begin(), rows.end());
+    const std::vector<std::string> names = RowsRefusing(rules, features);
     return names.empty() ? std::nullopt : std::optional(MCNamesJoined(names));
 }
 
 void MCMultiPlayer::SayRefusedInMco(std::string_view name, std::span<const uint8_t> data) const
 {
     const std::optional<uint32_t> rules = MCJoinCardRules(data);
-    const std::vector<std::string_view> rows = RowsRefusing(rules.value_or(0));
+    const std::vector<std::string> rows = RowsRefusing(rules.value_or(0), MCJoinCardFeatures(data));
 
     if (rows.empty())
     {
@@ -1179,7 +1297,8 @@ void MCMultiPlayer::SayRefusedInMco(std::string_view name, std::span<const uint8
 std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std::span<const uint8_t> data) const
 {
     const std::optional<uint32_t> rules = MCJoinCardRules(data);
-    std::optional<std::string> refusal = RefusalFor(rules.value_or(0));
+    const uint32_t features = MCJoinCardFeatures(data);
+    std::optional<std::string> refusal = RefusalFor(rules.value_or(0), features);
 
     if (!refusal.has_value())
     {
@@ -1187,8 +1306,8 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
     }
 
     const std::string player(name);
-    SDL_Log("MultiPlayer: refused %s at the door: its game (rules 0x%x%s) lacks the match's %s", player.c_str(),
-            rules.value_or(0), rules.has_value() ? "" : ", no card", refusal->c_str());
+    SDL_Log("MultiPlayer: refused %s at the door: its game (rules 0x%x, features 0x%x%s) lacks the match's %s",
+            player.c_str(), rules.value_or(0), features, rules.has_value() ? "" : ", no card", refusal->c_str());
 
     if (GlobalLog() != nullptr && GlobalLog()->Chat != nullptr)
     {
@@ -1196,7 +1315,8 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
         // Port-only (hotfix 0.8.1): the line MCO's room is told (RefusedLine), the name as its player wrote it; not in
         // capitals, which the menus' chat shows as a sentence (MCRmlDialogs::AsSentence), its names and "Redux HD" in
         // small letters.
-        GlobalLog()->Chat->AddLine(RefusedLine(MCChatView::AsNameBytes(name), RowsRefusing(rules.value_or(0)), rules));
+        GlobalLog()->Chat->AddLine(
+            RefusedLine(MCChatView::AsNameBytes(name), RowsRefusing(rules.value_or(0), features), rules));
     }
 
     return refusal;
@@ -1204,7 +1324,10 @@ std::optional<std::string> MCMultiPlayer::AdmitJoiner(std::string_view name, std
 
 MCMatchOptions MCMultiPlayer::PlayedOptions() const
 {
-    return MCPlayedOptions(MatchOptions, WantedRules(), AgreedRules(MCMatchRule::Supported));
+    MCMatchOptions played = MCPlayedOptions(MatchOptions, WantedRules(), AgreedRules(MCMatchRule::Supported));
+    // Port-only (Redux HD): the map's needs every game has; the room starts only when that is all of them.
+    played.Features = AgreedFeatures(RoomNeeds.Features);
+    return played;
 }
 
 MCFileCheck MCMultiPlayer::CheckFileReport(uint32_t playerId, uint32_t value) const
@@ -1425,6 +1548,7 @@ void MCMultiPlayer::ResetForNewGame()
     NumLocalMovers = 0;
     NumMovers = 0;
     NumTurrets = 0;
+    TurretRoster.clear();
     HandleOwnMessages = false;
     HostLeft = false;
     HomeTeam = -1;
@@ -1458,6 +1582,7 @@ void MCMultiPlayer::InitStartupParameters()
     NumLocalMovers = 0;
     NumMovers = 0;
     NumTurrets = 0;
+    TurretRoster.clear();
     HandleOwnMessages = false;
     HostLeft = false;
     IsHost = false;
@@ -1467,6 +1592,8 @@ void MCMultiPlayer::InitStartupParameters()
     HomeTeam = -1;
     SessionName.clear();
     PlayerName.clear();
+    // Port-only (Redux HD): the next room's map says its own needs.
+    RoomNeeds = {};
     PlayerCheckedIn.fill(0);
     PlayerMoverRoster = {};
     InLogistics = false;

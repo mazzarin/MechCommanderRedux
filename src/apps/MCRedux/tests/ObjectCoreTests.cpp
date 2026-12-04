@@ -1,14 +1,19 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "main/MCGameContext.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCBigGameObject.h"
 #include "object/MCCollisionGrid.h"
+#include "object/MCCollisionSystem.h"
 #include "object/MCContactSystem.h"
 #include "object/MCForces.h"
+#include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
+#include "object/MCObjectTypeManager.h"
 #include "object/MCSensorSystem.h"
 #include "object/MCSortList.h"
 #include "object/MCTeam.h"
+#include "terrain/MCTerrain.h"
 
 namespace
 {
@@ -16,9 +21,10 @@ namespace
     class ContactWorld
     {
     public:
-        ContactWorld()
+        /// <summary>The teams, and (Redux HD) the Renegades' when <paramref name="renegades"/>.</summary>
+        explicit ContactWorld(bool renegades = false)
         {
-            _Scope.Context().SetForces(std::make_unique<MCForces>(false));
+            _Scope.Context().SetForces(std::make_unique<MCForces>(false, renegades));
             _Scope.Context().SetContactSystem(std::make_unique<MCContactSystem>(8));
         }
 
@@ -27,7 +33,7 @@ namespace
         std::shared_ptr<MCPotentialContact> AddObject(int32_t partId, float x, int32_t alignment)
         {
             auto object = std::make_shared<MCBigGameObject>();
-            object->PartId = partId;
+            object->SetPartId(partId);
             object->Position = MCVector3D(x, 0.0f, 0.0f);
             object->SetAlignment(alignment);
             std::shared_ptr<MCPotentialContact> contact =
@@ -53,6 +59,20 @@ namespace
         object->Position = MCVector3D(x, y, 0.0f);
         return object;
     }
+
+    /// <summary>An object type that notes each pair of its objects the collision system finds touching, and lets them
+    /// be.</summary>
+    class TouchNotingType final : public MCObjectType
+    {
+    public:
+        int HandleCollision(MCGameObject& collidee, MCGameObject& collider) override
+        {
+            Touches.emplace(&collidee, &collider);
+            return 0;
+        }
+
+        std::set<std::pair<const MCGameObject*, const MCGameObject*>> Touches;
+    };
 
     /// <summary>The pairs a grid checks, each as (lower index, higher index) into <paramref name="objects"/>.</summary>
     std::set<std::pair<size_t, size_t>> CheckedPairs(const MCCollisionGrid& grid,
@@ -176,6 +196,85 @@ TEST_CASE("team contacts: getContacts keeps the enemies and sorts every contact 
     CHECK_EQ(found[4], 0x206);
 }
 
+/// <summary>
+/// Port-only (Redux HD): the Renegades' side (MCRenegadesAlignment) is an enemy contact of both teams; no side's (0)
+/// of neither, as before.
+/// </summary>
+TEST_CASE("team contacts: getContacts counts the Renegades' side an enemy of both teams")
+{
+    ContactWorld world;
+    const std::array<int32_t, 4> sides = {1, -1, 0, MCRenegadesAlignment};
+
+    for (size_t i = 0; i < sides.size(); i++)
+    {
+        const std::shared_ptr<MCPotentialContact> contact =
+            world.AddObject(0x200 + static_cast<int32_t>(i), 10.0f * static_cast<float>(i), sides[i]);
+        InnerSphereTeam()->AddLosContact(*contact);
+        ClanTeam()->AddLosContact(*contact);
+    }
+
+    const auto looker = std::make_shared<MCGameObject>();
+    std::vector<int32_t> found(sides.size());
+    REQUIRE_EQ(InnerSphereTeam()->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[0], 0x201);
+    CHECK_EQ(found[1], 0x203);
+    REQUIRE_EQ(ClanTeam()->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[0], 0x200);
+    CHECK_EQ(found[1], 0x203);
+}
+
+/// <summary>
+/// Port-only (Redux HD): in a match whose map needs MCMatchFeature::Renegades, the Renegades are a team of their own
+/// (id 3, MCRenegadesAlignment), whose enemy contacts are both teams' and neither no side's nor their own; both teams
+/// count theirs, as before. Alignments are at war two or more apart, no side's with no one.
+/// </summary>
+TEST_CASE("team contacts: the Renegades' team counts both teams its enemies, and both teams count the Renegades")
+{
+    ContactWorld world(true);
+    const std::shared_ptr<MCTeam> renegades = RenegadesTeam();
+    REQUIRE(renegades != nullptr);
+    CHECK_EQ(renegades->Id, MCForces::RenegadesId);
+    CHECK_EQ(renegades->Alignment, MCRenegadesAlignment);
+    CHECK(AlliedTeam() == nullptr);
+    const std::array<int32_t, 4> sides = {1, -1, 0, MCRenegadesAlignment};
+
+    for (size_t i = 0; i < sides.size(); i++)
+    {
+        const std::shared_ptr<MCPotentialContact> contact =
+            world.AddObject(0x200 + static_cast<int32_t>(i), 10.0f * static_cast<float>(i), sides[i]);
+
+        for (const std::shared_ptr<MCTeam>& team : {InnerSphereTeam(), ClanTeam(), renegades})
+        {
+            team->AddLosContact(*contact);
+        }
+    }
+
+    // The team's slot in the contacts' per-team arrays is its own.
+    CHECK_EQ(PotentialContactManager().Contact(renegades->LosContacts()[2]).TeamSlot[MCForces::RenegadesId], 2);
+    const auto looker = std::make_shared<MCGameObject>();
+    std::vector<int32_t> found(sides.size());
+    REQUIRE_EQ(renegades->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[0], 0x200);
+    CHECK_EQ(found[1], 0x201);
+    REQUIRE_EQ(InnerSphereTeam()->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[1], 0x203);
+    REQUIRE_EQ(ClanTeam()->GetContacts(*looker, found, 1, 0), 2);
+    CHECK_EQ(found[1], 0x203);
+
+    // Who is at war with whom.
+    CHECK(MCAtWar(1, -1));
+    CHECK(MCAtWar(MCRenegadesAlignment, 1));
+    CHECK(MCAtWar(-1, MCRenegadesAlignment));
+    CHECK(!MCAtWar(MCRenegadesAlignment, MCRenegadesAlignment));
+    CHECK(!MCAtWar(0, MCRenegadesAlignment));
+    CHECK(!MCAtWar(1, 0));
+    // Their units mark their own bits; no side's none.
+    CHECK_EQ(MCTerrain::SeenBy(MCRenegadesAlignment), MCTerrain::SeenByRenegades);
+    CHECK_EQ(MCTerrain::SeenBy(1), MCTerrain::SeenByInnerSphere);
+    CHECK_EQ(MCTerrain::SeenBy(-1), MCTerrain::SeenByClan);
+    CHECK_EQ(MCTerrain::SeenBy(0), 0);
+}
+
 /// <summary>A sensor's contacts are ids with slots too; the original held 200 and missed the rest (OB-145).</summary>
 TEST_CASE("sensors: a sensor holds every contact in range, past the original's 200")
 {
@@ -254,6 +353,43 @@ TEST_CASE("contacts: the manager hands out contacts lowest id first, reuses free
 }
 
 /// <summary>
+/// The collision system checks the objects of the object queue's first three lists (the loose objects and both teams'
+/// mechs), as the original's, and the later lists' not. Port-only (Redux HD): in a match whose map needs
+/// MCMatchFeature::Renegades, it checks the Renegades' movers on their list too, so a turret meets (and targets) them
+/// as it does the teams'.
+/// </summary>
+TEST_CASE("collision system: the Renegades' movers meet the loose objects, as both teams' do")
+{
+    MCTestContextScope scope;
+    scope.Context().SetObjectSystem(std::make_shared<MCObjectSystem>(std::make_unique<MCObjectTypeManager>()));
+    ObjectSystem()->AddRenegadesList();
+    // The turret wider than a cell (a giant, checked with every object), the units in cells far apart, so no two
+    // units are checked together (two movers meet by their terrain vertex, which this world hasn't).
+    const auto turretType = std::make_shared<TouchNotingType>();
+    turretType->ExtentRadius = 250.0f;
+    const auto unitType = std::make_shared<TouchNotingType>();
+    unitType->ExtentRadius = 10.0f;
+    const std::shared_ptr<MCGameObject> turret = CollidingObject(turretType, MCObjectClass::Turret, 0.0f, 0.0f);
+    const std::shared_ptr<MCGameObject> clan = CollidingObject(unitType, MCObjectClass::BattleMech, -200.0f, 0.0f);
+    const std::shared_ptr<MCGameObject> renegade = CollidingObject(unitType, MCObjectClass::BattleMech, 200.0f, 0.0f);
+    const std::shared_ptr<MCGameObject> icon = CollidingObject(unitType, MCObjectClass::BattleMech, 0.0f, 200.0f);
+    ObjectList()->DefaultList().Add(turret);
+    ClanMechList()->Add(clan);
+    RenegadesMechList()->Add(renegade);
+    ObjectList()->FindList(MCObjectSystem::IconListName)->Add(icon);
+
+    // A grid of 4 x 4 cells of 100 around the origin.
+    MCCollisionSystem collisions(4, 100);
+    collisions.CheckObjects();
+
+    CHECK(turretType->Touches.contains({turret.get(), clan.get()}));
+    CHECK(turretType->Touches.contains({turret.get(), renegade.get()}));
+    CHECK(unitType->Touches.contains({renegade.get(), turret.get()}));
+    CHECK(!turretType->Touches.contains({turret.get(), icon.get()}));
+    CHECK(!unitType->Touches.contains({icon.get(), turret.get()}));
+}
+
+/// <summary>
 /// The collision grid files each object in its cell (giants, wider than a cell, apart) and checks every pair in a
 /// cell, with the cells to the right, below and below-right, and every object with the giants. The cell below-left is
 /// never checked (OB-147). Turrets and gates never collide among themselves.
@@ -310,6 +446,52 @@ TEST_CASE("collision grid: neighbouring cells and giants are checked, the cell b
     grid.Add(*objects[0]);
     CHECK_EQ(grid.Cell(1, 1).size(), 0u);
     CHECK(grid.Giants().empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a pair with a turret or gate is measured by distance alone (MCCollisionGrid::InReach, the
+/// collision system's test for it), so the grid hands an object's pairs with turrets and gates on only when in reach,
+/// a turret among the giants (its extent is its weapon's reach) included; two movers are handed on however far apart,
+/// as the collision system tests them by their vertex.
+/// </summary>
+TEST_CASE("collision grid: an object's pairs with a turret or gate out of reach aren't handed on")
+{
+    // A 4 x 4 grid of 100-unit cells around the origin: cell (row, col) spans x from col * 100 - 250.
+    MCCollisionGrid grid(4, 100);
+    const auto small = std::make_shared<MCObjectType>();
+    small->ExtentRadius = 10.0f;
+    const auto reach = std::make_shared<MCObjectType>();
+    reach->ExtentRadius = 150.0f;
+    std::vector<std::shared_ptr<MCGameObject>> objects;
+    objects.push_back(CollidingObject(small, MCObjectClass::BattleMech, -100.0f, -100.0f)); // 0: cell (1, 1)
+    objects.push_back(CollidingObject(small, MCObjectClass::BattleMech, 0.0f, -100.0f));    // 1: cell (1, 2)
+    objects.push_back(CollidingObject(reach, MCObjectClass::Turret, -200.0f, -200.0f));     // 2: a giant
+    objects.push_back(CollidingObject(small, MCObjectClass::Gate, 85.0f, -100.0f));         // 3: cell (1, 3)
+    objects.push_back(CollidingObject(small, MCObjectClass::Gate, -15.0f, -100.0f));        // 4: cell (1, 2)
+
+    for (const std::shared_ptr<MCGameObject>& object : objects)
+    {
+        grid.Add(*object);
+    }
+
+    REQUIRE_EQ(grid.Giants().size(), 1u);
+    REQUIRE_EQ(grid.Cell(1, 2).size(), 2u);
+    REQUIRE_EQ(grid.Cell(1, 3).size(), 1u);
+    const std::set<std::pair<size_t, size_t>> pairs = CheckedPairs(grid, objects);
+    // Two movers, side by side.
+    CHECK(pairs.contains({0, 1}));
+    // The turret reaches the first mover (141 from it, under 150 and 10), not the second (224).
+    CHECK(pairs.contains({0, 2}));
+    CHECK(!pairs.contains({1, 2}));
+    CHECK(MCCollisionGrid::InReach(-100.0f, -100.0f, 10.0f, -200.0f, -200.0f, 150.0f));
+    CHECK(!MCCollisionGrid::InReach(0.0f, -100.0f, 10.0f, -200.0f, -200.0f, 150.0f));
+    // The second mover meets the gate 15 from it, in its own cell, not the one 85 from it in the next; the first, 85
+    // from that one, doesn't meet it either. Turrets and gates never meet.
+    CHECK(pairs.contains({1, 4}));
+    CHECK(!pairs.contains({1, 3}));
+    CHECK(!pairs.contains({0, 4}));
+    CHECK(!pairs.contains({2, 3}));
+    CHECK(!pairs.contains({2, 4}));
 }
 
 TEST_CASE("sort list: values sort highest or lowest first, the cleared filler last")

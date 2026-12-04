@@ -86,7 +86,7 @@ namespace
     std::shared_ptr<MCBattleMech> Mech(int32_t part, int32_t commander)
     {
         auto mech = std::make_shared<MCBattleMech>();
-        mech->PartId = part;
+        mech->MCBaseObject::SetPartId(part);
         mech->SetCommanderId(commander);
         return mech;
     }

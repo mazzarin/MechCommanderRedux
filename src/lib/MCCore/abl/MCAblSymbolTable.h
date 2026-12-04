@@ -18,16 +18,16 @@ public:
     MCAblSymbolTable& operator=(const MCAblSymbolTable&) = delete;
 
     /// <summary>Symbol <paramref name="id"/> (not none).</summary>
-    MCAblSymbol& Symbol(MCAblSymbolId id) { return _Symbols[Index(id)]; }
+    MCAblSymbol& Symbol(MCAblSymbolId id) { return _SymbolsById[Index(id)]; }
 
     /// <summary>Symbol <paramref name="id"/> (not none).</summary>
-    const MCAblSymbol& Symbol(MCAblSymbolId id) const { return _Symbols[Index(id)]; }
+    const MCAblSymbol& Symbol(MCAblSymbolId id) const { return _SymbolsById[Index(id)]; }
 
     /// <summary>Type <paramref name="id"/> (not none).</summary>
-    MCAblType& Type(MCAblTypeId id) { return _Types[Index(id)]; }
+    MCAblType& Type(MCAblTypeId id) { return _TypesById[Index(id)]; }
 
     /// <summary>Type <paramref name="id"/> (not none).</summary>
-    const MCAblType& Type(MCAblTypeId id) const { return _Types[Index(id)]; }
+    const MCAblType& Type(MCAblTypeId id) const { return _TypesById[Index(id)]; }
 
     /// <summary>The root of the global scope's tree.</summary>
     MCAblSymbolId& GlobalScope() { return _GlobalScope; }
@@ -79,6 +79,12 @@ private:
     std::deque<MCAblSymbol> _Symbols;
     /// <summary>Every type made.</summary>
     std::deque<MCAblType> _Types;
+    /// <summary>
+    /// Each symbol and type by its id, read for every identifier the interpreter runs: a deque's indexing divides by
+    /// its block size on each read.
+    /// </summary>
+    std::vector<std::reference_wrapper<MCAblSymbol>> _SymbolsById;
+    std::vector<std::reference_wrapper<MCAblType>> _TypesById;
     /// <summary>The exit-routine code, then the routines' code segments.</summary>
     std::vector<std::shared_ptr<const std::vector<char>>> _CodeSegments;
     MCAblSymbolId _GlobalScope = MCAblSymbolId::None;

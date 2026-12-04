@@ -786,10 +786,11 @@ void MCRoomScreen::ShowFoot(const std::vector<MCRoomModel::MCPlayer>& players,
     Keep("can_team_chat", _CanTeamChat, me != players.end() && me->Team != MCRoomModel::NoTeam);
 
     // Whom the start waits for (guests away updating), else the update waiting for a launcher's game.
-    // Its names as typed ("Waiting for Ann to rejoin."), not the 1998 room's capitals.
+    // Its names as typed ("Waiting for Ann to rejoin."), not the 1998 room's capitals. Port-only (Redux HD): with none
+    // away, whom the map waits for ("Tell Ann to upgrade for this map's turrets.").
     const std::string waitsLine = MCLobbyUpdate::StartWaitsLine();
     Keep("waits", _Waits,
-         room.StartWaits.empty() ? std::string()
+         room.StartWaits.empty() ? room.MapHeld
          : !waitsLine.empty()    ? waitsLine
                                  : Sentence(room.StartWaits));
     // Port-only (Redux HD): then MCO's waiting players, in the update's line's place and the guest's.

@@ -13,6 +13,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "object/MCObjectBlockManager.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCForces.h"
 #include "object/MCObjectDrawing.h"
 #include "object/MCVertexPlacement.h"
@@ -159,6 +160,7 @@ auto MCTerrain::Unload() -> void
     ObjectBlocks.reset();
     ISVisibleBits.reset();
     ClanVisibleBits.reset();
+    RenegadesVisibleBits.reset();
     CloseGuiObject(TacticalMap);
 }
 
@@ -281,6 +283,12 @@ auto MCTerrain::Load(std::string_view fileName) -> std::expected<void, std::stri
     const auto flagSide = static_cast<uint32_t>(BlocksMapSide * VerticesBlockSide);
     ISVisibleBits = std::make_unique<MCByteFlag>(flagSide, flagSide, false);
     ClanVisibleBits = std::make_unique<MCByteFlag>(flagSide, flagSide, false);
+
+    // Port-only (Redux HD): the Renegades' eyes, in a match whose map needs them.
+    if (RenegadesTeam() != nullptr)
+    {
+        RenegadesVisibleBits = std::make_unique<MCByteFlag>(flagSide, flagSide, false);
+    }
 
     for (int32_t i = 0; i < *numWindows; i++)
     {
@@ -482,7 +490,7 @@ auto MCTerrain::MarkSeen(const MCVector3D& looker, const MCVector3D& /*lookVecto
     }
 
     const MCLookerVertex at = LookerVertex(looker);
-    MCByteFlag& visibleBits = who == 1 ? *ISVisibleBits : *ClanVisibleBits;
+    MCByteFlag& visibleBits = MarkedBits(who);
     visibleBits.SetCircle(static_cast<uint32_t>(at.Col), static_cast<uint32_t>(at.Row),
                           static_cast<uint32_t>(VisualRangeTable[at.Level]));
 }
@@ -503,7 +511,7 @@ auto MCTerrain::MarkBeamSeen(const MCVector3D& looker, float facingX, float faci
     const float alongRow = -facingY / length;
     const float edgeCos = std::cos(halfDegrees * std::numbers::pi_v<float> / 180.0f);
     const int32_t radius = ranges[at.Level];
-    MCByteFlag& visibleBits = who == 1 ? *ISVisibleBits : *ClanVisibleBits;
+    MCByteFlag& visibleBits = MarkedBits(who);
 
     // A wedge narrower than half a turn crosses each row in one run: its first and last vertex inside.
     for (int32_t dr = -radius; dr <= radius; dr++)
@@ -547,7 +555,7 @@ auto MCTerrain::MarkRadiusSeen(const MCVector3D& looker, const MCVector3D& /*loo
     const double gridY = std::floor(static_cast<double>(OneOvermetersPerVertex) * fromTop);
     const int32_t col = static_cast<int32_t>(std::floor(static_cast<float>(gridX)));
     const int32_t row = static_cast<int32_t>(std::floor(static_cast<float>(gridY)));
-    MCByteFlag& visibleBits = who == 1 ? *ISVisibleBits : *ClanVisibleBits;
+    MCByteFlag& visibleBits = MarkedBits(who);
     visibleBits.SetCircle(static_cast<uint32_t>(col), static_cast<uint32_t>(row),
                           static_cast<uint32_t>(static_cast<int32_t>(radius)));
 }
@@ -555,6 +563,46 @@ auto MCTerrain::MarkRadiusSeen(const MCVector3D& looker, const MCVector3D& /*loo
 auto MCTerrain::HomeVisibleBits() const -> MCByteFlag&
 {
     return HomeTeam()->Alignment != -1 ? *ISVisibleBits : *ClanVisibleBits;
+}
+
+auto MCTerrain::MarkedBits(uint8_t who) const -> MCByteFlag&
+{
+    if (who == SeenByRenegades && RenegadesVisibleBits != nullptr)
+    {
+        return *RenegadesVisibleBits;
+    }
+
+    return who == SeenByInnerSphere ? *ISVisibleBits : *ClanVisibleBits;
+}
+
+auto MCTerrain::SeenBy(int32_t alignment) -> uint8_t
+{
+    switch (alignment)
+    {
+        case 1:
+            return SeenByInnerSphere;
+        case -1:
+            return SeenByClan;
+        case MCRenegadesAlignment:
+            return SeenByRenegades;
+        default:
+            return 0;
+    }
+}
+
+auto MCTerrain::SideVisibleBits(int32_t alignment) const -> MCByteFlag*
+{
+    switch (alignment)
+    {
+        case 1:
+            return ISVisibleBits.get();
+        case -1:
+            return ClanVisibleBits.get();
+        case MCRenegadesAlignment:
+            return RenegadesVisibleBits.get();
+        default:
+            return nullptr;
+    }
 }
 
 auto MCTerrain::MarkBlockUsed(int32_t blockNum) -> void

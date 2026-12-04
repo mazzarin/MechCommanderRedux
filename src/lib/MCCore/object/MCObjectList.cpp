@@ -49,17 +49,19 @@ MCObjectList::~MCObjectList()
 auto MCObjectList::Clear() -> void
 {
     // First to last, as the original's destroy deleted them; each goes with its slot already empty.
-    for (std::shared_ptr<MCBaseObject>& slot : _Objects)
+    for (auto slot = _Objects.begin(); slot != _Objects.end(); ++slot)
     {
-        if (slot != nullptr)
+        if (*slot != nullptr)
         {
             _Count--;
-            std::shared_ptr<MCBaseObject> object = std::move(slot);
+            std::shared_ptr<MCBaseObject> object = std::move(*slot);
+            UnfilePart(slot, *object);
             object->MarkRemoved();
         }
     }
 
     _Objects.clear();
+    _Parts.clear();
     _Count = 0;
 }
 
@@ -94,7 +96,9 @@ auto MCObjectList::Add(std::shared_ptr<MCBaseObject> object) -> std::shared_ptr<
     }
 
     _Count++;
-    return _Objects.emplace_back(std::move(object));
+    const auto slot = _Objects.insert(_Objects.cend(), std::move(object));
+    FilePart(slot);
+    return *slot;
 }
 
 auto MCObjectList::Release(const MCBaseObject& object) -> std::shared_ptr<MCBaseObject>
@@ -108,6 +112,7 @@ auto MCObjectList::Release(const MCBaseObject& object) -> std::shared_ptr<MCBase
 
     // The slot stays, empty, for a walk that is on it.
     _Count--;
+    UnfilePart(position, **position);
     return std::move(*position);
 }
 
@@ -202,6 +207,7 @@ auto MCObjectList::Update() -> void
         {
             _Count--;
             std::shared_ptr<MCBaseObject> dead = std::move(*position);
+            UnfilePart(position, *dead);
             dead->MarkRemoved();
         }
     }
@@ -382,15 +388,117 @@ auto MCObjectList::FindObject(MCVector3D position, float& distance) -> std::shar
 
 auto MCObjectList::FindPart(int32_t partId) const -> std::shared_ptr<MCBaseObject>
 {
-    for (std::shared_ptr<MCBaseObject> object : *this)
+    const std::shared_ptr<MCBaseObject>* slot = FindPartSlot(partId);
+    return slot != nullptr ? *slot : nullptr;
+}
+
+auto MCObjectList::FindPartSlot(int32_t partId) const -> const std::shared_ptr<MCBaseObject>*
+{
+    // The first slot holding the part id, walked to past the empty slots of removed objects.
+    const auto walk = [this, partId]() -> std::optional<Objects::const_iterator>
     {
-        if (object->PartId == partId)
+        for (auto slot = _Objects.cbegin(); slot != _Objects.cend(); ++slot)
         {
-            return object;
+            if (*slot != nullptr && (*slot)->PartId == partId)
+            {
+                return slot;
+            }
+        }
+
+        return std::nullopt;
+    };
+
+    if (!_PartsKept)
+    {
+        const std::optional<Objects::const_iterator> slot = walk();
+        return slot.has_value() ? &**slot : nullptr;
+    }
+
+    // Port-only (Redux HD): from the part index; a part id none of the objects has is answered without a walk. The
+    // first slot is walked to again only after the one there left or a part id changed.
+    const auto entry = _Parts.find(partId);
+
+    if (entry == _Parts.end())
+    {
+        return nullptr;
+    }
+
+    MCPartSlots& slots = entry->second;
+
+    if (!slots.First.has_value() || **slots.First == nullptr || (**slots.First)->PartId != partId)
+    {
+        slots.First = walk();
+    }
+
+    return slots.First.has_value() ? &**slots.First : nullptr;
+}
+
+auto MCObjectList::FilePart(Objects::const_iterator slot) -> void
+{
+    MCBaseObject& object = **slot;
+
+    // An object filed while a list holds it already (never in the original, whose objects were chained through their
+    // own next): neither list keeps its index.
+    if (object._List.has_value())
+    {
+        _PartsKept = false;
+        object._List->get()._PartsKept = false;
+    }
+
+    object._List = *this;
+    NoteListedPart(object.PartId);
+    MCPartSlots& slots = _Parts[object.PartId];
+
+    // Added at the end: the first of its part id only when it is the only one.
+    if (slots.Count++ == 0)
+    {
+        slots.First = slot;
+    }
+}
+
+auto MCObjectList::UnfilePart(Objects::const_iterator slot, MCBaseObject& object) -> void
+{
+    if (object._List.has_value() && &object._List->get() == this)
+    {
+        object._List.reset();
+    }
+
+    NoteListedPart(object.PartId);
+    const auto entry = _Parts.find(object.PartId);
+
+    if (entry == _Parts.end())
+    {
+        return;
+    }
+
+    if (--entry->second.Count == 0)
+    {
+        _Parts.erase(entry);
+    }
+    else if (entry->second.First == slot)
+    {
+        entry->second.First.reset();
+    }
+}
+
+auto MCObjectList::RefilePart(const MCBaseObject& object, int32_t oldPartId) -> void
+{
+    if (const auto entry = _Parts.find(oldPartId); entry != _Parts.end())
+    {
+        if (--entry->second.Count == 0)
+        {
+            _Parts.erase(entry);
+        }
+        else if (entry->second.First.has_value() && (*entry->second.First)->get() == &object)
+        {
+            entry->second.First.reset();
         }
     }
 
-    return nullptr;
+    // Its place among the others of its new part id is walked to at the next look-up.
+    MCPartSlots& slots = _Parts[object.PartId];
+    slots.Count++;
+    slots.First.reset();
 }
 
 auto DrawWatch() -> MCDrawWatch&

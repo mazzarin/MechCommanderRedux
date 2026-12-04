@@ -122,11 +122,11 @@ auto MCAblRuntime::ExecAssignmentStatement(const MCAblSymbol& idPtr) -> void
     {
         Store(targetPtr, static_cast<float>(Top().Integer));
     }
-    else if (const MCAblType& targetType = Type(targetTypePtr); targetType.Form == MCAblTypeForm::Array)
+    else if (const MCAblTypeForm targetForm = FormOf(targetTypePtr); targetForm == MCAblTypeForm::Array)
     {
-        CopyBytes(targetPtr, Top().Address, targetType.Size);
+        CopyBytes(targetPtr, Top().Address, Type(targetTypePtr).Size);
     }
-    else if (targetTypePtr == MCAblTypeId::Integer || targetType.Form == MCAblTypeForm::Enum)
+    else if (targetTypePtr == MCAblTypeId::Integer || targetForm == MCAblTypeForm::Enum)
     {
         Store(targetPtr, Top().Integer);
     }
@@ -302,7 +302,7 @@ auto MCAblRuntime::ExecSwitchStatement() -> void
     GetCodeToken();
     const MCAblTypeId switchExpressionTypePtr = ExecExpression();
     const int32_t switchExpressionValue =
-        (switchExpressionTypePtr == MCAblTypeId::Integer || Type(switchExpressionTypePtr).Form == MCAblTypeForm::Enum)
+        (switchExpressionTypePtr == MCAblTypeId::Integer || FormOf(switchExpressionTypePtr) == MCAblTypeForm::Enum)
             ? Top().Integer
             : Top().Byte;
     Pop();

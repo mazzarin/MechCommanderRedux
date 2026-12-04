@@ -15,6 +15,7 @@
 #include "object/MCBuildingType.h"
 #include "object/MCCollisionSystem.h"
 #include "object/MCContactSystem.h"
+#include "network/MCMatchFeatures.h"
 #include "object/MCForces.h"
 #include "object/MCMover.h"
 #include "object/MCObjectDrawing.h"
@@ -174,6 +175,11 @@ auto MCBuilding::SetAlignment(int32_t align) -> void
     else if (Alignment == 0)
     {
         SensorSystem.lock()->SetTeam(AlliedTeam());
+    }
+    else if (Alignment == MCRenegadesAlignment && RenegadesTeam() != nullptr)
+    {
+        // Port-only (Redux HD): a building a script puts on the Renegades' side senses for them.
+        SensorSystem.lock()->SetTeam(RenegadesTeam());
     }
 }
 

@@ -349,6 +349,12 @@ std::shared_ptr<MCObjectSystem> MCGameContext::ObjectSystem() const
     return FindShared<&MCGameContext::_ObjectSystem>();
 }
 
+MCOptionalRef<MCObjectSystem> MCGameContext::BorrowedObjectSystem() const
+{
+    const MCOptionalRef<const MCGameContext> holder = Holder<&MCGameContext::_ObjectSystem>();
+    return holder.has_value() ? MCOptionalRef<MCObjectSystem>(*holder->get()._ObjectSystem) : std::nullopt;
+}
+
 std::shared_ptr<MCObjectSystem> MCGameContext::SetObjectSystem(std::shared_ptr<MCObjectSystem> objectSystem)
 {
     return std::exchange(_ObjectSystem, std::move(objectSystem));

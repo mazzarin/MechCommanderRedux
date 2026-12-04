@@ -33,10 +33,17 @@ namespace
     }
 
     /// <summary>
-    /// The name of the network player whose mover roster holds <paramref name="object"/>, or an empty string.
+    /// The name of the network player whose mover roster holds <paramref name="object"/>, or an empty string;
+    /// Port-only (Redux HD): the Renegades' name for one of their units (MCMatchFeature::Renegades).
     /// </summary>
     std::string NetPlayerName(const MCBaseObject& object)
     {
+        if (const std::shared_ptr<MCTeam> renegades = RenegadesTeam();
+            renegades != nullptr && std::ranges::contains(renegades->Roster, object.PartId))
+        {
+            return std::string(MCRenegadesName);
+        }
+
         for (int32_t player = 0; player < 6; player++)
         {
             for (const std::weak_ptr<MCMover>& slot : MultiPlayer()->PlayerMoverRoster[player])

@@ -20,12 +20,6 @@ namespace
         return sight;
     }
 
-    /// <summary>The side bits <paramref name="alignment"/>'s units mark (MCTerrain::MarkSeen's who), 0 for neither.</summary>
-    uint8_t SideOf(int32_t alignment)
-    {
-        return alignment == 1 ? 1 : alignment == -1 ? 2 : 0;
-    }
-
     /// <summary>
     /// Gives a lit <paramref name="unit"/> away to the enemy's units within the beam's reach of it (the side's mech list
     /// holds its mechs, vehicles and elementals): the ground round it marked as theirs, as a unit firing is
@@ -33,28 +27,29 @@ namespace
     /// </summary>
     void GiveAway(MCMover& unit, const MCNightLights::MCLitSight& sight)
     {
-        const std::shared_ptr<MCObjectList> enemies = unit.Alignment == 1    ? ClanMechList()
-                                                      : unit.Alignment == -1 ? InnerSphereMechList()
-                                                                             : nullptr;
-        const uint8_t seenBy = SideOf(-unit.Alignment);
         const std::shared_ptr<MCScenario> scenario = Scenario();
 
-        if (enemies == nullptr || seenBy == 0 || scenario == nullptr)
+        if (scenario == nullptr)
         {
             return;
         }
 
         const double reach = scenario->MaxVisualRange * sight.SeenFromShare;
 
-        for (const std::shared_ptr<MCBaseObject>& enemy : *enemies)
+        // Port-only (Redux HD): to each enemy side, where a match has the Renegades (EnemySidesOf).
+        for (const MCEnemySide& side : EnemySidesOf(unit.Alignment))
         {
-            auto& foe = static_cast<MCGameObject&>(*enemy);
-            MCVector3D foePosition = foe.GetPosition();
-
-            if (foe.IsDisabled() == 0 && unit.DistanceFrom(foePosition) < reach)
+            for (const std::shared_ptr<MCBaseObject>& enemy : *side.Units)
             {
-                Terrain()->MarkRadiusSeen(unit.Position, unit.Frame.J, 360.0f, scenario->FireVisualRange, seenBy);
-                return;
+                auto& foe = static_cast<MCGameObject&>(*enemy);
+                MCVector3D foePosition = foe.GetPosition();
+
+                if (foe.IsDisabled() == 0 && unit.DistanceFrom(foePosition) < reach)
+                {
+                    Terrain()->MarkRadiusSeen(unit.Position, unit.Frame.J, 360.0f, scenario->FireVisualRange,
+                                              side.SeenBy);
+                    break;
+                }
             }
         }
     }
@@ -93,7 +88,7 @@ namespace MCNightLights
     void Mark(MCMover& unit, float turn, bool moved)
     {
         const std::optional<MCLitSight>& sight = Sight();
-        const uint8_t who = SideOf(unit.Alignment);
+        const uint8_t who = MCTerrain::SeenBy(unit.Alignment);
 
         if (!sight.has_value() || who == 0 || !Shines(unit) || unit.IsDisabled() != 0)
         {

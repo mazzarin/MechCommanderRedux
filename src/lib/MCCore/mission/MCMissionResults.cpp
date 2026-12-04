@@ -206,6 +206,28 @@ auto GatherSinglePlayerResults(const MCScenario& scenario, uint32_t scenarioResu
     return results;
 }
 
+static_assert(MCMissionResults::MaxCommanders == static_cast<size_t>(MCForces::MaxCommanders));
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): counts a unit of the Renegades (MCMatchFeature::Renegades) on their line,
+    /// <paramref name="score"/>: its pilot's kills, and it as lost once disabled.
+    /// </summary>
+    void CountRenegade(MCMissionCommanderScore& score, const MCMechWarrior& warrior, MCMover& vehicle)
+    {
+        for (int32_t kind = 0; kind < KillKinds; kind++)
+        {
+            score.Score += warrior.NumKilled[kind][1];
+        }
+
+        if (vehicle.IsDisabled() || vehicle.IsDestroyed())
+        {
+            score.Losses++;
+        }
+    }
+}
+
 auto GatherMultiplayerResults(const MCScenario& scenario) -> MCMissionResults
 {
     MCMissionResults results;
@@ -214,6 +236,12 @@ auto GatherMultiplayerResults(const MCScenario& scenario) -> MCMissionResults
     for (int32_t i = 0; i < static_cast<int32_t>(results.Commanders.size()); i++)
     {
         results.Commanders[static_cast<size_t>(i)] = {i, -1};
+    }
+
+    // Port-only (Redux HD): the Renegades have a line of their own, kills or none (MCMissionEnd::CommanderLines).
+    if (RenegadesTeam() != nullptr)
+    {
+        results.Commanders[static_cast<size_t>(MCForces::RenegadesCommander)] = {MCForces::RenegadesCommander, 0, 0};
     }
 
     for (uint32_t i = 1; i <= scenario.NumWarriors(); i++)
@@ -226,6 +254,12 @@ auto GatherMultiplayerResults(const MCScenario& scenario) -> MCMissionResults
         }
 
         const auto vehicle = std::static_pointer_cast<MCMover>(LockObject(warrior->Vehicle));
+
+        // Port-only (Redux HD): the Renegades' units count for the Renegades' line alone (their kills and losses).
+        if (vehicle != nullptr && vehicle->GetCommanderId() == MCForces::RenegadesCommander)
+        {
+            CountRenegade(results.Commanders[static_cast<size_t>(MCForces::RenegadesCommander)], *warrior, *vehicle);
+        }
 
         if (vehicle == nullptr || !vehicle->GetAwake())
         {
@@ -243,13 +277,20 @@ auto GatherMultiplayerResults(const MCScenario& scenario) -> MCMissionResults
             }
         }
 
-        MCMissionPilotResult& entry = results.Pilots.emplace_back();
-        entry.Warrior = warrior;
-
         if (warrior->Status == PilotDead && warrior->Team.lock() != HomeTeam())
         {
             statistics.EnemyPilotsKilled++;
         }
+
+        // Port-only (Redux HD): a map's computer units count with their side above, but have no line, as their
+        // commander has none (no player's: MCMissionEnd::CommanderLines, as 1998's leaves out a commander without one).
+        if (!MCForces::IsPlayerCommander(vehicle->GetCommanderId()))
+        {
+            continue;
+        }
+
+        MCMissionPilotResult& entry = results.Pilots.emplace_back();
+        entry.Warrior = warrior;
 
         for (int32_t kind = 0; kind < KillKinds; kind++)
         {

@@ -12,6 +12,7 @@
 
 #include "linkup/MCSessionManager.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCMatchFeatures.h"
 #include "network/MCMPGameConfiguration.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "network/MCWorldStateChunk.h"
@@ -334,9 +335,22 @@ std::string MCUpperText(std::string_view text);
 /// Port: what a joining game puts in its player's data for the host's check at the door (MCSessionManager::PlayerData):
 /// a tag, then <paramref name="rules"/>, the rules it plays by; port-only (Redux HD): then the player it was in the room
 /// it joins again (<paramref name="was"/>, its id; 0 none), every game's room taking it back as itself
-/// (network/MCLobbyUpdate.h). An older build's player has no data, or the tag and rules alone.
+/// (network/MCLobbyUpdate.h); then the features it has (<paramref name="features"/>, MCMatchFeature bits). An older
+/// build's player has no data, the tag and rules alone, or those and the player it was.
 /// </summary>
-std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0);
+std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t features = 0);
+
+/// <summary>
+/// Port-only (Redux HD): this build's join card (<see cref="MCJoinCard"/>): its rules and features, and the player it
+/// was in the room it joins again (<paramref name="was"/>; 0 none).
+/// </summary>
+std::vector<uint8_t> MCOwnJoinCard(uint32_t was = 0);
+
+/// <summary>
+/// Port-only (Redux HD): the features a joining player's data says its game has (<see cref="MCJoinCard"/>): none for an
+/// older build's card, or no card.
+/// </summary>
+uint32_t MCJoinCardFeatures(std::span<const uint8_t> data);
 
 /// <summary>
 /// Port-only (Redux HD): the player a joining player's data says it was in the room (<see cref="MCJoinCard"/>): 0 none;
@@ -410,6 +424,22 @@ void MCSetMatchRulesInForce(uint32_t rules);
 bool MCMatchPlays(uint32_t rules);
 
 /// <summary>
+/// Port-only (Redux HD): sets the features the mission being played has (MCMatchFeature bits; MCScenario::Load: what its
+/// match's map needs, MCMatchOptions::Features; none outside a match).
+/// </summary>
+void MCSetMatchFeaturesInForce(uint32_t features);
+
+/// <summary>Port-only (Redux HD): whether the mission being played has every one of <paramref name="features"/>.</summary>
+bool MCMatchHas(uint32_t features);
+
+/// <summary>
+/// Port-only (Redux HD): those of <paramref name="players"/> whose game lacks one of <paramref name="features"/>, as
+/// their rules messages or join cards said (<paramref name="said"/>, by player id); a player whose game said none is one.
+/// </summary>
+std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32_t> players,
+                                       const std::map<uint32_t, uint32_t>& said);
+
+/// <summary>
 /// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: braking as its PREFS,
 /// <paramref name="prefsBraking"/>; MCMatchRule::BrakingFromPrefs the same, with the others chosen). Braking is wanted
 /// with its latest version's rules (MCMatchRule::BrakingV2), so the match plays the latest every build plays.
@@ -473,10 +503,40 @@ class MCMultiPlayer
 public:
     /// <summary>The movers one machine controls: a mover group message packs them into 12 bits.</summary>
     static constexpr int32_t MaxLocalMovers = 12;
-    /// <summary>The synchronised movers: the start-scenario message has a flag byte for each of 24.</summary>
-    static constexpr int32_t MaxMovers = 24;
-    /// <summary>The synchronised turrets: a turret weapon-fire entry holds the roster index in 6 bits.</summary>
-    static constexpr int32_t MaxTurrets = 64;
+    /// <summary>
+    /// The synchronised movers 1998's messages number: the start-scenario message has a flag byte for each of 24, and
+    /// the weapon fire and critical hit updates a count byte each (from a first mover they name).
+    /// </summary>
+    static constexpr int32_t MaxMovers1998 = 24;
+    /// <summary>
+    /// Port-only (Redux HD): the synchronised movers of a match whose map needs MCMatchFeature::ManyUnits. Its bound is
+    /// the weapon fire chunk's (object/MCWeaponFireChunk.h): a shot at a missile's target fills bits 0-30, leaving bit 31
+    /// for the sixth bit of the target's roster index. The rest number more: a weapon hit's index has bits 27-31 spare,
+    /// the status chunk's, an order's and a pilot's kill's sit at their word's top; the start flags go on after the
+    /// mission's name, the fire and critical hits in pages of <see cref="MaxMovers1998"/>, the mover update in the wide
+    /// mover update (network/MCWideMoverMessages.h).
+    /// </summary>
+    static constexpr int32_t MaxMovers = 64;
+    /// <summary>
+    /// Port-only (Redux HD): the bits of a mover's roster index where a chunk or message names one (six, for
+    /// <see cref="MaxMovers"/>); 1998's readers took five, which hold every index of a roster of 24.
+    /// </summary>
+    static constexpr uint32_t MoverIndexBits = MaxMovers - 1;
+    /// <summary>The bits of a mover's roster index 1998's chunks hold where they name one.</summary>
+    static constexpr uint32_t MoverIndexBits1998 = 0x1f;
+    /// <summary>
+    /// The synchronised turrets 1998's turret messages number: a turret weapon-fire entry holds the roster index in 6
+    /// bits. Port-only (Redux HD): a match whose map needs MCMatchFeature::ManyTurrets sends the wide turret messages
+    /// in their place (network/MCWideTurretMessages.h), which number up to <see cref="MaxWideTurrets"/>.
+    /// </summary>
+    static constexpr int32_t MaxTurrets1998 = 64;
+    /// <summary>
+    /// Port-only (Redux HD): the synchronised turrets the wide turret messages number, in 16 bits. What a match holds
+    /// short of that is the map's objects and the turrets' time in the server's frame.
+    /// </summary>
+    static constexpr int32_t MaxWideTurrets = 0x10000;
+    /// <summary>The most bytes a message carries (MCSessionManager::SendPlainMessage sends no more).</summary>
+    static constexpr size_t MaxWireMessage = 0x200;
     /// <summary>The bytes a message is built in.</summary>
     static constexpr size_t MsgBufferSize = 0x1400;
 
@@ -524,13 +584,19 @@ public:
     /// <summary>Adds a mover this machine controls (at most 12); stores its index in the mover.</summary>
     void AddToLocalMovers(std::shared_ptr<MCMover> mover);
 
-    /// <summary>Adds a mover to the synchronised roster (at most 24); stores its index in the mover.</summary>
+    /// <summary>
+    /// Adds a mover to the synchronised roster (at most <see cref="MaxMovers1998"/>; port-only (Redux HD): at most
+    /// <see cref="MaxMovers"/> in a match whose map needs MCMatchFeature::ManyUnits); stores its index in the mover.
+    /// </summary>
     void AddToMoverRoster(std::shared_ptr<MCMover> mover);
 
     /// <summary>Adds a mover to player <paramref name="playerNumber"/>'s roster (first free of 12 slots).</summary>
     void AddToPlayerMoverRoster(int32_t playerNumber, std::shared_ptr<MCMover> mover);
 
-    /// <summary>Adds a turret to the synchronised roster (at most 64); stores its index in the turret.</summary>
+    /// <summary>
+    /// Adds a turret to the synchronised roster (at most <see cref="MaxTurrets1998"/>; port-only (Redux HD): at most
+    /// <see cref="MaxWideTurrets"/> in a match with MCMatchFeature::ManyTurrets); stores its index in the turret.
+    /// </summary>
     void AddToTurretRoster(std::shared_ptr<MCTurret> turret);
 
     /// <summary>The mover at <paramref name="index"/> of the synchronised roster; null past <see cref="NumMovers"/>.</summary>
@@ -601,7 +667,8 @@ public:
 
     /// <summary>
     /// Port: sends the server the rules this build plays by (MCMatchRule::Supported): as the session screen opens, with
-    /// its answer to a file inquiry and at check-in.
+    /// its answer to a file inquiry and at check-in. Port-only (Redux HD): and after them, the features it has
+    /// (MCMatchFeature::Supported).
     /// </summary>
     int32_t SendPlayerRules();
 
@@ -640,6 +707,23 @@ public:
     void LearnRules(uint32_t playerId, uint32_t rules, std::string_view source, std::string_view name = {});
 
     /// <summary>
+    /// Port-only (Redux HD): keeps <paramref name="features"/> as <paramref name="playerId"/>'s
+    /// (<see cref="PlayerFeatures"/>), heard by way of <paramref name="source"/>, and logs them when they're new or
+    /// changed from <paramref name="before"/>.
+    /// </summary>
+    void LearnFeatures(uint32_t playerId, uint32_t features, std::string_view source,
+                       const std::map<uint32_t, uint32_t>& before);
+
+    /// <summary>Port-only (Redux HD): LearnFeatures against <see cref="PlayerFeatures"/> as they stand.</summary>
+    void LearnFeatures(uint32_t playerId, uint32_t features, std::string_view source);
+
+    /// <summary>
+    /// Port-only (Redux HD): every player's rules and features forgotten (a room left, or hosted again): the next room's
+    /// players say theirs again.
+    /// </summary>
+    void ForgetPlayersRules();
+
+    /// <summary>
     /// Port, the host: sends its match options again (<see cref="SendMatchOptions"/>) when what the match plays of them
     /// has changed: a player's rules came, or a player left.
     /// </summary>
@@ -658,16 +742,17 @@ public:
     uint32_t AgreedRules(uint32_t wanted) const;
 
     /// <summary>
-    /// Port, the host: why a game joining with <paramref name="rules"/> is refused at the door (MCOptionsRefusing among
-    /// the room's players), its options named as a line names them; none: it comes in.
+    /// Port, the host: why a game joining with <paramref name="rules"/> and <paramref name="features"/> is refused at
+    /// the door: <see cref="RowsRefusing"/>, named as a line names them. None: it comes in.
     /// </summary>
-    std::optional<std::string> RefusalFor(uint32_t rules) const;
+    std::optional<std::string> RefusalFor(uint32_t rules, uint32_t features) const;
 
     /// <summary>
     /// Port, the host: the MATCH OPTIONS rows a game joining with <paramref name="rules"/> can't play (MCOptionsRefusing
-    /// among the room's players), by their names; none: it comes in.
+    /// among the room's players), by their names; port-only (Redux HD): and with <paramref name="features"/>, what of the
+    /// room's map's needs it lacks, as players see them (MCFeaturesShown). None: it comes in.
     /// </summary>
-    std::vector<std::string_view> RowsRefusing(uint32_t rules) const;
+    std::vector<std::string> RowsRefusing(uint32_t rules, uint32_t features) const;
 
     /// <summary>
     /// Port-only (hotfix 0.8.1; you: "So B. Then the room has a chance to change and re invite"), the host: why player
@@ -685,6 +770,15 @@ public:
 
     /// <summary>Port: MCPlayersWithout among the session's other players (with a number).</summary>
     std::vector<uint32_t> PlayersWithout(uint32_t rule) const;
+
+    /// <summary>Port-only (Redux HD): MCPlayersLacking among the session's other players (with a number).</summary>
+    std::vector<uint32_t> PlayersLacking(uint32_t features) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): of <paramref name="features"/>, those every one of the session's other players' games has
+    /// (this build has its own, MCMatchFeature::Supported).
+    /// </summary>
+    uint32_t AgreedFeatures(uint32_t features) const;
 
     /// <summary>The server's setup message to <paramref name="toID"/> (0 = everyone): the group ids.</summary>
     int32_t SendPlayerSetup(uint32_t toID, uint32_t innerSphereGroupID, uint32_t clanGroupID);
@@ -729,10 +823,18 @@ public:
     /// </summary>
     bool MoverCellsAwaited() const;
 
+    /// <summary>
+    /// The turrets' targets to everyone: 1998's TurretUpdate, or (port-only, Redux HD) in a match with
+    /// MCMatchFeature::ManyTurrets the wide turret update's messages, each numbered as an update.
+    /// </summary>
     int32_t SendTurretUpdate();
 
     int32_t SendMoverWeaponFireUpdate();
 
+    /// <summary>
+    /// The turrets' weapon fire to everyone: 1998's TurretWeaponFireUpdate, or (port-only, Redux HD) in a match with
+    /// MCMatchFeature::ManyTurrets the wide turret weapon fire's messages.
+    /// </summary>
     int32_t SendTurretWeaponFireUpdate();
 
     int32_t SendMoverCriticalHitUpdate();
@@ -867,8 +969,8 @@ public:
     /// a teammate's free slots (network/MCMechHandover.h), its own left empty.
     /// </summary>
     std::array<std::array<std::weak_ptr<MCMover>, MaxLocalMovers>, MaxLinkupPlayers> PlayerMoverRoster{};
-    /// <summary>Every synchronised turret, by roster index.</summary>
-    std::array<std::weak_ptr<MCTurret>, MaxTurrets> TurretRoster{};
+    /// <summary>Every synchronised turret, by roster index (<see cref="AddToTurretRoster"/>'s limit).</summary>
+    std::vector<std::weak_ptr<MCTurret>> TurretRoster;
     /// <summary>
     /// Set around a send to have this machine also handle the message itself (the host's own chat, setup, start
     /// planning, ...).
@@ -897,6 +999,17 @@ public:
     std::array<int32_t, MaxLinkupPlayers> PlayerSessionCheckIn{};
     /// <summary>Port: the rules each player's build plays by (its rules message), by player id.</summary>
     std::map<uint32_t, uint32_t> PlayerRules;
+    /// <summary>
+    /// Port-only (Redux HD): the features each player's build has (MCMatchFeature bits: its join card, its rules
+    /// message, the host's word), by player id; a player its build said none of (an older build's) has none.
+    /// </summary>
+    std::map<uint32_t, uint32_t> PlayerFeatures;
+    /// <summary>
+    /// Port-only (Redux HD): what the room's map needs of every game (its room packet's, MCRoomModel::LoadMission; a
+    /// configured match's, MPBeginConfiguredMatch): checked at the door (<see cref="RefusalFor"/>), and the match's
+    /// features (MCMatchOptions::Features). None without a map.
+    /// </summary>
+    MCMatchNeeds RoomNeeds;
     /// <summary>
     /// Port: this game's MCMissionDataHash of the mission file it last asked the players about (SendFileInquiry), as the
     /// inquiry went out; 0 before.

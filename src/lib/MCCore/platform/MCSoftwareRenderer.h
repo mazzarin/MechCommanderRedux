@@ -147,6 +147,21 @@ void MCMapQuadSpans(const MCMapQuadCommand& command, MCSpanState& state,
 /// </summary>
 void MCEllipseRuns(const MCEllipseCommand& command, const std::function<void(int32_t y, int32_t x0, int32_t x1)>& emit);
 
+/// <summary>A run of pixels: row <c>Y</c> from <c>X0</c> to <c>X1</c>.</summary>
+struct MCPixelRun
+{
+    int32_t Y = 0;
+    int32_t X0 = 0;
+    int32_t X1 = 0;
+};
+
+/// <summary>
+/// Port-only (Redux HD): the pixels of <paramref name="runs"/> as rectangles (x0, y0, x1, y1) that cover each of them
+/// once: runs touching on a row joined, and equal runs on rows one under another stacked. Sorts the runs by row and
+/// column. False, with no rectangles, when two runs share a pixel or a run is empty.
+/// </summary>
+bool MCRunRects(std::span<MCPixelRun> runs, std::vector<std::array<int32_t, 4>>& rects);
+
 /// <summary>Calls <paramref name="pixel"/>(x, y) for each pixel of a line, in order.</summary>
 template <typename Pixel> void MCLinePixels(const MCLineCommand& command, Pixel&& pixel)
 {

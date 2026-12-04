@@ -283,7 +283,16 @@ auto MCMechWarrior::MainDecisionTree() -> int32_t
         TimeOfLastOrders = ScenarioTime;
     }
 
-    if (BrainUpdateTime <= ScenarioTime || CombatUpdateTime <= ScenarioTime || MovementUpdateTime <= ScenarioTime)
+    // Port-only (SPEC-unit-ai.md's "When pilots think"): a brain fallen due runs on a frame no other brain runs on, at
+    // most a tick of the original's 15 frames a second after its due time (MCBrainSchedule); its weapons' status is
+    // worked out on the frame it runs, as the original's is. A pilot with no brain to run passes its turn as it falls
+    // due, as in the original.
+    const bool hasBrain = Brain != nullptr && (Alignment != -1 || Duh == 0);
+    const bool thinks = hasBrain
+                            ? BrainSchedule.Runs(Turn, ScenarioTime, FrameLength, BrainUpdateTime, BrainUpdateFrequency)
+                            : BrainUpdateTime <= ScenarioTime;
+
+    if (thinks || CombatUpdateTime <= ScenarioTime || MovementUpdateTime <= ScenarioTime)
     {
         std::shared_ptr<MCGameObject> target = GetLastTarget();
         std::optional<MCVector3D> targetPoint;
@@ -309,7 +318,7 @@ auto MCMechWarrior::MainDecisionTree() -> int32_t
         }
     }
 
-    if (BrainUpdateTime <= ScenarioTime)
+    if (thinks)
     {
         if (Alignment != -1 || Duh == 0)
         {

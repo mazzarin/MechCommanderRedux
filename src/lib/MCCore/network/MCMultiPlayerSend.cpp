@@ -11,6 +11,8 @@
 #include "main/MCMissionGlobals.h"
 #include "main/MCTelemetry.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCWideMoverMessages.h"
+#include "network/MCWideTurretMessages.h"
 #include "object/MCArtilleryChunk.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -38,6 +40,36 @@ namespace
     template <class T> void Put(std::span<uint8_t> buffer, size_t offset, const T& value)
     {
         std::memcpy(buffer.data() + offset, &value, sizeof(T));
+    }
+
+    /// <summary>
+    /// A turret's byte in a turret update: its target's mover roster index, or 0xff for none (asleep, or no target).
+    /// </summary>
+    uint8_t TurretTargetByte(MCTurret& turret)
+    {
+        const std::shared_ptr<MCGameObject> target = LockObject(turret.Target);
+
+        if (turret.GetAwake() == 0 || target == nullptr)
+        {
+            return 0xff;
+        }
+
+        if (IsMoverClass(target->ObjectClass))
+        {
+            return static_cast<uint8_t>(std::static_pointer_cast<MCMover>(target)->NetRosterIndex);
+        }
+
+        // Original behaviour (OB-106): a building's part id less 0x48, which the receivers read as a mover's roster index
+        // or as no target.
+        return static_cast<uint8_t>(target->PartId - 0x48);
+    }
+
+    /// <summary>A mover's byte in the start-scenario message: 1 when its pilot escapes by ejecting.</summary>
+    uint8_t EscapeFlag(MCMover& mover)
+    {
+        std::shared_ptr<const MCMechWarrior> pilot = mover.GetPilot();
+        Assert(pilot != nullptr, 0, " sendStartScenario: no pilot ");
+        return pilot != nullptr && pilot->EscapesThruEjection != 0 ? 1 : 0;
     }
 
     /// <summary>An artillery chunk as the original's locals start (every field -1).</summary>
@@ -96,17 +128,21 @@ int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind
 
 int32_t MCMultiPlayer::SendPlayerRules()
 {
-    auto rules = StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::PlayerRules);
+    // Port-only (Redux HD): the features after the rules, which an earlier server doesn't read.
+    auto rules = StartGuaranteedMessage<MCMPPlayerRulesMessage>(MCMPMessageType::PlayerRules);
     rules.Value = static_cast<int32_t>(MCMatchRule::Supported);
+    rules.Features = MCMatchFeature::Supported;
     PutMessage(rules);
 
     if (!IsServer)
     {
-        SessionManager->SendMessageToServerGuaranteed(Outgoing(sizeof(MCMPLongMessage)));
+        SessionManager->SendMessageToServerGuaranteed(Outgoing(sizeof(MCMPPlayerRulesMessage)));
     }
     else
     {
-        LearnRules(SessionManager->MyPlayer()->Id, MCMatchRule::Supported, "this game's own build");
+        constexpr std::string_view own = "this game's own build";
+        LearnRules(SessionManager->MyPlayer()->Id, MCMatchRule::Supported, own);
+        LearnFeatures(SessionManager->MyPlayer()->Id, MCMatchFeature::Supported, own);
     }
 
     return 0;
@@ -134,23 +170,27 @@ int32_t MCMultiPlayer::SendMatchOptions()
     // What every player's build plays of the host's choices, so a build without the host's weather (one that never
     // said its rules, as the original's) keeps every player to the mission's own.
     Played = PlayedOptions();
-    auto options = StartGuaranteedMessage<MCMPMatchOptionsMessage>(MCMPMessageType::MatchOptions);
+    auto options = StartGuaranteedMessage<MCMPMatchFeaturesMessage>(MCMPMessageType::MatchOptions);
     options.Weather =
         Played.Weather.has_value() ? static_cast<int8_t>(*Played.Weather) : MCMPMatchOptionsMessage::MissionOwn;
     options.TimeOfDay =
         Played.TimeOfDay.has_value() ? static_cast<int8_t>(*Played.TimeOfDay) : MCMPMatchOptionsMessage::MissionOwn;
     options.Rules = Played.Rules.value_or(0);
+    // Port-only (Redux HD): what the map needs, after the options, which an earlier build doesn't read.
+    options.Features = Played.Features;
     PutMessage(options);
-    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPMatchOptionsMessage)));
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPMatchFeaturesMessage)));
     return 0;
 }
 
 void MCMultiPlayer::SendPlayersRules()
 {
-    // Every field set: the buffer holds the last message's bytes past the header.
-    auto said = StartGuaranteedMessage<MCMPPlayersRulesMessage>(MCMPMessageType::PlayersRules);
+    // Every field set: the buffer holds the last message's bytes past the header. Port-only (Redux HD): each player's
+    // features after the rules, which an earlier build doesn't read.
+    auto said = StartGuaranteedMessage<MCMPPlayersFeaturesMessage>(MCMPMessageType::PlayersRules);
     said.Count = 0;
     said.Players = {};
+    said.Features = {};
     // Only the players in the session: PlayerRules keeps a player who left, and the message holds MaxLinkupPlayers, so a
     // room's comings and goings would cut the newest (the highest ids) off the end. A joiner is in the session as its
     // join is handled, and a leaver goes once its leave has been.
@@ -173,11 +213,15 @@ void MCMultiPlayer::SendPlayersRules()
             break;
         }
 
+        const auto features = PlayerFeatures.find(id);
+        said.Features[said.Count] = id == SessionManager->MyPlayer()->Id ? MCMatchFeature::Supported
+                                    : features != PlayerFeatures.end()   ? features->second
+                                                                         : 0;
         said.Players[said.Count++] = {.PlayerId = id, .Rules = rules};
     }
 
     PutMessage(said);
-    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPPlayersRulesMessage)));
+    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPPlayersFeaturesMessage)));
 }
 
 void MCMultiPlayer::UpdateMatchOptions()
@@ -291,19 +335,26 @@ int32_t MCMultiPlayer::SendStartScenario(std::span<const int32_t> playerValues, 
         start.PlayerValues[i] = playerValues[i];
     }
 
-    for (int32_t i = 0; i < NumMovers; i++)
+    for (int32_t i = 0; i < std::min(NumMovers, MaxMovers1998); i++)
     {
-        std::shared_ptr<const MCMechWarrior> pilot = LockObject(MoverRoster[i])->GetPilot();
-        Assert(pilot != nullptr, 0, " sendStartScenario: no pilot ");
-        start.MoverFlags[i] = pilot != nullptr && pilot->EscapesThruEjection != 0 ? 1 : 0;
+        start.MoverFlags[i] = EscapeFlag(*LockObject(MoverRoster[i]));
     }
 
     PutMessage(start);
 
-    missionName = missionName.substr(0, MsgBufferSize - nameOffset - 1);
+    // Port-only (Redux HD): the flags of the movers past 1998's 24 (MCMatchFeature::ManyUnits) follow the name's end.
+    const auto pastFlags = static_cast<size_t>(std::max(NumMovers - MaxMovers1998, 0));
+    missionName = missionName.substr(0, std::min(missionName.size(), MsgBufferSize - nameOffset - 1 - pastFlags));
     std::memcpy(MsgBuffer.data() + nameOffset, missionName.data(), missionName.size());
-    MsgBuffer[nameOffset + missionName.size()] = 0;
-    SessionManager->SendMessageToGroup(0, Outgoing(static_cast<uint32_t>(nameOffset + missionName.size() + 1)));
+    size_t size = nameOffset + missionName.size();
+    MsgBuffer[size++] = 0;
+
+    for (int32_t i = MaxMovers1998; i < NumMovers; i++)
+    {
+        MsgBuffer[size++] = EscapeFlag(*LockObject(MoverRoster[i]));
+    }
+
+    SessionManager->SendMessageToGroup(0, Outgoing(static_cast<uint32_t>(size)));
 
     if (HandleOwnMessages)
     {
@@ -516,34 +567,68 @@ int32_t MCMultiPlayer::SendPlayerArtillery(int32_t strikeType, const MCVector3D&
 
 int32_t MCMultiPlayer::SendMoverUpdate()
 {
-    // The header word, the update's number, each mover's move chunk, each one's status chunk, each pilot's order id.
-    StartPlainMessage(MCMPMessageType::MoverUpdate);
-    Put(MsgBuffer, 2, MoverUpdateSequence);
-    MoverUpdateSequence++;
-    const size_t statusOffset = 4 + static_cast<size_t>(NumMovers) * 4;
-    const size_t orderOffset = statusOffset + static_cast<size_t>(NumMovers) * 4;
+    // Each mover's move chunk, each one's status chunk, each pilot's order id. Port-only (Redux HD): a match map's
+    // computer unit its script hasn't brought into play yet (its Exists 0, objectCreate) has no place on the map: its
+    // chunks stay empty, and the other games leave it be (HandOutMoverStates).
+    std::vector<MCMoverState> movers(static_cast<size_t>(NumMovers));
 
     for (int32_t i = 0; i < NumMovers; i++)
     {
         const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[i]);
         Assert(mover != nullptr, 0, " SendMoverUpdate: No Mover ");
-        mover->BuildMoveChunk();
-        Put(MsgBuffer, 4 + static_cast<size_t>(i) * 4, mover->GetMoveChunk().Data);
+
+        if (mover->GetExists() != 0)
+        {
+            mover->BuildMoveChunk();
+            movers[static_cast<size_t>(i)].Move = mover->GetMoveChunk().Data;
+        }
     }
 
     for (int32_t i = 0; i < NumMovers; i++)
     {
         const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[i]);
-        mover->BuildStatusChunk();
-        Put(MsgBuffer, statusOffset + static_cast<size_t>(i) * 4, mover->GetStatusChunk().Data);
+
+        if (mover->GetExists() != 0)
+        {
+            mover->BuildStatusChunk();
+            movers[static_cast<size_t>(i)].Status = mover->GetStatusChunk().Data;
+        }
     }
 
     for (int32_t i = 0; i < NumMovers; i++)
     {
-        MsgBuffer[orderOffset + i] = static_cast<uint8_t>(LockObject(MoverRoster[i])->GetPilot()->CurTacOrder.Id);
+        movers[static_cast<size_t>(i)].Order =
+            static_cast<uint8_t>(LockObject(MoverRoster[i])->GetPilot()->CurTacOrder.Id);
     }
 
-    const auto size = static_cast<uint32_t>(orderOffset + NumMovers);
+    // Port-only (Redux HD): a match with more movers than 1998's messages number sends them in wide messages.
+    if (MCMatchHas(MCMatchFeature::ManyUnits))
+    {
+        for (const std::vector<uint8_t>& message : MCWideMoverUpdates(MoverUpdateSequence, movers))
+        {
+            std::ranges::copy(message, MsgBuffer.begin());
+            SessionManager->BroadcastMessage(Outgoing(message.size()));
+            MoverUpdateSequence++;
+        }
+
+        return 0;
+    }
+
+    // The header word, the update's number, then the movers' chunks and order ids, each kind together.
+    StartPlainMessage(MCMPMessageType::MoverUpdate);
+    Put(MsgBuffer, 2, MoverUpdateSequence);
+    MoverUpdateSequence++;
+    const size_t statusOffset = 4 + movers.size() * 4;
+    const size_t orderOffset = statusOffset + movers.size() * 4;
+
+    for (size_t i = 0; i < movers.size(); i++)
+    {
+        Put(MsgBuffer, 4 + i * 4, movers[i].Move);
+        Put(MsgBuffer, statusOffset + i * 4, movers[i].Status);
+        MsgBuffer[orderOffset + i] = movers[i].Order;
+    }
+
+    const auto size = static_cast<uint32_t>(orderOffset + movers.size());
     Assert(size < MsgBufferSize, size, " sendMoverUpdate: msgSz too large! ");
     SessionManager->BroadcastMessage(Outgoing(size));
     return 0;
@@ -572,31 +657,38 @@ int32_t MCMultiPlayer::SendTurretUpdate()
         return 0;
     }
 
+    // Port-only (Redux HD): a match with more turrets than 1998's messages number sends them in wide messages.
+    if (MCMatchHas(MCMatchFeature::ManyTurrets))
+    {
+        std::vector<uint8_t> targets;
+        targets.reserve(TurretRoster.size());
+
+        for (const std::weak_ptr<MCTurret>& slot : TurretRoster)
+        {
+            const std::shared_ptr<MCTurret> turret = LockObject(slot);
+            Assert(turret != nullptr, 0, " SendTurretUpdate: No Turret ");
+            targets.push_back(TurretTargetByte(*turret));
+        }
+
+        for (const std::vector<uint8_t>& message : MCWideTurretUpdates(TurretUpdateSequence, targets))
+        {
+            std::ranges::copy(message, MsgBuffer.begin());
+            SessionManager->BroadcastMessage(Outgoing(message.size()));
+            TurretUpdateSequence++;
+        }
+
+        return 0;
+    }
+
     StartPlainMessage(MCMPMessageType::TurretUpdate);
     Put(MsgBuffer, 2, TurretUpdateSequence);
     TurretUpdateSequence++;
 
     for (int32_t i = 0; i < NumTurrets; i++)
     {
-        const std::shared_ptr<MCTurret> turret = LockObject(TurretRoster[i]);
+        const std::shared_ptr<MCTurret> turret = LockObject(TurretRoster[static_cast<size_t>(i)]);
         Assert(turret != nullptr, 0, " SendTurretUpdate: No Turret ");
-        uint8_t& target = MsgBuffer[4 + static_cast<size_t>(i)];
-
-        if (turret->GetAwake() == 0 || LockObject(turret->Target) == nullptr)
-        {
-            target = 0xff;
-        }
-        else if (IsMoverClass(LockObject(turret->Target)->ObjectClass))
-        {
-            target =
-                static_cast<uint8_t>(std::static_pointer_cast<MCMover>(LockObject(turret->Target))->NetRosterIndex);
-        }
-        else
-        {
-            // Original behaviour (OB-106): a building's part id less 0x48, which the receivers read as a mover's
-            // roster index or as no target.
-            target = static_cast<uint8_t>(LockObject(turret->Target)->PartId - 0x48);
-        }
+        MsgBuffer[4 + static_cast<size_t>(i)] = TurretTargetByte(*turret);
     }
 
     const auto size = static_cast<uint32_t>(NumTurrets + 4);
@@ -607,46 +699,78 @@ int32_t MCMultiPlayer::SendTurretUpdate()
 
 int32_t MCMultiPlayer::SendMoverWeaponFireUpdate()
 {
-    // The header, the first mover (0), the number of movers, each mover's chunk count, then the chunks: as many
-    // messages as it takes, each holding at most 0x77 chunks.
+    // The header, the first mover, the number of movers, each mover's chunk count, then the chunks: as many messages as
+    // it takes, each holding at most 0x77 chunks. Port-only (Redux HD): a page of the roster's movers at a time, as many
+    // as 1998's messages count; a roster of 24 or fewer is one page, 1998's message.
     constexpr size_t chunkOffset = 0x22;
 
-    while (true)
+    for (const MCMoverPage& page : MCMoverPages(NumMovers))
     {
-        StartGuaranteedMessage(MCMPMessageType::MoverWeaponFireUpdate);
-        MsgBuffer[8] = 0;
-        MsgBuffer[9] = static_cast<uint8_t>(NumMovers);
-        std::fill_n(MsgBuffer.begin() + 10, NumMovers, uint8_t{0});
-        int32_t numChunks = 0;
-
-        for (int32_t i = 0; i < NumMovers; i++)
+        while (true)
         {
-            std::vector<uint32_t> chunks(static_cast<size_t>(MoverFireChunksPerMessage - numChunks));
-            const int32_t grabbed = LockObject(MoverRoster[i])->GrabWeaponFireChunks(0, chunks);
-            std::memcpy(MsgBuffer.data() + chunkOffset + static_cast<size_t>(numChunks) * 4, chunks.data(),
-                        static_cast<size_t>(grabbed) * 4);
-            MsgBuffer[10 + static_cast<size_t>(i)] = static_cast<uint8_t>(grabbed);
-            numChunks += grabbed;
+            StartGuaranteedMessage(MCMPMessageType::MoverWeaponFireUpdate);
+            MsgBuffer[8] = static_cast<uint8_t>(page.First);
+            MsgBuffer[9] = static_cast<uint8_t>(page.Count);
+            std::fill_n(MsgBuffer.begin() + 10, page.Count, uint8_t{0});
+            int32_t numChunks = 0;
 
-            if (numChunks == MoverFireChunksPerMessage)
+            for (int32_t i = 0; i < page.Count; i++)
+            {
+                std::vector<uint32_t> chunks(static_cast<size_t>(MoverFireChunksPerMessage - numChunks));
+                const int32_t grabbed = LockObject(MoverRoster[page.First + i])->GrabWeaponFireChunks(0, chunks);
+                std::memcpy(MsgBuffer.data() + chunkOffset + static_cast<size_t>(numChunks) * 4, chunks.data(),
+                            static_cast<size_t>(grabbed) * 4);
+                MsgBuffer[10 + static_cast<size_t>(i)] = static_cast<uint8_t>(grabbed);
+                numChunks += grabbed;
+
+                if (numChunks == MoverFireChunksPerMessage)
+                {
+                    break;
+                }
+            }
+
+            if (numChunks < 1)
             {
                 break;
             }
-        }
 
-        if (numChunks < 1)
-        {
-            return 0;
+            const auto size = static_cast<uint32_t>(numChunks * 4 + chunkOffset);
+            Assert(size < 0x200, size, " sendMoverWeaponFireUpdate: msgSz too large! ");
+            SessionManager->SendMessageToGroup(0, Outgoing(size));
         }
-
-        const auto size = static_cast<uint32_t>(numChunks * 4 + chunkOffset);
-        Assert(size < 0x200, size, " sendMoverWeaponFireUpdate: msgSz too large! ");
-        SessionManager->SendMessageToGroup(0, Outgoing(size));
     }
+
+    return 0;
 }
 
 int32_t MCMultiPlayer::SendTurretWeaponFireUpdate()
 {
+    // Port-only (Redux HD): a match with more turrets than 1998's messages number sends them in wide messages.
+    if (MCMatchHas(MCMatchFeature::ManyTurrets))
+    {
+        std::vector<MCTurretFire> fire;
+
+        for (const std::weak_ptr<MCTurret>& slot : TurretRoster)
+        {
+            const std::shared_ptr<MCTurret> turret = LockObject(slot);
+
+            if (!turret->WeaponFireChunks[0].empty())
+            {
+                fire.push_back(
+                    {.Index = static_cast<uint16_t>(turret->NetRosterIndex), .Chunks = turret->WeaponFireChunks[0]});
+                turret->ClearWeaponFireChunks(0);
+            }
+        }
+
+        for (const std::vector<uint8_t>& message : MCWideTurretFires(fire))
+        {
+            std::ranges::copy(message, MsgBuffer.begin());
+            SessionManager->SendMessageToGroup(0, Outgoing(message.size()));
+        }
+
+        return 0;
+    }
+
     // The header, the number of firing turrets, a byte per turret (its roster index * 4 + its chunk count), the chunks.
     StartGuaranteedMessage(MCMPMessageType::TurretWeaponFireUpdate);
     const auto firing = std::span(TurretRoster).first(static_cast<size_t>(NumTurrets));
@@ -694,36 +818,41 @@ int32_t MCMultiPlayer::SendTurretWeaponFireUpdate()
 
 int32_t MCMultiPlayer::SendMoverCriticalHitUpdate()
 {
-    // The header, the first mover (0), the number of movers, a critical-hit count and a radio count per mover (24
-    // each), then the bytes.
+    // The header, the first mover, the number of movers, a critical-hit count and a radio count per mover (24 each),
+    // then the bytes. Port-only (Redux HD): a page of the roster's movers to a message, as many as it counts; a roster
+    // of 24 or fewer is one page, 1998's message.
     constexpr size_t radioCounts = 0x22;
     constexpr size_t chunkOffset = 0x3a;
-    StartGuaranteedMessage(MCMPMessageType::MoverCriticalHitUpdate);
-    MsgBuffer[8] = 0;
-    MsgBuffer[9] = static_cast<uint8_t>(NumMovers);
-    int32_t numBytes = 0;
 
-    for (int32_t i = 0; i < static_cast<int8_t>(MsgBuffer[9]); i++)
+    for (const MCMoverPage& page : MCMoverPages(NumMovers))
     {
-        const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[static_cast<int8_t>(MsgBuffer[8]) + i]);
-        const auto numCriticalHits = static_cast<uint32_t>(
-            mover->GrabCriticalHitChunks(0, std::span(MsgBuffer).subspan(numBytes + chunkOffset)));
-        MsgBuffer[10 + static_cast<size_t>(i)] = static_cast<uint8_t>(numCriticalHits);
-        Assert(numCriticalHits < 0x81, numCriticalHits, " sendMoverCritHits: bad numCH ");
-        const auto numRadio = static_cast<uint32_t>(
-            mover->GrabRadioChunks(0, std::span(MsgBuffer).subspan(numBytes + numCriticalHits + chunkOffset)));
-        MsgBuffer[radioCounts + static_cast<size_t>(i)] = static_cast<uint8_t>(numRadio);
-        Assert(numRadio < 8, numRadio, " sendMoverCritHits: bad numRDO ");
-        numBytes += static_cast<int32_t>(numCriticalHits + numRadio);
-        mover->ClearCriticalHitChunks(0);
-        mover->ClearRadioChunks(0);
-    }
+        StartGuaranteedMessage(MCMPMessageType::MoverCriticalHitUpdate);
+        MsgBuffer[8] = static_cast<uint8_t>(page.First);
+        MsgBuffer[9] = static_cast<uint8_t>(page.Count);
+        int32_t numBytes = 0;
 
-    if (numBytes > 0)
-    {
-        const auto size = static_cast<uint32_t>(numBytes + chunkOffset);
-        Assert(size < MsgBufferSize, size, " sendMoverCriticalHitUpdate: msgSz too large! ");
-        SessionManager->SendMessageToGroup(0, Outgoing(size));
+        for (int32_t i = 0; i < page.Count; i++)
+        {
+            const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[page.First + i]);
+            const auto numCriticalHits = static_cast<uint32_t>(
+                mover->GrabCriticalHitChunks(0, std::span(MsgBuffer).subspan(numBytes + chunkOffset)));
+            MsgBuffer[10 + static_cast<size_t>(i)] = static_cast<uint8_t>(numCriticalHits);
+            Assert(numCriticalHits < 0x81, numCriticalHits, " sendMoverCritHits: bad numCH ");
+            const auto numRadio = static_cast<uint32_t>(
+                mover->GrabRadioChunks(0, std::span(MsgBuffer).subspan(numBytes + numCriticalHits + chunkOffset)));
+            MsgBuffer[radioCounts + static_cast<size_t>(i)] = static_cast<uint8_t>(numRadio);
+            Assert(numRadio < 8, numRadio, " sendMoverCritHits: bad numRDO ");
+            numBytes += static_cast<int32_t>(numCriticalHits + numRadio);
+            mover->ClearCriticalHitChunks(0);
+            mover->ClearRadioChunks(0);
+        }
+
+        if (numBytes > 0)
+        {
+            const auto size = static_cast<uint32_t>(numBytes + chunkOffset);
+            Assert(size < MsgBufferSize, size, " sendMoverCriticalHitUpdate: msgSz too large! ");
+            SessionManager->SendMessageToGroup(0, Outgoing(size));
+        }
     }
 
     return 0;

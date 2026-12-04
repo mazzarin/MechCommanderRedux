@@ -228,6 +228,25 @@ public:
     /// <summary>Type <paramref name="id"/> (not none).</summary>
     const MCAblType& Type(MCAblTypeId id) const { return _Symbols->Type(id); }
 
+    /// <summary>
+    /// Type <paramref name="id"/>'s form: the predefined types' without a look-up (integer, char and real are scalars,
+    /// boolean an enumeration, as the symbol table makes them).
+    /// </summary>
+    MCAblTypeForm FormOf(MCAblTypeId id) const
+    {
+        switch (id)
+        {
+            case MCAblTypeId::Integer:
+            case MCAblTypeId::Char:
+            case MCAblTypeId::Real:
+                return MCAblTypeForm::Scalar;
+            case MCAblTypeId::Boolean:
+                return MCAblTypeForm::Enum;
+            default:
+                return Type(id).Form;
+        }
+    }
+
     // ---- Running ---------------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -320,14 +339,14 @@ public:
     template <typename T> T Load(MCAblAddress address)
     {
         T value;
-        std::memcpy(&value, Checked(address, sizeof(T)).data(), sizeof(T));
+        std::memcpy(&value, MemoryFor(address, sizeof(T)), sizeof(T));
         return value;
     }
 
     /// <summary>Stores <paramref name="value"/> at <paramref name="address"/>.</summary>
     template <typename T> void Store(MCAblAddress address, const T& value)
     {
-        std::memcpy(Checked(address, sizeof(T)).data(), &value, sizeof(T));
+        std::memcpy(MemoryFor(address, sizeof(T)), &value, sizeof(T));
     }
 
     /// <summary>
@@ -337,7 +356,7 @@ public:
     template <typename T> std::span<T> Elements(MCAblAddress address)
     {
         static_assert(std::is_trivially_copyable_v<T> && alignof(T) <= 4);
-        const std::span<uint8_t> bytes = Bytes(address);
+        const std::span<uint8_t> bytes = MemoryAt(address);
         return {reinterpret_cast<T*>(bytes.data()), bytes.size() / sizeof(T)};
     }
 
@@ -353,10 +372,16 @@ public:
     // ---- The interpreter's interface for the standard routines ----------------------------------------------------
 
     /// <summary>Reads the next code token.</summary>
-    void GetCodeToken() { _Token = static_cast<MCAblToken>((*_Segment)[static_cast<size_t>(_CodePosition++)]); }
+    void GetCodeToken() { _Token = static_cast<MCAblToken>(_Code[_CodePosition++]); }
 
     /// <summary>Reads a symbol operand.</summary>
-    MCAblSymbol& GetCodeSymbol();
+    MCAblSymbol& GetCodeSymbol()
+    {
+        MCAblSymbolId id = MCAblSymbolId::None;
+        std::memcpy(&id, _Code + _CodePosition, AblCodeSymbolSize);
+        _CodePosition += AblCodeSymbolSize;
+        return Symbol(id);
+    }
 
     /// <summary>The top item of the stack.</summary>
     MCAblStackItem& Top() { return _Stack[static_cast<size_t>(_Tos)]; }
@@ -365,16 +390,16 @@ public:
     void Pop() { --_Tos; }
 
     /// <summary>Pushes an integer (stack overflow is a runtime error).</summary>
-    void PushInteger(int32_t value);
+    void PushInteger(int32_t value) { PushItem().Integer = value; }
 
     /// <summary>Pushes a real.</summary>
-    void PushReal(float value);
+    void PushReal(float value) { PushItem().Real = value; }
 
     /// <summary>Pushes a char or boolean.</summary>
-    void PushByte(char value);
+    void PushByte(char value) { PushItem().Byte = static_cast<uint8_t>(value); }
 
     /// <summary>Pushes an address.</summary>
-    void PushAddress(MCAblAddress address);
+    void PushAddress(MCAblAddress address) { PushItem().Address = address; }
 
     /// <summary>Evaluates an expression, leaving its value on top of the stack.</summary>
     /// <returns>Its type.</returns>
@@ -435,6 +460,50 @@ private:
     /// <summary><paramref name="size"/> bytes at <paramref name="address"/> (fatal when they aren't all there).</summary>
     std::span<uint8_t> Checked(MCAblAddress address, size_t size);
 
+    /// <summary>
+    /// <see cref="Bytes"/>, read straight from the stack or a block when the address is inside it; any other address
+    /// (a literal's, or one into nothing, which is fatal) goes through <see cref="Bytes"/>.
+    /// </summary>
+    std::span<uint8_t> MemoryAt(MCAblAddress address)
+    {
+        if (address.Offset >= 0)
+        {
+            const auto offset = static_cast<size_t>(address.Offset);
+
+            if (address.Space() == MCAblSpace::Stack)
+            {
+                const std::span<uint8_t> stack{reinterpret_cast<uint8_t*>(_Stack.data()),
+                                               _Stack.size() * sizeof(MCAblStackItem)};
+
+                if (offset < stack.size())
+                {
+                    return stack.subspan(offset);
+                }
+            }
+            else if (address.Space() == MCAblSpace::Block && static_cast<size_t>(address.Block()) < _Blocks.size())
+            {
+                const std::span<uint8_t> block = _Blocks[static_cast<size_t>(address.Block())].Bytes;
+
+                if (offset < block.size())
+                {
+                    return block.subspan(offset);
+                }
+            }
+        }
+
+        return Bytes(address);
+    }
+
+    /// <summary>
+    /// <see cref="Checked"/>'s first byte, read straight from the stack or a block when the <paramref name="size"/>
+    /// bytes are inside it; otherwise through <see cref="Checked"/> (fatal when they aren't all there).
+    /// </summary>
+    uint8_t* MemoryFor(MCAblAddress address, size_t size)
+    {
+        const std::span<uint8_t> bytes = MemoryAt(address);
+        return bytes.size() >= size ? bytes.data() : Checked(address, size).data();
+    }
+
     /// <summary>The stack item <paramref name="address"/> names (fatal unless it names one).</summary>
     static int32_t StackIndex(MCAblAddress address);
 
@@ -464,7 +533,18 @@ private:
     void SetModule(std::shared_ptr<MCAblModule> module);
 
     /// <summary>Advances the top to a new, cleared item (stack overflow is a runtime error).</summary>
-    MCAblStackItem& PushItem();
+    MCAblStackItem& PushItem()
+    {
+        if (++_Tos >= MaxStackItems)
+        {
+            RuntimeError(MCAblRuntimeError::StackOverflow);
+        }
+
+        // The original stored only the value's own bytes; the whole 8-byte slot is cleared first.
+        MCAblStackItem& item = Top();
+        item = MCAblStackItem{};
+        return item;
+    }
 
     /// <summary>Continues at byte <paramref name="position"/> of code segment <paramref name="segment"/>.</summary>
     void JumpTo(MCAblSegmentId segment, int32_t position);
@@ -608,6 +688,8 @@ private:
 
     /// <summary>The code segment being executed (shared with the symbol table) and its id.</summary>
     std::shared_ptr<const std::vector<char>> _Segment;
+    /// <summary>The code segment's bytes (null with none), read for each token.</summary>
+    const char* _Code = nullptr;
     MCAblSegmentId _SegmentId = MCAblSegmentId::None;
     /// <summary>The next code byte to execute.</summary>
     int32_t _CodePosition = 0;

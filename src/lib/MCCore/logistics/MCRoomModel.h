@@ -139,6 +139,18 @@ public:
     /// the start's check last found; empty when it waits for no one.
     /// </summary>
     std::string StartWaits;
+    /// <summary>
+    /// Port-only (Redux HD): whom the start waits for to play the map (<see cref="MapHeldLine"/>), as the start's check
+    /// last found; empty when the map waits for no one.
+    /// </summary>
+    std::string MapHeld;
+
+    /// <summary>
+    /// Port-only (Redux HD): why the start waits for the room's map now: on the host, the players whose games lack what
+    /// it needs (MCMultiPlayer::RoomNeeds), named, told to upgrade; on any game, this game's own lacking it (a later
+    /// build's map). Empty when nothing is lacking, or the room has no map.
+    /// </summary>
+    std::string MapHeldLine() const;
 
     /// <summary>
     /// Whether a player has the loaded mission's file (the host's inquiry: the 1998 room's LoadMission and FileReport).

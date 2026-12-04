@@ -166,6 +166,11 @@ public:
 
     /// <summary>The mission's objects: their types and lists (null outside a mission).</summary>
     std::shared_ptr<MCObjectSystem> ObjectSystem() const;
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="ObjectSystem"/> for the caller's use now, without sharing it (none outside a
+    /// mission): for look-ups made many times a frame, as a pilot's brain's of each contact it weighs.
+    /// </summary>
+    MCOptionalRef<MCObjectSystem> BorrowedObjectSystem() const;
 
     /// <summary>ABL's symbols and types (null outside AblInit .. AblClose; the runtime shares them).</summary>
     std::shared_ptr<MCAblSymbolTable> AblSymbols() const;

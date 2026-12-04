@@ -56,7 +56,7 @@ auto MCAblRuntime::ExecConstant(const MCAblSymbol& idPtr) -> MCAblTypeId
     const MCAblTypeId typePtr = idPtr.Type;
     const MCAblValue& value = idPtr.Defn.Info.Constant.Value;
 
-    if (typePtr == MCAblTypeId::Integer || Type(typePtr).Form == MCAblTypeForm::Enum)
+    if (typePtr == MCAblTypeId::Integer || FormOf(typePtr) == MCAblTypeForm::Enum)
     {
         PushInteger(value.Integer);
     }
@@ -68,7 +68,7 @@ auto MCAblRuntime::ExecConstant(const MCAblSymbol& idPtr) -> MCAblTypeId
     {
         PushInteger(value.Character);
     }
-    else if (Type(typePtr).Form == MCAblTypeForm::Array)
+    else if (FormOf(typePtr) == MCAblTypeForm::Array)
     {
         PushAddress(MCAblAddress::Of(MCAblSpace::Literal, std::to_underlying(value.Text), 0));
     }
@@ -125,7 +125,7 @@ auto MCAblRuntime::ExecVariable(const MCAblSymbol& idPtr, MCAblUse use) -> MCAbl
     }
 
     // A reference parameter's slot holds the variable's address; an array's slot holds its memory's.
-    if (idPtr.Defn.Key == MCAblSymbolKind::RefParam || Type(typePtr).Form == MCAblTypeForm::Array)
+    if (idPtr.Defn.Key == MCAblSymbolKind::RefParam || FormOf(typePtr) == MCAblTypeForm::Array)
     {
         dataPtr = Load<MCAblAddress>(dataPtr);
     }
@@ -140,7 +140,7 @@ auto MCAblRuntime::ExecVariable(const MCAblSymbol& idPtr, MCAblUse use) -> MCAbl
 
     const int32_t valuePtr = _Tos;
 
-    if (use == MCAblUse::Expression && Type(typePtr).Form != MCAblTypeForm::Array)
+    if (use == MCAblUse::Expression && FormOf(typePtr) != MCAblTypeForm::Array)
     {
         // Replace the address with the value. The slot is cleared first: the original overwrote only the value's
         // bytes (one for a char), leaving the rest of the address in the slot.
@@ -159,7 +159,7 @@ auto MCAblRuntime::ExecVariable(const MCAblSymbol& idPtr, MCAblUse use) -> MCAbl
 
     if (_Debugger && use == MCAblUse::Expression)
     {
-        if (Type(typePtr).Form == MCAblTypeForm::Array)
+        if (FormOf(typePtr) == MCAblTypeForm::Array)
         {
             _Debugger->TraceDataFetch(idPtr, typePtr, StackItem(valuePtr).Address);
         }
@@ -494,7 +494,7 @@ auto MCAblRuntime::ExecExpression() -> MCAblTypeId
     bool result = false;
 
     if ((operand1TypePtr == MCAblTypeId::Integer && operand2TypePtr == MCAblTypeId::Integer) ||
-        Type(operand1TypePtr).Form == MCAblTypeForm::Enum)
+        FormOf(operand1TypePtr) == MCAblTypeForm::Enum)
     {
         result = Compare(op, operand1Ptr.Integer, operand2Ptr.Integer);
     }
@@ -502,7 +502,7 @@ auto MCAblRuntime::ExecExpression() -> MCAblTypeId
     {
         result = Compare(op, operand1Ptr.Byte, operand2Ptr.Byte);
     }
-    else if (Type(operand1TypePtr).Form == MCAblTypeForm::Array &&
+    else if (FormOf(operand1TypePtr) == MCAblTypeForm::Array &&
              Type(operand1TypePtr).Array.ElementType == MCAblTypeId::Char)
     {
         // Original behaviour (OB-039): string comparisons are never evaluated; every one is true.

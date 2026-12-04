@@ -696,6 +696,9 @@
     <ClCompile Include="main\MCLogWarriorList.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCMatchComputerUnits.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCMissionGlobals.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -781,6 +784,9 @@
     <ClCompile Include="network\MCLobbyUpdate.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMatchFeatures.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMcoApi.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -829,6 +835,12 @@
     <ClCompile Include="network\MCRoomEnd.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCWideMoverMessages.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCWideTurretMessages.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCWorldStateChunk.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -863,6 +875,9 @@
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCBigGameObject.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
+    <ClCompile Include="object\MCBrainSchedule.cpp">
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCBuilding.cpp">
@@ -2167,6 +2182,9 @@
     <ClInclude Include="main\MCLogWarriorList.h">
       <Filter>main</Filter>
     </ClInclude>
+    <ClInclude Include="main\MCMatchComputerUnits.h">
+      <Filter>main</Filter>
+    </ClInclude>
     <ClInclude Include="main\MCMissionGlobals.h">
       <Filter>main</Filter>
     </ClInclude>
@@ -2259,6 +2277,9 @@
     <ClInclude Include="network\MCLobbyUpdate.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCMatchFeatures.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCMcoApi.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2307,6 +2328,12 @@
     <ClInclude Include="network\MCRoomEnd.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCWideMoverMessages.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCWideTurretMessages.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCWorldStateChunk.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2332,6 +2359,9 @@
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCBigGameObject.h">
+      <Filter>object</Filter>
+    </ClInclude>
+    <ClInclude Include="object\MCBrainSchedule.h">
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCBuilding.h">

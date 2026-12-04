@@ -580,7 +580,10 @@ auto MCMechWarrior::CalcMovePath(int32_t selectionIndex, uint32_t moveParams, in
         MCScenarioMap::WorldToMapPos(goal, goalTileR, goalTileC, goalCellR, goalCellC);
         bool simple = std::abs(goalTileR - startTileR) <= SimpleMovePathRange &&
                       std::abs(goalTileC - startTileC) <= SimpleMovePathRange;
-        const int32_t longRange = LongRangeMovementEnabled[Team.lock()->Id];
+        // Port-only (Redux HD): the Renegades' units (Clan warriors who answer to no Clan) move as the Clans' do; the
+        // game system's table has a team's entry for the three teams 1998 had.
+        const int32_t teamId = Team.lock()->Id;
+        const int32_t longRange = LongRangeMovementEnabled[teamId == MCForces::RenegadesId ? MCForces::ClanId : teamId];
         const bool startAreaOpen = startArea >= 0 && GlobalMoveMap().Areas[startArea].Closed == 0;
 
         next = Next::GlobalPath;

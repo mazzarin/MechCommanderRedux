@@ -978,6 +978,156 @@ TEST_CASE_ISOLATED("game: a target standing still gets easier to hit as fast at 
 
 namespace
 {
+    /// <summary>
+    /// Whether <paramref name="pilot"/>'s unit thinks on a frame, as its AI control has it think (MCAIControl): awake,
+    /// working, its pilot fit (taken as a normal status and wounds short of death).
+    /// </summary>
+    bool UnitThinks(const MCMechWarrior& pilot)
+    {
+        constexpr float DeathWounds = 6.0f;
+        constexpr int32_t NormalStatus = 0;
+        const std::shared_ptr<MCGameObject> unit = pilot.GetVehicle();
+        return unit != nullptr && unit->GetAwake() != 0 && unit->IsDisabled() == 0 && pilot.Wounds < DeathWounds &&
+               pilot.Status == NormalStatus;
+    }
+
+    /// <summary>What <see cref="WatchBrains"/> saw.</summary>
+    struct MCBrainsSeen
+    {
+        /// <summary>The pilots with a brain.</summary>
+        int32_t Pilots = 0;
+        /// <summary>Brains run.</summary>
+        int32_t Runs = 0;
+        /// <summary>Times a brain fallen due, its unit thinking, waited a frame.</summary>
+        int32_t Waits = 0;
+        /// <summary>The most brains run on one frame.</summary>
+        int32_t MostAFrame = 0;
+        /// <summary>The latest a brain ran after falling due, its unit thinking all the while (seconds).</summary>
+        float Latest = 0.0f;
+    };
+
+    /// <summary>
+    /// Runs <paramref name="frames"/> frames of <paramref name="length"/> seconds, watching every pilot with a brain (a
+    /// brain ran on a frame when its due time moved on). Checks the rule of MCBrainSchedule for the pilots whose units
+    /// thought (<see cref="UnitThinks"/>): a frame that ran two brains or more ran only brains that couldn't wait (the
+    /// next frame would be a tick or more after their due time), no brain ran a tick or more after it fell due, and
+    /// with frames of a tick or longer every brain due ran.
+    /// </summary>
+    MCBrainsSeen WatchBrains(int32_t frames, float length)
+    {
+        const std::shared_ptr<MCScenario> scenario = Scenario();
+        REQUIRE(scenario != nullptr);
+        std::vector<std::shared_ptr<MCMechWarrior>> pilots;
+
+        for (uint32_t number = 1; number <= scenario->NumWarriors(); number++)
+        {
+            if (std::shared_ptr<MCMechWarrior> pilot = scenario->Warrior(number);
+                pilot != nullptr && pilot->Brain != nullptr)
+            {
+                pilots.push_back(std::move(pilot));
+            }
+        }
+
+        MCBrainsSeen seen{.Pilots = static_cast<int32_t>(pilots.size())};
+        // Per pilot: whether its unit has thought on every frame since its brain fell due.
+        std::vector<bool> steady(pilots.size(), true);
+        std::vector<bool> thoughtBefore(pilots.size(), false);
+
+        for (int32_t frame = 0; frame < frames; frame++)
+        {
+            MCTest::Scope scope(std::format("frame {}", frame));
+            std::vector<float> due;
+            std::vector<bool> thinks;
+
+            for (const std::shared_ptr<MCMechWarrior>& pilot : pilots)
+            {
+                due.push_back(pilot->BrainUpdateTime);
+                thinks.push_back(UnitThinks(*pilot));
+            }
+
+            MCTestGame::RunFrame(length);
+            int32_t ran = 0;
+            bool woke = false;
+            bool allLate = true;
+
+            for (size_t i = 0; i < pilots.size(); i++)
+            {
+                const MCMechWarrior& pilot = *pilots[i];
+                const bool thought = thinks[i] && UnitThinks(pilot);
+                const bool fellDue = due[i] <= ScenarioTime;
+                steady[i] = steady[i] && (thought || !fellDue);
+
+                if (pilot.BrainUpdateTime != due[i])
+                {
+                    ran++;
+                    woke = woke || !thoughtBefore[i];
+                    allLate = allLate && due[i] + LockedFrameLength <= ScenarioTime + length;
+
+                    if (steady[i])
+                    {
+                        seen.Latest = std::max(seen.Latest, ScenarioTime - due[i]);
+                        CHECK(ScenarioTime < due[i] + LockedFrameLength);
+                    }
+
+                    steady[i] = true;
+                }
+                else if (fellDue && thought)
+                {
+                    seen.Waits++;
+                    // A frame of a tick or longer: every brain runs on the frame it falls due, as the original's.
+                    CHECK(length < LockedFrameLength);
+                }
+
+                thoughtBefore[i] = thought;
+            }
+
+            seen.Runs += ran;
+            seen.MostAFrame = std::max(seen.MostAFrame, ran);
+
+            // Two brains or more: none could wait, but for a unit that woke this frame, which nothing foresees.
+            if (ran > 1 && !woke)
+            {
+                CHECK(allLate);
+            }
+        }
+
+        std::cout << std::format(
+            "  {} a second: {} pilots, {} runs, {} waits, at most {} a frame, the latest {:.4f} s\n",
+            std::lround(1.0f / length), seen.Pilots, seen.Runs, seen.Waits, seen.MostAFrame, seen.Latest);
+        return seen;
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-unit-ai.md's "When pilots think"): mission 1's staged battle at 240 frames a second runs one
+/// pilot's brain a frame, each within the tick of the original's 15 frames a second it fell due in; then at 15 a second
+/// every brain runs on the frame it falls due, as the original's.
+/// </summary>
+TEST_CASE_ISOLATED("game: above 15 frames a second pilots think one a frame, each within the original's tick")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    REQUIRE(MCTestGame::OrderMissionOneAttack() != nullptr);
+    constexpr int32_t Fast = 240;
+    constexpr int32_t FastSeconds = 6;
+    constexpr int32_t LockedSeconds = 10;
+    const MCBrainsSeen fast = WatchBrains(Fast * FastSeconds, 1.0f / static_cast<float>(Fast));
+    // Brains fell due together and took turns.
+    CHECK(fast.Waits > 0);
+    CHECK_EQ(fast.MostAFrame, 1);
+    CHECK(fast.Runs > 0);
+
+    const MCBrainsSeen locked = WatchBrains(15 * LockedSeconds, LockedFrameLength);
+    CHECK(locked.MostAFrame > 1);
+    CHECK_EQ(locked.Waits, 0);
+}
+
+namespace
+{
     /// <summary>Runs up to <paramref name="seconds"/> of 15 Hz frames, until <paramref name="done"/> says so.</summary>
     bool RunUntil(float seconds, const std::function<bool()>& done)
     {

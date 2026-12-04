@@ -21025,7 +21025,9 @@ TEST_CASE_ISOLATED(
 /// are the pack's once logistics' icon shapes are tied to it (MCLogistics::AttachHdArt, as HD art comes on or logistics
 /// starts with it on): every mech's and vehicle's at the pack's scale, smoothed, in 1998's diagram's box (the store's
 /// whole outlines too, which name a location 1998's tile draws outside it), and a damaged location recoloured; with HD
-/// art off, 1998's at its own size.
+/// art off, 1998's at its own size. Each centred across its box (MCRmlArt's CentringShift, the 12 v 12 playtest, 4 Dec:
+/// 1998's Mauler 2 clear columns left, 4 right): its clear columns on each side within a pixel of the other's, 1998's
+/// or the pack's.
 /// </summary>
 TEST_CASE_ISOLATED("game: the remade menus' body diagrams are the pack's, a damaged location recoloured")
 {
@@ -21082,6 +21084,38 @@ TEST_CASE_ISOLATED("game: the remade menus' body diagrams are the pack's, a dama
         return *std::move(loaded);
     };
 
+    // Its clear columns on each side differ by a pixel of 1998's at most: scale of the picture's.
+    const auto centred = [](const std::string& source, const MCRmlRecorder::MCLoaded& loaded, int32_t scale)
+    {
+        const MCUiTexture& picture = *loaded.Texture;
+        int32_t left = picture.Width;
+        int32_t right = -1;
+
+        for (int32_t y = 0; y < picture.Height; ++y)
+        {
+            const size_t row = static_cast<size_t>(y) * static_cast<size_t>(picture.Width);
+
+            for (int32_t x = 0; x < picture.Width; ++x)
+            {
+                const size_t alpha = (row + static_cast<size_t>(x)) * BytesPerPixel + BytesPerPixel - 1;
+
+                if (picture.Pixels[alpha] != 0)
+                {
+                    left = std::min(left, x);
+                    right = std::max(right, x);
+                }
+            }
+        }
+
+        const int32_t clearRight = picture.Width - 1 - right;
+
+        if (right < 0 || std::abs(left - clearRight) > scale)
+        {
+            FAIL(std::format("{} isn't centred: {} clear columns on its left, {} on its right", source, left,
+                             clearRight));
+        }
+    };
+
     // HD art off: 1998's, at its own size.
     std::vector<MCRmlRecorder::MCLoaded> original;
 
@@ -21091,6 +21125,7 @@ TEST_CASE_ISOLATED("game: the remade menus' body diagrams are the pack's, a dama
         CHECK_EQ(original.back().Texture->Width, original.back().Width);
         CHECK_EQ(original.back().Texture->Height, original.back().Height);
         CHECK(!original.back().Texture->Smooth);
+        centred(source, original.back(), 1);
     }
 
     // On, the shapes tied as HD art coming on ties them: the pack's, in the same box.
@@ -21103,6 +21138,7 @@ TEST_CASE_ISOLATED("game: the remade menus' body diagrams are the pack's, a dama
         const MCRmlRecorder::MCLoaded hd = load(sources[i]);
         CHECK_EQ(hd.Width, original[i].Width);
         CHECK_EQ(hd.Height, original[i].Height);
+        centred(sources[i], hd, hd.Texture->Width / std::max(hd.Width, 1));
 
         if (hd.Texture->Width != hd.Width * TestPackScale || hd.Texture->Height != hd.Height * TestPackScale ||
             !hd.Texture->Smooth)

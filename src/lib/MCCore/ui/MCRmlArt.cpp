@@ -739,13 +739,42 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (round 16): the outline drawn from the pack's HD body diagrams (tools/upscale/body_diagrams.py, the
-    /// icon shapes logistics ties to the pack), each location's frame where 1998's tile draws its shape, recoloured for
-    /// its state: a pixel whose index (its own, or an edge's nearest, IndexAt) the state changes takes the state's
-    /// shades by its own brightness (StateRamp, RampColor); none unless every location drawn has a frame (one outside
-    /// the outline isn't drawn), all at one scale. The game's thread's.
+    /// Port-only (the 12 v 12 playtest, 4 Dec: "the mauler diagram is off-center"): how far right of 1998's place the
+    /// outline is drawn, in its pixels, so the columns its locations' frames cover sit in the middle of the block (half a
+    /// pixel where they leave an odd number clear). 1998's shapes leave the Mauler 2 clear columns on its left and 4 on
+    /// its right (two vehicles too), five 'Mechs and three vehicles half a column off, which the remade screens' wells
+    /// show many times 1998's size. Its rows stay 1998's: every unit stands on one line. The same for every damage state.
     /// </summary>
-    std::optional<MCRmlRecorder::MCLoaded> HdUnit(std::span<const uint8_t> table, std::string_view states,
+    float CentringShift(std::span<const uint8_t> table, std::string_view states)
+    {
+        float left = static_cast<float>(OutlineWidth);
+        float right = 0.0f;
+
+        for (size_t location = 0; location < states.size(); ++location)
+        {
+            const MCFrameBounds bounds = MCShapeFrameBounds(table, static_cast<int32_t>(location));
+
+            if (states[location] == NoLocation || bounds.Width <= 0.0f || OutsideOutline(bounds))
+            {
+                continue;
+            }
+
+            left = std::min(left, bounds.MinX);
+            right = std::max(right, bounds.MinX + bounds.Width);
+        }
+
+        return left < right ? (static_cast<float>(OutlineWidth) - left - right) / 2.0f : 0.0f;
+    }
+
+    /// <summary>
+    /// Port-only (round 16): the outline drawn from the pack's HD body diagrams (tools/upscale/body_diagrams.py, the
+    /// icon shapes logistics ties to the pack), each location's frame where 1998's tile draws its shape,
+    /// <paramref name="shift"/> pixels right (CentringShift), recoloured for its state: a pixel whose index (its own, or
+    /// an edge's nearest, IndexAt) the state changes takes the state's shades by its own brightness (StateRamp,
+    /// RampColor); none unless every location drawn has a frame (one outside the outline isn't drawn), all at one scale.
+    /// The game's thread's.
+    /// </summary>
+    std::optional<MCRmlRecorder::MCLoaded> HdUnit(std::span<const uint8_t> table, std::string_view states, float shift,
                                                   const std::array<SDL_Color, ColorCount>& colors)
     {
         if (!MCHdArt::Active() || !MCHdArt::Attached(table))
@@ -806,8 +835,8 @@ namespace
 
             const std::vector<MCRampStop> ramp =
                 recolor ? StateRamp(hd->Indices, state, colors) : std::vector<MCRampStop>{};
-            // Placed as 1998's tile draws the shape: its box from the hot spot at the block's corner.
-            const int32_t left = static_cast<int32_t>(std::lround(bounds.MinX * static_cast<float>(scale)));
+            // Placed as 1998's tile draws the shape, its box from the hot spot at the block's corner, then centred.
+            const int32_t left = static_cast<int32_t>(std::lround((bounds.MinX + shift) * static_cast<float>(scale)));
             const int32_t top = static_cast<int32_t>(std::lround(bounds.MinY * static_cast<float>(scale)));
 
             for (int32_t y = 0; y < hd->Height; ++y)
@@ -907,11 +936,15 @@ namespace
                                                colors ? std::string("its shapes aren't loaded") : colors.error()));
         }
 
-        if (std::optional<MCRmlRecorder::MCLoaded> hd = HdUnit(table, states, *colors); hd.has_value())
+        const float shift = CentringShift(table, states);
+
+        if (std::optional<MCRmlRecorder::MCLoaded> hd = HdUnit(table, states, shift, *colors); hd.has_value())
         {
             return std::move(*hd);
         }
 
+        // 1998's pixels move by whole ones: half a pixel off stays.
+        const auto across = static_cast<int32_t>(std::trunc(shift));
         MCLogPort port;
         port.Init(OutlineWidth, OutlineHeight);
         VfxPaneWipe(port.Frame(), OutlineGround);
@@ -926,7 +959,7 @@ namespace
             }
 
             const int32_t state = MarkState(mark);
-            MCLogistics::DrawBodyLoc(table, static_cast<int32_t>(location), state, port, 0, 0);
+            MCLogistics::DrawBodyLoc(table, static_cast<int32_t>(location), state, port, across, 0);
         }
 
         const std::span<const uint8_t> pixels = port.Pixels();

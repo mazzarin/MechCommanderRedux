@@ -586,6 +586,30 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD): the Renegades' standing turret nearest <paramref name="unit"/>, where a side walking at their
+    /// base first comes under fire; null for none.
+    /// </summary>
+    std::shared_ptr<MCTurret> NearestRenegadesTurret(MCMover& unit)
+    {
+        const MCVector3D from = unit.GetPosition();
+        std::shared_ptr<MCTurret> nearest;
+
+        for (int32_t i = 0; i < MultiPlayer()->NumTurrets; ++i)
+        {
+            const std::shared_ptr<MCTurret> turret = MultiPlayer()->RosterTurret(i);
+
+            if (turret != nullptr && !turret->Destroyed && turret->GetAlignment() == MCRenegadesAlignment &&
+                (nearest == nullptr ||
+                 (turret->GetPosition() - from).Magnitude() < (nearest->GetPosition() - from).Magnitude()))
+            {
+                nearest = turret;
+            }
+        }
+
+        return nearest;
+    }
+
+    /// <summary>
     /// Port-only (Redux HD): the Renegades' turret with one of their guards deepest in its reach (its type's attack
     /// radius), and that guard; nulls for none.
     /// </summary>
@@ -643,9 +667,9 @@ namespace
     }
 
     /// <summary>
-    /// A minute's battle as a player fights it: the units sent at the other side, then at its first unit (or the map's
-    /// nearest computer unit against them), then stopped and given the time to stand still. Where this game has the
-    /// match's units at its end.
+    /// A minute's battle as a player fights it: the units sent at the other side (on a map with the Renegades, at the
+    /// nearest of their turrets), then at its first unit (or the map's nearest computer unit against them), then stopped
+    /// and given the time to stand still. Where this game has the match's units at its end.
     /// </summary>
     std::vector<MCUnit> Battle()
     {
@@ -665,7 +689,10 @@ namespace
         }
 
         const std::shared_ptr<MCMover> enemy = Enemy();
-        const MCWayPathPoint point{enemy->GetPosition(), true};
+        // Port-only (Redux HD): on a map with the Renegades, each side walks first at their base, whose turrets stand
+        // between its landing zone and the guards (the Starbase lands both teams out of the turrets' reach).
+        const std::shared_ptr<MCTurret> base = RenegadesMatch ? NearestRenegadesTurret(*Side(true).front()) : nullptr;
+        const MCWayPathPoint point{base != nullptr ? base->GetPosition() : enemy->GetPosition(), true};
         MCTacticalOrder advance;
         advance.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
         advance.InitWayPath(std::span(&point, 1));

@@ -2523,6 +2523,7 @@ namespace
         // Port-only: a unit's packet near the view may hold it (MCHdArt::MCAskedPackets).
         if (FrameFolder& folder = state.Folders.at(key.Folder); folder.Names == Naming::Number)
         {
+            MCFrameLog::Count("scratch.drop.numbered"); // SCRATCH
             ++folder.Lost;
         }
 
@@ -2744,6 +2745,7 @@ namespace
             {
                 ahead.Bytes -= oldest->second.Frame->Bytes();
                 ahead.Ready.erase(oldest);
+                MCFrameLog::Count("scratch.drop.ready"); // SCRATCH
                 ahead.LostFolders.push_back(oldest->first.Folder);
             }
 
@@ -4714,6 +4716,7 @@ namespace
         // meanwhile.
         if (full && ahead.Generation == batch.Generation)
         {
+            MCFrameLog::Count("scratch.ask.full"); // SCRATCH
             for (size_t at = fullAt; at < found.size(); ++at)
             {
                 ahead.LeftOutFolders.insert(batch.Follows[found[at].From]->Key.Folder);
@@ -6682,6 +6685,8 @@ void MCHdArt::ReadPacketsAhead(std::span<const PacketAhead> packets, ReadAs as)
         }
     }
 
+    MCFrameLog::Count("scratch.packets.asked", static_cast<int64_t>(packets.size())); // SCRATCH
+    if (RoomIn(RoomFor(asked)) == 0) { MCFrameLog::Count("scratch.ask.noroom"); } // SCRATCH
     AskAhead(PacketAsks(packets), KindOf(asked), RoomIn(RoomFor(asked)));
 }
 
@@ -7582,6 +7587,7 @@ bool MCHdArt::MCAskedPackets::Ask(uint64_t packet)
     asked.Lost = state.Folders[*asked.Folder].Lost;
     asked.Frame = state.Frame;
     MCFrameLog::Count(FrameLogAskedAgain);
+    MCFrameLog::Count("scratch.reask"); // SCRATCH
     return true;
 }
 
@@ -9833,6 +9839,7 @@ void MCHdArt::PictureDropped(uint64_t id)
             // (MCVulkanRenderer's TextureState::Hd) is read whole again by ColorsOf, as its colours alone were.
             if (cached.Frame != nullptr && cached.Colors.empty())
             {
+                MCFrameLog::Count("scratch.drop.picture"); // SCRATCH
                 Drop(state, numbered->second, cached);
             }
         }

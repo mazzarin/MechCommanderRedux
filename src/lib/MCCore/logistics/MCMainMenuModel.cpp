@@ -16,6 +16,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCGameSession.h"
 #include "main/MCGameStrings.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCUpdater.h"
@@ -25,6 +26,8 @@
 #include "platform/MCInput.h"
 #include "platform/MCSocket.h"
 #include "sound/MCSoundSystem.h"
+#include "ui/MCRmlArt.h"
+#include "update/MCUpdateWork.h"
 
 namespace
 {
@@ -60,9 +63,45 @@ namespace
     constexpr std::string_view OneMission = "1 mission";
     /// <summary>The logistics state 1998's MULTIPLAYER ACCESS had.</summary>
     constexpr int32_t MultiplayerState = 10;
+    /// <summary>Each campaign's master mission file and start file, as NEW CAMPAIGN starts it (MCCampaign's order).</summary>
+    constexpr std::array<std::string_view, 2> MasterFiles = {"mechcmdr1", "xmechcmdr1"};
+    constexpr std::array<std::string_view, 2> StartFiles = {"start0", "xstart0"};
+    /// <summary>The foot's version line with a fan campaign in play: "Redux HD 0.8.2 · Darkest Hours".</summary>
+    constexpr std::string_view VersionInCampaignFormat = "{} · {}";
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): a fan campaign's package on CAMPAIGNS: its row's end and its page's sentence, as
+    /// UPDATE and HD OPTIONS word theirs.
+    /// </summary>
+    constexpr std::string_view ToDownloadFormat = "{} to download";
+    constexpr std::string_view DownloadingRowFormat = "Downloading: {}";
+    constexpr std::string_view DownloadingRow = "Downloading";
+    constexpr std::string_view StoppedRowFormat = "Stopped at {}";
+    constexpr std::string_view FailedRow = "Download failed";
+    constexpr std::string_view NextStartRow = "In at the next start";
+    constexpr std::string_view RemovingRow = "Removing";
+    constexpr std::string_view DownloadingFormat = "Downloading: {}.";
+    constexpr std::string_view StartingText = "Starting the download.";
+    constexpr std::string_view StoppedFormat = "The download stopped at {}.";
+    constexpr std::string_view RemovingText = "Removing it.";
+    constexpr std::string_view UnreachableText = "Couldn't reach the update server.";
+    constexpr std::string_view NoSpaceFormat = "Not enough space: {} needed, {} free.";
+    constexpr std::string_view DamagedText = "The download was damaged.";
+    constexpr std::string_view FailedText = "The download failed.";
+    constexpr std::string_view GotRestartText = "Downloaded. Restart the game to play it.";
+    constexpr std::string_view GotNextStartText = "Downloaded. It plays when the game next starts.";
+    constexpr std::string_view GoneRestartText = "Restart the game to remove it.";
+    constexpr std::string_view GoneNextStartText = "It goes when the game next starts.";
+    constexpr std::string_view LookingText = "Looking for an update.";
+    constexpr std::string_view UpdateDownloadingText = "Waiting for the update to download.";
+    constexpr std::string_view UpdateReadyText = "Restart the game to install the update first.";
+    /// <summary>A package's size naming its other campaigns, which come with it: "132 MB, with X-Ray".</summary>
 
     /// <summary>The tests' network (<see cref="MCMainMenuModel::SetNetworkForTests"/>).</summary>
     std::optional<bool> NetworkForTests;
+
+    /// <summary>The tests' packages (<see cref="MCMainMenuModel::SetPackagesForTests"/>).</summary>
+    std::optional<std::vector<MCUpdater::MCCampaignPackage>> PackagesForTests;
 
     /// <summary>The campaign the logistics plays (CurPlanet: Port Arthur's, or Cermak's in the expansion).</summary>
     MCCampaign PlayedCampaign()
@@ -75,11 +114,189 @@ namespace
         return std::format(StandsFormat, operation, mission);
     }
 
-    /// <summary>Where a save opens, as CONTINUE names it: "Original campaign · Operation 2, Mission 3".</summary>
-    std::string OpensAt(const MCSaves::MCSave& save)
+    /// <summary>
+    /// Where a save opens, as CONTINUE names it: "Original campaign · Operation 2, Mission 3", a fan campaign's by its
+    /// name among <paramref name="known"/>.
+    /// </summary>
+    std::string OpensAt(const MCSaves::MCSave& save, const std::vector<MCFanCampaign::MCPackage>& known)
     {
-        return std::format(LineFormat, MCSaves::CampaignName(save.Campaign),
+        return std::format(LineFormat, MCMainMenuModel::NamesOf(save.Campaign, save.Package, known).Whole,
                            Stands(save.OpensOperation, save.OpensMission));
+    }
+
+    /// <summary>
+    /// <paramref name="entry"/>'s CONTINUE and page from its campaign's saves: its latest's mission and picture, else its
+    /// first mission's picture; when its latest was saved, none without one.
+    /// </summary>
+    std::optional<SDL_Time> FillFromSaves(MCMainMenuModel::MCCampaignEntry& entry, MCSaves& saves)
+    {
+        std::optional<SDL_Time> saved;
+
+        if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(entry.Campaign, entry.Package);
+            latest.has_value())
+        {
+            const MCSaves::MCSave& save = latest->get();
+            entry.Played = Stands(save.OpensOperation, save.OpensMission);
+            entry.Latest = save.Name;
+            entry.Scenario = save.OpensScenario;
+            saved = save.Saved;
+        }
+        else
+        {
+            entry.Scenario = saves.FirstScenarioOf(entry.Campaign, entry.Package);
+        }
+
+        entry.Picture = entry.Scenario.empty() ? std::string() : MCRmlArt::MapSource(entry.Scenario, entry.Package);
+        return saved;
+    }
+
+    /// <summary>"52 of 128 MB" as a line writes it (MCUpdateWork::ProgressText's "52 OF 128 MB").</summary>
+    std::string Progress(uint64_t received, uint64_t whole)
+    {
+        constexpr std::string_view Of = " OF ";
+        constexpr std::string_view LineOf = " of ";
+        std::string text = MCUpdateWork::ProgressText(received, whole);
+
+        if (const size_t at = text.find(Of); at != std::string::npos)
+        {
+            text.replace(at, Of.size(), LineOf);
+        }
+
+        return text;
+    }
+
+    /// <summary>A package's size as a campaign's page gives it ("127.9 MB"); empty when it isn't known.</summary>
+    std::string SizeOf(uint64_t bytes)
+    {
+        return bytes == 0 ? std::string() : MCUpdateWork::SizeText(bytes);
+    }
+
+    /// <summary>Why a package's change waits for an update's work (MCUpdater::MCHdHold); empty when it doesn't.</summary>
+    std::string_view HeldText(MCUpdater::MCHdHold hold)
+    {
+        switch (hold)
+        {
+            case MCUpdater::MCHdHold::Looking:
+                return LookingText;
+            case MCUpdater::MCHdHold::UpdateDownloading:
+                return UpdateDownloadingText;
+            case MCUpdater::MCHdHold::UpdateReady:
+                return UpdateReadyText;
+            default:
+                return {};
+        }
+    }
+
+    /// <summary>A package's failed change, as UPDATE says it.</summary>
+    std::string FailureText(const MCUpdater::MCCampaignPackage& package)
+    {
+        switch (package.Failure)
+        {
+            case MCUpdateWork::MCFailureKind::Unreachable:
+                return std::string(UnreachableText);
+            case MCUpdateWork::MCFailureKind::DiskFull:
+            {
+                if (package.NeededBytes != 0)
+                {
+                    return std::format(NoSpaceFormat, MCUpdateWork::SizeText(package.NeededBytes),
+                                       MCUpdateWork::SizeText(package.FreeBytes));
+                }
+
+                break;
+            }
+            case MCUpdateWork::MCFailureKind::Damaged:
+                return std::string(DamagedText);
+            default:
+                break;
+        }
+
+        return std::string(FailedText);
+    }
+
+    /// <summary><paramref name="entry"/> removing: its row's word, and <paramref name="say"/> on its page.</summary>
+    void FillRemoving(MCMainMenuModel::MCCampaignEntry& entry, std::string_view say)
+    {
+        entry.Stage = MCMainMenuModel::MCPackageStage::Removing;
+        entry.Status = std::string(RemovingRow);
+        entry.Say = std::string(say);
+    }
+
+    /// <summary>
+    /// <paramref name="entry"/>'s stage and words from the updater's <paramref name="package"/>: none for a package it
+    /// doesn't list (a copy without updates, the tests'), which plays, REMOVE not offered.
+    /// </summary>
+    void FillStage(MCMainMenuModel::MCCampaignEntry& entry, MCOptionalRef<const MCUpdater::MCCampaignPackage> package,
+                   bool got)
+    {
+        using MCPackageStage = MCMainMenuModel::MCPackageStage;
+        entry.Stage = got ? MCPackageStage::Got : MCPackageStage::NotGot;
+
+        if (!package.has_value())
+        {
+            return;
+        }
+
+        const MCUpdater::MCCampaignPackage& shown = package->get();
+        const std::string progress = Progress(shown.Received, shown.Expected);
+        entry.Removable = got && shown.Chosen && shown.Stage == MCUpdater::MCStage::None;
+
+        switch (shown.Stage)
+        {
+            case MCUpdater::MCStage::Downloading:
+            {
+                if (!shown.Chosen)
+                {
+                    FillRemoving(entry, RemovingText);
+                    return;
+                }
+
+                entry.Stage = shown.Stopped ? MCPackageStage::Stopped : MCPackageStage::Downloading;
+                entry.Status = shown.Stopped        ? std::format(StoppedRowFormat, progress)
+                               : shown.Expected > 0 ? std::format(DownloadingRowFormat, progress)
+                                                    : std::string(DownloadingRow);
+                entry.Say = shown.Stopped        ? std::format(StoppedFormat, progress)
+                            : shown.Expected > 0 ? std::format(DownloadingFormat, progress)
+                                                 : std::string(StartingText);
+                entry.Meter = shown.Expected > 0
+                                  ? static_cast<double>(shown.Received) / static_cast<double>(shown.Expected)
+                                  : 0.0;
+                return;
+            }
+            case MCUpdater::MCStage::Ready:
+            {
+                const bool restarts = MCUpdater::CanRestartForCampaigns();
+                entry.Stage = MCPackageStage::NextStart;
+                entry.Status = std::string(NextStartRow);
+                entry.Say = std::string(shown.Chosen ? (restarts ? GotRestartText : GotNextStartText)
+                                                     : (restarts ? GoneRestartText : GoneNextStartText));
+                return;
+            }
+            case MCUpdater::MCStage::Failed:
+            {
+                entry.Stage = MCPackageStage::Failed;
+                entry.Status = std::string(FailedRow);
+                entry.Say = FailureText(shown);
+                entry.SayFailed = true;
+                return;
+            }
+            default:
+                break;
+        }
+
+        // A REMOVE chosen, waiting for an update's work: removing already, its campaigns not started meanwhile.
+        if (got && !shown.Chosen)
+        {
+            const std::string_view held = HeldText(shown.Hold);
+            FillRemoving(entry, held.empty() ? RemovingText : held);
+            return;
+        }
+
+        if (!got)
+        {
+            entry.Status =
+                shown.Bytes > 0 ? std::format(ToDownloadFormat, MCUpdateWork::SizeText(shown.Bytes)) : std::string();
+            entry.Say = std::string(HeldText(shown.Hold));
+        }
     }
 }
 
@@ -103,10 +320,12 @@ auto MCMainMenuModel::Choices() -> MCChoices
                                                           Stands(playing.Operation, playing.Mission))
                                             : std::string(MCSaves::CampaignName(playing.Campaign));
     }
-    else if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(); latest.has_value())
+    else if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.LatestOfAll(); latest.has_value())
     {
+        // Port-only (SPEC-campaigns.md): the latest save of any campaign, its data changed to first.
         choices.Latest = latest->get().Name;
-        choices.ContinueLine = OpensAt(latest->get());
+        choices.LatestPackage = latest->get().Package;
+        choices.ContinueLine = OpensAt(latest->get(), KnownPackages());
     }
 
     choices.Solo = saves.HasSolos();
@@ -115,15 +334,22 @@ auto MCMainMenuModel::Choices() -> MCChoices
 
 std::string MCMainMenuModel::MCCampaignEntry::Line() const
 {
-    std::string line = Authors;
+    return LineCredit() + Rest();
+}
 
-    if (Missions > 0)
-    {
-        line = std::format(LineFormat, line,
-                           Missions == 1 ? std::string(OneMission) : std::format(MissionsFormat, Missions));
-    }
+std::string MCMainMenuModel::MCCampaignEntry::Rest() const
+{
+    // Port-only (SPEC-campaigns.md): a package not got says how far it is in place of where the player is.
+    const std::string& stands = Status.empty() ? Played : Status;
+    return Missions > 0
+               ? std::format(LineFormat,
+                             Missions == 1 ? std::string(OneMission) : std::format(MissionsFormat, Missions), stands)
+               : stands;
+}
 
-    return std::format(LineFormat, line, Played);
+std::string MCMainMenuModel::MCCampaignEntry::LineCredit() const
+{
+    return Authors.empty() ? std::string() : std::format(LineFormat, Authors, std::string_view());
 }
 
 auto MCMainMenuModel::Campaigns() -> MCCampaignList
@@ -134,39 +360,169 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
     std::optional<size_t> newest;
     SDL_Time newestSaved = 0;
 
-    for (size_t index = 0; index < CampaignOrder.size(); index++)
+    // The one picked as it opens: the latest save's campaign.
+    const auto add = [&](MCCampaignEntry entry)
     {
-        const MCCampaign campaign = CampaignOrder[index];
-        MCCampaignEntry entry{.Group = std::string(ReleaseGroup),
-                              .Name = std::string(CampaignTitles[index]),
-                              .Authors = std::string(ReleaseAuthors),
-                              .Missions = saves.MissionsOf(campaign),
-                              .Played = std::string(NotStarted),
-                              .Campaign = campaign};
-
-        if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(campaign); latest.has_value())
+        if (const std::optional<SDL_Time> saved = FillFromSaves(entry, saves);
+            saved.has_value() && (!newest.has_value() || *saved > newestSaved))
         {
-            const MCSaves::MCSave& save = latest->get();
-            entry.Played = Stands(save.OpensOperation, save.OpensMission);
-            entry.Latest = save.Name;
-            entry.Scenario = save.OpensScenario;
-
-            if (!newest.has_value() || save.Saved > newestSaved)
-            {
-                newest = index;
-                newestSaved = save.Saved;
-            }
+            newest = list.Campaigns.size();
+            newestSaved = *saved;
         }
-        else
+
+        if (entry.PageAuthors.empty())
         {
-            entry.Scenario = saves.FirstScenarioOf(campaign);
+            entry.PageAuthors = entry.Authors;
         }
 
         list.Campaigns.push_back(std::move(entry));
+    };
+
+    for (size_t index = 0; index < CampaignOrder.size(); index++)
+    {
+        const MCCampaign campaign = CampaignOrder[index];
+        add(MCCampaignEntry{.Group = std::string(ReleaseGroup),
+                            .Name = std::string(CampaignTitles[index]),
+                            .Authors = std::string(ReleaseAuthors),
+                            .Missions = saves.MissionsOf(campaign, std::nullopt),
+                            .Played = std::string(NotStarted),
+                            .Campaign = campaign});
+    }
+
+    // Port-only (SPEC-campaigns.md): the fan campaigns: the release's packages in its list's order, got or not (the
+    // updater's), then any other package in the game folder (a copy without updates, the tests'); a package's in its
+    // slots' order, its campaigns' rows saying the same of it.
+    const std::vector<MCFanCampaign::MCPackage> installed = MCFanCampaign::Installed(MCFileSystem::GameRoot());
+    const std::vector<MCUpdater::MCCampaignPackage>& offered =
+        PackagesForTests.has_value() ? *PackagesForTests : MCUpdater::CampaignPackages();
+    const auto addGot =
+        [&](const MCFanCampaign::MCPackage& package, MCOptionalRef<const MCUpdater::MCCampaignPackage> shown)
+    {
+        const uint64_t bytes = shown.has_value() && shown->get().Bytes > 0 ? shown->get().Bytes : package.Bytes;
+
+        for (const MCFanCampaign::MCCampaign& campaign : package.Campaigns)
+        {
+            MCCampaignEntry entry{.Group = std::string(FanGroup),
+                                  .Name = campaign.Name,
+                                  .Authors = campaign.Credit,
+                                  .PageAuthors = campaign.PageCredit,
+                                  .Missions = campaign.Missions,
+                                  .Played = std::string(NotStarted),
+                                  .Campaign = campaign.Expansion ? MCCampaign::Expansion : MCCampaign::Original,
+                                  .Package = package.Id,
+                                  .PackageTitle = package.Title,
+                                  .Bytes = bytes,
+                                  .Summary = campaign.Summary,
+                                  .Size = SizeOf(bytes)};
+            FillStage(entry, shown, true);
+            add(std::move(entry));
+        }
+    };
+
+    const auto addOffered = [&](const MCUpdater::MCCampaignPackage& shown)
+    {
+        const std::string title = MCFanCampaign::TitleOf(shown.Name, shown.Version);
+
+        for (const MCContentList::MCCampaignFacts& facts : shown.Campaigns)
+        {
+            const std::string credit = facts.Credit.empty() ? MCFanCampaign::CreditOf(facts.Authors) : facts.Credit;
+            MCCampaignEntry entry{.Group = std::string(FanGroup),
+                                  .Name = facts.Name,
+                                  .Authors = credit,
+                                  .PageAuthors = facts.CreditPage.empty() ? credit : facts.CreditPage,
+                                  .Missions = static_cast<size_t>(facts.Missions),
+                                  .Campaign = facts.Slot == MCFanCampaign::ExpansionSlot ? MCCampaign::Expansion
+                                                                                         : MCCampaign::Original,
+                                  .Package = shown.Id,
+                                  .PackageTitle = title,
+                                  .Bytes = shown.Bytes,
+                                  .Size = SizeOf(shown.Bytes)};
+            FillStage(entry, shown, false);
+            // Not got: none of its data to read (its saves' place, its first mission's map).
+            list.Campaigns.push_back(std::move(entry));
+        }
+    };
+
+    for (const MCUpdater::MCCampaignPackage& shown : offered)
+    {
+        if (const auto got = std::ranges::find(installed, shown.Id, &MCFanCampaign::MCPackage::Id);
+            got != installed.end())
+        {
+            addGot(*got, shown);
+        }
+        else
+        {
+            addOffered(shown);
+        }
+    }
+
+    for (const MCFanCampaign::MCPackage& package : installed)
+    {
+        if (std::ranges::find(offered, package.Id, &MCUpdater::MCCampaignPackage::Id) == offered.end())
+        {
+            addGot(package, std::nullopt);
+        }
     }
 
     list.Opens = static_cast<int>(newest.value_or(0));
     return list;
+}
+
+auto MCMainMenuModel::NamesOf(MCCampaign campaign, const std::optional<std::string>& package,
+                              const std::vector<MCFanCampaign::MCPackage>& known) -> MCCampaignNames
+{
+    if (!package.has_value())
+    {
+        return {.Whole = std::string(MCSaves::CampaignName(campaign)),
+                .Short = std::string(MCSaves::CampaignShortName(campaign))};
+    }
+
+    const auto found =
+        std::ranges::find_if(known, [&](const MCFanCampaign::MCPackage& entry) { return entry.Id == *package; });
+
+    if (found == known.end())
+    {
+        return {.Whole = *package, .Short = *package};
+    }
+
+    // A slot its package doesn't fill (a save made in another version of it): the package's name.
+    const MCFanCampaign::MCCampaign* named = found->CampaignIn(campaign == MCCampaign::Expansion);
+    return named != nullptr ? MCCampaignNames{.Whole = named->Name, .Short = named->Short}
+                            : MCCampaignNames{.Whole = found->Title, .Short = found->Title};
+}
+
+auto MCMainMenuModel::RemovePackage(const std::string& id) -> void
+{
+    if (MCFanCampaign::InPlayId() == id || MCFanCampaign::Held() == id)
+    {
+        SDL_Log("Menus: REMOVE on %s, whose data plays or whose campaign is held: the game's own data first",
+                id.c_str());
+
+        if (MCFanCampaign::Change(std::nullopt))
+        {
+            MCFanCampaign::Shown();
+        }
+
+        // The campaign it held let go (RETURN TO GAME gone), as MULTIPLAYER lets go of it.
+        if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+        {
+            logistics->CurrentMission = -1;
+        }
+
+        MCFanCampaign::Hold();
+    }
+
+    MCUpdater::RemoveCampaign(id);
+}
+
+auto MCMainMenuModel::KnownPackages() -> std::vector<MCFanCampaign::MCPackage>
+{
+    return MCFanCampaign::Known(MCFileSystem::GameRoot(), MCFileSystem::UserRoot());
+}
+
+std::string MCMainMenuModel::Stands(int32_t operation, int32_t mission)
+{
+    return ::Stands(operation, mission);
 }
 
 auto MCMainMenuModel::SoloMissions() -> MCSoloList
@@ -222,6 +578,13 @@ auto MCMainMenuModel::Foot() -> MCFoot
 {
     const std::string running = MCUpdater::RunningVersion();
     MCFoot foot{.Version = VersionLineText(running)};
+
+    // Port-only (SPEC-campaigns.md): the fan campaign whose data the game plays named after the version.
+    if (const std::optional<MCFanCampaign::MCPlayed>& played = MCFanCampaign::InPlay();
+        played.has_value() && !foot.Version.empty())
+    {
+        foot.Version = std::format(VersionInCampaignFormat, foot.Version, played->Title);
+    }
 
     if (!MCUpdater::Available() || !MCUpdater::Waiting())
     {
@@ -304,6 +667,11 @@ auto MCMainMenuModel::SetNetworkForTests(std::optional<bool> network) -> void
     NetworkForTests = network;
 }
 
+auto MCMainMenuModel::SetPackagesForTests(std::optional<std::vector<MCUpdater::MCCampaignPackage>> packages) -> void
+{
+    PackagesForTests = std::move(packages);
+}
+
 auto MCMainMenuModel::Play(const std::string& name, bool campaign) -> MCSavedGameLoad
 {
     return MCSaves::LoadSavedGameAhead(name, campaign);
@@ -311,25 +679,28 @@ auto MCMainMenuModel::Play(const std::string& name, bool campaign) -> MCSavedGam
 
 auto MCMainMenuModel::Played(const std::string& name, int32_t result) -> bool
 {
+    MCFanCampaign::Shown();
+
     if (MCSaves::ShowSavedGame(result))
     {
+        MCFanCampaign::Hold();
         return true;
     }
 
     SDL_Log("Menus: the save %s couldn't be loaded", name.c_str());
+
+    // Port-only (SPEC-campaigns.md): the campaign held kept, in its own data.
+    if (MCFanCampaign::Change(MCFanCampaign::Held()))
+    {
+        MCFanCampaign::Shown();
+    }
+
     return false;
 }
 
 auto MCMainMenuModel::NewCampaign(MCSaves::MCCampaign campaign) -> void
 {
-    if (campaign == MCCampaign::Expansion)
-    {
-        NewMcxCampaign();
-    }
-    else
-    {
-        ::NewCampaign();
-    }
+    NewCampaign(campaign, MCFanCampaign::InPlayId());
 }
 
 auto MCMainMenuModel::ReturnToGame() -> void
@@ -405,23 +776,36 @@ namespace
         return pieces;
     }
 
-    /// <summary>The briefing of the campaign started, in place of the main menu (BeginCampaign's end).</summary>
+    /// <summary>
+    /// The briefing of the campaign started, in place of the main menu (BeginCampaign's end). Port-only
+    /// (SPEC-campaigns.md): its package the one held (MCFanCampaign::Hold); refused, the data changed back to the
+    /// campaign held.
+    /// </summary>
     void ShowCampaignStarted()
     {
         if (std::exchange(StartRefused, false))
         {
+            if (MCFanCampaign::Change(MCFanCampaign::Held()))
+            {
+                MCFanCampaign::Shown();
+            }
+
             GlobalLog()->SetUpMainScreen();
             return;
         }
 
+        MCFanCampaign::Hold();
         GlobalLog()->SetUpBriefingScreen();
     }
 
     /// <summary>
     /// Starts campaign <paramref name="campaign"/> from its start file <paramref name="startFile"/> on the briefing
     /// screen; <paramref name="firstPlanet"/> starts it on the first planet (the expansion's keeps the planet it had).
+    /// Port-only (SPEC-campaigns.md): in package <paramref name="package"/>'s data (none: the release's own), changed in
+    /// place as the change's first piece.
     /// </summary>
-    void StartCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet)
+    void StartCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet,
+                       std::optional<std::string> package)
     {
         EnsureRegistryVersion();
         SoundSystem()->StopDigitalMusic();
@@ -432,10 +816,27 @@ namespace
         // change of screen through the flow, the main menu fading out live, the briefing fading in. Betty's line and the
         // music's stop at the click; from it, live, the remade briefing's document read and the campaign loaded, a step
         // a frame; the briefing set up once the screen is dark.
-        std::vector<MCScreenChange::MCPiece> job = MCCampaignMenu::Ahead();
-        std::ranges::move(CampaignStartPieces(std::string(campaign), startFile, firstPlanet), std::back_inserter(job));
-        MCScreenFlow::Change("new campaign", ShowCampaignStarted, std::move(job));
+        // Refused, the start too (ShowCampaignStarted: the main menu, in the campaign held's data).
+        std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
+        std::ranges::move(CampaignStartPieces(std::string(campaign), startFile, firstPlanet), std::back_inserter(then));
+        std::vector<MCScreenChange::MCPiece> job{
+            MCFanCampaign::ChangePiece(std::move(package), std::move(then), [] { StartRefused = true; })};
+        MCScreenFlow::Change(
+            "new campaign",
+            []
+            {
+                MCFanCampaign::Shown();
+                ShowCampaignStarted();
+            },
+            std::move(job));
     }
+}
+
+auto MCMainMenuModel::NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package) -> void
+{
+    const auto slot = static_cast<size_t>(campaign);
+    // The expansion's keeps the planet it had, as 1998's NEW CAMPAIGN for it did.
+    StartCampaign(MasterFiles[slot], StartFiles[slot], campaign == MCCampaign::Original, std::move(package));
 }
 
 void BeginCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet)
@@ -451,12 +852,12 @@ void BeginCampaign(std::string_view campaign, std::string_view startFile, bool f
 
 void NewCampaign()
 {
-    StartCampaign("mechcmdr1", "start0", true);
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
 }
 
 void NewMcxCampaign()
 {
-    StartCampaign("xmechcmdr1", "xstart0", false);
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Expansion);
 }
 
 void ShowMultiPlayer()

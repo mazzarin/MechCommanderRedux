@@ -31,3 +31,15 @@
 #page-authors { margin-bottom: var(--s-8); }
 #page .fact .label { flex: 0 0 64dp; }
 #page .fact > .grow { flex: 1 1 0; overflow: hidden; }
+/* Port-only (SPEC-campaigns.md): REMOVE beside a fan campaign's size; a merge's summary, a download's sentence and its
+   meter under the facts. */
+#page .fact > .button { flex: 0 0 auto; margin-top: 0; }
+#page .say { margin-top: var(--s-8); font-size: var(--font-text); line-height: var(--leading-text); }
+#page .meter { margin-top: 6dp /* place */; }
+#page .meter-fill { background-color: var(--c-cream); }
+
+/* Port-only (SPEC-campaigns.md): a narrow window (4:3, 5:4): a row's credit on its page alone, as LOAD GAME's campaign
+   column goes there; the longest (X-Ray's) would be cut at the side. */
+@media (max-aspect-ratio: 3/2) {
+    .camp-line .credit { display: none; }
+}

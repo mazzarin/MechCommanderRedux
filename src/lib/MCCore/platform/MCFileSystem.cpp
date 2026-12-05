@@ -329,6 +329,19 @@ namespace
         return name.size() > kind.size() && MCIEquals(name.substr(name.size() - kind.size()), kind);
     }
 
+    /// <summary>Whether <paramref name="gamePath"/> is the game's settings, SYSTEM.CFG in the game folder's root.</summary>
+    bool IsGameSettings(std::string_view gamePath)
+    {
+        if (IsAbsoluteGamePath(gamePath))
+        {
+            return false;
+        }
+
+        std::vector<std::string> parts = SplitGamePath(gamePath);
+        std::erase(parts, ".");
+        return parts.size() == 1 && MCIEquals(parts[0], GameSettingsFile);
+    }
+
     /// <summary>The game path of <paramref name="name"/> in the game folder <paramref name="folder"/> (empty: the root).</summary>
     std::string InFolder(std::string_view folder, std::string_view name)
     {
@@ -392,7 +405,9 @@ bool MCDiskFileSource::OverlayOnly(std::string_view gamePath) const
 
 bool MCDiskFileSource::PackageMayGive(std::string_view gamePath) const
 {
-    return !OverlayOnly(gamePath) && !MCFileSystem::IsPlayersFile(gamePath);
+    // SYSTEM.CFG is always the install's (SPEC-campaigns.md): the packages' name a CD drive's folders
+    // (CDmoviePath "E:\data\movies\"), where a campaign's movies wouldn't be found.
+    return !OverlayOnly(gamePath) && !MCFileSystem::IsPlayersFile(gamePath) && !IsGameSettings(gamePath);
 }
 
 std::optional<std::filesystem::path> MCDiskFileSource::InCampaignFolder(std::string_view gamePath) const

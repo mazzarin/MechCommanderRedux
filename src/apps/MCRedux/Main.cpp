@@ -949,6 +949,8 @@ int main(int argc, char** argv)
     }
 
     MCFanCampaign::Play(std::move(campaign));
+    // Its campaign the one held (the main menu changes the data back to it after MULTIPLAYER and SOLO MISSIONS).
+    MCFanCampaign::Hold();
 
     // The game folder's own settings and saves show through the user folder; what the original wrote into it from
     // Program Files went to Windows' VirtualStore, so the first start copies that into the user folder.

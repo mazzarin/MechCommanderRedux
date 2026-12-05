@@ -97,6 +97,8 @@ private:
     /// The save CONTINUE plays, the single missions' files and why each can't start (empty for one that plays).
     /// </summary>
     std::string _Latest;
+    /// <summary>The fan package whose campaign the latest save is; none: the release's own.</summary>
+    std::optional<std::string> _LatestPackage;
     std::vector<std::string> _SoloNames;
     /// <summary>The saves list's revision the panel shows (MCSaves::Revision).</summary>
     uint64_t _SavesRevision = 0;
@@ -136,9 +138,12 @@ namespace MCMainMenuScreens
     /// <summary>
     /// The save <paramref name="name"/> played from screen <paramref name="from"/> (the main menu's CONTINUE, CAMPAIGNS'
     /// CONTINUE, SOLO MISSIONS' PLAY; <paramref name="campaign"/> for a campaign's save) in the change
-    /// <paramref name="change"/>, its briefing set up once dark; refused, the screen shown again, saying so.
+    /// <paramref name="change"/>, its briefing set up once dark; refused, the screen shown again, saying so. Port-only
+    /// (SPEC-campaigns.md): in fan package <paramref name="package"/>'s data (none: the release's own), changed in place
+    /// as the change's first piece (MCFanCampaign::Change).
     /// </summary>
-    void Play(MCRmlScreen& from, std::string name, bool campaign, std::string change);
+    void Play(MCRmlScreen& from, std::string name, bool campaign, std::string change,
+              std::optional<std::string> package);
 
     /// <summary>
     /// The panel's preparation, a piece a frame (made first, if it isn't): a change's job that shows it next (the

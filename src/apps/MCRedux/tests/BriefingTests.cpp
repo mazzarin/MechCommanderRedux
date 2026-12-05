@@ -14,6 +14,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCMainMenuScreen.h"
+#include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCBriefingText.h"
 #include "logistics/MCDeploy.h"
@@ -29,6 +30,7 @@
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCArtModes.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
@@ -44,6 +46,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCGameDataHash.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCMover.h"
@@ -2021,6 +2024,54 @@ namespace
     constexpr std::string_view WalkStartSave = "campaign-walk-start";
 
     /// <summary>
+    /// CAMPAIGNS opened from the main menu, package <paramref name="package"/>'s campaign in <paramref name="campaign"/>'s
+    /// slot picked and its NEW CAMPAIGN pressed, as a player starts one (SPEC-campaigns.md: the data changed in place).
+    /// </summary>
+    void NewFromCampaigns(std::string_view package, MCSaves::MCCampaign campaign)
+    {
+        MCCampaignsMenu::Open();
+        Settle();
+        const MCOptionalRef<MCCampaignsScreen> screen = MCCampaignsMenu::Screen();
+        REQUIRE(screen.has_value());
+        const std::vector<MCMainMenuModel::MCCampaignEntry>& campaigns = screen->get().Campaigns();
+        const auto found = std::ranges::find_if(campaigns, [&](const MCMainMenuModel::MCCampaignEntry& entry)
+                                                { return entry.Package == package && entry.Campaign == campaign; });
+        REQUIRE(found != campaigns.end());
+        screen->get().Pick(static_cast<int>(found - campaigns.begin()));
+        std::cout << std::format("  CAMPAIGNS: {} picked ({})\n", found->Name, found->Line());
+        screen->get().PressNew();
+        Settle();
+    }
+
+    /// <summary>
+    /// LOAD GAME opened as the main menu opens it (ALL: every campaign's saves), the first save named
+    /// <paramref name="name"/> picked and LOAD pressed, as a player loads one: a save of another campaign's changes the
+    /// data to it first (SPEC-campaigns.md).
+    /// </summary>
+    void LoadFromAll(std::string_view name)
+    {
+        MCSavesMenu::OpenLoad(std::nullopt);
+        Settle();
+        const MCOptionalRef<MCSavesScreen> screen = MCSavesMenu::Screen();
+        REQUIRE(screen.has_value());
+        REQUIRE(!screen->get().Campaign().has_value());
+        const std::vector<std::string>& names = screen->get().Saves();
+        const auto found = std::ranges::find(names, name);
+        REQUIRE(found != names.end());
+        screen->get().Pick(static_cast<int>(found - names.begin()));
+        std::cout << std::format("  LOAD GAME (all {} saves): {} picked, of {}\n", names.size(), name,
+                                 screen->get().PickedPackage().value_or("the release's own data"));
+        screen->get().PressMain();
+        Settle();
+    }
+
+    /// <summary>The data's name: the package in play's id, or the release's own.</summary>
+    std::string DataInPlay()
+    {
+        return MCFanCampaign::InPlayId().value_or("the release's own");
+    }
+
+    /// <summary>
     /// The campaign at mission <paramref name="mission"/> with its starting force (<see cref="WalkStartSave"/>): saved
     /// there and loaded back (MCSaves' LoadSavedGameAhead and ShowSavedGame, at once), on its briefing.
     /// </summary>
@@ -2219,7 +2270,23 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
     BootWithHdOption();
     REQUIRE(MCTestGame::StartLogistics());
     Settle();
-    MCMainMenuModel::NewCampaign(*slot == "original" ? MCSaves::MCCampaign::Original : MCSaves::MCCampaign::Expansion);
+    const MCSaves::MCCampaign campaign =
+        *slot == "original" ? MCSaves::MCCampaign::Original : MCSaves::MCCampaign::Expansion;
+
+    // With --campaign-pick <id>, the game starts in its own data and package <id>'s campaign is picked from CAMPAIGNS:
+    // its NEW CAMPAIGN changes the data in place.
+    if (const std::optional<std::string_view> pick = MCTest::Option("campaign-pick"); pick.has_value())
+    {
+        REQUIRE(!MCFanCampaign::InPlay().has_value());
+        NewFromCampaigns(*pick, campaign);
+        REQUIRE(MCFanCampaign::InPlayId() == std::string(*pick));
+        std::cout << std::format("  the data changed in place to {}'s\n", *pick);
+    }
+    else
+    {
+        MCMainMenuModel::NewCampaign(campaign);
+    }
+
     Settle();
     const int32_t from = NumberOption("campaign-from", 0);
     const int32_t to = NumberOption("campaign-to", std::numeric_limits<int32_t>::max());
@@ -2442,9 +2509,11 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
 }
 
 /// <summary>
-/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-load &lt;save&gt;</c> lists the saves as LOAD GAME
-/// does, then loads that one as LOAD GAME loads it and prints the briefing it opens on: with <c>--campaign &lt;id&gt;</c>,
-/// a fan campaign's save, made by the walk's <c>--campaign-save</c> in another run, loaded after a start again.
+/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-load &lt;save&gt;</c> lists the saves as LOAD GAME's
+/// ALL does (every campaign's), then picks that one there and presses LOAD, and prints the briefing it opens on and the
+/// data in play: a fan campaign's save, made by the walk's <c>--campaign-save</c> in another run, loaded after a start
+/// again, the data changed in place to its campaign's. With <c>--campaign-multiplayer yes</c>, the main menu and
+/// MULTIPLAYER opened after: the match data's hash there is the one the game started with.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-load lists the saves and loads one as LOAD GAME does, on its briefing")
 {
@@ -2458,23 +2527,38 @@ TEST_CASE_ISOLATED("tool: --campaign-load lists the saves and loads one as LOAD 
     BootWithHdOption();
     REQUIRE(MCTestGame::StartLogistics());
     Settle();
+    const std::string started = DataInPlay();
+    const uint64_t startHash = MCSharedDataHash();
+    std::cout << std::format("  started in {} data, match data hash {:016x}\n", started, startHash);
     MCSaves& saves = MCSaves::Game();
     saves.Refresh();
 
     for (const MCSaves::MCSave& save : saves.All())
     {
-        std::cout << std::format("  listed: {} ({}, opens on operation {} mission {}, {} RP)\n", save.Name,
-                                 MCSaves::CampaignShortName(save.Campaign), save.OpensOperation, save.OpensMission,
-                                 save.ResourcePoints);
+        std::cout << std::format("  listed: {} ({} of {}, opens on operation {} mission {}, {} RP{})\n", save.Name,
+                                 MCSaves::CampaignShortName(save.Campaign),
+                                 save.Package.value_or("the release's own data"), save.OpensOperation,
+                                 save.OpensMission, save.ResourcePoints, save.Removed ? ", removed" : "");
     }
 
-    REQUIRE(saves.Find(*name).has_value());
-    const MCSavedGameLoad load = MCMainMenuModel::Play(std::string(*name), true);
-    MCScreenChange::RunPieces(load.Job);
-    REQUIRE(MCMainMenuModel::Played(std::string(*name), *load.Result));
-    Settle();
+    LoadFromAll(*name);
     REQUIRE(GlobalLog() != nullptr);
     REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
-    std::cout << std::format("  {} loaded: mission {}'s briefing ({}), {} RP\n", *name, GlobalLog()->CurrentMission,
-                             Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario)), ResourcePoints);
+    std::cout << std::format(
+        "  {} loaded: mission {}'s briefing ({}), {} RP, {} data in play\n", *name, GlobalLog()->CurrentMission,
+        Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario)), ResourcePoints, DataInPlay());
+
+    if (MCTest::Option("campaign-multiplayer").has_value())
+    {
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Main()));
+        Settle();
+        std::cout << std::format("  main menu: {} data in play\n", DataInPlay());
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Multiplayer()));
+        Settle();
+        const uint64_t multiplayerHash = MCSharedDataHash();
+        std::cout << std::format("  MULTIPLAYER: {} data in play, match data hash {:016x} ({} the start's)\n",
+                                 DataInPlay(), multiplayerHash, multiplayerHash == startHash ? "the same as" : "NOT");
+        CHECK(!MCFanCampaign::InPlay().has_value());
+        CHECK_EQ(multiplayerHash, startHash);
+    }
 }

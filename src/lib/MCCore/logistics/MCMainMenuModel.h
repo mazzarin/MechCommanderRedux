@@ -1,7 +1,10 @@
 #pragma once
 
 #include "logistics/MCSaves.h"
+#include "main/MCFanCampaign.h"
+#include "main/MCUpdater.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,6 +29,8 @@ namespace MCMainMenuModel
         bool Saves = false;
         /// <summary>The save CONTINUE plays, the latest (none: no CONTINUE; between missions RETURN TO GAME leads).</summary>
         std::string Latest;
+        /// <summary>The fan package whose campaign that save is (MCFanCampaign); none: the release's own.</summary>
+        std::optional<std::string> LatestPackage;
         /// <summary>Where CONTINUE opens: "Original campaign · Operation 2, Mission 3".</summary>
         std::string ContinueLine;
         /// <summary>SOLO MISSIONS: the game has single missions.</summary>
@@ -35,11 +40,48 @@ namespace MCMainMenuModel
     /// <summary>The choices as the saves known now tell them (MCSaves::Look reads them again).</summary>
     MCChoices Choices();
 
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): a campaign's names, by its slot and package (none: the release's own) among
+    /// <paramref name="known"/> (MCFanCampaign::Known's): its whole one, for CONTINUE's line, LOAD GAME's stepper and a
+    /// save's page ("Original campaign", "Darkest Hours: Original Campaign Merge"), and its short one, for LOAD GAME's
+    /// column ("Original", "DH Original"). A package the game doesn't know is named by its id.
+    /// </summary>
+    struct MCCampaignNames
+    {
+        std::string Whole;
+        std::string Short;
+    };
+
+    MCCampaignNames NamesOf(MCSaves::MCCampaign campaign, const std::optional<std::string>& package,
+                            const std::vector<MCFanCampaign::MCPackage>& known);
+
+    /// <summary>The packages the game knows now (MCFanCampaign::Known, in the game's and the user's folders).</summary>
+    std::vector<MCFanCampaign::MCPackage> KnownPackages();
+
+    /// <summary>Where a campaign stands, as its rows say it: "Operation 2, Mission 3".</summary>
+    std::string Stands(int32_t operation, int32_t mission);
+
     /// <summary>A row of CAMPAIGNS or SOLO MISSIONS: its name and the line under it.</summary>
     struct MCRow
     {
         std::string Title;
         std::string Line;
+    };
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): where a fan campaign's package is, as CAMPAIGNS shows it (main/MCUpdater.h's
+    /// MCCampaignPackage): got (it plays), not got (GET), downloading (STOP), stopped (RESUME), failed (RETRY), its change
+    /// in at the next start (RESTART), or being taken out (a moment's work).
+    /// </summary>
+    enum class MCPackageStage : uint8_t
+    {
+        Got,
+        NotGot,
+        Downloading,
+        Stopped,
+        Failed,
+        NextStart,
+        Removing,
     };
 
     /// <summary>
@@ -54,6 +96,8 @@ namespace MCMainMenuModel
         /// <summary>Its name ("MechCommander", "Desperate Measures") and its authors ("FASA Interactive").</summary>
         std::string Name;
         std::string Authors;
+        /// <summary>Port-only (SPEC-campaigns.md): its authors on its page, where they're longer than its row's.</summary>
+        std::string PageAuthors;
         /// <summary>Its missions (its master mission file's scenarios); 0 when its data can't be read.</summary>
         size_t Missions = 0;
         /// <summary>Where the player is: the mission its latest save opens on ("Operation 2, Mission 3"), or "Not started".</summary>
@@ -65,11 +109,43 @@ namespace MCMainMenuModel
         /// empty when its data can't be read.
         /// </summary>
         std::string Scenario;
+        /// <summary>
+        /// That briefing map's picture as the page names it (MCRmlArt::MapSource: from its own data, in play or not);
+        /// empty for none.
+        /// </summary>
+        std::string Picture;
         /// <summary>The game's campaign it plays: LOAD's saves, NEW CAMPAIGN's start.</summary>
         MCSaves::MCCampaign Campaign = MCSaves::MCCampaign::Original;
+        /// <summary>The fan package it's in (MCFanCampaign), whose data its actions play; none: the release's own.</summary>
+        std::optional<std::string> Package;
+        /// <summary>Its package's name as the menus give it ("Darkest Hours": REMOVE names it), and its files' bytes.</summary>
+        std::string PackageTitle;
+        uint64_t Bytes = 0;
+        /// <summary>
+        /// Port-only (SPEC-campaigns.md): its package's stage (the release's own: got); what its row says in place of
+        /// where the player is when it isn't got ("128 MB to download", "Downloading: 52 of 128 MB"); its page's sentence
+        /// (the download's, its error, or why it waits), an error's in red; and its meter (the share in; none below 0).
+        /// </summary>
+        MCPackageStage Stage = MCPackageStage::Got;
+        std::string Status;
+        std::string Say;
+        bool SayFailed = false;
+        double Meter = -1;
+        /// <summary>What a merge holds, its page's line ("MechCommander's campaign with X-Ray, Xenocide and Exodus, in one.").</summary>
+        std::string Summary;
+        /// <summary>
+        /// Its page's SIZE: its package's, naming the package's other campaigns, which come with it ("132 MB, with
+        /// X-Ray"); empty for the release's own.
+        /// </summary>
+        std::string Size;
+        /// <summary>Whether REMOVE takes its package out: got, and the updater's to take out (none of its change under way).</summary>
+        bool Removable = false;
 
         /// <summary>Its row's line: "FASA Interactive · 30 missions · Operation 2, Mission 3".</summary>
         std::string Line() const;
+        /// <summary>The line past its credit ("30 missions · Operation 2, Mission 3"), and its credit as the line starts.</summary>
+        std::string Rest() const;
+        std::string LineCredit() const;
     };
 
     /// <summary>CAMPAIGNS' list, in its groups' order, and the one picked as it opens (the latest save's, else the first).</summary>
@@ -79,8 +155,18 @@ namespace MCMainMenuModel
         int Opens = 0;
     };
 
-    /// <summary>CAMPAIGNS as the saves known now tell it (MCSaves::Look reads them again).</summary>
+    /// <summary>
+    /// CAMPAIGNS as the saves known now tell it (MCSaves::Look reads them again), its fan campaigns as the updater has
+    /// their packages (MCUpdater::CampaignPackages: the release's, got or not), then any other package in the game folder.
+    /// </summary>
     MCCampaignList Campaigns();
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): REMOVE on package <paramref name="id"/>: when its data plays or its campaign is held,
+    /// the game's own data changed back to first (over the painting, as MULTIPLAYER's), the campaign it holds let go;
+    /// then taken out (MCUpdater::RemoveCampaign). Its saves stay.
+    /// </summary>
+    void RemovePackage(const std::string& id);
 
     /// <summary>
     /// SOLO MISSIONS: a row a single mission the game ships, by its briefing's name with what it starts with under it
@@ -150,15 +236,30 @@ namespace MCMainMenuModel
     void SetNetworkForTests(std::optional<bool> network);
 
     /// <summary>
+    /// For the tests (port-only, SPEC-campaigns.md): the fan campaigns' packages as the updater would have them, in
+    /// place of MCUpdater::CampaignPackages (none: the updater's).
+    /// </summary>
+    void SetPackagesForTests(std::optional<std::vector<MCUpdater::MCCampaignPackage>> packages);
+
+    /// <summary>
     /// The load of save <paramref name="name"/> into its briefing (CONTINUE, a campaign's CONTINUE, PLAY) begun, for its
     /// change's job; <see cref="Played"/> ends it once the screen is dark.
     /// </summary>
     MCSavedGameLoad Play(const std::string& name, bool campaign);
 
-    /// <summary>The load of save <paramref name="name"/> ended with <paramref name="result"/>: false refused.</summary>
+    /// <summary>
+    /// The load of save <paramref name="name"/> ended with <paramref name="result"/>, the screen dark: false refused. Port-only
+    /// (SPEC-campaigns.md): the pictures of the data changed before it let go of (MCFanCampaign::Shown); loaded, its
+    /// campaign's package the one held (MCFanCampaign::Hold); refused, the data changed back to the campaign held.
+    /// </summary>
     bool Played(const std::string& name, int32_t result);
 
-    /// <summary>A campaign started anew (1998's NEW CAMPAIGN and the expansion's): Betty's line, then its first briefing.</summary>
+    /// <summary>
+    /// A campaign started anew (1998's NEW CAMPAIGN and the expansion's): Betty's line, then its first briefing. Port-only
+    /// (SPEC-campaigns.md): in package <paramref name="package"/>'s data (none: the release's own), changed in place first
+    /// (MCFanCampaign::Change); without one, in the data in play.
+    /// </summary>
+    void NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package);
     void NewCampaign(MCSaves::MCCampaign campaign);
 
     /// <summary>RETURN TO GAME: the briefing the main menu was opened from.</summary>
@@ -181,6 +282,8 @@ namespace MCMainMenuModel
     inline constexpr std::string_view NotStarted = "Not started";
     /// <summary>The release's own campaigns' group and their authors, as CAMPAIGNS names them.</summary>
     inline constexpr std::string_view ReleaseGroup = "MechCommander Gold";
+    /// <summary>Port-only (SPEC-campaigns.md): the group the fan campaigns are listed under.</summary>
+    inline constexpr std::string_view FanGroup = "Fan campaigns";
     inline constexpr std::string_view ReleaseAuthors = "FASA Interactive";
 }
 

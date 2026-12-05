@@ -5,8 +5,16 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "gameos/MCSoundResource.h"
+#include "gui/MCScreenChange.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFile.h"
+#include "lib/MCReleaseData.h"
+#include "logistics/MCMainMenuModel.h"
+#include "logistics/MCSaves.h"
+#include "main/MCGamePaths.h"
+#include "platform/MCServices.h"
+#include "ui/MCRmlArt.h"
+#include "update/MCUpdateWork.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCSystemConfig.h"
@@ -135,16 +143,57 @@ namespace
             OpenGameFastFiles();
         }
 
+        /// <summary>The game's own data in play again, none held (MCFanCampaign's are the process's, not the scope's).</summary>
+        ~MCCampaignFiles()
+        {
+            MCFanCampaign::Play(std::nullopt);
+            MCFanCampaign::Hold();
+        }
+
+        MCCampaignFiles(const MCCampaignFiles&) = delete;
+        MCCampaignFiles& operator=(const MCCampaignFiles&) = delete;
+
     private:
         MCTestContextScope _Scope;
     };
+
+    /// <summary>The save folder (SavePath, the tests' own or the game's) under <paramref name="root"/>.</summary>
+    std::filesystem::path SaveFolderIn(const std::filesystem::path& root)
+    {
+        std::string folder = SavePath;
+        std::ranges::replace(folder, '\\', '/');
+        return root / MCFileSystem::FromUtf8(folder);
+    }
+
+    /// <summary>The names <paramref name="saves"/> lists of <paramref name="package"/>'s (none: the release's), sorted.</summary>
+    std::vector<std::string> SavesOf(const MCSaves& saves, const std::optional<std::string>& package)
+    {
+        std::vector<std::string> names;
+
+        for (const MCSaves::MCSave& save : saves.Of(std::nullopt, package))
+        {
+            names.push_back(save.Name);
+        }
+
+        std::ranges::sort(names);
+        return names;
+    }
+
+    /// <summary>A package's campaign.json in <paramref name="install"/>'s Campaigns\ for <paramref name="id"/>, as <paramref name="text"/>.</summary>
+    void WriteManifest(const std::filesystem::path& install, std::string_view id, std::string_view text)
+    {
+        Write(install / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / MCFileSystem::FromUtf8(id) /
+                  MCFileSystem::FromUtf8(MCFanCampaign::Manifest),
+              text);
+    }
 }
 
 /// <summary>
 /// A fan campaign plays as if its files were copied over the game folder: a file is read from the package's loose
 /// files, then the install's, then the archives of both in name order (00_FAN.FST before the install's, ZFAN.FST after
 /// them, and the package's ART.FST in place of the install's, its files alone); a music track's FLAC in the package
-/// plays in place of the install's WAV; a file the game wrote for the campaign comes first.
+/// plays in place of the install's WAV; a file the game wrote for the campaign comes first. The package's SYSTEM.CFG
+/// is never read.
 /// </summary>
 TEST_CASE("fan campaign: its files play over the install's, loose first, then every archive in name order")
 {
@@ -156,8 +205,9 @@ TEST_CASE("fan campaign: its files play over the install's, loose first, then ev
     CHECK(IsFile(MCFileSystem::Resolve("art.fst"), PackageIn(folders.Install.Path()) / "ART.FST"));
     CHECK(IsFile(MCFileSystem::Resolve("MISSION.FST"), folders.Install.Path() / "MISSION.FST"));
 
-    // Loose: the package's, then the install's.
-    CHECK(GameFile("system.cfg") == "the package's system");
+    // Loose: the package's, then the install's; but SYSTEM.CFG, always the install's (the packages' name a CD drive's
+    // folders).
+    CHECK(GameFile("system.cfg") == "the install's system");
     CHECK(GameFile(CampaignMaster) == "the package's campaign");
     CHECK(GameFile(StartFile) == "the package's start");
     CHECK(GameFile(LooseFile) == "the install's loose");
@@ -339,4 +389,423 @@ TEST_CASE("fan campaign: a start plays the one named, else the game's own")
     CHECK_EQ(unnamed->Name, std::string(Id));
     std::filesystem::remove(manifest);
     CHECK(!MCFanCampaign::Find(install, user, Id).has_value());
+}
+
+/// <summary>
+/// The game's data changes in place, no restart: to a package's (its files over the install's, its archives opened
+/// with the install's, what's kept across missions read again), and back to the game's own; nothing for the one in
+/// play; a package the install hasn't (removed) leaves the data as it was. The package held is the one in play when a
+/// campaign last started or a save last loaded, kept while the data changes back.
+/// </summary>
+TEST_CASE("fan campaign: the data changes in place, to a package's and back")
+{
+    const MCCampaignFolders folders("change");
+    const MCCampaignFiles files(folders, false);
+    CHECK(!MCFanCampaign::InPlayId().has_value());
+    CHECK(GameFile(CampaignMaster) == "the install's campaign");
+
+    const uint32_t before = MCReleaseData::Switches();
+    REQUIRE(MCFanCampaign::Change(std::string(Id)));
+    CHECK(MCFanCampaign::InPlayId() == std::string(Id));
+    REQUIRE(MCFanCampaign::InPlay().has_value());
+    CHECK(MCFanCampaign::InPlay()->Writes == folders.Writes());
+    CHECK(MCReleaseData::Switches() != before);
+    CHECK((MCFileSystem::FindFiles("*.fst") ==
+           std::vector<std::string>{"00_FAN.FST", "ART.FST", "MISSION.FST", "ZFAN.FST"}));
+    CHECK(GameFile(CampaignMaster) == "the package's campaign");
+    CHECK(GameFile("data\\art\\a.tga") == "the package's early art");
+    CHECK(GameFile("data\\art\\z.tga") == "the package's new art");
+    CHECK(GameFile("system.cfg") == "the install's system");
+
+    // The one in play: nothing.
+    const uint32_t inPackage = MCReleaseData::Switches();
+    CHECK(MCFanCampaign::Change(std::string(Id)));
+    CHECK(MCReleaseData::Switches() == inPackage);
+
+    // A package the install hasn't: the data as it was.
+    CHECK(!MCFanCampaign::Change(std::string("removed")));
+    CHECK(MCFanCampaign::InPlayId() == std::string(Id));
+    CHECK(MCReleaseData::Switches() == inPackage);
+    CHECK(GameFile(CampaignMaster) == "the package's campaign");
+
+    // Held: the package in play as a campaign starts, kept while the game's own data plays.
+    CHECK(!MCFanCampaign::Held().has_value());
+    MCFanCampaign::Hold();
+    CHECK(MCFanCampaign::Held() == std::string(Id));
+
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+    CHECK(!MCFanCampaign::InPlayId().has_value());
+    CHECK(MCFanCampaign::Held() == std::string(Id));
+    CHECK(MCReleaseData::Switches() != inPackage);
+    CHECK((MCFileSystem::FindFiles("*.fst") == std::vector<std::string>{"ART.FST", "MISSION.FST"}));
+    CHECK(GameFile(CampaignMaster) == "the install's campaign");
+    CHECK(GameFile("data\\art\\a.tga") == "the install's art");
+    CHECK(GameFile("data\\art\\b.tga") == "the install's art");
+    CHECK(!GameFile("data\\art\\z.tga"));
+
+    REQUIRE(MCFanCampaign::Change(MCFanCampaign::Held()));
+    CHECK(GameFile(CampaignMaster) == "the package's campaign");
+
+    // As a change of screen's piece: the rest of its job (a load, a start) once the data has changed, else its refusal
+    // in their place, never the load in the wrong data.
+    bool ran = false;
+    bool refused = false;
+    const auto runPiece = [&](std::optional<std::string> id)
+    {
+        ran = false;
+        refused = false;
+        const MCScreenChange::MCPiece piece =
+            MCFanCampaign::ChangePiece(std::move(id), {{.Run = [&] { ran = true; }}}, [&] { refused = true; });
+        MCScreenChange::RunPieces(std::span(&piece, 1));
+    };
+
+    runPiece(std::string("removed"));
+    CHECK(!ran);
+    CHECK(refused);
+    CHECK(MCFanCampaign::InPlayId() == std::string(Id));
+
+    runPiece(std::nullopt);
+    CHECK(ran);
+    CHECK(!refused);
+    CHECK(!MCFanCampaign::InPlayId().has_value());
+}
+
+/// <summary>
+/// CAMPAIGNS lists the install's packages by id, each with its campaigns (MechCommander's slot first, one a slot), its
+/// name and its name without its version, its size and credits; a folder without a campaign.json naming it, or naming
+/// no campaign, or a name no package can have, is left out. A changed campaign.json is read again.
+/// </summary>
+TEST_CASE("fan campaign: the packages installed, with their campaigns and credits")
+{
+    const MCCampaignFolders folders("installed");
+    const std::filesystem::path install = folders.Install.Path();
+
+    // The tests' package names no campaign.
+    CHECK(MCFanCampaign::Installed(install).empty());
+
+    WriteManifest(install, "dark-hours", R"j({"id": "dark-hours", "name": "Dark Hours 4.2", "version": "4.2",
+        "bytes": 134217728, "campaigns": [
+            {"slot": "expansion", "name": "Into the Dark", "authors": ["RizZen (its designer)", "magicX"],
+             "missions": 12},
+            {"slot": "original", "name": "Out of the Light", "authors": ["RizZen"], "credit": "RizZen's own",
+             "credit_page": "RizZen, with thanks to magicX", "missions": 16},
+            {"slot": "original", "name": "A Second Original", "authors": ["Someone"]},
+            {"slot": "neither", "name": "No Slot"},
+            {"slot": "original"}]})j");
+    WriteManifest(install, "no-campaign", R"j({"id": "no-campaign", "name": "Nothing", "campaigns": []})j");
+    WriteManifest(install, "Bad Name", R"j({"id": "Bad Name", "campaigns": [{"slot": "original", "name": "x"}]})j");
+    WriteManifest(install, "misnamed", R"j({"id": "another", "campaigns": [{"slot": "original", "name": "x"}]})j");
+    Write(install / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / "no-manifest" / "ART.FST", "an archive");
+
+    std::vector<MCFanCampaign::MCPackage> packages = MCFanCampaign::Installed(install);
+    REQUIRE_EQ(packages.size(), 1u);
+    const MCFanCampaign::MCPackage& package = packages.front();
+    CHECK_EQ(package.Id, std::string("dark-hours"));
+    CHECK_EQ(package.Name, std::string("Dark Hours 4.2"));
+    CHECK_EQ(package.Title, std::string("Dark Hours"));
+    CHECK_EQ(package.Bytes, 134217728u);
+    CHECK(IsFile(package.Folder, install / MCFileSystem::FromUtf8(MCFanCampaign::Folder) / "dark-hours"));
+    REQUIRE_EQ(package.Campaigns.size(), 2u);
+
+    const MCFanCampaign::MCCampaign& original = package.Campaigns[0];
+    CHECK(!original.Expansion);
+    CHECK_EQ(original.Name, std::string("Out of the Light"));
+    CHECK_EQ(original.Credit, std::string("RizZen's own"));
+    CHECK_EQ(original.PageCredit, std::string("RizZen, with thanks to magicX"));
+    CHECK_EQ(original.Missions, 16u);
+
+    const MCFanCampaign::MCCampaign& expansion = package.Campaigns[1];
+    CHECK(expansion.Expansion);
+    CHECK_EQ(expansion.Name, std::string("Into the Dark"));
+    CHECK_EQ(expansion.Credit, std::string("RizZen and magicX"));
+    CHECK_EQ(expansion.PageCredit, expansion.Credit);
+    CHECK_EQ(expansion.Missions, 12u);
+
+    // A second package, and the first's campaign.json changed: read again.
+    WriteManifest(install, Id, R"j({"id": "fan-pack", "name": "Fan Pack", "campaigns": [
+        {"slot": "original", "name": "The Fan's", "authors": []}]})j");
+    WriteManifest(install, "dark-hours", R"j({"id": "dark-hours", "name": "Dark Hours 4.3", "version": "4.3",
+        "campaigns": [{"slot": "expansion", "name": "Into the Dark Again", "authors": ["magicX"]}]})j");
+    packages = MCFanCampaign::Installed(install);
+    REQUIRE_EQ(packages.size(), 2u);
+    CHECK_EQ(packages[0].Id, std::string("dark-hours"));
+    CHECK_EQ(packages[0].Title, std::string("Dark Hours"));
+    REQUIRE_EQ(packages[0].Campaigns.size(), 1u);
+    CHECK_EQ(packages[0].Campaigns[0].Name, std::string("Into the Dark Again"));
+    CHECK_EQ(packages[1].Id, std::string(Id));
+    CHECK_EQ(packages[1].Title, std::string("Fan Pack"));
+    REQUIRE_EQ(packages[1].Campaigns.size(), 1u);
+    CHECK(packages[1].Campaigns[0].Credit.empty());
+    CHECK(packages[1].Campaigns[0].Missions == 0);
+
+    CHECK(MCFanCampaign::Installed(install / "nowhere").empty());
+}
+
+/// <summary>A campaign's credit from its authors: each without its note in brackets, joined as a sentence lists them.</summary>
+TEST_CASE("fan campaign: a credit names its authors")
+{
+    using Authors = std::vector<std::string>;
+    CHECK(MCFanCampaign::CreditOf({}).empty());
+    CHECK_EQ(MCFanCampaign::CreditOf(Authors{"magicX"}), std::string("magicX"));
+    CHECK_EQ(MCFanCampaign::CreditOf(Authors{"RizZen (its designer)", "magicX"}), std::string("RizZen and magicX"));
+    CHECK_EQ(MCFanCampaign::CreditOf(Authors{"magicX", "Salgoth (maps)", "WolfCross"}),
+             std::string("magicX, Salgoth and WolfCross"));
+    CHECK_EQ(MCFanCampaign::CreditOf(Authors{" (only a note)", "", "NimoStar  "}), std::string("NimoStar"));
+}
+
+/// <summary>
+/// The saves list every campaign's saves whatever data plays, each its own: the release's (the user folder's and the
+/// install's) and a fan campaign's (its writes in the user folder, never the package's); found and deleted by name and
+/// campaign, a fan campaign's in its own folder. A removed package's saves stay, named by the record its play kept.
+/// </summary>
+TEST_CASE("fan campaign: every campaign's saves are listed, each its own")
+{
+    const MCCampaignFolders folders("every");
+    const std::filesystem::path user = folders.User.Path();
+    const std::filesystem::path writes = folders.Writes();
+    Write(SaveFolderIn(user) / "mine.sav", "the player's save of the game's own campaign");
+    Write(SaveFolderIn(writes) / "fan.sav", "the campaign's save");
+    Write(SaveFolderIn(writes) / "mine.sav", "the campaign's save of the same name");
+    Write(SaveFolderIn(PackageIn(folders.Install.Path())) / "packaged.sav", "a save in the package");
+    // A package the game lists: one naming a campaign.
+    WriteManifest(folders.Install.Path(), Id, R"j({"id": "fan-pack", "name": "Fan Pack 2", "version": "2",
+        "campaigns": [{"slot": "original", "name": "The Fan's Own", "short": "Fan's"}]})j");
+    const MCCampaignFiles files(folders, false);
+    const std::optional<std::string> fan = std::string(Id);
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+
+    // The release's: the player's, and the install's own when the save folder is the game's (not the tests' pinned one).
+    const std::vector<std::string> release =
+        std::filesystem::exists(SaveFolderIn(folders.Install.Path()) / "shipped.sav")
+            ? std::vector<std::string>{"mine", "shipped"}
+            : std::vector<std::string>{"mine"};
+    CHECK(SavesOf(saves, std::nullopt) == release);
+    CHECK((SavesOf(saves, fan) == std::vector<std::string>{"fan", "mine"}));
+    CHECK(saves.Find("fan", fan).has_value());
+    CHECK(!saves.Find("fan").has_value());
+    CHECK(saves.Find("mine").has_value());
+    CHECK(!saves.Find("packaged", fan).has_value());
+
+    // In the fan campaign: the same saves, the campaign's in play.
+    REQUIRE(MCFanCampaign::Change(fan));
+    saves.Refresh();
+    CHECK(SavesOf(saves, std::nullopt) == release);
+    CHECK((SavesOf(saves, fan) == std::vector<std::string>{"fan", "mine"}));
+    CHECK(saves.Find("fan").has_value());
+    CHECK(saves.Find("mine", std::nullopt).has_value());
+
+    // Each deleted in its own campaign's folder.
+    CHECK(saves.Delete("mine", std::nullopt));
+    CHECK(!std::filesystem::exists(SaveFolderIn(user) / "mine.sav"));
+    CHECK(std::filesystem::exists(SaveFolderIn(writes) / "mine.sav"));
+    REQUIRE(MCFanCampaign::Change(std::nullopt));
+    saves.Refresh();
+    CHECK(saves.Delete("mine", fan));
+    CHECK(!std::filesystem::exists(SaveFolderIn(writes) / "mine.sav"));
+    CHECK(std::filesystem::exists(SaveFolderIn(writes) / "fan.sav"));
+
+    // Played (above), the package left a record of itself; removed, its saves stay, by that record's names.
+    const std::vector<MCFanCampaign::MCPackage> installed = MCFanCampaign::Known(folders.Install.Path(), user);
+    REQUIRE_EQ(installed.size(), size_t{1});
+    CHECK(!installed[0].Removed);
+    REQUIRE(std::filesystem::exists(writes / MCFileSystem::FromUtf8(MCFanCampaign::Manifest)));
+    std::filesystem::rename(PackageIn(folders.Install.Path()), folders.Install.Path() / "removed-package");
+
+    const std::vector<MCFanCampaign::MCPackage> known = MCFanCampaign::Known(folders.Install.Path(), user);
+    REQUIRE_EQ(known.size(), size_t{1});
+    CHECK(known[0].Removed);
+    CHECK_EQ(known[0].Title, std::string("Fan Pack"));
+    REQUIRE_EQ(known[0].Campaigns.size(), size_t{1});
+    CHECK_EQ(known[0].Campaigns[0].Short, std::string("Fan's"));
+
+    saves.Refresh();
+    const MCOptionalRef<const MCSaves::MCSave> kept = saves.Find("fan", fan);
+    REQUIRE(kept.has_value());
+    CHECK(kept->get().Removed);
+    CHECK(!saves.LatestOfAll().has_value() || !saves.LatestOfAll()->get().Removed);
+    CHECK(!MCFanCampaign::Change(fan));
+}
+
+/// <summary>
+/// A campaign's data read without playing it, as it would be in play: a file loose in its package, then the install's,
+/// then the archives of both in name order; its saves in its writes alone. The release's own read the install's.
+/// </summary>
+TEST_CASE("fan campaign: a campaign's data is read without playing it")
+{
+    const MCCampaignFolders folders("reader");
+    Write(SaveFolderIn(folders.Writes()) / "fan.sav", "the campaign's save");
+    const MCCampaignFiles files(folders, false);
+    const auto text = [](const std::optional<std::vector<uint8_t>>& bytes)
+    { return bytes.has_value() ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt; };
+
+    MCFanCampaign::MCReader package{std::string(Id)};
+    CHECK(text(package.Read(CampaignMaster)) == "the package's campaign");
+    CHECK(text(package.Read(LooseFile)) == "the install's loose");
+    CHECK(text(package.Read("data\\art\\a.tga")) == "the package's early art");
+    CHECK(text(package.Read("data\\art\\z.tga")) == "the package's new art");
+    CHECK(text(package.Read(Briefing)) == "the install's briefing");
+    CHECK(!package.Read("data\\art\\b.tga").has_value());
+    CHECK(text(package.Read("system.cfg")) == "the install's system");
+    const std::string saves = std::format("{}*.sav", SavePath);
+    REQUIRE_EQ(package.FindFileSources(saves).size(), size_t{1});
+    CHECK_EQ(package.FindFileSources(saves).front().Name, std::string("fan.sav"));
+
+    MCFanCampaign::MCReader release{std::nullopt};
+    CHECK(text(release.Read(CampaignMaster)) == "the install's campaign");
+    CHECK(text(release.Read("data\\art\\a.tga")) == "the install's art");
+    CHECK(!release.Read("data\\art\\z.tga").has_value());
+
+    // The game's own data still plays: nothing read through a reader changed it.
+    CHECK(GameFile(CampaignMaster) == "the install's campaign");
+
+    // A briefing map's source: plain for the data in play, marked with its campaign's for another's.
+    CHECK_EQ(MCRmlArt::MapSource("mis0101", std::nullopt), std::string("map:mis0101"));
+    CHECK_EQ(MCRmlArt::MapSource("mis0101", std::string(Id)), std::string("map:mis0101@fan-pack"));
+    REQUIRE(MCFanCampaign::Change(std::string(Id)));
+    CHECK_EQ(MCRmlArt::MapSource("mis0101", std::string(Id)), std::string("map:mis0101"));
+    CHECK_EQ(MCRmlArt::MapSource("mis0101", std::nullopt), std::string("map:mis0101@"));
+}
+
+namespace
+{
+    /// <summary>The tests' stand-in for the updater's packages (MCMainMenuModel::SetPackagesForTests), for the scope's length.</summary>
+    class MCPackagesStandIn
+    {
+    public:
+        MCPackagesStandIn() = default;
+        ~MCPackagesStandIn() { MCMainMenuModel::SetPackagesForTests(std::nullopt); }
+
+        MCPackagesStandIn(const MCPackagesStandIn&) = delete;
+        MCPackagesStandIn& operator=(const MCPackagesStandIn&) = delete;
+
+        void Set(std::vector<MCUpdater::MCCampaignPackage> packages)
+        {
+            MCMainMenuModel::SetPackagesForTests(std::move(packages));
+        }
+    };
+
+    /// <summary>CAMPAIGNS' campaign named <paramref name="name"/> (REQUIREs it listed).</summary>
+    MCMainMenuModel::MCCampaignEntry ListedCampaign(std::string_view name)
+    {
+        for (const MCMainMenuModel::MCCampaignEntry& entry : MCMainMenuModel::Campaigns().Campaigns)
+        {
+            if (entry.Name == name)
+            {
+                return entry;
+            }
+        }
+
+        FAIL("the campaign isn't listed");
+        return {};
+    }
+}
+
+/// <summary>
+/// CAMPAIGNS' fan rows as the updater has the release's packages (SPEC-campaigns.md): one not got by its size, nothing of
+/// its data read, its download's progress, stop, failure and wait in its row's and page's words; one got with its size
+/// naming its other campaign, its summary and REMOVE, which changes the data back to the game's own first when it plays,
+/// the campaign held let go.
+/// </summary>
+TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each at its stage; REMOVE changes the data "
+          "back first")
+{
+    using MCStage = MCUpdater::MCStage;
+    using MCPackageStage = MCMainMenuModel::MCPackageStage;
+    const MCCampaignFolders folders("rows");
+    WriteManifest(folders.Install.Path(), Id, R"j({"id": "fan-pack", "name": "Fan Pack 2", "version": "2",
+        "campaigns": [{"slot": "original", "name": "The Fan's Own", "credit": "A fan", "missions": 3,
+                       "summary": "Two campaigns in one."},
+                      {"slot": "expansion", "name": "Raid", "credit": "Another fan", "missions": 2}]})j");
+    const MCCampaignFiles files(folders, false);
+    MCSaves::Game().Refresh();
+    MCPackagesStandIn standIn;
+    constexpr uint64_t GotBytes = 132'400'000;
+    constexpr uint64_t OtherBytes = 128'000'000;
+    const MCUpdater::MCCampaignPackage got{.Id = std::string(Id),
+                                           .Version = "2",
+                                           .Name = "Fan Pack 2",
+                                           .Installed = true,
+                                           .Chosen = true,
+                                           .Bytes = GotBytes};
+    MCUpdater::MCCampaignPackage other{
+        .Id = "other-pack",
+        .Version = "1.0",
+        .Name = "Other Pack 1.0",
+        .Campaigns = {{.Slot = "original", .Name = "Elsewhere", .Authors = {"Someone (maps)"}, .Missions = 19}},
+        .Bytes = OtherBytes};
+    standIn.Set({other, got});
+
+    // In the release's list's order, after MechCommander Gold's two.
+    const std::vector<MCMainMenuModel::MCCampaignEntry> listed = MCMainMenuModel::Campaigns().Campaigns;
+    REQUIRE_EQ(listed.size(), size_t{5});
+    CHECK_EQ(listed[2].Name, std::string("Elsewhere"));
+    CHECK_EQ(listed[3].Name, std::string("The Fan's Own"));
+    CHECK_EQ(listed[4].Name, std::string("Raid"));
+
+    // Not got: its size to download, GET; none of its data read.
+    const std::string otherSize = MCUpdateWork::SizeText(OtherBytes);
+    MCMainMenuModel::MCCampaignEntry elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::NotGot);
+    CHECK_EQ(elsewhere.Line(), std::format("Someone · 19 missions · {} to download", otherSize));
+    CHECK_EQ(elsewhere.Size, otherSize);
+    CHECK_EQ(elsewhere.PackageTitle, std::string("Other Pack"));
+    CHECK(elsewhere.Say.empty());
+    CHECK(elsewhere.Picture.empty());
+    CHECK(!elsewhere.Removable);
+
+    // Got: its size (the package's, both campaigns' alike), its summary, REMOVE.
+    const std::string gotSize = MCUpdateWork::SizeText(GotBytes);
+    const MCMainMenuModel::MCCampaignEntry own = ListedCampaign("The Fan's Own");
+    CHECK(own.Stage == MCPackageStage::Got);
+    CHECK_EQ(own.Line(), std::string("A fan · 3 missions · Not started"));
+    CHECK_EQ(own.Size, gotSize);
+    CHECK_EQ(own.Summary, std::string("Two campaigns in one."));
+    CHECK(own.Removable);
+    CHECK_EQ(ListedCampaign("Raid").Size, gotSize);
+
+    // Downloading, stopped, failed for space, waiting for an update.
+    other.Chosen = true;
+    other.Stage = MCStage::Downloading;
+    other.Received = 52'000'000;
+    other.Expected = OtherBytes;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::Downloading);
+    CHECK_EQ(elsewhere.Rest(), std::string("19 missions · Downloading: 52.0 of 128.0 MB"));
+    CHECK_EQ(elsewhere.Say, std::string("Downloading: 52.0 of 128.0 MB."));
+    CHECK(elsewhere.Meter > 0.4);
+    CHECK(elsewhere.Meter < 0.41);
+
+    other.Stopped = true;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::Stopped);
+    CHECK_EQ(elsewhere.Rest(), std::string("19 missions · Stopped at 52.0 of 128.0 MB"));
+    CHECK_EQ(elsewhere.Say, std::string("The download stopped at 52.0 of 128.0 MB."));
+
+    other.Stage = MCStage::Failed;
+    other.Failure = MCUpdateWork::MCFailureKind::DiskFull;
+    other.NeededBytes = OtherBytes;
+    other.FreeBytes = 40'000'000;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::Failed);
+    CHECK_EQ(elsewhere.Say, std::string("Not enough space: 128.0 MB needed, 40.0 MB free."));
+    CHECK(elsewhere.SayFailed);
+    CHECK_EQ(elsewhere.Meter, -1.0);
+
+    other.Stage = MCStage::None;
+    other.Hold = MCUpdater::MCHdHold::UpdateDownloading;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::NotGot);
+    CHECK_EQ(elsewhere.Say, std::string("Waiting for the update to download."));
+
+    // REMOVE on the package in play, its campaign held: the game's own data first, none held.
+    REQUIRE(MCFanCampaign::Change(std::string(Id)));
+    MCFanCampaign::Hold();
+    MCMainMenuModel::RemovePackage(std::string(Id));
+    CHECK(!MCFanCampaign::InPlay().has_value());
+    CHECK(!MCFanCampaign::Held().has_value());
 }

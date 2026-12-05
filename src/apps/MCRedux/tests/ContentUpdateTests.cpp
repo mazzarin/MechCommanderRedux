@@ -823,6 +823,70 @@ TEST_CASE(
     CHECK(!MCContentList::Read(MCContentList::Write(badId)).has_value());
 }
 
+TEST_CASE(
+    "content list: the fan campaigns' shared HD is listed in Campaigns/HD/, which no package can be, and a package "
+    "needing it says so; a game before it reads the list as before")
+{
+    // Port-only (Redux HD's fan campaigns: one shared fan HD set, art keyed by its pixels made and downloaded once).
+    MCContentList::MCList list{.Format = 2, .Release = 14, .LowestProgram = 1};
+    list.Zips = {{"base-14.zip", 100, MCSha256::Of("base")},
+                 {"campaign-dh42-14.zip", 30, MCSha256::Of("dh42")},
+                 {"campaigns-hd-14.zip", 50, MCSha256::Of("shared")}};
+    list.Files = {Listed("data/a.fit", "a", "base-14.zip"),
+                  Listed("Campaigns/dh42/campaign.json", "{}", "campaign-dh42-14.zip", "campaign:dh42"),
+                  Listed("Campaigns/HD/maps/briefing.hda", "maps", "campaigns-hd-14.zip", "campaigns:hd"),
+                  Listed("Campaigns/HD/campaign-hd.json", "{}", "campaigns-hd-14.zip", "campaigns:hd")};
+    list.Packages = {{.Id = "dh42",
+                      .Version = "4.2",
+                      .Name = "Darkest Hours 4.2",
+                      .Campaigns = {{.Slot = "original", .Name = "DH"}}},
+                     {.Id = "prom", .Version = "1", .Name = "Prometheus", .SharedHd = true}};
+    const std::string written = MCContentList::Write(list);
+    const auto read = MCContentList::Read(written);
+    REQUIRE(read.has_value());
+    CHECK(read->Packages == list.Packages);
+    CHECK(!read->Packages.front().SharedHd);
+    CHECK(read->Packages.back().SharedHd);
+    CHECK_EQ(MCContentList::Write(*read), written);
+    CHECK(!MCUpdateJson::Object(written)["packages"][0].contains("shared_hd"));
+    CHECK_EQ(MCContentList::SetBytes(*read).at(std::string(MCContentList::CampaignsHdSet)), uint64_t{2 + 4});
+    CHECK(!MCContentList::CampaignOf(MCContentList::CampaignsHdSet).has_value());
+    CHECK_EQ(MCContentList::ForSets(*read, {"game", "campaigns:hd"}).size(), size_t{3});
+    CHECK(!MCContentList::IsPackageId("hd"));
+    CHECK(!MCContentList::IsPackageId("HD"));
+    CHECK(MCContentList::IsPackageId("hd2"));
+
+    // As a game before packages reads it: nothing refused, and the shared HD is a set it never plans.
+    MCUpdateJson::MCJson older = MCUpdateJson::Object(written);
+    older.erase("packages");
+    REQUIRE(MCContentList::Read(older.dump()).has_value());
+    CHECK_EQ(MCContentList::ForSets(*read, {"game", "hd"}).size(), size_t{1});
+
+    // Refused: its files outside Campaigns/HD/ (or spelled otherwise), another set's in Campaigns/HD/, a package named
+    // "hd" (its folder would be Campaigns/HD/ where names ignore case), shared_hd not true or false.
+    const auto refused = [&](MCContentList::MCFile file)
+    {
+        MCContentList::MCList bad = list;
+        bad.Files.push_back(std::move(file));
+        return !MCContentList::Read(MCContentList::Write(bad)).has_value();
+    };
+
+    CHECK(refused(Listed("HD/maps/x.hda", "x", "campaigns-hd-14.zip", "campaigns:hd")));
+    CHECK(refused(Listed("Campaigns/hd/maps/x.hda", "x", "campaigns-hd-14.zip", "campaigns:hd")));
+    CHECK(refused(Listed("Campaigns/dh42/HD/x.hda", "x", "campaigns-hd-14.zip", "campaigns:hd")));
+    CHECK(refused(Listed("Campaigns/HD/x.fit", "x", "campaign-dh42-14.zip", "campaign:dh42")));
+    CHECK(refused(Listed("Campaigns/HD/x.hda", "x", "base-14.zip", "hd")));
+    CHECK(refused(Listed("Campaigns/hd/x.fit", "x", "campaign-dh42-14.zip", "campaign:hd")));
+
+    MCContentList::MCList hdId = list;
+    hdId.Packages.front().Id = "hd";
+    CHECK(!MCContentList::Read(MCContentList::Write(hdId)).has_value());
+
+    MCUpdateJson::MCJson notTrue = MCUpdateJson::Object(written);
+    notTrue["packages"][1]["shared_hd"] = 1;
+    CHECK(!MCContentList::Read(notTrue.dump()).has_value());
+}
+
 TEST_CASE("content list: paths outside the folder, alike but for case, or that Windows can't hold are refused")
 {
     for (const std::string_view good :

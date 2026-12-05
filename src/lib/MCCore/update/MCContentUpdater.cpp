@@ -1000,15 +1000,16 @@ namespace
     /// with HD; and a download (an update, a first install, a repair) keeps only the packages the copy has,
     /// <paramref name="installed"/> recording them, and drops those the player took out: a package got comes by its own
     /// change of sets, never with an update (SPEC-campaigns.md's GET: it downloads at once, an update shown offered
-    /// again once it's in).
+    /// again once it's in). With HD, the shared HD (MCContentList::CampaignsHdSet) goes with the packages kept that
+    /// need it, as the release installed lists them.
     /// </summary>
     void SettleCampaigns(MCSets& sets, const MCInstalled::MCRecord& installed, MCFor purpose)
     {
         std::erase_if(sets,
                       [&](const std::string& set)
                       {
-                          // Each package's HD is made again below, from the packages kept.
-                          if (MCContentList::IsCampaignHdSet(set))
+                          // Each package's HD, and the shared HD, are made again below, from the packages kept.
+                          if (MCContentList::IsCampaignHdSet(set) || set == MCContentList::CampaignsHdSet)
                           {
                               return true;
                           }
@@ -1023,16 +1024,24 @@ namespace
         }
 
         std::vector<std::string> hd;
+        bool shared = false;
 
         for (const std::string& set : sets)
         {
             if (const std::optional<std::string_view> id = MCContentList::CampaignOf(set))
             {
                 hd.push_back(MCContentList::CampaignHdSet(*id));
+                shared = shared || std::ranges::any_of(installed.Packages, [&](const MCContentList::MCPackage& package)
+                                                       { return package.Id == *id && package.SharedHd; });
             }
         }
 
         sets.insert(hd.begin(), hd.end());
+
+        if (shared)
+        {
+            sets.emplace(MCContentList::CampaignsHdSet);
+        }
     }
 
     /// <summary>
@@ -1079,6 +1088,12 @@ namespace
 
         return sets;
     }
+}
+
+MCContentUpdater::MCSets MCContentUpdater::WithCampaignsHd(MCSets sets, const MCInstalled::MCRecord& installed)
+{
+    SettleCampaigns(sets, installed, MCFor::Keeping);
+    return sets;
 }
 
 MCContentUpdater::MCSets MCContentUpdater::Wanted(const MCSetup& setup, MCUpdateDisk& disk,

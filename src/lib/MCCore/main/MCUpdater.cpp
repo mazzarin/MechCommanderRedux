@@ -160,6 +160,8 @@ namespace
     std::vector<MCUpdater::MCCampaignPackage> Packages;
     /// <summary>The packages the player chose (GET), by id, as the copy keeps them (<c>sets.json</c>).</summary>
     std::set<std::string, std::less<>> PackagesChosen;
+    /// <summary>Whether the packages chosen need the shared fan HD (MCContentList::CampaignsHdSet), with HD.</summary>
+    bool SharedHdChosen = false;
     /// <summary>
     /// The sets the last change of sets was planned for (under way, armed or failed): its packages are those whose sets
     /// it adds or takes out.
@@ -259,6 +261,7 @@ namespace
         PlayerStopped = false;
         InstallAgain = MCAgain::No;
         PackagesChosen.clear();
+        SharedHdChosen = false;
         ChangeSets.clear();
         HdInChange = false;
         SetsEnd.reset();
@@ -329,6 +332,8 @@ namespace
                 PackagesChosen.emplace(*id);
             }
         }
+
+        SharedHdChosen = wanted.contains(MCContentList::CampaignsHdSet);
     }
 
     /// <summary>The packages <paramref name="sets"/> holds, by id (their files' sets; their HD goes with HD).</summary>
@@ -354,6 +359,15 @@ namespace
         return PackagesIn(Record.Sets) != PackagesChosen;
     }
 
+    /// <summary>
+    /// Whether the shared fan HD the packages chosen need differs from the copy's: a package an update brought needing it,
+    /// as the packages' own changes bring it or take it out themselves.
+    /// </summary>
+    bool SharedHdChangeWanted()
+    {
+        return SharedHdChosen != Record.Sets.contains(MCContentList::CampaignsHdSet);
+    }
+
     /// <summary>Whether the HD pack the player chose differs from the copy's: in or out, or its art's size.</summary>
     bool HdChangeWanted()
     {
@@ -367,7 +381,7 @@ namespace
     bool SetsChangeWanted()
     {
         return Hd.Managed && ((HdChangeWanted() && Hd.Stage != MCStage::Failed) ||
-                              (PackagesChangeWanted() && !SetsFailure.has_value()));
+                              ((PackagesChangeWanted() || SharedHdChangeWanted()) && !SetsFailure.has_value()));
     }
 
     /// <summary>The package <paramref name="id"/>'s set: the change of sets planned last adds or takes it out.</summary>
@@ -749,8 +763,9 @@ namespace
 
     /// <summary>
     /// Whether <paramref name="change"/> goes in at once: it adds or takes out fan campaigns' packages alone, none the one
-    /// in play, and every file it moves is in one of their folders. Any other (one that also mends a file of another
-    /// set, or changes the HD pack) goes in at the next start.
+    /// in play, and every file it moves is in one of their folders; with the shared fan HD, which every fan campaign
+    /// draws from, only while none plays. Any other (one that also mends a file of another set, or changes the HD pack)
+    /// goes in at the next start.
     /// </summary>
     bool GoesInNow(const MCOffer& change, const MCInPlace& inPlace)
     {
@@ -762,6 +777,18 @@ namespace
 
         for (const std::string& set : changed)
         {
+            if (set == MCContentList::CampaignsHdSet)
+            {
+                if (inPlace.InPlay)
+                {
+                    return false;
+                }
+
+                folders.push_back(
+                    MCContentList::FoldedPath(std::format("{}/{}/", MCFanCampaign::Folder, MCContentList::HdFolder)));
+                continue;
+            }
+
             const std::optional<std::string_view> id = MCContentList::CampaignOf(set);
 
             if (!id || (inPlace.InPlay && *inPlace.InPlay == *id))
@@ -1895,25 +1922,21 @@ namespace
     void ChangePackage(std::string_view id, bool get)
     {
         const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-        // Kept with each package's HD beside it, as Wanted makes them: a game before packages plans what's kept as it is.
         MCContentUpdater::MCSets sets = MCContentUpdater::Wanted(*Content, *disk, Record);
         const std::string set = MCContentList::CampaignSet(id);
-        const std::string hdSet = MCContentList::CampaignHdSet(id);
 
         if (get)
         {
             sets.insert(set);
-
-            if (sets.contains(MCContentList::HdSet))
-            {
-                sets.insert(hdSet);
-            }
         }
         else
         {
             sets.erase(set);
-            sets.erase(hdSet);
         }
+
+        // Kept with each package's HD and the shared HD beside it, as Wanted makes them: a game before packages plans
+        // what's kept as it is.
+        sets = MCContentUpdater::WithCampaignsHd(std::move(sets), Record);
 
         SDL_Log("Updater: %s on %.*s", get ? "GET" : "REMOVE", static_cast<int>(id.size()), id.data());
 
@@ -1943,6 +1966,7 @@ namespace
         }
 
         PackagesChosen = PackagesIn(sets);
+        SharedHdChosen = sets.contains(MCContentList::CampaignsHdSet);
         // Chosen again: its last failure is no longer shown, and it's tried again.
         SetsFailure.reset();
         Changed();

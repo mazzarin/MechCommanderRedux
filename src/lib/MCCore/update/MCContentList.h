@@ -68,6 +68,20 @@ namespace MCContentList
     /// <summary>Whether <paramref name="set"/> is a package's HD (<see cref="CampaignHdSet"/>).</summary>
     bool IsCampaignHdSet(std::string_view set);
 
+    /// <summary>
+    /// The fan campaigns' shared HD: art keyed by its pixels (pictures, maps, portraits), which two packages can never
+    /// draw differently, made and downloaded once, all in <c>Campaigns/HD/</c>. The copy has it with the HD set while a
+    /// package it has needs it (<see cref="MCPackage::SharedHd"/>); a list may not hold it yet, which a copy takes as
+    /// nothing to get.
+    /// </summary>
+    constexpr std::string_view CampaignsHdSet = "campaigns:hd";
+
+    /// <summary>
+    /// Whether <paramref name="id"/> can be a package's: one main/MCFanCampaign.h's IsId takes, but the shared HD's
+    /// folder's name in any case (<c>Campaigns/hd/</c> is <c>Campaigns/HD/</c> where names ignore case).
+    /// </summary>
+    bool IsPackageId(std::string_view id);
+
     /// <summary>One campaign of a package (a slot it fills), as its <c>campaign.json</c> describes it.</summary>
     struct MCCampaignFacts
     {
@@ -98,6 +112,8 @@ namespace MCContentList
         std::string Version;
         std::string Name;
         std::vector<MCCampaignFacts> Campaigns;
+        /// <summary>Whether it needs the shared HD (<see cref="CampaignsHdSet"/>) where the copy has HD.</summary>
+        bool SharedHd = false;
 
         bool operator==(const MCPackage&) const = default;
     };

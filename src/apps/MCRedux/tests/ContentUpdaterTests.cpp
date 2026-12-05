@@ -4757,6 +4757,36 @@ namespace
         return list;
     }
 
+    /// <summary>
+    /// <paramref name="list"/> with the fan campaigns' shared HD at <paramref name="version"/> (its art in a zip of its
+    /// own, hosted at <paramref name="release"/>'s host), and the packages <paramref name="needing"/> it marked so.
+    /// </summary>
+    MCContentList::MCList WithSharedHd(const MCHostedRelease& release, MCContentList::MCList list,
+                                       std::string_view version, const std::vector<std::string_view>& needing)
+    {
+        constexpr std::string_view Path = "Campaigns/HD/maps/briefing.hda";
+        const std::string name = std::format("campaigns-hd-{}.zip", version);
+        const std::string art = std::format("shared map art, {}", version);
+        std::erase_if(list.Files,
+                      [](const MCContentList::MCFile& file) { return file.Set == MCContentList::CampaignsHdSet; });
+        std::erase_if(list.Zips, [](const MCContentList::MCZip& zip) { return zip.Name.starts_with("campaigns-hd-"); });
+        const std::string zip = StoredZip({{std::string(Path), art}});
+        Write(release.Host.Path() / name, zip);
+        list.Zips.push_back({name, zip.size(), MCSha256::Of(zip)});
+        list.Files.push_back({.Path = std::string(Path),
+                              .Set = std::string(MCContentList::CampaignsHdSet),
+                              .Size = art.size(),
+                              .Sha256 = MCSha256::Of(art),
+                              .Zip = name});
+
+        for (MCContentList::MCPackage& package : list.Packages)
+        {
+            package.SharedHd = std::ranges::find(needing, package.Id) != needing.end();
+        }
+
+        return list;
+    }
+
     /// <summary>Release 2 hosted with the packages dh42 and prom, and the copy brought to it (neither got).</summary>
     void ToReleaseWithPackages(MCHostedRelease& release)
     {
@@ -5174,6 +5204,144 @@ TEST_CASE("updater: a package chosen that the release installed doesn't list hol
     CHECK(record->Sets.contains("campaign:gone"));
     CHECK(std::ranges::none_of(MCUpdater::CampaignPackages(),
                                [](const MCUpdater::MCCampaignPackage& row) { return row.Id == "gone"; }));
+}
+
+TEST_CASE("updater: the fan campaigns' shared HD comes in with the first package got that needs it, the copy having "
+          "HD, and goes with the last one removed; a copy without HD, or packages that don't need it, never get it")
+{
+    MCHostedRelease release("campaign-shared");
+    const std::filesystem::path& game = release.Game.Path();
+    const std::filesystem::path shared = game / "Campaigns" / "HD" / "maps" / "briefing.hda";
+    release.SetList(WithSharedHd(
+        release, WithPackage(release, WithPackage(release, release.List, Dh42, "v1"), Prom, "v1"), "v1", {Dh42, Prom}));
+    UpdateToRelease2(release);
+
+    // The sets a copy keeps: the shared HD with HD and a package needing it, never otherwise.
+    const auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    const MCContentUpdater::MCSets noHd = {"campaign:dh42", "game"};
+    const MCContentUpdater::MCSets withDh42AndShared = {"campaign:dh42", "campaign:dh42:hd", "campaigns:hd", "game",
+                                                        "hd"};
+    const MCContentUpdater::MCSets sharedAlone = {"campaigns:hd", "game", "hd"};
+    CHECK(MCContentUpdater::WithCampaignsHd(noHd, *record) == noHd);
+    CHECK(MCContentUpdater::WithCampaignsHd(WithDh42, *record) == withDh42AndShared);
+    CHECK(MCContentUpdater::WithCampaignsHd(sharedAlone, *record) == WithHd);
+
+    MCUpdaterScope scope(release, false);
+    MCUpdater::CheckAtStart();
+    REQUIRE(FramesUntilIdle());
+    MCUpdater::GetCampaign(Dh42);
+    REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    CHECK(!release.Armed());
+    CHECK_EQ(Read(shared), std::string("shared map art, v1"));
+    CHECK(InstalledSets(release) == withDh42AndShared);
+    CHECK(MCContentUpdater::Chosen(*MakeDisk(), game) == withDh42AndShared);
+
+    MCUpdater::GetCampaign(Prom);
+    REQUIRE(FramesUntil([] { return Row(Prom).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    MCUpdater::RemoveCampaign(Dh42);
+    REQUIRE(FramesUntil([] { return !Row(Dh42).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    // Prometheus still needs it.
+    CHECK_EQ(Read(shared), std::string("shared map art, v1"));
+    CHECK(InstalledSets(release).contains("campaigns:hd"));
+
+    MCUpdater::RemoveCampaign(Prom);
+    REQUIRE(FramesUntil([] { return !Row(Prom).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    CHECK(!std::filesystem::exists(shared));
+    CHECK(InstalledSets(release) == WithHd);
+    CHECK(!release.Armed());
+    CHECK(Row(Prom).Stage == MCStage::None);
+}
+
+TEST_CASE(
+    "updater: a package needing the shared HD before any is made has nothing more to get; the release that brings "
+    "it brings it to the copy, and one that makes a package need it gets it at the next start")
+{
+    MCHostedRelease release("campaign-shared-later");
+    const std::filesystem::path& game = release.Game.Path();
+    const std::filesystem::path shared = game / "Campaigns" / "HD" / "maps" / "briefing.hda";
+    MCContentList::MCList two = WithPackage(release, WithPackage(release, release.List, Dh42, "v1"), Prom, "v1");
+    std::ranges::find(two.Packages, Dh42, &MCContentList::MCPackage::Id)->SharedHd = true;
+    release.SetList(std::move(two));
+    UpdateToRelease2(release);
+    // A later release, its list numbered so.
+    const auto publish = [&](MCContentList::MCList list, uint64_t number)
+    {
+        list.Release = number;
+        release.SetList(std::move(list), number - 1, number);
+    };
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        MCUpdater::GetCampaign(Dh42);
+        REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+        REQUIRE(FramesUntilIdle());
+        CHECK(Row(Dh42).Stage == MCStage::None);
+        CHECK(!std::filesystem::exists(game / "Campaigns" / "HD"));
+        CHECK(InstalledSets(release).contains("campaigns:hd"));
+        MCUpdater::GetCampaign(Prom);
+        REQUIRE(FramesUntil([] { return Row(Prom).Installed; }));
+        REQUIRE(FramesUntilIdle());
+    }
+
+    // Release 3 makes the shared HD, and Prometheus need it too.
+    publish(WithSharedHd(release, release.List, "v1", {Dh42, Prom}), 3);
+
+    {
+        MCUpdaterScope scope(release, false);
+        CheckUntilFound(scope, std::nullopt);
+        MCUpdater::Answer(MCAnswer::Install);
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Ready; }));
+    }
+
+    REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    CHECK_EQ(Read(shared), std::string("shared map art, v1"));
+
+    // Release 4 makes the shared HD needed by neither, release 5 by Prometheus alone: the first start after each takes
+    // it out, then brings it in again, a change of its own once the release is in.
+    publish(WithSharedHd(release, release.List, "v1", {}), 4);
+    // A release that changes none of the copy's files goes in at the next start by itself.
+    const auto inQuietly = [&]
+    {
+        {
+            MCUpdaterScope scope(release, false);
+            MCUpdater::CheckAtStart();
+            REQUIRE(FramesUntil([&] { return release.Armed(); }));
+            REQUIRE(FramesUntilIdle());
+        }
+
+        REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    };
+
+    inQuietly();
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntil([&] { return !std::filesystem::exists(shared); }));
+        REQUIRE(FramesUntilIdle());
+        CHECK(!InstalledSets(release).contains("campaigns:hd"));
+        CHECK(!release.Armed());
+    }
+
+    publish(WithSharedHd(release, release.List, "v2", {Prom}), 5);
+    // Release 4's copy needs none of the shared HD: release 5 changes none of its files.
+    inQuietly();
+    CHECK(!std::filesystem::exists(shared));
+
+    MCUpdaterScope scope(release, false);
+    MCUpdater::CheckAtStart();
+    REQUIRE(FramesUntil([&] { return std::filesystem::exists(shared); }));
+    REQUIRE(FramesUntilIdle());
+    CHECK_EQ(Read(shared), std::string("shared map art, v2"));
+    CHECK(InstalledSets(release).contains("campaigns:hd"));
+    CHECK(!release.Armed());
 }
 
 TEST_CASE("updater: a package's download that can't reach the host fails as Unreachable on its row alone; GET tries "

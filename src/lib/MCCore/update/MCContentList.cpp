@@ -36,6 +36,7 @@ namespace
     constexpr std::string_view IncludesKey = "includes";
     constexpr std::string_view CreditKey = "credit";
     constexpr std::string_view CreditPageKey = "credit_page";
+    constexpr std::string_view SharedHdKey = "shared_hd";
     constexpr char Separator = '/';
     /// <summary>Characters Windows refuses in a name.</summary>
     constexpr std::string_view WindowsRefuses = "\\:*?\"<>|";
@@ -230,15 +231,27 @@ namespace
 
     /// <summary>
     /// Refuses a file (or variant) of a package's set outside its folder (<c>Campaigns/&lt;id&gt;/</c>, its HD in
-    /// <c>Campaigns/&lt;id&gt;/HD/</c> and its other files out of that), a package's set named for an id no package can
-    /// have, and any other set's file in <c>Campaigns/</c>: a package's folder holds its own sets' files alone.
+    /// <c>Campaigns/&lt;id&gt;/HD/</c> and its other files out of that), the shared HD's outside <c>Campaigns/HD/</c>, a
+    /// package's set named for an id no package can have, and any other set's file in <c>Campaigns/</c>: a package's
+    /// folder holds its own sets' files alone.
     /// </summary>
     void CheckCampaignFolders(const std::vector<MCFile>& files)
     {
         const std::string campaignsFolded = FoldedPath(MCFanCampaign::Folder);
+        const std::string sharedHd = std::format("{}/{}", MCFanCampaign::Folder, HdFolder);
 
         for (const MCFile& file : files)
         {
+            if (file.Set == CampaignsHdSet)
+            {
+                if (!InFolder(file.Path, sharedHd))
+                {
+                    Fail("\"{}\" is of the set \"{}\", whose files are in {}/", file.Path, file.Set, sharedHd);
+                }
+
+                continue;
+            }
+
             const std::optional<std::string_view> id = CampaignOf(file.Set);
 
             if (!id)
@@ -254,7 +267,7 @@ namespace
                 continue;
             }
 
-            if (!MCFanCampaign::IsId(*id))
+            if (!IsPackageId(*id))
             {
                 Fail("the set \"{}\" names a package no package can be", file.Set);
             }
@@ -325,6 +338,11 @@ bool MCContentList::IsCampaignHdSet(std::string_view set)
     return CampaignOf(set).has_value() && set.ends_with(CampaignHdSuffix);
 }
 
+bool MCContentList::IsPackageId(std::string_view id)
+{
+    return MCFanCampaign::IsId(id) && FoldedPath(id) != FoldedPath(HdFolder);
+}
+
 void MCContentList::WritePackages(MCUpdateJson::MCJson& object, const std::vector<MCPackage>& packages)
 {
     if (packages.empty())
@@ -359,10 +377,18 @@ void MCContentList::WritePackages(MCUpdateJson::MCJson& object, const std::vecto
             campaigns.push_back(std::move(facts));
         }
 
-        entries.push_back({{IdKey, package.Id},
-                           {VersionKey, package.Version},
-                           {NameKey, package.Name},
-                           {CampaignsKey, std::move(campaigns)}});
+        MCJson entry{{IdKey, package.Id},
+                     {VersionKey, package.Version},
+                     {NameKey, package.Name},
+                     {CampaignsKey, std::move(campaigns)}};
+
+        // Written only when needed, as campaign.json gives it.
+        if (package.SharedHd)
+        {
+            entry[std::string(SharedHdKey)] = true;
+        }
+
+        entries.push_back(std::move(entry));
     }
 
     object[std::string(PackagesKey)] = std::move(entries);
@@ -377,9 +403,21 @@ std::vector<MCPackage> MCContentList::ReadPackages(const MCUpdateJson::MCJson& o
     {
         MCPackage package{.Id = Text(entry, IdKey), .Version = Text(entry, VersionKey), .Name = Text(entry, NameKey)};
 
-        if (!MCFanCampaign::IsId(package.Id))
+        if (!IsPackageId(package.Id))
         {
             Fail("\"{}\" can't be a package's id", package.Id);
+        }
+
+        if (entry.contains(SharedHdKey))
+        {
+            const MCJson& shared = Member(entry, SharedHdKey);
+
+            if (!shared.is_boolean())
+            {
+                Fail("\"{}\" isn't true or false", SharedHdKey);
+            }
+
+            package.SharedHd = shared.get<bool>();
         }
 
         if (!ids.insert(package.Id).second)

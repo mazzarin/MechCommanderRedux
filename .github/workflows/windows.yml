@@ -207,8 +207,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: src/build
-          key: ${{ steps.cache-name.outputs.prefix }}${{ env.BUILT_COMMIT }}
-          restore-keys: ${{ steps.cache-name.outputs.prefix }}
+          key: windows-build-msvc-14.52.37025-22e7f75e5c8e5ea3a7ae3a4bd470f9a072b5b800
 
       # The checkout dates every file now, newer than the cached objects. Unchanged files are dated back and the ones
       # changed since the cached build's commit (the end of the key restored) dated now, so MSBuild compiles only those.
@@ -274,7 +273,7 @@ jobs:
           }
 
       - name: Save the build
-        if: ${{ success() && !inputs.commit }}
+        if: false
         uses: actions/cache/save@v4
         with:
           path: src/build
@@ -285,7 +284,7 @@ jobs:
       # branch's compiler (another compiler's stays, while runners alternate between two images); a build missing from
       # the list leaves the older ones be. A failure here doesn't fail the run.
       - name: Drop the branch's older builds
-        if: ${{ success() && !inputs.commit }}
+        if: false
         continue-on-error: true
         shell: pwsh
         env:

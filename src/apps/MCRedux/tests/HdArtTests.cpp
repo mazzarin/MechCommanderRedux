@@ -8835,6 +8835,29 @@ namespace
     /// </summary>
     /// <param name="defaultMission">The mission without --mission (else 1).</param>
     /// <returns>Whether the pictures are the original's (<c>--hd-original</c>).</returns>
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md's "HD"): a fan campaign's (--campaign) first mission as a player starts it: NEW
+    /// CAMPAIGN, its force crewed and carried into the drop as the campaign walk does (a fan campaign's force may start
+    /// as spares, or outweigh the drop), BEGIN MISSION.
+    /// </summary>
+    void StartFanCampaignMission()
+    {
+        // Two seconds settle a screen change's wipe.
+        constexpr int32_t SettleFrames = 30;
+        REQUIRE(MCTestGame::StartLogistics());
+        MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+
+        for (int32_t frame = 0; frame < SettleFrames; frame++)
+        {
+            MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
+        }
+
+        REQUIRE(MCRemadeTest::CrewAndDeploy("the campaign's first mission") > 0);
+        MCTestGame::ParkCursor();
+        REQUIRE(MCRemadeTest::Press(MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing), "begin"));
+        REQUIRE(MCTestGame::CampaignScenarioStarts());
+    }
+
     bool StartPictures(std::string_view pack, std::optional<MCHdArtOn>& hdArt,
                        std::optional<int32_t> defaultMission = std::nullopt)
     {
@@ -8848,7 +8871,18 @@ namespace
         }
 
         MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
-        REQUIRE(MCTestGame::StartMission(mission));
+
+        // Port-only (SPEC-campaigns.md's "HD"): in a fan campaign (--campaign), its first mission as a player starts it
+        // (NEW CAMPAIGN, BEGIN MISSION): played as a game segment (-mission), a fan mission has no force of the player's.
+        if (MCTest::Option("campaign").has_value())
+        {
+            StartFanCampaignMission();
+        }
+        else
+        {
+            REQUIRE(MCTestGame::StartMission(mission));
+        }
+
         REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::On);
 
         int32_t width = 3024;

@@ -118,6 +118,13 @@ namespace MCTestGame
     bool StartCampaignMission();
 
     /// <summary>
+    /// Once a campaign's mission is asked for (its briefing's BEGIN MISSION): runs frames until its scenario has started
+    /// up, or says it never did.
+    /// </summary>
+    /// <returns>Whether the scenario is up.</returns>
+    bool CampaignScenarioStarts();
+
+    /// <summary>
     /// Logistics started (<see cref="StartLogistics"/>), a new campaign's first mission (<see cref="StartCampaignMission"/>)
     /// played and ended with <paramref name="result"/> (above 3 a win; 3 both sides lost, as a match's end): runs frames
     /// until its results screen is up. The mission has no logistics then (it dropped it as the scenario loaded).

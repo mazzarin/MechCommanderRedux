@@ -4,6 +4,10 @@
 #include "DaoRecordset.h"
 #include "VbRuntime.h"
 
+#include <vector>
+
+struct MCMissionUnit;
+
 // FitAbl.dll's WriteFitAbl class (VB6, FASA Interactive 1999, version 99.03.0002), translated to C++: writes a
 // mission's .FIT file and its ABL scripts (.ABL and the _VAR, _INIT, _STR, _LOP and _MP include files) from the
 // mission database. The editor called it through COM when saving a mission; the port calls it directly. Method
@@ -163,6 +167,27 @@ private:
     /// </summary>
     /// <remarks>0x1105cc20.</remarks>
     short assignmentIndex(long uniqueEntry);
+    /// <summary>
+    /// Port-only (Redux HD): mission <paramref name="missionId"/>'s units into <paramref name="units"/>, in the order
+    /// the .FIT lists them (its rows by Alignment descending, force group and role; 1998's trains left out), with what
+    /// their rows name looked up as the single-player parts' (FitAblUnits.cpp).
+    /// </summary>
+    /// <returns>False, after a message, when a row names a pilot, mech or vehicle the database hasn't.</returns>
+    bool readMissionUnits(short missionId, std::vector<MCMissionUnit>& units);
+    /// <summary>
+    /// Port-only (Redux HD): writes a match map's computer units to the .FIT after its [Campaign] block
+    /// (MCMatchUnitsText), their orders in the warriors' file <paramref name="brainParameterFile"/>; nothing when it has
+    /// none.
+    /// </summary>
+    /// <returns>False, after a message, when they can't be written (a group past 12, a row naming nothing).</returns>
+    bool writeMatchUnits(short missionId, const COleVariant& brainParameterFile);
+    /// <summary>
+    /// Port-only (Redux HD): writes to the script the checks that bring in the units that come in at a time
+    /// (objectCreate of their part ids, MCUnitPartIds), a flag a time; in a match (<paramref name="match"/>, in the
+    /// server's code) through handleMessage, so every game creates them.
+    /// </summary>
+    /// <returns>False, after a message, when the units can't be read.</returns>
+    bool writeUnitEntries(short missionId, bool match);
 
     /// <summary>The mission's NewMissions row (open while the script is written).</summary>
     std::unique_ptr<FitAblRecordset> mission;

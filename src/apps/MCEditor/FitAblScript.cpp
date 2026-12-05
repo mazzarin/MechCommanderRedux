@@ -868,6 +868,13 @@ bool FitAbl::writeScript(short missionId)
     line = scriptName + "_LOP.ABI";
     script.Line("            #include_ " + quote + line + quote);
     script.Line();
+
+    // Port-only (Redux HD): the units that come in at a time (FitAblUnits.cpp).
+    if (!writeUnitEntries(missionId, multiplayer))
+    {
+        return false;
+    }
+
     script.Line("            //---------------------------------------");
     script.Line("            // Force Dead Checks");
     script.Line("            //---------------------------------------");

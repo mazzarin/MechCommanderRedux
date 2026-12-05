@@ -689,6 +689,13 @@ bool FitAbl::writeFitFile(short missionId)
             Vb::MsgBox("Player Tonnage Limit not specified.  Assuming 1200 ...");
             fit.Line("l MaxTonnage = 1200");
         }
+
+        // Port-only (Redux HD): a match map's computer units, after [Campaign], which a match's start file copies the
+        // mission up to before it writes the players' units and these (FitAblUnits.cpp).
+        if (!writeMatchUnits(missionId, mission["ScriptFileName"]))
+        {
+            return false;
+        }
     }
 
     if (Vb::Eq(mission["Multiplayer"], Vb::Boolean(false)))

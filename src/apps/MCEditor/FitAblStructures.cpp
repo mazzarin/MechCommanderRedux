@@ -14,6 +14,13 @@ namespace
     inline constexpr short NEUTRAL_ALIGNMENT = 0;
     inline constexpr short CLAN_ALIGNMENT = 1;
     inline constexpr short INNER_SPHERE_ALIGNMENT = 2;
+    /// <summary>
+    /// Port-only (Redux HD): a match map's third side's, which 1998's includes have no name for: the script names it by
+    /// its number, which a match takes as the third side's (MCMapSide::Third).
+    /// </summary>
+    inline constexpr short THIRD_ALIGNMENT = 3;
+    const char* const THIRD_SIDE_NUMBER = "3";
+    const char* const THIRD_SIDE_ARGUMENT = ",3)";
     /// <summary>The columns the structures' code is indented to.</summary>
     inline constexpr int COLUMN_1 = 6;
     inline constexpr int COLUMN_2 = 12;
@@ -54,6 +61,11 @@ namespace
         if (is(alignment, INNER_SPHERE_ALIGNMENT))
         {
             return ",INNER_SPHERE)";
+        }
+
+        if (is(alignment, THIRD_ALIGNMENT))
+        {
+            return THIRD_SIDE_ARGUMENT;
         }
 
         return nullptr;
@@ -303,6 +315,10 @@ void FitAbl::writeStructures(short missionId)
                 {
                     addVariable("static integer", side, "NEUTRAL");
                 }
+                else if (is(alignment, THIRD_ALIGNMENT))
+                {
+                    addVariable("static integer", side, THIRD_SIDE_NUMBER);
+                }
 
                 // A structure of no kind is captured through a message in a multiplayer game.
                 if (Vb::IsNull(structures["BuildingType"]) && multiplayer())
@@ -355,6 +371,12 @@ void FitAbl::writeStructures(short missionId)
                 else if (is(alignment, INNER_SPHERE_ALIGNMENT))
                 {
                     hotSpot = "if (inHotSpot(CLAN_FORCE,aPoint[0],aPoint[1],100)) then";
+                }
+                else if (is(alignment, THIRD_ALIGNMENT))
+                {
+                    // Port-only (Redux HD): the third side's, against both teams.
+                    hotSpot = "if ((inHotSpot(PLAYER_FORCE,aPoint[0],aPoint[1],100)) OR "
+                              "(inHotSpot(CLAN_FORCE,aPoint[0],aPoint[1],100))) then";
                 }
                 else
                 {

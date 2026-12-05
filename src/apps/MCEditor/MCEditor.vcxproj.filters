@@ -49,6 +49,7 @@
     <ClCompile Include="FitAblSchema.cpp" />
     <ClCompile Include="FitAblScript.cpp" />
     <ClCompile Include="FitAblStructures.cpp" />
+    <ClCompile Include="FitAblUnits.cpp" />
     <ClCompile Include="GroundTools.cpp" />
     <ClCompile Include="HillTool.cpp" />
     <ClCompile Include="InstallShieldCabinet.cpp" />

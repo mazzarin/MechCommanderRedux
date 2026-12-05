@@ -47,6 +47,7 @@
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/ElementUtilities.h>
 #include <condition_variable>
+#include <fstream>
 #include <mutex>
 #include <thread>
 
@@ -4996,6 +4997,51 @@ TEST_CASE("updater: a package's change waits for the next start (RESTART) while 
     CHECK_EQ(Read(game / "Campaigns" / "prom" / "missions" / "m01.fit"), std::string("prom mission one, v1"));
     const MCContentUpdater::MCSets withProm = {"campaign:prom", "campaign:prom:hd", "game", "hd"};
     CHECK(InstalledSets(release) == withProm);
+}
+
+TEST_CASE(
+    "updater: REMOVE of a package whose file the game still holds open (an archive, a track streaming) leaves "
+    "the package whole and goes in at the next start on Windows, which can't move an open file; at once elsewhere")
+{
+    MCHostedRelease release("campaign-open");
+    const std::filesystem::path& game = release.Game.Path();
+    ToReleaseWithPackages(release);
+    ChangeSets(release, WithDh42);
+    const std::filesystem::path mission = game / "Campaigns" / "dh42" / "missions" / "m01.fit";
+    const auto own = InstallOwn(game);
+
+    {
+        // Opened as the game opens its archives (no sharing for a delete or a move on Windows).
+        std::optional<std::ifstream> held(std::in_place, mission, std::ios::binary);
+        REQUIRE(held->is_open());
+        MCUpdaterScope scope(release, false);
+        REQUIRE(Row(Dh42).Installed);
+        MCUpdater::RemoveCampaign(Dh42);
+        REQUIRE(FramesUntilIdle());
+#ifdef _WIN32
+        // The swap put the package back whole and kept the change staged: RESTART puts it in.
+        CHECK(Row(Dh42).Installed);
+        CHECK(Row(Dh42).Stage == MCStage::Ready);
+        CHECK(MCUpdater::CanRestartForCampaigns());
+        CHECK(release.Armed());
+        CHECK_EQ(Read(mission), std::string("dh42 mission one, v1"));
+        CHECK_EQ(Read(game / "Campaigns" / "dh42" / "HD" / "briefing.hda"), std::string("dh42 briefing art, v1"));
+        CHECK(InstalledSets(release) == WithDh42);
+#else
+        CHECK(!Row(Dh42).Installed);
+        CHECK(Row(Dh42).Stage == MCStage::None);
+        CHECK(!release.Armed());
+#endif
+        held.reset();
+    }
+
+    // The next start's swap, its files closed (none on the platforms that moved them at once).
+    const MCContentSwap::MCResult swapped = MCContentSwap::Run(*MakeDisk(), game);
+    CHECK(swapped.Error.empty());
+    CHECK(!std::filesystem::exists(mission));
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "dh42" / "campaign.json"));
+    CHECK(InstalledSets(release) == WithHd);
+    CHECK(InstallOwn(game) == own);
 }
 
 TEST_CASE("updater: STOP holds a package's download where it is until RESUME; REMOVE while one downloads calls its GET "

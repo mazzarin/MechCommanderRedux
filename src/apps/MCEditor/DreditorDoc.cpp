@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DreditorDoc.h"
+#include "EditorTimes.h"
 #include "ChooseEditorDialog.h"
 #include "DreditorApp.h"
 #include "EditorMap.h"
@@ -404,7 +405,10 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
 
                 path = EditorDataPath();
                 path += "\\Data\\Terrain\\" + mapChooser.selectedName + ".fit";
-                opened = openMap(path, multiplayer);
+                {
+                    EDITOR_TIME("open map only");
+                    opened = openMap(path, multiplayer);
+                }
                 CString title;
                 title.LoadString(AFX_IDS_UNTITLED);
                 SetTitle(title);
@@ -428,6 +432,7 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
 
 bool DreditorDoc::loadMission(const CString& name)
 {
+    EDITOR_TIME("open");
     BeginWaitCursor();
     MissionRecordSet missions(&database);
     missions.Open(dbOpenDynaset, nullptr, 0);
@@ -495,18 +500,28 @@ bool DreditorDoc::loadMissionRecord(long missionId, MissionRecordSet& missions)
                 }
 
                 objectLibrary->gTiles = gTiles;
-                loadLibraries();
+                {
+                    EDITOR_TIME("libraries");
+                    loadLibraries();
+                }
                 break;
             }
         }
 
         // The variant's low byte, as the original tests it.
         const bool multiplayer = multiplayerValue.bVal != 0;
-        result = openMap(fitPath, multiplayer);
+        {
+            EDITOR_TIME("map files");
+            result = openMap(fitPath, multiplayer);
+        }
 
         if (result)
         {
-            result = map->loadMission(database, name);
+            {
+                EDITOR_TIME("mission data");
+                result = map->loadMission(database, name);
+            }
+            EDITOR_TIME("switch view");
             static_cast<DreditorApp*>(AfxGetApp())->SwitchView(editorView(multiplayer));
         }
     }
@@ -764,7 +779,11 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
         map = new SingleMap(tiles, tiles);
     }
 
-    const bool result = map->readElevations(elvArchive);
+    bool result = false;
+    {
+        EDITOR_TIME("elevations");
+        result = map->readElevations(elvArchive);
+    }
     CFile objFile;
 
     if (!objFile.Open(objName, CFile::modeRead))
@@ -773,6 +792,7 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
         return false;
     }
 
+    EDITOR_TIME("objects");
     const auto length = static_cast<uint32_t>(objFile.GetLength());
     CArchive objArchive(&objFile, CArchive::load, MAP_ARCHIVE_BUFFER);
     const int32_t firstObject = openPacketArchive(objFile, objArchive, objName);
@@ -783,6 +803,7 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
 
 bool DreditorDoc::loadLibraries()
 {
+    EDITOR_TIME("loadLibraries");
     if (dataPath.IsEmpty() || dataPath[dataPath.GetLength() - 1] != '\\')
     {
         dataPath += '\\';

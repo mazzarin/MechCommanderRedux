@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DaoDatabase.h"
+#include "EditorTimes.h"
 #include "FitAblSchema.h"
 #include "JetDatabase.h"
 #include <sqlite3.h>
@@ -378,6 +379,17 @@ void DaoDatabase::Open(LPCTSTR lpszName, BOOL bExclusive, BOOL bReadOnly, LPCTST
 
     // Jet enforced the relationships; SQLite does when asked, on each connection.
     sqlite3_exec(m_pConnection, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
+    if (EditorTimes::Log() != nullptr)
+    {
+        sqlite3_trace_v2(m_pConnection, SQLITE_TRACE_PROFILE,
+                         [](unsigned, void*, void* statement, void* ns) -> int
+                         {
+                             EditorTimes::AddStatement(sqlite3_sql(static_cast<sqlite3_stmt*>(statement)),
+                                                       *static_cast<sqlite3_uint64*>(ns));
+                             return 0;
+                         },
+                         nullptr);
+    }
 
     if (CString error; !bReadOnly && !addPortColumns(m_pConnection, error))
     {

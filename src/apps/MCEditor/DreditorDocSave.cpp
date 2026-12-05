@@ -3,6 +3,8 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorHdPictures.h"
+#include "EditorTimes.h"
+#include <optional>
 #include "EditorPalette.h"
 #include "FitAbl.h"
 #include "MissionRecordSet.h"
@@ -112,11 +114,13 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission)
     const CString base = withoutExtension(path);
     CString name = base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
 
+    std::optional<EditorTimes::Step> part(std::in_place, "check mission");
     if (withMission && !map->checkMission(database, name))
     {
         return false;
     }
 
+    part.emplace("elv");
     CreateDirectoryA(path.Left(path.ReverseFind('\\')), nullptr);
     const CString elvName = base + ELV_EXTENSION;
     const CString objName = base + OBJ_EXTENSION;
@@ -138,6 +142,7 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission)
     }
 
     elvFile.Close();
+    part.emplace("obj");
     CFile objFile;
 
     if (!objFile.Open(objName, CFile::modeCreate | CFile::modeWrite))
@@ -152,6 +157,7 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission)
         archive.Close();
     }
 
+    part.emplace("fit");
     // The terrain's settings: Template.txt with the block count, the elevations' range and the tile set.
     FILE* fit = nullptr;
     fopen_s(&fit, fitName, "w+");
@@ -178,6 +184,7 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission)
         fclose(fit);
     }
 
+    part.emplace("mission rows");
     if (withMission && !map->saveMission(database, name))
     {
         return false;
@@ -241,6 +248,7 @@ void DreditorDoc::buildPathMaps()
 
 void DreditorDoc::autoSave()
 {
+    EDITOR_TIME("autosave");
     saveMap(workingPath(), false);
 }
 
@@ -248,6 +256,8 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 {
     // Original behaviour (EB-113): the wait cursor is ended only when the save succeeds.
     BeginWaitCursor();
+    std::optional<EditorTimes::Step> saveStep(std::in_place, "save");
+    std::optional<EditorTimes::Step> step;
     undoActions.reset();
     const CString missionsFolder = dataPath + MISSIONS_FOLDER;
     const CString teditorFolder = dataPath + TEDITOR_FOLDER;
@@ -256,11 +266,13 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 
     try
     {
+        step.emplace("map files");
         if (!saveMap(path, withMission))
         {
             return false;
         }
 
+        step.emplace("buildings");
         const CString base = withoutExtension(path);
         const CString name = base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
         const CString elvName = base + ELV_EXTENSION;
@@ -298,8 +310,10 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
             delete map->scenarioMap;
         }
 
+        step.emplace("path map");
         map->scenarioMap = new ScenarioMap();
         map->scenarioMap->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+        step.emplace("path map write");
         CFile datFile;
 
         if (!datFile.Open(datName, CFile::modeCreate | CFile::modeWrite))
@@ -319,8 +333,10 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
             delete map->globalMap;
         }
 
+        step.emplace("global map");
         map->globalMap = new GlobalMap();
         map->globalMap->init(map->scenarioMap);
+        step.emplace("global map write");
         CFile gmmFile;
 
         if (!gmmFile.Open(gmmName, CFile::modeCreate | CFile::modeWrite))
@@ -338,14 +354,19 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
             return false;
         }
 
+        step.emplace("preload");
         map->writePreload(preFile);
+        step.emplace("tactical images");
         map->writeTacticalImages(reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors), tgaName,
                                  nullptr, logisticName);
+        step.emplace("HD pictures");
         writeHdPictures(base);
 
         if (withMission)
         {
+            step.emplace("stuck movers");
             warnStuckMovers();
+            step.emplace("mission lookup");
 
             MissionRecordSet missions(&database);
             missions.Open(dbOpenDynaset, nullptr, 0);
@@ -360,8 +381,10 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
             // failed", "LoadFitAbl.dll failed" when it can't); the port's FitAbl is built in.
             FitAbl writer;
 
-            if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
-                !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))
+            step.emplace("FIT file");
+            const bool fitWritten = writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId);
+            step.emplace("script");
+            if (!fitWritten || !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))
             {
                 return false;
             }
@@ -380,6 +403,8 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         return false;
     }
 
+    step.reset();
+    saveStep.reset();
     AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK, 0);
     EndWaitCursor();
     return true;

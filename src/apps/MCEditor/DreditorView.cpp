@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DreditorView.h"
+#include "EditorTimes.h"
 #include "DreditorDoc.h"
 #include "EditorMap.h"
 #include "EditorPalette.h"
@@ -286,6 +287,7 @@ DreditorView::~DreditorView()
 
 void DreditorView::OnDraw(CDC* pDC)
 {
+    EDITOR_TIME("view draw", 30.0);
     POINT cursor = {};
 
     if (GetCursorPos(&cursor))

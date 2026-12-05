@@ -882,11 +882,14 @@ namespace
         std::optional<bool> FolderExists;
         /// <summary>
         /// Port-only (SPEC-campaigns.md's "HD", ReadCampaign): the fan campaign's package the campaign's art was found for
-        /// (MCFileSystem::CampaignRoot then; none: not looked yet), its HD folder when it has one, and the pack's folders
-        /// of art its package changed (its UnmadeFile, lower case, '/' between folders), each standing for those below it.
+        /// (MCFileSystem::CampaignRoot then; none: not looked yet), its HD folder when it has one, the fan campaigns'
+        /// shared HD (the pictures and maps several packages share: the install's Campaigns/HD) when there is one, and
+        /// the pack's folders of art its package changed (its UnmadeFile, lower case, '/' between folders), each standing
+        /// for those below it.
         /// </summary>
         std::optional<std::filesystem::path> CampaignRead;
         std::optional<std::filesystem::path> CampaignHd;
+        std::optional<std::filesystem::path> SharedHd;
         std::set<std::string> Unmade;
         /// <summary>Whether the package lists the art it changed (has an UnmadeFile, if empty).</summary>
         bool UnmadeListed = false;
@@ -1428,8 +1431,8 @@ namespace
 
     /// <summary>
     /// Port-only: the pack's listing (State::Listed), made the first time it's asked for: the pack's folder, each folder
-    /// in it and each file, and a fan campaign's HD's likewise (SPEC-campaigns.md's "HD"). A pack set again is listed
-    /// again (MCHdArt::SetPackFolder).
+    /// in it and each file, and a fan campaign's HD's and the shared HD's likewise (SPEC-campaigns.md's "HD"). A pack set
+    /// again is listed again (MCHdArt::SetPackFolder).
     /// </summary>
     const std::unordered_set<std::string>& ListPack()
     {
@@ -1444,9 +1447,12 @@ namespace
         std::unordered_set<std::string>& listed = state.Listed.emplace();
         ListInto(listed, MCHdArt::PackFolder());
 
-        if (state.CampaignHd.has_value())
+        for (const std::optional<std::filesystem::path>& campaign : {state.CampaignHd, state.SharedHd})
         {
-            ListInto(listed, *state.CampaignHd);
+            if (campaign.has_value())
+            {
+                ListInto(listed, *campaign);
+            }
         }
 
         return listed;
@@ -2361,6 +2367,13 @@ namespace
             state.CampaignHd = hd;
         }
 
+        // The fan campaigns' shared HD sits beside the packages, named as a package's own.
+        if (const std::filesystem::path shared = root.parent_path() / CampaignHdFolder;
+            std::filesystem::is_directory(shared, error))
+        {
+            state.SharedHd = shared;
+        }
+
         const std::filesystem::path list = root / UnmadeFile;
         std::ifstream file(list, std::ios::binary);
 
@@ -2403,9 +2416,10 @@ namespace
             state.Unmade.insert(UnmadeKey(folder));
         }
 
-        SDL_Log("HD art: the fan campaign's art from %s%s, %zu folders of it unmade (%s)",
-                state.CampaignHd.has_value() ? "its HD, then " : "", "the pack", state.Unmade.size(),
-                MCFileSystem::ToUtf8(root).c_str());
+        SDL_Log("HD art: the fan campaign's art from %s%s%s, %zu folders of it unmade (%s)",
+                state.CampaignHd.has_value() ? "its HD, then " : "",
+                state.SharedHd.has_value() ? "the fan campaigns' shared HD (pictures), then " : "", "the pack",
+                state.Unmade.size(), MCFileSystem::ToUtf8(root).c_str());
     }
 
     /// <summary>
@@ -2447,6 +2461,44 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (SPEC-campaigns.md's "HD"): the fan campaign's HD, or the fan campaigns' shared HD, that
+    /// <paramref name="path"/> lies in; none for the pack in use's.
+    /// </summary>
+    std::optional<std::filesystem::path> CampaignPackOf(const State& state, const std::filesystem::path& path)
+    {
+        for (const std::optional<std::filesystem::path>& campaign : {state.CampaignHd, state.SharedHd})
+        {
+            if (campaign.has_value() && InsideOf(path, *campaign).has_value())
+            {
+                return campaign;
+            }
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md's "HD"): the packs a picture (a menu picture, a map) is looked for in, in turn: while a
+    /// fan campaign plays, its HD's, the fan campaigns' shared HD's, then the pack in use.
+    /// </summary>
+    std::vector<std::filesystem::path> PicturePacks(State& state)
+    {
+        ReadCampaign(state);
+        std::vector<std::filesystem::path> packs;
+
+        for (const std::optional<std::filesystem::path>& campaign : {state.CampaignHd, state.SharedHd})
+        {
+            if (campaign.has_value())
+            {
+                packs.push_back(*campaign);
+            }
+        }
+
+        packs.push_back(MCHdArt::PackFolder());
+        return packs;
+    }
+
+    /// <summary>
     /// The folder whose frames are looked up at <paramref name="path"/>. Port-only (SPEC-campaigns.md's "HD"): while a fan
     /// campaign is in play, a numbered folder of the pack in use (a mech packet's, an appearance's, a crater's, an icon
     /// file's, a shape table's) is its HD's when that has it, else none when it stands for art the package changed (the
@@ -2459,11 +2511,12 @@ namespace
         FrameFolder folder{.Path = path, .Names = names, .Root = pack};
         std::optional<std::filesystem::path> inPack = InsideOf(path, pack);
 
-        if (!inPack.has_value() && state.CampaignHd.has_value())
+        if (!inPack.has_value())
         {
-            if ((inPack = InsideOf(path, *state.CampaignHd)).has_value())
+            if (const std::optional<std::filesystem::path> root = CampaignPackOf(state, path); root.has_value())
             {
-                folder.Root = *state.CampaignHd;
+                inPack = InsideOf(path, *root);
+                folder.Root = *root;
             }
         }
         else if (inPack.has_value() && names == Naming::Number)
@@ -2538,17 +2591,9 @@ namespace
     {
         const std::string name = HashName(hash);
         State& state = TheState();
-        ReadCampaign(state);
-        std::vector<std::filesystem::path> packs;
-
-        // Port-only (SPEC-campaigns.md's "HD"): a fan campaign's HD first, then the pack in use. A picture its package
-        // changed has other pixels, so another hash, which the pack in use never holds: no list needed.
-        if (state.CampaignHd.has_value())
-        {
-            packs.push_back(*state.CampaignHd);
-        }
-
-        packs.push_back(MCHdArt::PackFolder());
+        // Port-only (SPEC-campaigns.md's "HD"): a fan campaign's HD first, the shared HD, then the pack in use. A picture
+        // its package changed has other pixels, so another hash, which the pack in use never holds: no list needed.
+        const std::vector<std::filesystem::path> packs = PicturePacks(state);
 
         for (const std::filesystem::path& pack : packs)
         {
@@ -5838,6 +5883,7 @@ void MCHdArt::SetPackFolder(const std::filesystem::path& folder)
     state.FolderExists.reset();
     state.CampaignRead.reset();
     state.CampaignHd.reset();
+    state.SharedHd.reset();
     state.Unmade.clear();
     state.UnmadeListed = false;
     state.Sharp.reset();
@@ -6558,7 +6604,15 @@ namespace
 
         for (const std::filesystem::path& folder : folders)
         {
-            if (const auto [path, root, unmade] = ResolvedFolder(state, folder); !unmade)
+            // A picture's folder is looked for in each pack in turn (PictureFolderOf), so each one's archive is asked.
+            if (!folder.empty() && std::ranges::contains(PictureFolders, MCFileSystem::ToUtf8(*folder.begin())))
+            {
+                for (const std::filesystem::path& pack : PicturePacks(state))
+                {
+                    walks.emplace_back(pack / folder, pack);
+                }
+            }
+            else if (const auto [path, root, unmade] = ResolvedFolder(state, folder); !unmade)
             {
                 walks.emplace_back(path, root);
             }
@@ -9692,10 +9746,10 @@ MCHdArt::MissionManifest MCHdArt::Manifest()
     for (const auto& [archive, pieces] : taken)
     {
         const MCFastFile& file = *archive->File;
-        // Port-only (SPEC-campaigns.md's "HD"): a fan campaign's HD's archive is listed by the folder it stands for in
-        // the pack, as the pack's is (ResolvedFolder finds it again).
-        const bool campaign = state.CampaignHd.has_value() && InsideOf(archive->Path, *state.CampaignHd).has_value();
-        std::filesystem::path folder = archive->Path.lexically_relative(campaign ? *state.CampaignHd : pack);
+        // Port-only (SPEC-campaigns.md's "HD"): a fan campaign's HD's or the shared HD's archive is listed by the folder
+        // it stands for in the pack, as the pack's is (AskArchiveOpens finds it again).
+        std::filesystem::path folder =
+            archive->Path.lexically_relative(CampaignPackOf(state, archive->Path).value_or(pack));
         folder.replace_extension();
         ManifestEntry entry{.Folder = folder};
 

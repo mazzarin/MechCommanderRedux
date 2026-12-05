@@ -8326,9 +8326,10 @@ namespace
 
 /// <summary>
 /// Port-only (SPEC-campaigns.md's "HD"): while a fan campaign is in play, its package's HD is searched before the pack in
-/// use (a picture, a numbered folder, a movie), and the pack's folders of art its package changed (its hd-unmade.txt)
-/// have no frames there, so the original's pixels draw; a folder its HD has draws from it. Out of the campaign (a change
-/// found at the next frame) the pack's draw again. Its missions' hold lists are its own, in its writes' folder.
+/// use (a picture, a numbered folder, a movie), a picture in the fan campaigns' shared HD between them, and the pack's
+/// folders of art its package changed (its hd-unmade.txt) have no frames there, so the original's pixels draw; a folder
+/// its HD has draws from it. Out of the campaign (a change found at the next frame) the pack's draw again. Its missions'
+/// hold lists are its own, in its writes' folder.
 /// </summary>
 TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its package changed draws as the original")
 {
@@ -8336,6 +8337,9 @@ TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its packag
     constexpr int32_t Height = AheadHeight;
     constexpr uint8_t PackSeed = 1;
     constexpr uint8_t CampaignSeed = 2;
+    constexpr uint8_t SharedSeed = 3;
+    // Pictures: the pack's alone, the campaign's own over the shared HD's and the pack's, the shared HD's over the pack's.
+    constexpr uint8_t Pictures = 3;
     // An appearance the package changed, one it left the game's, and one only its HD has.
     constexpr int32_t Changed = 37;
     constexpr int32_t Kept = 38;
@@ -8345,14 +8349,15 @@ TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its packag
     const std::filesystem::path package = scratch.Path() / "Campaigns" / "fan";
     const std::filesystem::path writes = scratch.Path() / "user" / "Campaigns" / "fan";
     const std::filesystem::path campaignHd = package / "HD";
+    const std::filesystem::path sharedHd = package.parent_path() / "HD";
     const auto appearance = [](int32_t number)
     { return std::filesystem::path("objects") / "shapes90" / std::to_string(number) / "0"; };
 
-    // Two pictures in the pack's archive, the campaign's own of the second.
+    // Three pictures in the pack's archive: the campaign's own of the second, the shared HD's of the second and third.
     std::vector<std::vector<uint8_t>> pixels;
     std::vector<std::string> names;
 
-    for (uint8_t picture = 0; picture < 2; ++picture)
+    for (uint8_t picture = 0; picture < Pictures; ++picture)
     {
         std::vector<uint8_t>& shown = pixels.emplace_back(static_cast<size_t>(Width) * Height);
         std::ranges::generate(shown, [&, at = 0]() mutable { return static_cast<uint8_t>(picture * Width + at++); });
@@ -8362,9 +8367,13 @@ TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its packag
     std::filesystem::create_directories(pack / "movies");
     std::filesystem::create_directories(campaignHd / "menus");
     std::filesystem::create_directories(campaignHd / "movies");
+    std::filesystem::create_directories(sharedHd / "menus");
     WriteBytes(pack / "menus.hda",
-               BuildArchive({Raw(names[0], AheadFile({0, 0}, PackSeed)), Raw(names[1], AheadFile({1, 0}, PackSeed))}));
+               BuildArchive({Raw(names[0], AheadFile({0, 0}, PackSeed)), Raw(names[1], AheadFile({1, 0}, PackSeed)),
+                             Raw(names[2], AheadFile({2, 0}, PackSeed))}));
     WriteBytes(campaignHd / "menus" / names[1], AheadFile({1, 0}, CampaignSeed));
+    WriteBytes(sharedHd / "menus" / names[1], AheadFile({1, 0}, SharedSeed));
+    WriteBytes(sharedHd / "menus" / names[2], AheadFile({2, 0}, SharedSeed));
 
     for (const int32_t number : {Changed, Kept})
     {
@@ -8399,6 +8408,7 @@ TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its packag
 
     same(MCHdArt::FindPicture(pixels[0], Width, Height), AheadFile({0, 0}, PackSeed));
     same(MCHdArt::FindPicture(pixels[1], Width, Height), AheadFile({1, 0}, CampaignSeed));
+    same(MCHdArt::FindPicture(pixels[2], Width, Height), AheadFile({2, 0}, SharedSeed));
     CHECK(frameOf(Changed) == nullptr);
     same(frameOf(Kept), AheadFile({0, 0}, PackSeed));
     same(frameOf(Added), AheadFile({0, 0}, CampaignSeed));
@@ -8418,6 +8428,7 @@ TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its packag
     MCFileSystem::SetCampaignRoots({}, {});
     MCHdArt::NextFrame(false);
     same(MCHdArt::FindPicture(pixels[1], Width, Height), AheadFile({1, 0}, PackSeed));
+    same(MCHdArt::FindPicture(pixels[2], Width, Height), AheadFile({2, 0}, PackSeed));
     same(frameOf(Changed), AheadFile({0, 0}, PackSeed));
     CHECK(frameOf(Added) == nullptr);
     CHECK(MCHdArt::FindMovie("pilot01a") == pack / "movies" / "PILOT01A.ivf");

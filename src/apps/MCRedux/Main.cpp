@@ -1011,6 +1011,8 @@ int main(int argc, char** argv)
         // The record as the start read it (after any install it made), not read again.
         MCUpdater::SetContent(ContentSetup(*options, std::move(rootKeys)), MakeContentSource,
                               installed ? MCOptionalRef<const MCInstalled::MCRecord>(*installed) : std::nullopt);
+        // Port-only (Redux HD): a fan campaign's package got or removed goes in at once under it (taken exclusive).
+        MCUpdater::SetGameLock(heldLock);
     }
 
     MCTelemetry::SetBackend(MCMakeTelemetryBackend(options->UserFolder));

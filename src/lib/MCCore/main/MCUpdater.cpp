@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "main/MCUpdater.h"
+#include "main/MCFanCampaign.h"
 #include "network/MCIntroNote.h"
 #include "network/MCRejoinNote.h"
 #include "platform/MCInput.h"
@@ -29,6 +30,8 @@ namespace
     constexpr size_t MaxVersionLength = 40;
     constexpr size_t MaxNotesLength = 8192;
     constexpr size_t MaxErrorLength = 300;
+    /// <summary>The most a fan campaign's fact (a name, an author, what a merge holds) may hold, as shown.</summary>
+    constexpr size_t MaxFactLength = 120;
     /// <summary>How often the program's install, held for a match's mission, looks whether the mission has ended.</summary>
     constexpr std::chrono::milliseconds MissionLook{250};
 
@@ -153,6 +156,39 @@ namespace
     /// <summary>The update's staging's failure (its kind and sizes), written on the work's thread before the work ends.</summary>
     std::shared_ptr<MCUpdateWork::MCFailure> StagingFailure;
 
+    /// <summary>Port-only (Redux HD's fan campaigns): the packages as CAMPAIGNS shows them, made afresh at each ask.</summary>
+    std::vector<MCUpdater::MCCampaignPackage> Packages;
+    /// <summary>The packages the player chose (GET), by id, as the copy keeps them (<c>sets.json</c>).</summary>
+    std::set<std::string, std::less<>> PackagesChosen;
+    /// <summary>Whether the packages chosen need the shared fan HD (MCContentList::CampaignsHdSet), with HD.</summary>
+    bool SharedHdChosen = false;
+    /// <summary>
+    /// The sets the last change of sets was planned for (under way, armed or failed): its packages are those whose sets
+    /// it adds or takes out.
+    /// </summary>
+    MCContentUpdater::MCSets ChangeSets;
+    /// <summary>Whether the HD pack's row follows the change of sets under way: its choice changes, or its row isn't at rest.</summary>
+    bool HdInChange = false;
+
+    /// <summary>The change of sets' end, written on the work's thread before the work ends.</summary>
+    struct MCSetsEnd
+    {
+        /// <summary>Failed: why, of its kind.</summary>
+        MCUpdateWork::MCFailure Failure;
+        /// <summary>In at once (a change of packages alone): the record as the swap left it.</summary>
+        std::optional<MCInstalled::MCRecord> Record;
+    };
+
+    std::shared_ptr<MCSetsEnd> SetsEnd;
+    /// <summary>The last change of sets failed: why, of its kind. Its packages show it until chosen again.</summary>
+    std::optional<MCUpdateWork::MCFailure> SetsFailure;
+    /// <summary>The update shown was put aside for a package's change: it's looked for again once that ends.</summary>
+    bool LookAfterSets = false;
+    /// <summary>The game's lock, held shared for the run (MCUpdater::SetGameLock).</summary>
+    MCOptionalRef<MCUpdateLock> GameLock;
+    /// <summary>The change of sets' progress last told: CAMPAIGNS' rows move on as it does (MCUpdater::Revision).</summary>
+    std::pair<uint64_t, uint64_t> SetsToldProgress;
+
     /// <summary>The input's quit: the game ends as if the player had closed it.</summary>
     void InputQuit()
     {
@@ -224,6 +260,14 @@ namespace
         PausedStep = MCStep::Idle;
         PlayerStopped = false;
         InstallAgain = MCAgain::No;
+        PackagesChosen.clear();
+        SharedHdChosen = false;
+        ChangeSets.clear();
+        HdInChange = false;
+        SetsEnd.reset();
+        SetsFailure.reset();
+        LookAfterSets = false;
+        SetsToldProgress = {};
     }
 
     /// <summary>Who chose the HD art's size, as the copy keeps it on <paramref name="disk"/> (the machine's without a choice kept).</summary>
@@ -276,12 +320,88 @@ namespace
         }
 
         Hd.Bytes = Hd.TwoX && Hd.TwoXBytes != 0 ? Hd.TwoXBytes : Hd.FullBytes;
+
+        // Port-only (Redux HD): the fan campaigns' packages chosen, as kept.
+        PackagesChosen.clear();
+
+        for (const std::string& set : wanted)
+        {
+            if (const std::optional<std::string_view> id = MCContentList::CampaignOf(set);
+                id && !MCContentList::IsCampaignHdSet(set))
+            {
+                PackagesChosen.emplace(*id);
+            }
+        }
+
+        SharedHdChosen = wanted.contains(MCContentList::CampaignsHdSet);
+    }
+
+    /// <summary>The packages <paramref name="sets"/> holds, by id (their files' sets; their HD goes with HD).</summary>
+    std::set<std::string, std::less<>> PackagesIn(const MCContentUpdater::MCSets& sets)
+    {
+        std::set<std::string, std::less<>> ids;
+
+        for (const std::string& set : sets)
+        {
+            if (const std::optional<std::string_view> id = MCContentList::CampaignOf(set);
+                id && !MCContentList::IsCampaignHdSet(set))
+            {
+                ids.emplace(*id);
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>Whether the packages the player chose differ from the copy's.</summary>
+    bool PackagesChangeWanted()
+    {
+        return PackagesIn(Record.Sets) != PackagesChosen;
+    }
+
+    /// <summary>
+    /// Whether the shared fan HD the packages chosen need differs from the copy's: a package an update brought needing it,
+    /// as the packages' own changes bring it or take it out themselves.
+    /// </summary>
+    bool SharedHdChangeWanted()
+    {
+        return SharedHdChosen != Record.Sets.contains(MCContentList::CampaignsHdSet);
     }
 
     /// <summary>Whether the HD pack the player chose differs from the copy's: in or out, or its art's size.</summary>
     bool HdChangeWanted()
     {
         return Hd.Chosen != Hd.Installed || (Hd.Chosen && Hd.TwoXChosen != Hd.TwoX);
+    }
+
+    /// <summary>
+    /// Whether a change of sets the player chose waits to be planned: the HD pack's, or the packages', each unless its
+    /// last try failed (the player's choosing again tries again).
+    /// </summary>
+    bool SetsChangeWanted()
+    {
+        return Hd.Managed && ((HdChangeWanted() && Hd.Stage != MCStage::Failed) ||
+                              ((PackagesChangeWanted() || SharedHdChangeWanted()) && !SetsFailure.has_value()));
+    }
+
+    /// <summary>The package <paramref name="id"/>'s set: the change of sets planned last adds or takes it out.</summary>
+    bool InChange(std::string_view id)
+    {
+        const std::string set = MCContentList::CampaignSet(id);
+        return ChangeSets.contains(set) != Record.Sets.contains(set);
+    }
+
+    /// <summary>Whether the change of sets planned last adds or takes out a package.</summary>
+    bool PackagesInChange()
+    {
+        return PackagesIn(ChangeSets) != PackagesIn(Record.Sets);
+    }
+
+    /// <summary>Whether the release installed holds the package <paramref name="id"/>.</summary>
+    bool Listed(std::string_view id)
+    {
+        return std::ranges::any_of(Record.Packages,
+                                   [&](const MCContentList::MCPackage& package) { return package.Id == id; });
     }
 
     /// <summary>
@@ -342,12 +462,56 @@ namespace
     }
 
     /// <summary>
+    /// The update shown goes from the page, its program's backend told to let its update go (found again with the next
+    /// check).
+    /// </summary>
+    void LetOfferGo()
+    {
+        const bool program = Offer->ProgramBuild.has_value() && Backend != nullptr;
+        Offer.reset();
+        Current = {};
+        Changed();
+
+        if (program)
+        {
+            ProgramClosing = true;
+            Backend->Answer(MCAnswer::Later);
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the update shown is put aside for a package's change (SPEC-campaigns.md's GET), and looked
+    /// for again once that ends.
+    /// </summary>
+    void SetAsideOffer()
+    {
+        SDL_Log("Updater: release %llu waits: the packages' change comes first",
+                static_cast<unsigned long long>(Offer->Release.Number));
+        Step = MCStep::Idle;
+        LookAfterSets = true;
+        LetOfferGo();
+    }
+
+    void StartSetsChange();
+
+    /// <summary>
     /// The update found is shown. One that comes by itself (a program below the lowest release a copy may stay on, the
     /// art a program installed alone came for) shows its download at once, with no question and no SKIP, and starts at
     /// the next frame (never from inside the backend's own report), as after INSTALL again.
     /// </summary>
     void ShowFound()
     {
+        // Port-only (Redux HD): a package the player got and the copy lacks (got as the check ran, or its download
+        // stopped as the game last quit) comes first, from the release installed; the update is looked for again once
+        // it's in (SPEC-campaigns.md's GET). One that comes by itself, or INSTALL again, doesn't wait.
+        if (!Offer->Forced && !Offer->Due && InstallAgain == MCAgain::No && PackagesChangeWanted() &&
+            !SetsFailure.has_value())
+        {
+            SetAsideOffer();
+            StartSetsChange();
+            return;
+        }
+
         if (Offer->Forced)
         {
             SDL_Log("Updater: build %llu downloads by itself: this one is below the lowest release a copy may stay on",
@@ -562,72 +726,260 @@ namespace
         }
     }
 
+    void LookForUpdate();
+
+    /// <summary>A change of sets has ended: the update put aside for it is looked for again.</summary>
+    void LookAfterChange()
+    {
+        if (std::exchange(LookAfterSets, false))
+        {
+            LookForUpdate();
+        }
+    }
+
+    /// <summary>What a change of sets needs to go in at once, read on the main thread as it starts.</summary>
+    struct MCInPlace
+    {
+        /// <summary>The sets the copy has (the record's).</summary>
+        MCContentUpdater::MCSets Installed;
+        /// <summary>The fan campaign in play (none: the game's own data): its files never change under it.</summary>
+        std::optional<std::string> InPlay;
+        /// <summary>The game's lock, held shared for the run (none: the swap runs as it is).</summary>
+        MCOptionalRef<MCUpdateLock> Lock;
+    };
+
+    /// <summary>The fan campaign in play, by its package's folder's name (MCFileSystem::CampaignRoot); none, the game's own data.</summary>
+    std::optional<std::string> CampaignInPlay()
+    {
+        const std::filesystem::path& root = MCFileSystem::CampaignRoot();
+
+        if (root.empty())
+        {
+            return std::nullopt;
+        }
+
+        return MCFileSystem::ToUtf8(root.has_filename() ? root.filename() : root.parent_path().filename());
+    }
+
     /// <summary>
-    /// Plans, stages and arms the sets the player chose on the work's thread (no update: the release installed). The
-    /// staging lock is held until it ends.
+    /// Whether <paramref name="change"/> goes in at once: it adds or takes out fan campaigns' packages alone, none the one
+    /// in play, and every file it moves is in one of their folders; with the shared fan HD, which every fan campaign
+    /// draws from, only while none plays nor can start before the swap. Any other (one that also mends a file of another
+    /// set, or changes the HD pack) goes in at the next start.
+    /// </summary>
+    bool GoesInNow(const MCOffer& change, const MCInPlace& inPlace)
+    {
+        const MCContentPlan::MCPlan& plan = change.Content->Plan;
+        std::vector<std::string> changed;
+        std::ranges::set_symmetric_difference(plan.Record.Sets, inPlace.Installed, std::back_inserter(changed));
+        // The folders of the packages changed, folded, each ended by its separator.
+        std::vector<std::string> folders;
+
+        for (const std::string& set : changed)
+        {
+            if (set == MCContentList::CampaignsHdSet)
+            {
+                // The change reads the campaign in play as it starts, and CAMPAIGNS starts none of the packages in it: so
+                // none plays, and every package the copy has is in the change (one it leaves could start meanwhile).
+                const auto leftPlayable = [&](const std::string& installed)
+                {
+                    return MCContentList::CampaignOf(installed) && !MCContentList::IsCampaignHdSet(installed) &&
+                           !std::ranges::binary_search(changed, installed);
+                };
+
+                if (inPlace.InPlay || std::ranges::any_of(inPlace.Installed, leftPlayable))
+                {
+                    return false;
+                }
+
+                folders.push_back(
+                    MCContentList::FoldedPath(std::format("{}/{}/", MCFanCampaign::Folder, MCContentList::HdFolder)));
+                continue;
+            }
+
+            const std::optional<std::string_view> id = MCContentList::CampaignOf(set);
+
+            if (!id || (inPlace.InPlay && *inPlace.InPlay == *id))
+            {
+                return false;
+            }
+
+            folders.push_back(MCContentList::FoldedPath(std::format("{}/{}/", MCFanCampaign::Folder, *id)));
+        }
+
+        return !folders.empty() &&
+               std::ranges::all_of(plan.Steps,
+                                   [&](const MCContentPlan::MCStep& step)
+                                   {
+                                       const std::string path = MCContentList::FoldedPath(step.Path);
+                                       return step.Action == MCContentPlan::MCAction::Keep ||
+                                              std::ranges::any_of(folders, [&](const std::string& folder)
+                                                                  { return path.starts_with(folder); });
+                                   });
+    }
+
+    /// <summary>
+    /// Puts the change of sets armed in place now, on the work's thread, under the game's lock taken exclusive, then held
+    /// shared again: while another copy of the game runs, it waits for the next start, as an update does.
+    /// </summary>
+    /// <returns>The record once the change is in (<paramref name="sets"/> installed); none when it waits.</returns>
+    std::optional<MCInstalled::MCRecord> SwapNow(const MCContentUpdater::MCSetup& setup, MCUpdateDisk& disk,
+                                                 const MCInPlace& inPlace, const MCContentUpdater::MCSets& sets)
+    {
+        MCContentSwap::MCResult swapped;
+
+        if (!inPlace.Lock)
+        {
+            swapped = MCContentSwap::Run(disk, setup.GameFolder, std::nullopt, setup.RunningBuild);
+        }
+        else
+        {
+            MCUpdateLock& lock = *inPlace.Lock;
+            lock.Release();
+
+            if (lock.TryExclusive())
+            {
+                swapped = MCContentSwap::Run(disk, setup.GameFolder, std::nullopt, setup.RunningBuild);
+                lock.Release();
+            }
+            else
+            {
+                SDL_Log("Updater: another copy of the game runs: the packages' change goes in at the next start");
+            }
+
+            if (!lock.SharedBy(std::chrono::steady_clock::now() + MCContentSwap::MidwayWait))
+            {
+                SDL_Log(
+                    "Updater: the game's lock can't be held again (another copy holds it to swap): the game plays on "
+                    "without it");
+            }
+        }
+
+        if (!swapped.Error.empty())
+        {
+            SDL_Log("Updater: the packages' change didn't go in at once: %s", swapped.Error.c_str());
+        }
+
+        // In whichever copy swapped it (one starting just as the lock was let go swaps it too): the record says.
+        const auto waiting = MCContentSwap::Waiting(disk, setup.GameFolder);
+        auto record = MCInstalled::Read(disk, setup.GameFolder);
+
+        if (!record)
+        {
+            SDL_Log("Updater: the record after the packages' change can't be read: %s", record.error().c_str());
+            return std::nullopt;
+        }
+
+        if (!waiting || *waiting || record->Sets != sets)
+        {
+            return std::nullopt;
+        }
+
+        return std::move(*record);
+    }
+
+    /// <summary>
+    /// Plans, stages and arms the sets the player chose on the work's thread (no update: the release installed): the HD
+    /// pack's and the fan campaigns' packages. The staging lock is held until it ends. A change of packages alone, none
+    /// in play, then goes in at once (<see cref="GoesInNow"/>); any other at the next start.
     /// </summary>
     void StartSetsChange()
     {
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+        ChangeSets = MCContentUpdater::Wanted(*Content, *disk, Record);
+        SetsFailure.reset();
+        HdInChange = HdChangeWanted() || Hd.Stage != MCStage::None;
         Hd.Stopping = false;
         Hd.Error.clear();
         Hd.Received = 0;
         Hd.Expected = 0;
+        SetsToldProgress = {};
 
         if (!TakeStagingLock())
         {
-            SDL_Log("Updater: the HD pack waits: another copy of the game is staging an update");
-            Hd.Stage = MCStage::Failed;
-            Hd.Error = "another copy of the game is installing an update";
+            SDL_Log("Updater: the change of sets waits: another copy of the game is staging an update");
+            constexpr std::string_view Staging = "another copy of the game is installing an update";
+            SetsFailure = MCUpdateWork::MCFailure{.Reason = std::string(Staging)};
+
+            if (HdInChange)
+            {
+                Hd.Stage = MCStage::Failed;
+                Hd.Error = Staging;
+            }
+
+            Changed();
+            LookAfterChange();
             return;
         }
 
-        SDL_Log("Updater: the HD pack is %s", Hd.Chosen ? "coming" : "going");
+        SDL_Log("Updater: the change of sets starts%s",
+                !HdInChange ? "" : (Hd.Chosen ? " (the HD pack comes)" : " (the HD pack goes)"));
         Step = MCStep::ChangingSets;
-        Hd.Stage = MCStage::Downloading;
-        RunWork("the HD pack's change",
-                [setup = *Content, makeSource = MakeSource](MCUpdateWork::MCContext& context)
-                {
-                    return MCUpdateWork::WithSource<std::optional<MCOffer>>(
-                        makeSource, context.Stop,
-                        [&](MCContentStage::MCSource& source) -> MCWorkResult
+
+        if (HdInChange)
+        {
+            Hd.Stage = MCStage::Downloading;
+        }
+
+        SetsEnd = std::make_shared<MCSetsEnd>();
+        Changed();
+        RunWork(
+            "the change of sets",
+            [setup = *Content, makeSource = MakeSource,
+             inPlace = MCInPlace{.Installed = Record.Sets, .InPlay = CampaignInPlay(), .Lock = GameLock},
+             end = SetsEnd](MCUpdateWork::MCContext& context)
+            {
+                return MCUpdateWork::WithSource<std::optional<MCOffer>>(
+                    makeSource, context.Stop,
+                    [&](MCContentStage::MCSource& source) -> MCWorkResult
+                    {
+                        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+                        auto change =
+                            MCContentUpdater::CheckSets(setup, *disk, source, MCUpdateWork::GoOn(context.Stop));
+
+                        if (!change)
                         {
-                            const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-                            auto change =
-                                MCContentUpdater::CheckSets(setup, *disk, source, MCUpdateWork::GoOn(context.Stop));
-
-                            if (change && !*change)
-                            {
-                                ClearUnused(setup.GameFolder, *disk);
-                            }
-
-                            if (!change || !*change)
-                            {
-                                return change;
-                            }
-
-                            context.Progress.Set(0, (*change)->ContentBytes());
-
-                            if (const auto staged =
-                                    MCContentUpdater::Stage(setup, *disk, source, **change,
-                                                            MCUpdateWork::Reporter(context.Progress, context.Stop));
-                                !staged)
-                            {
-                                return std::unexpected(staged.error().Reason);
-                            }
-
-                            if (context.Stop.stop_requested())
-                            {
-                                return std::unexpected(std::string(MCSha256::StoppedError));
-                            }
-
-                            if (const auto armed = MCContentUpdater::Arm(setup, *disk, **change); !armed)
-                            {
-                                return std::unexpected(armed.error());
-                            }
-
+                            end->Failure = {.Kind = source.HostUnreachable() ? MCUpdateWork::MCFailureKind::Unreachable
+                                                                             : MCUpdateWork::MCFailureKind::Other,
+                                            .Reason = change.error()};
                             return change;
-                        });
-                });
+                        }
+
+                        if (!*change)
+                        {
+                            ClearUnused(setup.GameFolder, *disk);
+                            return change;
+                        }
+
+                        context.Progress.Set(0, (*change)->ContentBytes());
+
+                        if (const auto staged = MCContentUpdater::Stage(
+                                setup, *disk, source, **change, MCUpdateWork::Reporter(context.Progress, context.Stop));
+                            !staged)
+                        {
+                            end->Failure = staged.error();
+                            return std::unexpected(staged.error().Reason);
+                        }
+
+                        if (context.Stop.stop_requested())
+                        {
+                            return std::unexpected(std::string(MCSha256::StoppedError));
+                        }
+
+                        if (const auto armed = MCContentUpdater::Arm(setup, *disk, **change); !armed)
+                        {
+                            end->Failure.Reason = armed.error();
+                            return std::unexpected(armed.error());
+                        }
+
+                        if (GoesInNow(**change, inPlace))
+                        {
+                            end->Record = SwapNow(setup, *disk, inPlace, (*change)->Content->Plan.Record.Sets);
+                        }
+
+                        return change;
+                    });
+            });
     }
 
     /// <summary>INSTALL again found nothing to install (the release gone, or armed by another copy): nothing is shown.</summary>
@@ -650,27 +1002,56 @@ namespace
         Step = MCStep::Idle;
         LookedInVain();
 
-        if (Hd.Managed && HdChangeWanted() && Hd.Stage != MCStage::Failed)
+        if (SetsChangeWanted())
         {
             StartSetsChange();
         }
     }
 
-    /// <summary>The change of sets' end: armed for the next start, nothing to change, stopped for a new choice, or failed.</summary>
+    /// <summary>
+    /// The change of sets' end: in at once, armed for the next start, nothing to change, stopped for a new choice, or
+    /// failed.
+    /// </summary>
     void SetsDone(const std::string& error, bool armed)
     {
         StagingLock.reset();
         Step = MCStep::Idle;
         const bool again = std::exchange(SetsChosenAgain, false);
         Hd.Stopping = false;
+        const std::shared_ptr<MCSetsEnd> end = std::exchange(SetsEnd, nullptr);
+
+        if (armed && end != nullptr && end->Record)
+        {
+            // Port-only (Redux HD): a change of packages alone is in already, the game playing on; a choice made meanwhile
+            // is planned now, then the update put aside for it is looked for again.
+            SDL_Log("Updater: the packages' change is in");
+            ReadHd(*end->Record);
+            Changed();
+
+            if (SetsChangeWanted())
+            {
+                StartSetsChange();
+                return;
+            }
+
+            LookAfterChange();
+            return;
+        }
 
         if (armed)
         {
-            // A new choice that came too late goes in after it, at a later start.
-            SDL_Log("Updater: the HD pack's change goes in at the next start");
+            // A new choice that came too late goes in after it, at a later start, and so does the update put aside.
+            SDL_Log("Updater: the change of sets goes in at the next start");
             Step = MCStep::SetsArmed;
-            Hd.Stage = MCStage::Ready;
-            Hd.Received = Hd.Expected;
+            LookAfterSets = false;
+
+            if (HdInChange)
+            {
+                Hd.Stage = MCStage::Ready;
+                Hd.Received = Hd.Expected;
+            }
+
+            Changed();
             return;
         }
 
@@ -685,14 +1066,37 @@ namespace
 
         if (!error.empty())
         {
-            // The detail (a file's path, a host's answer) is the log's; HD OPTIONS says it in the player's words.
-            SDL_Log("Updater: the HD pack's change failed: %s", error.c_str());
-            Hd.Stage = MCStage::Failed;
-            Hd.Error.clear();
+            // The detail (a file's path, a host's answer) is the log's; HD OPTIONS and CAMPAIGNS say it in the player's
+            // words.
+            SDL_Log("Updater: the change of sets failed: %s", error.c_str());
+            SetsFailure = end != nullptr ? end->Failure : MCUpdateWork::MCFailure{};
+            SetsFailure->Reason = error;
+
+            if (HdInChange)
+            {
+                Hd.Stage = MCStage::Failed;
+                Hd.Error.clear();
+            }
+
+            Changed();
+            LookAfterChange();
             return;
         }
 
-        Hd.Stage = MCStage::None;
+        // Nothing to change: the record is read again, as another copy may have made the change (else an update put
+        // aside for it would be put aside again for good).
+        const auto installed = MCInstalled::Read(*MakeDisk(), Content->GameFolder);
+
+        if (!installed)
+        {
+            SDL_Log("Updater: the record after a change of sets with nothing to do can't be read: %s",
+                    installed.error().c_str());
+        }
+
+        const MCInstalled::MCRecord record = installed.value_or(Record);
+        ReadHd(record);
+        Changed();
+        LookAfterChange();
     }
 
     /// <summary>The content's check, on the work's thread: release.json read and the content planned.</summary>
@@ -715,17 +1119,8 @@ namespace
     /// </summary>
     void LookAgain()
     {
-        const bool program = Offer->ProgramBuild.has_value() && Backend != nullptr;
-        Offer.reset();
-        Current = {};
-        Changed();
+        LetOfferGo();
         LookForUpdate();
-
-        if (program)
-        {
-            ProgramClosing = true;
-            Backend->Answer(MCAnswer::Later);
-        }
     }
 
     /// <summary>The download a match's mission (or STOP) stopped goes on from where it was (its staged files kept).</summary>
@@ -1021,6 +1416,7 @@ auto MCUpdater::SetContent(const MCContentUpdater::MCSetup& setup, MCSourceMaker
 auto MCUpdater::ClearContent() -> void
 {
     ResetContent();
+    GameLock.reset();
     Content.reset();
     MakeSource = nullptr;
     Current = {};
@@ -1074,6 +1470,17 @@ auto MCUpdater::Frame() -> void
     {
         Hd.Received = received;
         Hd.Expected = expected;
+
+        // Port-only (Redux HD): CAMPAIGNS' rows move on with the change's progress.
+        if (const std::pair progress{received, expected}; progress != SetsToldProgress)
+        {
+            SetsToldProgress = progress;
+
+            if (PackagesInChange())
+            {
+                Changed();
+            }
+        }
     }
 
     if (!finished)
@@ -1189,9 +1596,11 @@ auto MCUpdater::Quit() -> void
         }
     }
 
-    // Its transfer cancelled, work under way ends at once (staged files stay for the next try).
+    // Its transfer cancelled, work under way ends at once (staged files stay for the next try). The game's lock is the
+    // app's to let go.
     StopWork();
     StagingLock.reset();
+    GameLock.reset();
 
     if (Backend != nullptr)
     {
@@ -1270,40 +1679,118 @@ auto MCUpdater::CheckAtStart() -> void
     LookForUpdate();
 }
 
+namespace
+{
+    /// <summary>Why a change of sets the player chooses now waits: an update's work, or a change for the next start.</summary>
+    MCUpdater::MCHdHold HoldNow()
+    {
+        switch (Step)
+        {
+            case MCStep::CheckingContent:
+            case MCStep::CheckingProgram:
+            case MCStep::ArmingQuietly:
+                return MCUpdater::MCHdHold::Looking;
+            case MCStep::StagingContent:
+            case MCStep::DownloadingProgram:
+            case MCStep::ArmingContent:
+                return MCUpdater::MCHdHold::UpdateDownloading;
+            case MCStep::Armed:
+                return MCUpdater::MCHdHold::UpdateReady;
+            case MCStep::Finished:
+                return Current.Stage == MCStage::Failed ? MCUpdater::MCHdHold::None : MCUpdater::MCHdHold::UpdateReady;
+            case MCStep::SetsArmed:
+                return MCUpdater::MCHdHold::NextStart;
+            default:
+                return MCUpdater::MCHdHold::None;
+        }
+    }
+}
+
 auto MCUpdater::HdPack() -> const MCHdPack&
 {
-    switch (Step)
-    {
-        case MCStep::CheckingContent:
-        case MCStep::CheckingProgram:
-        case MCStep::ArmingQuietly:
-            Hd.Hold = MCHdHold::Looking;
-            break;
-        case MCStep::StagingContent:
-        case MCStep::DownloadingProgram:
-        case MCStep::ArmingContent:
-            Hd.Hold = MCHdHold::UpdateDownloading;
-            break;
-        case MCStep::Armed:
-            Hd.Hold = MCHdHold::UpdateReady;
-            break;
-        case MCStep::Finished:
-            Hd.Hold = Current.Stage == MCStage::Failed ? MCHdHold::None : MCHdHold::UpdateReady;
-            break;
-        case MCStep::SetsArmed:
-            Hd.Hold = MCHdHold::NextStart;
-            break;
-        default:
-            Hd.Hold = MCHdHold::None;
-            break;
-    }
-
+    Hd.Hold = HoldNow();
     Hd.WithUpdate = Step == MCStep::Offered && HdChangeWanted() && Offer && Offer->Content != nullptr;
     return Hd;
 }
 
 namespace
 {
+    /// <summary>What the player chose again: the HD pack (HD OPTIONS), or a fan campaign's package (CAMPAIGNS).</summary>
+    enum class MCChanged : uint8_t
+    {
+        Hd,
+        Packages,
+    };
+
+    /// <summary>
+    /// The change the player chose (kept already) is planned as the updater's step allows: now; with the update shown,
+    /// the HD pack's in it (the update planned again), a package's before it (the update put aside); after the change
+    /// under way (stopped where it is); or at a later start.
+    /// </summary>
+    void PlanChange(MCChanged changed)
+    {
+        switch (Step)
+        {
+            case MCStep::Idle:
+                StartSetsChange();
+                break;
+            case MCStep::Finished:
+            {
+                // After a failed update this run, which then waits for the next start (INSTALL is no longer offered);
+                // one installing goes in as the game quits, the choice at a later start.
+                if (Current.Stage == MCStage::Failed)
+                {
+                    Current.Retry = false;
+                    Changed();
+                    StartSetsChange();
+                }
+
+                break;
+            }
+            case MCStep::Offered:
+            {
+                if (changed == MCChanged::Hd)
+                {
+                    LookAgain();
+                }
+                else if (!Offer->Forced && !Offer->Due && InstallAgain == MCAgain::No)
+                {
+                    // Port-only (Redux HD): the package comes from the release installed, at once (SPEC-campaigns.md's
+                    // GET); one that comes by itself, or INSTALL again, comes first.
+                    SetAsideOffer();
+                    StartSetsChange();
+                }
+
+                break;
+            }
+            case MCStep::ChangingSets:
+            {
+                // Stopped where it is (staged files stay); its end plans the new choice, and clears them when that's
+                // back to what's installed. Stopped already (STOP, a match's mission), the choice ends the player's
+                // STOP and goes on at once (once the mission is over), planned afresh.
+                if (changed == MCChanged::Hd)
+                {
+                    Hd.Stopping = true;
+                }
+
+                if (Work != nullptr && PausedStep == MCStep::Idle)
+                {
+                    SetsChosenAgain = true;
+                    Work->Stop();
+                }
+                else if (std::exchange(PlayerStopped, false))
+                {
+                    HoldWork(MatchPlays->load());
+                }
+
+                break;
+            }
+            default:
+                // An update's work comes first: the choice is planned at a later start.
+                break;
+        }
+    }
+
     /// <summary>
     /// The HD pack's choice is kept (<paramref name="sets"/>, the size picked by <paramref name="picked"/>), and the
     /// change planned as the updater's step allows: now, with the update shown, after the change under way, or at a
@@ -1324,46 +1811,7 @@ namespace
         Hd.Chosen = sets.contains(MCContentList::HdSet);
         Hd.TwoXChosen = MCContentUpdater::Wanted(*Content, *disk, Record).contains(MCContentList::Hd2xSet);
         Hd.PlayerPicked = picked == MCContentUpdater::MCPicked::Player;
-
-        switch (Step)
-        {
-            case MCStep::Idle:
-                StartSetsChange();
-                break;
-            case MCStep::Finished:
-            {
-                // After a failed update this run, which then waits for the next start (INSTALL is no longer offered);
-                // one installing goes in as the game quits, the choice at a later start.
-                if (Current.Stage == MCStage::Failed)
-                {
-                    Current.Retry = false;
-                    Changed();
-                    StartSetsChange();
-                }
-
-                break;
-            }
-            case MCStep::Offered:
-                LookAgain();
-                break;
-            case MCStep::ChangingSets:
-            {
-                // Stopped where it is (staged files stay); its end plans the new choice, and clears them when that's
-                // back to what's installed.
-                SetsChosenAgain = true;
-                Hd.Stopping = true;
-
-                if (Work != nullptr)
-                {
-                    Work->Stop();
-                }
-
-                break;
-            }
-            default:
-                // An update's work comes first: the choice is planned at a later start.
-                break;
-        }
+        PlanChange(MCChanged::Hd);
     }
 }
 
@@ -1464,13 +1912,228 @@ auto MCUpdater::RestartForHd() -> void
     // Port-only (SPEC-menus.md's "The intro movies"): the game starts itself again, so its next start skips the intro.
     if (const auto written = MCIntroNote::Write(MCFileSystem::UserRoot(), MCRejoinNote::Now()); !written)
     {
-        SDL_Log("Updater: the HD pack's RESTART can't leave its intro note: %s", written.error().c_str());
+        SDL_Log("Updater: the change of sets' RESTART can't leave its intro note: %s", written.error().c_str());
     }
 
     // The new copy waits for this one's lock as it ends, then its start swaps the change in.
-    SDL_Log("Updater: restart for the HD pack's change");
+    SDL_Log("Updater: restart for the change of sets");
     RestartAfterQuit = true;
     QuitGame();
+}
+
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): GET (<paramref name="get"/>) or REMOVE on the package <paramref name="id"/>, kept as the
+    /// copy's choice (its HD goes with HD), then planned (<see cref="PlanChange"/>).
+    /// </summary>
+    void ChangePackage(std::string_view id, bool get)
+    {
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+        MCContentUpdater::MCSets sets = MCContentUpdater::Wanted(*Content, *disk, Record);
+        const std::string set = MCContentList::CampaignSet(id);
+
+        if (get)
+        {
+            sets.insert(set);
+        }
+        else
+        {
+            sets.erase(set);
+        }
+
+        // Kept with each package's HD and the shared HD beside it, as Wanted makes them: a game before packages plans
+        // what's kept as it is.
+        sets = MCContentUpdater::WithCampaignsHd(std::move(sets), Record);
+
+        SDL_Log("Updater: %s on %.*s", get ? "GET" : "REMOVE", static_cast<int>(id.size()), id.data());
+
+        if (const auto kept = MCContentUpdater::Choose(*disk, Content->GameFolder, sets, PickedOn(*disk)); !kept)
+        {
+            // Its row says it failed, unless a change is under way or armed (whose rows it would take).
+            SDL_Log("Updater: the packages' choice isn't kept: %s", kept.error().c_str());
+
+            if (Step == MCStep::Idle || Step == MCStep::Finished)
+            {
+                SetsFailure = MCUpdateWork::MCFailure{.Reason = kept.error()};
+                ChangeSets = Record.Sets;
+
+                if (get)
+                {
+                    ChangeSets.insert(set);
+                }
+                else
+                {
+                    ChangeSets.erase(set);
+                }
+
+                Changed();
+            }
+
+            return;
+        }
+
+        PackagesChosen = PackagesIn(sets);
+        SharedHdChosen = sets.contains(MCContentList::CampaignsHdSet);
+        // Chosen again: its last failure is no longer shown, and it's tried again.
+        SetsFailure.reset();
+        Changed();
+        PlanChange(MCChanged::Packages);
+    }
+
+    /// <summary>One of a package's campaigns as CAMPAIGNS shows it: what the game's fonts write, each fact cut short.</summary>
+    MCContentList::MCCampaignFacts Shown(const MCContentList::MCCampaignFacts& facts)
+    {
+        const auto shown = [](const std::vector<std::string>& texts)
+        {
+            std::vector<std::string> kept;
+
+            for (const std::string& text : texts)
+            {
+                kept.push_back(Printable(text, MaxFactLength, false));
+            }
+
+            return kept;
+        };
+
+        return {.Slot = Printable(facts.Slot, MaxFactLength, false),
+                .Name = Printable(facts.Name, MaxFactLength, false),
+                .Authors = shown(facts.Authors),
+                .Missions = facts.Missions,
+                .Includes = shown(facts.Includes),
+                .Credit = Printable(facts.Credit, MaxFactLength, false),
+                .CreditPage = Printable(facts.CreditPage, MaxFactLength, false)};
+    }
+
+    /// <summary>The bytes the release installed gives <paramref name="set"/> (0: none).</summary>
+    uint64_t BytesOf(const std::string& set)
+    {
+        const auto bytes = Record.SetBytes.find(set);
+        return bytes != Record.SetBytes.end() ? bytes->second : 0;
+    }
+}
+
+auto MCUpdater::CampaignPackages() -> const std::vector<MCCampaignPackage>&
+{
+    Packages.clear();
+
+    if (!Content || !Hd.Managed)
+    {
+        return Packages;
+    }
+
+    const MCHdHold hold = HoldNow();
+
+    for (const MCContentList::MCPackage& package : Record.Packages)
+    {
+        const std::string set = MCContentList::CampaignSet(package.Id);
+        MCCampaignPackage& shown = Packages.emplace_back(MCCampaignPackage{
+            .Id = package.Id,
+            .Version = Printable(package.Version, MaxVersionLength, false),
+            .Name = Printable(package.Name, MaxFactLength, false),
+            .Installed = Record.Sets.contains(set),
+            .Chosen = PackagesChosen.contains(package.Id),
+            .Bytes = BytesOf(set) + (Hd.Chosen ? BytesOf(MCContentList::CampaignHdSet(package.Id)) : 0),
+            .Hold = hold});
+
+        for (const MCContentList::MCCampaignFacts& campaign : package.Campaigns)
+        {
+            shown.Campaigns.push_back(Shown(campaign));
+        }
+
+        if (!InChange(package.Id))
+        {
+            continue;
+        }
+
+        if (Step == MCStep::ChangingSets)
+        {
+            shown.Stage = MCStage::Downloading;
+            std::tie(shown.Received, shown.Expected) = SetsToldProgress;
+            shown.Stopped = PlayerStopped;
+        }
+        else if (Step == MCStep::SetsArmed)
+        {
+            shown.Stage = MCStage::Ready;
+        }
+        else if (SetsFailure)
+        {
+            shown.Stage = MCStage::Failed;
+            shown.Failure = SetsFailure->Kind;
+            shown.NeededBytes = SetsFailure->BytesNeeded;
+            shown.FreeBytes = SetsFailure->BytesNeeded - std::min(SetsFailure->BytesShort, SetsFailure->BytesNeeded);
+        }
+    }
+
+    return Packages;
+}
+
+auto MCUpdater::GetCampaign(std::string_view id) -> void
+{
+    if (!Content || !Hd.Managed || !Listed(id))
+    {
+        return;
+    }
+
+    // Chosen already: only a failed change tries again (RETRY).
+    if (PackagesChosen.contains(id) && !(SetsFailure.has_value() && InChange(id)))
+    {
+        return;
+    }
+
+    ChangePackage(id, true);
+}
+
+auto MCUpdater::StopCampaign(std::string_view id) -> void
+{
+    if (!Content || Step != MCStep::ChangingSets || PlayerStopped || !InChange(id))
+    {
+        return;
+    }
+
+    SDL_Log("Updater: STOP: the change of sets' download stops where it is (%.*s)", static_cast<int>(id.size()),
+            id.data());
+    PlayerStopped = true;
+    HoldWork(true);
+    Changed();
+}
+
+auto MCUpdater::ResumeCampaign(std::string_view id) -> void
+{
+    if (!Content || Step != MCStep::ChangingSets || !InChange(id) || !std::exchange(PlayerStopped, false))
+    {
+        return;
+    }
+
+    SDL_Log("Updater: RESUME: the change of sets' download goes on (%.*s)", static_cast<int>(id.size()), id.data());
+    HoldWork(MatchPlays->load());
+    Changed();
+}
+
+auto MCUpdater::RemoveCampaign(std::string_view id) -> void
+{
+    // Neither chosen nor installed (or taken out already, waiting): nothing to remove.
+    if (!Content || !Hd.Managed || !Listed(id) || !PackagesChosen.contains(id))
+    {
+        return;
+    }
+
+    ChangePackage(id, false);
+}
+
+auto MCUpdater::CanRestartForCampaigns() -> bool
+{
+    return CanRestartForHd();
+}
+
+auto MCUpdater::RestartForCampaigns() -> void
+{
+    RestartForHd();
+}
+
+auto MCUpdater::SetGameLock(MCOptionalRef<MCUpdateLock> lock) -> void
+{
+    GameLock = lock;
 }
 
 auto MCUpdater::Status() -> const MCStatus&

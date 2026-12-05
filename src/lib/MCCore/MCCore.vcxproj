@@ -1120,6 +1120,7 @@
     <ClInclude Include="ui\MCRmlSystem.h" />
     <ClInclude Include="update\MCContentFolder.h" />
     <ClInclude Include="update\MCContentList.h" />
+    <ClInclude Include="update\MCContentListJson.h" />
     <ClInclude Include="update\MCContentPlan.h" />
     <ClInclude Include="update\MCContentRemoval.h" />
     <ClInclude Include="update\MCContentStage.h" />

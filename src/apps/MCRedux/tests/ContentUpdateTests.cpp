@@ -734,6 +734,159 @@ TEST_CASE("content list: the 2x set's variants are read and written as the relea
     CHECK(refused(Listed("HD/other.hda", "zip", "elsewhere.zip", "hd2x")));
 }
 
+TEST_CASE(
+    "content list: a fan campaign's package is listed in its sets and its facts are read and written; a game "
+    "before them plans none of its files; a file outside its package's folder, or another set's in Campaigns/, is "
+    "refused")
+{
+    // Port-only (Redux HD's fan campaigns, SPEC-campaigns.md's A package).
+    MCContentList::MCList list{.Format = 2, .Release = 14, .LowestProgram = 1};
+    list.Zips = {{"base-14.zip", 100, MCSha256::Of("base")},
+                 {"hd-14.zip", 200, MCSha256::Of("hd")},
+                 {"campaign-dh42-14.zip", 30, MCSha256::Of("dh42")},
+                 {"campaign-dh42-hd-14.zip", 40, MCSha256::Of("dh42 hd")}};
+    list.Files = {Listed("data/a.fit", "a", "base-14.zip"), Listed("HD/terrain.hda", "terrain", "hd-14.zip", "hd"),
+                  Listed("Campaigns/dh42/campaign.json", "{}", "campaign-dh42-14.zip", "campaign:dh42"),
+                  Listed("Campaigns/dh42/missions/m01.fit", "m01", "campaign-dh42-14.zip", "campaign:dh42"),
+                  Listed("Campaigns/dh42/HD/brief.hda", "brief", "campaign-dh42-hd-14.zip", "campaign:dh42:hd")};
+    list.Packages = {{.Id = "dh42",
+                      .Version = "4.2",
+                      .Name = "Darkest Hours 4.2",
+                      .Campaigns = {{.Slot = "original",
+                                     .Name = "Darkest Hours",
+                                     .Authors = {"RizZen"},
+                                     .Missions = 24,
+                                     .Includes = {"X-Ray User Campaign (24)"},
+                                     .Credit = "RizZen"},
+                                    {.Slot = "expansion",
+                                     .Name = "Darkest Hours: Expansion",
+                                     .Missions = 26,
+                                     .Credit = "RizZen and magicX",
+                                     .CreditPage = "RizZen and magicX, with a fan"}}}};
+    const std::string written = MCContentList::Write(list);
+    const auto read = MCContentList::Read(written);
+    REQUIRE(read.has_value());
+    CHECK(read->Packages == list.Packages);
+    CHECK_EQ(MCContentList::Write(*read), written);
+    CHECK_EQ(MCContentList::SetBytes(*read).at("campaign:dh42"), uint64_t{5});
+
+    CHECK_EQ(MCContentList::CampaignSet("dh42"), std::string("campaign:dh42"));
+    CHECK_EQ(MCContentList::CampaignHdSet("dh42"), std::string("campaign:dh42:hd"));
+    CHECK(MCContentList::CampaignOf("campaign:dh42:hd") == std::optional<std::string_view>("dh42"));
+    CHECK(MCContentList::CampaignOf("campaign:dh42") == std::optional<std::string_view>("dh42"));
+    CHECK(!MCContentList::CampaignOf("hd").has_value());
+    CHECK(MCContentList::IsCampaignHdSet("campaign:dh42:hd"));
+    CHECK(!MCContentList::IsCampaignHdSet("campaign:dh42"));
+    CHECK(!MCContentList::IsCampaignHdSet("hd"));
+
+    // A copy of the game's sets (as every game plans, a game before packages too) holds none of a package's files.
+    for (const MCContentList::MCFile& file : MCContentList::ForSets(*read, {"game", "hd"}))
+    {
+        CHECK(!file.Path.starts_with("Campaigns/"));
+    }
+
+    CHECK_EQ(MCContentList::ForSets(*read, {"game", "campaign:dh42"}).size(), size_t{3});
+
+    // As a game before packages reads it: "packages" is read past, nothing refused.
+    MCUpdateJson::MCJson older = MCUpdateJson::Object(written);
+    older.erase("packages");
+    const auto olderRead = MCContentList::Read(older.dump());
+    REQUIRE(olderRead.has_value());
+    CHECK(olderRead->Packages.empty());
+    CHECK(!MCUpdateJson::Object(MCContentList::Write(*olderRead)).contains("packages"));
+
+    // Refused: a package's file outside its folder (or in another's, or spelled otherwise), its HD outside HD/, its
+    // other files in HD/, a set no package can be, another set's file in Campaigns/; a package named twice or with an id
+    // no package can have.
+    const auto refused = [&](MCContentList::MCFile file)
+    {
+        MCContentList::MCList bad = list;
+        bad.Files.push_back(std::move(file));
+        return !MCContentList::Read(MCContentList::Write(bad)).has_value();
+    };
+
+    CHECK(refused(Listed("data/b.fit", "b", "campaign-dh42-14.zip", "campaign:dh42")));
+    CHECK(refused(Listed("Campaigns/prom/b.fit", "b", "campaign-dh42-14.zip", "campaign:dh42")));
+    CHECK(refused(Listed("campaigns/DH42/b.fit", "b", "campaign-dh42-14.zip", "campaign:dh42")));
+    CHECK(refused(Listed("Campaigns/dh42/b.hda", "b", "campaign-dh42-hd-14.zip", "campaign:dh42:hd")));
+    CHECK(refused(Listed("Campaigns/dh42/hd/b.fit", "b", "campaign-dh42-14.zip", "campaign:dh42")));
+    CHECK(refused(Listed("Campaigns/Bad Id/b.fit", "b", "campaign-dh42-14.zip", "campaign:Bad Id")));
+    CHECK(refused(Listed("Campaigns/dh42/b.fit", "b", "base-14.zip", "game")));
+    CHECK(refused(Listed("CAMPAIGNS/x.fit", "b", "hd-14.zip", "hd")));
+
+    MCContentList::MCList twice = list;
+    twice.Packages.push_back(list.Packages.front());
+    CHECK(!MCContentList::Read(MCContentList::Write(twice)).has_value());
+
+    MCContentList::MCList badId = list;
+    badId.Packages.front().Id = "-dh42";
+    CHECK(!MCContentList::Read(MCContentList::Write(badId)).has_value());
+}
+
+TEST_CASE(
+    "content list: the fan campaigns' shared HD is listed in Campaigns/HD/, which no package can be, and a package "
+    "needing it says so; a game before it reads the list as before")
+{
+    // Port-only (Redux HD's fan campaigns: one shared fan HD set, art keyed by its pixels made and downloaded once).
+    MCContentList::MCList list{.Format = 2, .Release = 14, .LowestProgram = 1};
+    list.Zips = {{"base-14.zip", 100, MCSha256::Of("base")},
+                 {"campaign-dh42-14.zip", 30, MCSha256::Of("dh42")},
+                 {"campaigns-hd-14.zip", 50, MCSha256::Of("shared")}};
+    list.Files = {Listed("data/a.fit", "a", "base-14.zip"),
+                  Listed("Campaigns/dh42/campaign.json", "{}", "campaign-dh42-14.zip", "campaign:dh42"),
+                  Listed("Campaigns/HD/maps/briefing.hda", "maps", "campaigns-hd-14.zip", "campaigns:hd"),
+                  Listed("Campaigns/HD/campaign-hd.json", "{}", "campaigns-hd-14.zip", "campaigns:hd")};
+    list.Packages = {{.Id = "dh42",
+                      .Version = "4.2",
+                      .Name = "Darkest Hours 4.2",
+                      .Campaigns = {{.Slot = "original", .Name = "DH"}}},
+                     {.Id = "prom", .Version = "1", .Name = "Prometheus", .SharedHd = true}};
+    const std::string written = MCContentList::Write(list);
+    const auto read = MCContentList::Read(written);
+    REQUIRE(read.has_value());
+    CHECK(read->Packages == list.Packages);
+    CHECK(!read->Packages.front().SharedHd);
+    CHECK(read->Packages.back().SharedHd);
+    CHECK_EQ(MCContentList::Write(*read), written);
+    CHECK(!MCUpdateJson::Object(written)["packages"][0].contains("shared_hd"));
+    CHECK_EQ(MCContentList::SetBytes(*read).at(std::string(MCContentList::CampaignsHdSet)), uint64_t{2 + 4});
+    CHECK(!MCContentList::CampaignOf(MCContentList::CampaignsHdSet).has_value());
+    CHECK_EQ(MCContentList::ForSets(*read, {"game", "campaigns:hd"}).size(), size_t{3});
+    CHECK(!MCContentList::IsPackageId("hd"));
+    CHECK(!MCContentList::IsPackageId("HD"));
+    CHECK(MCContentList::IsPackageId("hd2"));
+
+    // As a game before packages reads it: nothing refused, and the shared HD is a set it never plans.
+    MCUpdateJson::MCJson older = MCUpdateJson::Object(written);
+    older.erase("packages");
+    REQUIRE(MCContentList::Read(older.dump()).has_value());
+    CHECK_EQ(MCContentList::ForSets(*read, {"game", "hd"}).size(), size_t{1});
+
+    // Refused: its files outside Campaigns/HD/ (or spelled otherwise), another set's in Campaigns/HD/, a package named
+    // "hd" (its folder would be Campaigns/HD/ where names ignore case), shared_hd not true or false.
+    const auto refused = [&](MCContentList::MCFile file)
+    {
+        MCContentList::MCList bad = list;
+        bad.Files.push_back(std::move(file));
+        return !MCContentList::Read(MCContentList::Write(bad)).has_value();
+    };
+
+    CHECK(refused(Listed("HD/maps/x.hda", "x", "campaigns-hd-14.zip", "campaigns:hd")));
+    CHECK(refused(Listed("Campaigns/hd/maps/x.hda", "x", "campaigns-hd-14.zip", "campaigns:hd")));
+    CHECK(refused(Listed("Campaigns/dh42/HD/x.hda", "x", "campaigns-hd-14.zip", "campaigns:hd")));
+    CHECK(refused(Listed("Campaigns/HD/x.fit", "x", "campaign-dh42-14.zip", "campaign:dh42")));
+    CHECK(refused(Listed("Campaigns/HD/x.hda", "x", "base-14.zip", "hd")));
+    CHECK(refused(Listed("Campaigns/hd/x.fit", "x", "campaign-dh42-14.zip", "campaign:hd")));
+
+    MCContentList::MCList hdId = list;
+    hdId.Packages.front().Id = "hd";
+    CHECK(!MCContentList::Read(MCContentList::Write(hdId)).has_value());
+
+    MCUpdateJson::MCJson notTrue = MCUpdateJson::Object(written);
+    notTrue["packages"][1]["shared_hd"] = 1;
+    CHECK(!MCContentList::Read(notTrue.dump()).has_value());
+}
+
 TEST_CASE("content list: paths outside the folder, alike but for case, or that Windows can't hold are refused")
 {
     for (const std::string_view good :

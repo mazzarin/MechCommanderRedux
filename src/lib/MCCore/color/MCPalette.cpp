@@ -119,7 +119,9 @@ auto MCPalette::Create(std::string_view paletteFileName) -> std::expected<std::u
         return std::unexpected(fadeTables.error());
     }
 
-    return std::make_unique<MCPalette>(*palFile, std::move(*fadeTables), *hazeLevels);
+    auto made = std::make_unique<MCPalette>(*palFile, std::move(*fadeTables), *hazeLevels);
+    made->Name = std::string(paletteFileName);
+    return made;
 }
 
 auto GamePalette() -> MCPalette&

@@ -516,7 +516,7 @@ void MCResultsScreen::FillMatch()
 
     for (const MCMissionEnd::MCCommanderLine& line : commanders)
     {
-        // Port-only (Redux HD): the Renegades' line says what they lost where a team's says its team.
+        // Port-only (Redux HD): the map's third side's line says what it lost where a team's says its team.
         const std::string side = line.Losses.has_value() ? std::format(MCResultsMenu::LostFormat, *line.Losses)
                                  : line.Team > 0         ? std::format(MCResultsMenu::TeamFormat, line.Team)
                                                          : std::string();
@@ -550,7 +550,7 @@ void MCResultsScreen::FillMatch()
     }
 
     // The pilots by side (1998's FRIENDLY UNIT STATISTICS and ENEMY UNIT STATISTICS), each by kills, the results'
-    // order; the Renegades' have none (a map's computer units have no pilots' rows, MCMissionResults).
+    // order; the third side's have none (a map's computer units have no pilots' rows, MCMissionResults).
     std::vector<MCPilotCard> friendly;
     std::vector<MCPilotCard> enemy;
 

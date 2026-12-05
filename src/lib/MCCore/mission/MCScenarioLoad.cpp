@@ -21,8 +21,10 @@
 #include "lib/MCPacketFile.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
+#include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
+#include "main/MCPreviewMap.h"
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenarioReading.h"
@@ -168,6 +170,15 @@ namespace
     {
         RequireFit<uint32_t>(file, name, message);
     }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the scenario's forces load as a match's: in a match, and in a match map's preview
+    /// (main/MCPreviewMap.h), whose mission carries the map's computer units and third side as its match's would.
+    /// </summary>
+    bool LoadsAsMatch()
+    {
+        return MultiPlayer() != nullptr || MCPreviewMap::Running();
+    }
 }
 
 auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainName, std::string_view missionName)
@@ -182,8 +193,6 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     // without debug info, debugger or profile log. Its debugger print callback did nothing.
     AblInit({.DebuggerPrint = [](std::string_view) {}});
     Turn = 0;
-    // Port-only (SPEC-unit-ai.md's "When pilots think"): the brains' frames counted afresh with the turns.
-    MCMechWarrior::BrainSchedule = MCBrainSchedule();
 
     // The objects placed now but brought into play later by the script.
     ScenarioObjectList = std::make_unique<MCObjectQueue>();
@@ -238,8 +247,9 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     // Port-only (HD weather): the weather the map maker set it in; clear without one.
     MCWeather::SetMissionWeather(MCWeather::Read(file));
     // Port-only: in a match, the time of day and weather its host chose (MATCH OPTIONS) where every player's build
-    // plays them, over the mission's own.
-    const MCMatchOptions noMatch;
+    // plays them, over the mission's own. Port-only (Redux HD): a map's preview has no host's choices, only what its
+    // map needs (main/MCPreviewMap.h).
+    const MCMatchOptions noMatch{.Features = MCPreviewMap::Features()};
     const MCMatchOptions& match = MultiPlayer() != nullptr ? MultiPlayer()->Played : noMatch;
     MCSceneLights::SetMatchTime(match.TimeOfDay);
     MCWeather::SetMatchWeather(match.Weather);
@@ -251,6 +261,9 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     // Port-only (Redux HD): and what its map needs, which every player's game has (the room started only then): the
     // turrets' roster and messages as the map's objects are read below.
     MCSetMatchFeaturesInForce(match.Features);
+    // Port-only (SPEC-unit-ai.md's "When pilots think"): the brains' frames counted afresh with the turns; a match past
+    // 64 units (MoreUnits) shares a tick's frames among more pilots than it has frames.
+    MCMechWarrior::BrainSchedule = MCBrainSchedule(MCMatchHas(MCMatchFeature::MoreUnits));
     LoadPalette(file);
     LoadForces(file);
     const std::array<int32_t, VisualRangeTableSize> gameSystemSight = VisualRangeTable;
@@ -608,9 +621,11 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
     const bool haveAlliedTeam = RequireFit<bool>(file, "AlliedTeam", " Could not find AlliedTeam in Teams Block ");
 
     // The clan, allied (when the scenario has one) and Inner Sphere teams; Port-only (Redux HD): and the Renegades', in
-    // a match whose map needs them.
-    const bool renegades = MultiPlayer() != nullptr && MCMatchHas(MCMatchFeature::Renegades);
-    MCGameContext::Current().SetForces(std::make_unique<MCForces>(haveAlliedTeam, renegades));
+    // a match whose map needs them (or its preview), its third side as its mission names it and sets whom it fights.
+    const bool asMatch = LoadsAsMatch();
+    const bool renegades = asMatch && MCMatchHas(MCMatchFeature::Renegades);
+    MCThirdSide thirdSide = asMatch ? MCReadThirdSide(file, MCMatchHas(MCMatchFeature::AlliedSide)) : MCThirdSide();
+    MCGameContext::Current().SetForces(std::make_unique<MCForces>(haveAlliedTeam, renegades, std::move(thirdSide)));
     UpdateDisplay(false, true, 30, true, 10);
 
     RequireFitBlock(file, "Artillery", " could not find Artillery block in Scenario File ");
@@ -620,7 +635,7 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
     const int32_t cameraStrikes = OptionalFit<int32_t>(file, "NumCameraStrikes", 0);
     MCForces& forces = Forces();
 
-    if (MultiPlayer() == nullptr)
+    if (!asMatch)
     {
         forces.PlayerTeam = InnerSphereTeam();
         forces.MakeCommanders(AlliedTeam() == nullptr ? 2 : 3);
@@ -642,7 +657,9 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
                               : MCMatchHas(MCMatchFeature::ComputerUnits) ? MCForces::MaxSidesCommanders
                                                                           : MCForces::MaxPlayerCommanders);
 
-        if (MultiPlayer()->HomeTeam == 0)
+        // Port-only (Redux HD): a map's preview is nobody's: the Inner Sphere's eyes (the map revealed to them), and
+        // commander 0, a player's with no units.
+        if (MultiPlayer() == nullptr || MultiPlayer()->HomeTeam == 0)
         {
             forces.PlayerTeam = InnerSphereTeam();
         }
@@ -655,7 +672,7 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
             Fatal(0, " Must Be Clan or InnerSphere in Multiplayer! ");
         }
 
-        forces.PlayerCommander = CommanderById(MultiPlayer()->CheckInId);
+        forces.PlayerCommander = CommanderById(MultiPlayer() != nullptr ? MultiPlayer()->CheckInId : 0);
     }
 
     UpdateDisplay(false, true, 30, true, 13);
@@ -994,8 +1011,10 @@ auto MCScenario::LoadWarriors(MCFitIniFile& file) -> void
 
     if (brainParameterFile)
     {
+        // Port-only (Redux HD): or the temporary save folder's, as the scenario's: a match's start file has its own, its
+        // computer units' orders under their pilots' numbers there (MCLogistics::PrepareMultiplayerScenario).
         MCFitIniFile parameterFile;
-        const int32_t result = parameterFile.Open(GamePath(WarriorPath, *brainParameterFile, ".fit"));
+        const int32_t result = OpenWithSaveFallback(parameterFile, WarriorPath, *brainParameterFile);
         Assert(result == 0, static_cast<uint32_t>(result), " Could not open Brain Parameter File ");
 
         for (uint32_t i = 1; i <= numWarriors; i++)
@@ -1012,6 +1031,7 @@ auto MCScenario::LoadParts(MCFitIniFile& file) -> void
     RequireFitBlock(file, "Parts", " Could not find Parts Block ");
     const auto numParts = RequireFit<uint32_t>(file, "NumParts", " Could not find NumParts in Parts Block ");
     MoverRoster.fill({});
+    MCMover::ForgetRangeLocks();
     Parts.clear();
 
     if (numParts != 0)
@@ -1023,7 +1043,16 @@ auto MCScenario::LoadParts(MCFitIniFile& file) -> void
     {
         UpdateDisplay(false, true, 30, true,
                       static_cast<int32_t>(static_cast<double>(i) / static_cast<int32_t>(numParts) * 10.0 + 80.0));
-        Parts[static_cast<size_t>(i)] = ReadScenarioPart(file, i);
+        MCPart& part = Parts[static_cast<size_t>(i)];
+        part = ReadScenarioPart(file, i);
+
+        // Port-only (Redux HD): a part on a match map's third side (TeamId 3) plays on that side: its ally's alongside a
+        // team (MCMatchFeature::AlliedSide).
+        if (part.TeamId == MCForces::RenegadesId)
+        {
+            part.Alignment = static_cast<int8_t>(ThirdSideAlignment());
+        }
+
         CreatePartObject(i);
     }
 
@@ -1390,9 +1419,8 @@ auto MCScenario::LoadGroups(MCFitIniFile& file) -> void
             }
 
             // The computer's groups hold together when their point falls; Port-only (Redux HD): a match's computer
-            // commanders' too.
-            if ((MultiPlayer() == nullptr && commanderId == 1) ||
-                (MultiPlayer() != nullptr && !MCForces::IsPlayerCommander(commanderId)))
+            // commanders' too (and its preview's).
+            if ((!LoadsAsMatch() && commanderId == 1) || (LoadsAsMatch() && !MCForces::IsPlayerCommander(commanderId)))
             {
                 commander->GetGroup(groupId)->SetDisbandOnNoPoint(0);
             }
@@ -1452,12 +1480,14 @@ auto MCScenario::CreatePartObject(int32_t partNumber) -> void
     }
     else if (part.TeamId == MCForces::RenegadesId)
     {
-        // Port-only (Redux HD): the Renegades' (MCMatchFeature::Renegades), a team only a match on such a map has.
-        team = RenegadesTeam();
+        // Port-only (Redux HD): the map's third side's (MCMatchFeature::Renegades), a team only a match on such a map
+        // has: the Renegades' as both teams' enemy, its ally's alongside one. Off that team's roster (a script's 500
+        // and 501), as its part's TeamId is the third side's.
+        team = MCMatchHas(MCMatchFeature::Renegades) ? ThirdSideTeam() : nullptr;
 
         if (team == nullptr)
         {
-            Fatal(partNumber, " A part on the Renegades (TeamId 3) needs a match whose map needs Renegades ");
+            Fatal(partNumber, " A part on the third side (TeamId 3) needs a match whose map needs Renegades ");
         }
     }
 

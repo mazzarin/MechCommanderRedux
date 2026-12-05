@@ -240,7 +240,8 @@ auto MCStatusChunk::Unpack() -> void
         switch (TargetType)
         {
             case 1:
-                // Port-only (Redux HD): six bits, for MCMatchFeature::ManyUnits's movers past 32 (1998's took five).
+                // Port-only (Redux HD): 16 bits, for MCMatchFeature::ManyUnits's movers past 32 and MoreUnits's past 64
+                // (1998's took five; the index is written unmasked, so a smaller roster packs as before).
                 TargetId = static_cast<int32_t>(bits >> 8 & MCMultiPlayer::MoverIndexBits);
                 break;
             case 2:

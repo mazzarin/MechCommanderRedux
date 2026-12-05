@@ -16,6 +16,7 @@
 #include "main/MCAblDebuggerConsole.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
+#include "main/MCPreviewMap.h"
 #include "main/MCSystemConfig.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
@@ -116,7 +117,12 @@ MCGameSession::MCGameSession()
     MCGameContext::Current().SetMission(std::make_unique<MCMission>());
 
     // A game segment (-mission N on the command line) starts SYSTEM.CFG's missionName; otherwise the campaign.
-    if (const int32_t result = Mission()->Load(GlobalGameSegment == 0 ? CampaignFile : MissionName); result != 0)
+    // Port-only (Redux HD): a map's preview starts its mission alone (main/MCPreviewMap.h).
+    if (MCPreviewMap::Running())
+    {
+        Mission()->LoadPreview(MCPreviewMap::Mission());
+    }
+    else if (const int32_t result = Mission()->Load(GlobalGameSegment == 0 ? CampaignFile : MissionName); result != 0)
     {
         Fatal(result, "Error initializing mission.");
     }

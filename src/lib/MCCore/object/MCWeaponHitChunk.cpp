@@ -12,14 +12,18 @@
 namespace
 {
     /// <summary>
-    /// Port-only (Redux HD): where a hit on a mover keeps its roster index's sixth bit (MCMatchFeature::ManyUnits's
-    /// movers from 32 on): bit 27, the first above the refit flag, which no hit of 1998's sets; the low five stay where
-    /// 1998's chunk has them (bits 12-16).
+    /// Port-only (Redux HD): where a hit on a mover keeps its roster index's bits from the sixth on (ManyUnits's movers
+    /// from 32 on, MoreUnits's from 64): bits 27-31, the five above the refit flag, which no hit of 1998's sets; the low
+    /// five stay where 1998's chunk has them (bits 12-16). Ten bits in all, past MCMultiPlayer::MaxMovers, so a hit
+    /// stays a word: hits are a fifth of a relayed 256-unit match's bytes, and half a word more on each would take a
+    /// six-player match past the games service's meter (SPEC-editor.md, "More units than 64").
     /// </summary>
     constexpr uint32_t MoverIndexHighBit = 27;
     constexpr uint32_t MoverIndexLowCount = 5;
+    constexpr uint32_t MoverIndexHighBits = 0x1f;
 
-    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount == 1);
+    static_assert(MCMultiPlayer::ManyMoverIndexBits >> MoverIndexLowCount == 1);
+    static_assert((MCMultiPlayer::MaxMovers - 1) >> MoverIndexLowCount <= static_cast<int32_t>(MoverIndexHighBits));
 }
 
 auto MCWeaponHitChunk::BuildMoverTarget(MCBigGameObject& target, int32_t hitCause, float hitDamage, int32_t location,
@@ -156,7 +160,7 @@ auto MCWeaponHitChunk::Pack() -> void
 
     if (type == 0)
     {
-        Data |= ((static_cast<uint32_t>(TargetId) >> MoverIndexLowCount) & 1) << MoverIndexHighBit;
+        Data |= ((static_cast<uint32_t>(TargetId) >> MoverIndexLowCount) & MoverIndexHighBits) << MoverIndexHighBit;
     }
 }
 
@@ -171,8 +175,8 @@ auto MCWeaponHitChunk::Unpack() -> void
 
     if (TargetType == 0)
     {
-        const uint32_t sixth = ((packed >> MoverIndexHighBit) & 1) << MoverIndexLowCount;
-        TargetId = static_cast<int32_t>((rest & MCMultiPlayer::MoverIndexBits1998) | sixth);
+        const uint32_t indexHigh = ((packed >> MoverIndexHighBit) & MoverIndexHighBits) << MoverIndexLowCount;
+        TargetId = static_cast<int32_t>((rest & MCMultiPlayer::MoverIndexBits1998) | indexHigh);
         Assert(TargetId < MultiPlayer()->NumMovers, TargetId, " WeaponHitChunk.unpack: bad targetId ");
         Cause = static_cast<int8_t>(((packed >> 17) & 7) - 7);
         Assert(Cause >= -7 && Cause <= 0, Cause, " WeaponHitChunk.unpack: bad cause ");

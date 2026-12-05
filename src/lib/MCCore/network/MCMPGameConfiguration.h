@@ -70,6 +70,11 @@ struct MPGameConfiguration
     std::vector<MPGamePlayer> Roster;
     /// <summary>The match's weather, time of day and rules (-matchweather, -matchtime, -matchbraking, -matchpilot, the bans).</summary>
     MCMatchOptions Options;
+    /// <summary>
+    /// Port-only (Redux HD): the rules the command line's flags set (MPMatchOptionRules of each read): those a map's
+    /// starting values (its room packet's [MatchOptions]) leave as the flags say in a -matchmap match.
+    /// </summary>
+    uint32_t OptionsGiven = 0;
 
     /// <summary>Whether the configuration can be run, or why not (<paramref name="why"/>).</summary>
     [[nodiscard]] bool Validate(std::string& why) const;
@@ -112,6 +117,12 @@ bool MPIsMatchOptionFlag(std::string_view word);
 /// </summary>
 /// <returns>Whether <paramref name="value"/> was one of the flag's; another is logged and changes nothing.</returns>
 bool MPReadMatchOption(std::string_view flag, std::string_view value, MCMatchOptions& options);
+
+/// <summary>
+/// Port-only (Redux HD): the rules (MCMatchRule bits) match option flag <paramref name="flag"/> sets: an on/off ban
+/// flag's rule, -matchpilot's ranks, -matchbraking's braking; none for the weather's and time of day's, or another word.
+/// </summary>
+uint32_t MPMatchOptionRules(std::string_view flag);
 
 /// <summary>
 /// What the mech bay needs of a match: who is on each team, the tech bases and each team's resource point pool. The

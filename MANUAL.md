@@ -8,7 +8,7 @@ How to install and run Redux HD, what its options do, how a launcher sets up a m
   [Premade Matches](#premade-matches), [Saves and Settings](#saves-and-settings)
 - [Reports](#reports)
 - [Mission Editor](#mission-editor): [A Mission's Time of Day](#a-missions-time-of-day),
-  [A Mission's Weather](#a-missions-weather)
+  [A Mission's Weather](#a-missions-weather), [Match Maps for Redux HD](#match-maps-for-redux-hd)
 
 ## The HD Options
 
@@ -92,6 +92,7 @@ MCRedux.exe [-d|--data <install folder>] [--user <save folder>] [game options]
 | `-d`, `--data <folder>`    | Your MechCommander Gold installation (the folder containing `SYSTEM.CFG`) |
 | `--user <folder>`          | Where saves, preferences and temporary files go                          |
 | `-h`, `--help`             | Shows the list of options                                                |
+| `--preview-map <name>`     | Opens the multiplayer map `<name>` (`.mpk`, without folder or extension) as the map editor's Preview does: one game with nobody playing, paused once it starts, the whole map shown with every unit, the camera free to scroll and zoom. RESUME lets the computer's units play; ABORT MISSION (or Enter while paused) quits, with no results. The game folder's copy of the map is read over the save folder's. |
 
 The original game's own options are passed through unchanged:
 
@@ -324,6 +325,57 @@ st Weather = "Rain"
   other name, the mission is clear. The original game skips the block.
 - A mission set at dusk or night too has its `TimeOfDay` in the same block. Write a single `[Environment]` block: the
   game reads only the first.
+
+### Match Maps for Redux HD
+
+On a multiplayer map the editor makes maps with what Redux HD's matches have beyond 1998's: more turrets, the
+computer's units, a third side, and the mission's weather and night.
+
+- **Units.** The **Units** tab works on a match map as on a single-player one. Each unit goes on **Team 1**, **Team 2**
+  or the third side, with its pilot, brain, orders and group. A unit can come in later (**Comes in at** a time, when
+  the mission's script brings it in) or stay out of play for your own script to bring in; **Unit Settings** shows its
+  number in the match, for your scripts. Structures and turrets go on Team 1, Team 2, the third side or **Neutral**.
+- **Mission > Third Side** names the third side (**Renegades** until you type another, such as "Pirates") and sets
+  whom it fights: **Both teams**, or alongside **Team 1** or **Team 2**.
+- **Mission > Time Limit** sets the match's time limit in minutes (0 for none), for the mission and its room alike. It
+  was on **Settings--Team 1**.
+- **Mission > Match Options** sets the value each row of the room's **MATCH OPTIONS** starts at (BRAKING, ARTILLERY,
+  PROBES, SENSORS, MINES, MOST SKILLED PILOT and each weapon family), or leaves it to the host (**HOST'S CHOICE**). The
+  host can still change any of them.
+- **The status bar** names the mission's time of day and weather and, on a match map, counts its units and turrets and
+  says what it needs: **ANY GAME** for a map every game plays, or what a player's game must have to join its room, such
+  as **REDUX HD: TURRETS, UNITS, WEATHER**.
+- **Limits.** A match map takes up to 65,536 turrets, 232 of the computer's units (with the players' 24, 256 in all)
+  and three drop zones a team. A map that needs nothing of Redux HD is still held to 1998's limits (400 game objects);
+  one that needs anything isn't.
+- **Saving** also draws the map's briefing map and minimap in Redux HD's look, beside its 1998 pictures
+  (`Data\Terrain\NAME.log.hd` and `NAME.tga.hd`), and **File > Write Distribution File** packs them with the map. When
+  they can't be drawn, the editor says why, and Redux HD shows the 1998 pictures.
+- **Mission > Preview in Redux HD** saves the map, then opens it in Redux HD (`MCRedux.exe` beside the editor),
+  paused, with the whole map shown and the camera free, at its time of day and weather.
+
+For the map's room (`Data\Savegame\NAME.mpk`), the editor writes beside 1998's keys what the map needs (left out when
+nothing), its time limit (left out when none) and the match options it starts at:
+
+```
+[Multiplayer]
+...
+st Needs = "ManyTurrets ComputerUnits ManyUnits WeatherPlay"
+ul MissionTime = 1200
+
+[MatchOptions]
+st Sensors = "off"
+st Pilot = "veteran"
+```
+
+and in its mission's `[Teams]` block, the third side's name when it isn't Renegades and its ally when it has one:
+
+```
+[Teams]
+b AlliedTeam = FALSE
+st ThirdSide = "Pirates"
+st ThirdSideAlly = "Team 1"
+```
 
 ### Editor Command-Line Options
 

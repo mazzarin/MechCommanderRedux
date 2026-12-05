@@ -15,6 +15,7 @@
 #include "TestGame.h"
 #include "gui/MCGuiFont.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiStartup.h"
 #include "gui/MCGuiSystem.h"
 #include "lib/MCFile.h"
 #include "lib/MCFirstUse.h"
@@ -38,6 +39,9 @@
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCMPGameConfiguration.h"
+#include "network/MCMapPacket.h"
+#include "network/MCMapSettings.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRemove.h"
@@ -63,6 +67,8 @@
 #include <RmlUi/Core/ElementText.h>
 #include <RmlUi/Core/ElementUtilities.h>
 #include <RmlUi/Core/StringUtilities.h>
+
+#include <functional>
 
 using namespace MCScreenInput;
 using MCTestGuest::Guest;
@@ -251,7 +257,7 @@ TEST_CASE_ISOLATED(
     CHECK(!ChooseMapWindowShown());
     CHECK_EQ(room.Seen().Map, std::string("Capture Base"));
     CHECK(!room.Seen().MapText.empty());
-    CheckMenusFrames("room map", {0xfac2a38b, 0xea8951dd, 0x2435339f});
+    CheckMenusFrames("room map", {0x03ddf159, 0x8798e46b, 0x60b4c31d});
 
     // CHANGE opens it again, the room's map picked; ENTER on it (the keys' focus there) chooses it again, as its row's
     // ENTER does in every list.
@@ -277,15 +283,15 @@ TEST_CASE_ISOLATED(
     MCTestGuest::PressInRoom("view-options");
     REQUIRE(MatchOptionsWindowShown());
     MCMatchOptionsWindow& options = *MatchOptionsWindow();
-    CheckMenusFrames("match options forces", {0x830d82fa, 0x9e60d5cb, 0x827fa338});
+    CheckMenusFrames("match options forces", {0xf98c1bd3, 0x3840873d, 0xe891cd0d});
     options.ShowTab(MCMatchOptionsWindow::MCTab::Play);
     Settle();
-    CheckMenusFrames("match options play", {0x2971c244, 0x3dc105a2, 0x0999534c});
+    CheckMenusFrames("match options play", {0x56e93e71, 0x9da15dbf, 0xce70b312});
     // Q and E move the tabs, as the briefing's do.
     MCScreenInput::RealKey(SDL_SCANCODE_E);
     Settle();
     CHECK(options.Tab() == MCMatchOptionsWindow::MCTab::Weapons);
-    CheckMenusFrames("match options weapons", {0x8388de7c, 0xfeb4a23b, 0x5c7470db});
+    CheckMenusFrames("match options weapons", {0x541cb23b, 0x4380af47, 0xd4daf45f});
     options.PressDone();
     Settle();
 }
@@ -449,7 +455,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK_EQ(seen.Points1, std::string("300,000"));
     CHECK_EQ(seen.Points2, std::string("300,000"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to choose the teams."));
-    CheckMenusFrames("room guest map", {0x3e792f8e, 0x6cbed09a, 0x51014ef6});
+    CheckMenusFrames("room guest map", {0x328d2292, 0xd3ca2255, 0x0e771f48});
 
     // Bob on team 1, Ann on team 2 with the Clan's mechs, a line each way: the room waits for Bob to begin planning.
     bob.SendJoinTeam(ann, bob.Id(), MCRoomModel::Team1, 0);
@@ -469,7 +475,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK(seen.Team2.front() == "Ann");
     CHECK_EQ(seen.Map, std::string("Capture Base"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to begin planning."));
-    CheckMenusFrames("room guest", {0x73999f24, 0xb57169e2, 0x12ecb56a});
+    CheckMenusFrames("room guest", {0x18acc5a8, 0x5cd675fd, 0x4ec21b8c});
 
     // A guest's MATCH OPTIONS: VIEW, the values, the host setting them.
     MCTestGuest::PressInRoom("view-options");
@@ -477,7 +483,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     MCMatchOptionsWindow& options = *MatchOptionsWindow();
     options.ShowTab(MCMatchOptionsWindow::MCTab::Weapons);
     Settle();
-    CheckMenusFrames("match options guest", {0xedbc3a6d, 0x43a07401, 0x9e170c91});
+    CheckMenusFrames("match options guest", {0xabb5fee1, 0x648dd687, 0xf7e0859d});
     options.PressDone();
     Settle();
 
@@ -491,7 +497,7 @@ TEST_CASE_ISOLATED("game: a LAN guest's room shows the map its host loads, and w
     CHECK(!seen.MapText.empty());
     CHECK_EQ(seen.Points1, std::string("600,000"));
     CHECK_EQ(seen.Status, std::string("Waiting for Bob to begin planning."));
-    CheckMenusFrames("room guest change map", {0xe08e1ead, 0x14000816, 0x3c5c3c2f});
+    CheckMenusFrames("room guest change map", {0xe767355d, 0x1c584429, 0x356deb1d});
 
     // A 1998 map its packet names by its file's abbreviation (DValley): the room shows the app's name; the room keeps
     // the packet's own, which it sends (the service lists it, other builds read it).
@@ -1775,7 +1781,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     CHECK_EQ(seen.Status, std::string("Waiting for Kerensky to get ready."));
     CHECK_EQ(seen.Start, std::string("Let in"));
     CHECK(!seen.CanLetIn);
-    CheckMenusFrames("room let in off", {0x7bf04c6c, 0xce2cc5f8, 0xfcbee610});
+    CheckMenusFrames("room let in off", {0x8a96e11a, 0x442fdb06, 0xe7d14caa});
     MCTestGuest::PressInRoom("begin");
     room.PressLetIn();
     Settle();
@@ -1787,7 +1793,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     seen = room.Seen();
     CHECK_EQ(seen.Status, std::string("Clanner and Kerensky are waiting in MechCommander Online."));
     CHECK(seen.CanLetIn);
-    CheckMenusFrames("room let in", {0xc7dbe172, 0xd01cbbf5, 0xb4c33f92});
+    CheckMenusFrames("room let in", {0x237313a0, 0x0d138b8f, 0x7dedd1d8});
     Rml::Element* button = MCTestGuest::ElementOf(room, "begin");
     REQUIRE(button != nullptr);
     button->Focus(true);
@@ -1802,7 +1808,7 @@ TEST_CASE_ISOLATED("game: a room shows MCO's waiting players, and its host lets 
     seen = room.Seen();
     CHECK_EQ(seen.Status, std::string("Couldn't let Clanner and Kerensky in. Try again."));
     CHECK(seen.CanLetIn);
-    CheckMenusFrames("room let in failed", {0x2b8646c4, 0x992ea33c, 0xb0aa93db});
+    CheckMenusFrames("room let in failed", {0x6a07f232, 0x4a718076, 0x7f9c5c55});
     MCMcoSeats::FailLetInForTests(false);
     MCTestGuest::PressInRoom("begin");
     CHECK_EQ(MCMcoSeats::LetInsForTests(), 3);
@@ -3194,14 +3200,18 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // (Redux HD): each game's match features after the rules (MCMatchFeature: the join card's 4th word, the players'
     // rules' (50) and the match options' (49) tails; before them, Ann's 0xe78ded3dcd9a0507 and Cal's 0x0edd1cbaad69d026;
     // with the host's features 0x3, before ComputerUnits and ManyUnits, Ann's 0x06a6ac1ad2a0dc99 and Cal's
-    // 0xad81db96b88e025b; with 0xf, before Renegades, Ann's 0x383ad91e29d10c23 and Cal's 0xb1b1e0f2bf4f5a00).
+    // 0xad81db96b88e025b; with 0xf, before Renegades, Ann's 0x383ad91e29d10c23 and Cal's 0xb1b1e0f2bf4f5a00; with 0x1f,
+    // before MoreUnits, AlliedSide, WeatherPlay and NightLights, Ann's 0xfc656ca82f742c99 and Cal's 0xfc55fce774e5e5b9;
+    // with 0x3f, MoreUnits alone, Ann's 0x50c6c0cdc3dfb169 and Cal's 0xbb281b5b344af237; with 0x5f, AlliedSide alone,
+    // Ann's 0xdbc6192c80e88e11 and Cal's 0xf384604213ee9c6d; with 0x19f, WeatherPlay and NightLights alone, Ann's
+    // 0x62c3e1ab3e59e6c3 and Cal's 0x5c1a5de9fff5dbd4).
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0xfc656ca82f742c99ull;
+    constexpr uint64_t AnnDigest = 0xfe31f01cc5f0b9e1ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0xfc55fce774e5e5b9ull;
+    constexpr uint64_t CalDigest = 0xc4859c960eda00cfull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -3453,14 +3463,33 @@ namespace
     constexpr std::string_view NeedsMission = "ZZNEEDS";
     constexpr std::string_view PlainMission = "CPTRBASE";
 
+    /// <summary>The room packet's block of its match facts, which its needs and settings join.</summary>
+    constexpr std::string_view MultiplayerBlock = "[Multiplayer]";
+
+    /// <summary><paramref name="text"/> with <paramref name="inserted"/> right after its <paramref name="after"/>.</summary>
+    void InsertAfter(std::string& text, std::string_view after, std::string_view inserted)
+    {
+        const size_t at = text.find(after);
+        REQUIRE(at != std::string::npos);
+        text.insert(at + after.size(), inserted);
+    }
+
     /// <summary>
-    /// Room packet <paramref name="file"/> written for a test as a copy of <paramref name="from"/>, its [Multiplayer]
-    /// block saying <c>Needs = </c><paramref name="needs"/>; taken away as the test ends.
+    /// Room packet <paramref name="file"/> written for a test as a copy of <paramref name="from"/>, its facts (packet 0)
+    /// as <paramref name="edit"/> makes them, or its [Multiplayer] block saying <c>Needs = </c><paramref name="needs"/>;
+    /// taken away as the test ends.
     /// </summary>
     class MCNeedsMap
     {
     public:
         MCNeedsMap(std::string_view from, std::string_view file, std::string_view needs)
+            : MCNeedsMap(
+                  from, file, [needs](std::string& facts)
+                  { InsertAfter(facts, MultiplayerBlock, std::format("\r\nst {} = \"{}\"", MCMatchNeedsKey, needs)); })
+        {
+        }
+
+        MCNeedsMap(std::string_view from, std::string_view file, const std::function<void(std::string&)>& edit)
             : _Path(GamePath(SavePath, file, MCMatchMapExtension))
         {
             MCPacketFile in;
@@ -3477,11 +3506,8 @@ namespace
 
             in.Close();
             REQUIRE(!packets.empty());
-            constexpr std::string_view Block = "[Multiplayer]";
             std::string facts(packets.front().begin(), packets.front().end());
-            const size_t at = facts.find(Block);
-            REQUIRE(at != std::string::npos);
-            facts.insert(at + Block.size(), std::format("\r\nst {} = \"{}\"", MCMatchNeedsKey, needs));
+            edit(facts);
             packets.front().assign(facts.begin(), facts.end());
             MCPacketFile out;
             REQUIRE_EQ(out.Create(_Path), 0);
@@ -3630,6 +3656,300 @@ TEST_CASE_ISOLATED("game: a room on a map that needs Redux HD's features lets in
     gus.Leave();
     fay.Leave();
     eve.Leave();
+    Settle();
+}
+
+namespace
+{
+    /// <summary>
+    /// The map settings tests' ports, their map (made for them, at night in the rain, 20 minutes, sensors off and
+    /// veteran pilots at most) and its mission, and the stock map and mission they copy.
+    /// </summary>
+    constexpr std::string_view SettingsHostAddress = "127.0.0.1:29045";
+    constexpr std::string_view LauncherHostAddress = "127.0.0.1:29047";
+    constexpr std::string_view NightMap = "ZZNIGHT";
+    constexpr std::string_view NightMission = "zznight";
+    constexpr std::string_view NightMapFrom = "ARENA";
+    constexpr std::string_view NightMissionFrom = "mp0703";
+    constexpr uint32_t NightSeconds = 1200;
+    constexpr uint32_t NightNeeds = MCMatchFeature::WeatherPlay | MCMatchFeature::NightLights;
+    /// <summary>The night map's starting values, as the editor writes them.</summary>
+    const MCMapPacketKeys NightKeys{.Options = {{"Sensors", "off"}, {"Pilot", "veteran"}}};
+    constexpr uint32_t NightRows = MCMatchRule::NoSensors | MCMatchRule::PilotRanks;
+    constexpr uint32_t NightValues = MCMatchRule::NoSensors | MCMatchRule::NoElitePilots;
+    /// <summary>The window the night map's MATCH OPTIONS are drawn at for the eye (--shots).</summary>
+    constexpr MCMenusPictures::MCWindowSize NightShotWindow{.Width = 1920, .Height = 1080};
+
+    /// <summary>
+    /// The night map's mission, a copy of 1998's Arena's at night in the rain with a 20-minute limit, over the game's
+    /// files (MCFileSystem::PutImage) while it lives; and its room packet, a copy of Arena's naming it, with its
+    /// starting values.
+    /// </summary>
+    class MCNightMap
+    {
+    public:
+        MCNightMap()
+            : _Packet(NightMapFrom, NightMap,
+                      [](std::string& facts)
+                      {
+                          const size_t name = facts.find(MCMissionNameKey);
+                          REQUIRE(name != std::string::npos);
+                          const size_t open = facts.find('"', name);
+                          const size_t close = facts.find('"', open + 1);
+                          REQUIRE(close != std::string::npos);
+                          facts.replace(open + 1, close - open - 1, NightMission);
+                          const size_t end = facts.rfind("FITend");
+                          facts.insert(end != std::string::npos ? end : facts.size(), MCMapOptionsText(NightKeys));
+                      })
+        {
+            MCFile file;
+            REQUIRE_EQ(file.Open(GamePath(MissionPath, NightMissionFrom, ".fit")), 0);
+            std::string text(file.FileSize(), '\0');
+            REQUIRE_EQ(file.Read(std::span(reinterpret_cast<uint8_t*>(text.data()), text.size())),
+                       static_cast<int32_t>(text.size()));
+            InsertAfter(text, "FITini\r\n", "[Environment]\r\nst TimeOfDay = \"Night\"\r\nst Weather = \"Rain\"\r\n");
+            InsertAfter(text, "[Objectives]\r\n", std::format("l TimeLeft = {}\r\n", NightSeconds));
+            MCFileSystem::PutImage(GamePath(MissionPath, NightMission, ".fit"), [text = std::move(text)]
+                                   { return std::optional(std::vector<uint8_t>(text.begin(), text.end())); });
+        }
+
+        ~MCNightMap() { MCFileSystem::ClearPutImages(); }
+
+        MCNightMap(const MCNightMap&) = delete;
+        MCNightMap& operator=(const MCNightMap&) = delete;
+
+    private:
+        MCNeedsMap _Packet;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-editor.md, "The mission's settings"): a room on a map with settings of its own. CHOOSE MAP
+/// and the room show its mission's time limit; the room needs what its mission's rain and night need. MATCH OPTIONS
+/// open at the map's starting values (SENSORS off, VETERAN), the rows it leaves out at the host's own (MINES off), and
+/// MISSION'S names the mission's own ("Mission's: rain", "Mission's: night"), laid out at every players' window, the
+/// longest name too. The host's change stays when the room loads the map again; another map leaves its rows at the
+/// host's own, and the night map sets its own again. At the door: a game without the night lights is refused, told the
+/// match's NIGHT; an older build is refused for them too. An older build in the room before the map holds its start
+/// until its game says the rules; the room then plays the map's weather and night; an earlier Redux HD (its card says
+/// the rules, no feature) comes in. A guest reads the map's own settings as it loads it, its options untouched; taking
+/// the room over keeps what the room played, the map's values not taken again.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room on a map with settings of its own starts MATCH OPTIONS at them and names its own")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCNightMap nightMap;
+    const std::optional<MCMatchMap> listed = MCReadMatchMap(NightMap);
+    REQUIRE(listed.has_value());
+    CHECK(listed->Seconds == std::optional(NightSeconds));
+    CHECK_EQ(listed->Needs.Features, NightNeeds);
+    CHECK(listed->Listed);
+
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    manager.ConnectTcp(SettingsHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Night game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
+    MCRoomModel& room = GlobalLog()->Room;
+
+    // The host's own: mines off. The map: its mission's own, its needs, its limit and its starting values.
+    game.OwnOptions = game.MatchOptions = MCMatchOptions{.Rules = MCMatchRule::NoMines};
+    room.LoadMission(NightMap);
+    CHECK(game.RoomMap.Own == std::optional(MCMissionSettings{.Weather = MCWeatherKind::Rain,
+                                                              .TimeOfDay = MCTimeOfDay::Night,
+                                                              .Seconds = NightSeconds}));
+    CHECK((game.RoomMap.Options == MCMapOptions{.Set = NightRows, .Rules = NightValues}));
+    CHECK_EQ(room.MissionTime, std::string("20:00"));
+    CHECK_EQ(game.RoomNeeds.Features, NightNeeds);
+    CHECK(game.MatchOptions == MCMatchOptions{.Rules = MCMatchRule::NoMines | NightValues});
+    Settle();
+    CHECK(room.MapHeld.empty());
+
+    // MATCH OPTIONS at the map's values, MISSION'S naming its own: as players see it, and laid out and legible at
+    // every players' window, the longest of MISSION'S names too.
+    MCTestGuest::PressInRoom("view-options");
+    REQUIRE(MatchOptionsWindowShown());
+    MCMatchOptionsWindow& window = *MatchOptionsWindow();
+    const auto value = [&window](int32_t row) { return window.Seen(row).Value; };
+    window.ShowTab(MCMatchOptionsWindow::MCTab::Play);
+    Settle();
+    CHECK_EQ(value(WeatherRow), std::string("Mission's: rain"));
+    CHECK_EQ(value(TimeRow), std::string("Mission's: night"));
+    CHECK_EQ(value(SensorsRow), std::string("Off"));
+    CHECK_EQ(value(MinesRow), std::string("Off"));
+    CHECK_EQ(value(ArtilleryRow), std::string("On"));
+    MCMenusPictures::MenusDrawnAt(NightShotWindow, "map settings night play");
+    CHECK_EQ(MCMenusPictures::MenusProblems(), "");
+    window.ShowTab(MCMatchOptionsWindow::MCTab::Forces);
+    Settle();
+    CHECK_EQ(value(PilotRow), std::string("Veteran"));
+    MCMenusPictures::MenusDrawnAt(NightShotWindow, "map settings night forces");
+    window.ShowTab(MCMatchOptionsWindow::MCTab::Play);
+    game.RoomMap.Own->Weather = MCWeatherKind::LightSnow;
+    Settle();
+    CHECK_EQ(value(WeatherRow), std::string("Mission's: light snow"));
+    CHECK_EQ(MCMenusPictures::MenusProblems(), "");
+    game.RoomMap.Own->Weather = MCWeatherKind::Rain;
+    Settle();
+
+    // The host turns SENSORS on: the room shows it, and loading the map again keeps it.
+    window.Step(SensorsRow, 1);
+    Settle();
+    CHECK_EQ(value(SensorsRow), std::string("On"));
+    window.PressDone();
+    Settle();
+    const std::vector<std::string> shown = RoomScreen()->Seen().Options;
+    CHECK(std::ranges::contains(shown, std::string("Weather | Mission's: rain")));
+    CHECK(std::ranges::contains(shown, std::string("Most skilled pilot | Veteran")));
+    room.LoadMission(NightMap);
+    CHECK(game.MatchOptions == MCMatchOptions{.Rules = MCMatchRule::NoMines | MCMatchRule::NoElitePilots});
+
+    // Another map starts no row: the host's own (sensors as it set them, elite pilots), its mission's own named.
+    room.LoadMission(PlainMission);
+    CHECK(game.MatchOptions == MCMatchOptions{.Rules = MCMatchRule::NoMines});
+    CHECK(game.RoomNeeds == MCMatchNeeds{});
+    REQUIRE(game.RoomMap.Own.has_value());
+    CHECK(game.RoomMap.Own->TimeOfDay == MCTimeOfDay::Day);
+    room.LoadMission(NightMap);
+    CHECK(game.MatchOptions == MCMatchOptions{.Rules = MCMatchRule::NoMines | NightValues});
+
+    // The map called off: no needs, no mission's own; picked again, the options as they were.
+    room.CancelMission();
+    CHECK(game.RoomNeeds == MCMatchNeeds{});
+    CHECK(!game.RoomMap.Own.has_value());
+    room.LoadMission(NightMap);
+    CHECK(game.MatchOptions == MCMatchOptions{.Rules = MCMatchRule::NoMines | NightValues});
+    CHECK_EQ(game.RoomNeeds.Features, NightNeeds);
+
+    // At the door: a game without the night lights is refused for the map's NIGHT.
+    MCLogChat& chat = *GlobalLog()->Chat;
+    Guest cal("CAL", MCMatchRule::Supported & ~MCMatchRule::NightLights);
+    CHECK(!cal.Join(*manager.DirectPlay, SettingsHostAddress));
+    CHECK_EQ(cal.Refusal(), std::string("NIGHT"));
+    Settle();
+    const auto squeezed = [](std::string text)
+    {
+        std::erase_if(text, [](unsigned char c) { return c <= ' '; });
+        return text;
+    };
+
+    REQUIRE(!chat.Lines.empty());
+    CHECK_EQ(squeezed(chat.Lines.back().Text), squeezed("CAL can't join: this match's NIGHT needs a newer Redux HD."));
+    CHECK_EQ(MCRefusedText(cal.Refusal()),
+             std::string("YOUR GAME DOESN'T HAVE THIS MATCH'S NIGHT. UPDATE YOUR GAME TO JOIN."));
+    // An older build's (no card): the host's rows it hasn't, and the map's weather and night.
+    Guest dan("DAN");
+    CHECK(!dan.Join(*manager.DirectPlay, SettingsHostAddress));
+    CHECK(dan.Refusal().ends_with("MINES, MOST SKILLED PILOT, WEATHER AND NIGHT"));
+
+    // EVE's game, an older build's, comes in with no map and the host's rows at the original's: the night map holds the
+    // start until her game says the rules (an earlier Redux HD's, no feature named).
+    room.CancelMission();
+    game.OwnOptions = game.MatchOptions = MCMatchOptions{};
+    Guest eve("EVE");
+    REQUIRE(eve.Join(*manager.DirectPlay, SettingsHostAddress));
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShowsReady(eve.Id()); }));
+    room.LoadMission(PlainMission);
+    room.LoadMission(NightMap);
+    REQUIRE(SettleUntil([&] { return !room.MapHeld.empty(); }));
+    CHECK_EQ(room.MapHeld, std::string("Tell EVE to upgrade for this map's weather and night."));
+    CHECK(!room.CanStart);
+    eve.SendRules(manager.MyPlayer()->Id, MCMatchRule::Supported);
+    REQUIRE(SettleUntil([&] { return room.MapHeld.empty(); }));
+
+    // The room plays the map's weather and night (their rules and features) and its values.
+    REQUIRE(SettleUntil([&] { return game.Played.Features == NightNeeds; }));
+    REQUIRE(game.Played.Rules.has_value());
+    constexpr uint32_t nightPlayed = NightValues | MCMatchRule::WeatherPlay | MCMatchRule::NightLights;
+    CHECK_EQ(*game.Played.Rules & (nightPlayed | MCMatchRule::NoMines), nightPlayed);
+
+    // An earlier Redux HD (its card says the rules, no feature) comes in.
+    Guest gus("GUS", MCMatchRule::Supported);
+    REQUIRE(gus.Join(*manager.DirectPlay, SettingsHostAddress));
+    CHECK(gus.Refusal().empty());
+    Settle();
+    const MCMatchOptions played = game.Played;
+
+    // As a guest's game: it reads the map's own settings as it loads it (the host's path), its own options untouched.
+    game.IsHost = false;
+    game.MatchOptions = game.OwnOptions = MCMatchOptions{};
+    game.MapOptionsFrom.clear();
+    game.RoomMap = {};
+    room.LoadMission(GamePath(SavePath, NightMap, MCMatchMapExtension));
+    CHECK(game.RoomMap.Own.has_value() && game.RoomMap.Own->Weather == MCWeatherKind::Rain);
+    CHECK_EQ(game.RoomNeeds.Features, NightNeeds);
+    CHECK(game.MatchOptions == MCMatchOptions{});
+
+    // The room rolled over to it: what the room played is its own, the map's values not taken again as it reloads.
+    game.IsHost = true;
+    room.TakeOverRoom();
+    CHECK(game.MatchOptions == played);
+    Settle();
+    CHECK(game.MatchOptions == played);
+    CHECK(game.OwnOptions == played);
+    CHECK(MCIEquals(game.MapOptionsFrom, NightMap));
+    CHECK(game.RoomMap.Own.has_value());
+
+    eve.Leave();
+    gus.Leave();
+    Settle();
+}
+
+/// <summary>
+/// Port-only (Redux HD): a launcher's match on a map with settings of its own (-matchmap): the room's needs are its
+/// mission's, and the match's options its starting values, a flag given winning (-matchsensors on over the map's
+/// SENSORS off), the map's veteran pilots kept, the flags' other rows (-matchprobes off) as given.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's match on a map with settings of its own plays them, a flag given winning")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCNightMap nightMap;
+    // Without -host the command line's match is a normal game's: the options and the flags given stay, set again
+    // below as the host's.
+    ParseCommandLine(
+        std::format("-matchmap {} -slot Commander 1 0 -slot ANN 2 0 -matchsensors on -matchprobes off", NightMap));
+    CHECK_EQ(GameConfiguration.OptionsGiven, MCMatchRule::NoSensors | MCMatchRule::NoProbes);
+    GameConfiguration.Active = true;
+    GameConfiguration.Mission = NightMap;
+    GameConfiguration.Roster = {{.Name = "Commander", .Team = 1, .Slot = 0}, {.Name = "ANN", .Team = 2, .Slot = 0}};
+    std::string why;
+    REQUIRE(GameConfiguration.Validate(why));
+
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    manager.ConnectTcp(LauncherHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Launcher game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+
+    // ANN's game (this build's) joins: the match begins with the map's needs, and its options.
+    Guest ann("ANN", MCMatchRule::Supported);
+    ann.SayItHas(MCMatchFeature::Supported);
+    REQUIRE(ann.Join(*manager.DirectPlay, LauncherHostAddress));
+    REQUIRE(SettleUntil([&] { return game.RoomNeeds.Features == NightNeeds; }));
+    REQUIRE(game.MatchOptions.Rules.has_value());
+    const uint32_t rules = *game.MatchOptions.Rules;
+    CHECK_EQ(rules & MCMatchRule::NoSensors, 0u);
+    CHECK_EQ(rules & MCMatchRule::NoProbes, MCMatchRule::NoProbes);
+    CHECK(MCMostSkilledPilot(rules) == MCPilotRank::Veteran);
+    CHECK_EQ(MCWantedRules(game.MatchOptions.Rules, true) & MCMatchRule::MechBraking, MCMatchRule::MechBraking);
+    CHECK(MPConfiguredMatchWaiting());
+
+    ann.Leave();
     Settle();
 }
 

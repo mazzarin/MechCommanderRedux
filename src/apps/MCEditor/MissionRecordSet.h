@@ -66,6 +66,10 @@ public:
     long m_TimeOfDay;
     /// <summary>Port-only: the Weather column (MissionWeather.h).</summary>
     long m_Weather;
+    /// <summary>Port-only (Redux HD): the ThirdSide column, the third side's name (empty: Renegades).</summary>
+    CString m_ThirdSide;
+    /// <summary>Port-only (Redux HD): the ThirdSideAlly column (EditorThirdSide.h).</summary>
+    long m_ThirdSideAlly;
 
     /// <summary>The class wizard's database path (unused: the editor gives every recordset its database).</summary>
     CString GetDefaultDBName() override;

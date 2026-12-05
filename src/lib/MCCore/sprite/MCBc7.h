@@ -1,5 +1,10 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
 /// <summary>
 /// Port-only: BC7 texture compression for the HD art pack (sprite/MCHdArt.h), which keeps its colours as BC7 blocks the
 /// GPU samples directly: a quarter of RGBA8's size. A thin wrapper over bc7enc_rdo (src/lib/bc7enc_rdo, by Richard
@@ -25,6 +30,18 @@ namespace MCBc7
         /// differs more); 0 leaves the blocks as encoded.
         /// </summary>
         float RdoLambda = 0.0f;
+        /// <summary>
+        /// The picture's block rows in this many stripes, each encoded and entropy-reduced on a thread (as many at once
+        /// as the machine runs, up to one a stripe). The blocks are the same on every machine for a count; the entropy
+        /// reduction matches no blocks across a stripe's edge, so more stripes pack a little larger. 1: one pass on the
+        /// calling thread.
+        /// </summary>
+        int32_t Stripes = 1;
+        /// <summary>
+        /// The bytes before a block the entropy reduction looks back through for a match (bc7enc_rdo's lookback window):
+        /// smaller is faster and packs a little larger. 0: bc7enc_rdo's own, 256.
+        /// </summary>
+        uint32_t RdoWindow = 0;
     };
 
     /// <summary>Compresses 4x4 RGBA8 pixels (row by row, 64 bytes) into a block, at the fast effort.</summary>

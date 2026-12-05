@@ -12,16 +12,33 @@ namespace
 
     static_assert(MCWideMoverUpdateCapacity ==
                   (MCMultiPlayer::MaxWireMessage - sizeof(MCMPWideMoverUpdateMessage)) / MoverSize);
-    // A message's first mover and count are bytes.
-    static_assert(MCMultiPlayer::MaxMovers <= 0x100 && MCWideMoverUpdateCapacity <= 0xff);
+    static_assert(MCWideMoverUpdateCapacity ==
+                  (MCMultiPlayer::MaxWireMessage - sizeof(MCMPMoreUnitsMoverUpdateMessage)) / MoverSize);
+    // A wide mover update's first mover and count are bytes; a MoreUnits one's, 16 bits.
+    static_assert(MCMultiPlayer::MaxManyMovers <= 0x100 && MCWideMoverUpdateCapacity <= 0xff);
+    static_assert(MCMultiPlayer::MaxMovers <= 0x10000);
 
-    /// <summary>Appends <paramref name="value"/>'s bytes to <paramref name="bytes"/>.</summary>
-    template <class T> void Append(std::vector<uint8_t>& bytes, const T& value)
+    /// <summary>A mover update's head of <paramref name="type"/>, as the message's first bytes.</summary>
+    std::vector<uint8_t> MoverUpdateHead(MCMPMessageType type, uint16_t sequence, size_t first, size_t count)
     {
-        static_assert(std::is_trivially_copyable_v<T>);
-        const size_t at = bytes.size();
-        bytes.resize(at + sizeof(T));
-        std::memcpy(bytes.data() + at, &value, sizeof(T));
+        std::vector<uint8_t> bytes;
+
+        if (type == MCMPMessageType::MoreUnitsMoverUpdate)
+        {
+            const MCMPMoreUnitsMoverUpdateMessage head{.Header = PlainHeader(type),
+                                                       .Sequence = sequence,
+                                                       .First = static_cast<uint16_t>(first),
+                                                       .Count = static_cast<uint16_t>(count)};
+            AppendLinkupMessage(bytes, head);
+            return bytes;
+        }
+
+        const MCMPWideMoverUpdateMessage head{.Header = PlainHeader(type),
+                                              .Sequence = sequence,
+                                              .First = static_cast<uint8_t>(first),
+                                              .Count = static_cast<uint8_t>(count)};
+        AppendLinkupMessage(bytes, head);
+        return bytes;
     }
 
     /// <summary>The <typeparamref name="T"/> at <paramref name="offset"/> of <paramref name="bytes"/>.</summary>
@@ -33,7 +50,8 @@ namespace
     }
 }
 
-std::vector<std::vector<uint8_t>> MCWideMoverUpdates(uint16_t sequence, std::span<const MCMoverState> movers)
+std::vector<std::vector<uint8_t>> MCWideMoverUpdates(uint16_t sequence, std::span<const MCMoverState> movers,
+                                                     MCMPMessageType type)
 {
     std::vector<std::vector<uint8_t>> messages;
 
@@ -49,23 +67,17 @@ std::vector<std::vector<uint8_t>> MCWideMoverUpdates(uint16_t sequence, std::spa
     for (size_t first = 0; first < movers.size(); first += perMessage)
     {
         const std::span<const MCMoverState> these = movers.subspan(first, std::min(perMessage, movers.size() - first));
-        MCMPWideMoverUpdateMessage head;
-        head.Header = PlainHeader(MCMPMessageType::WideMoverUpdate);
-        head.Sequence = sequence++;
-        head.First = static_cast<uint8_t>(first);
-        head.Count = static_cast<uint8_t>(these.size());
-        std::vector<uint8_t> bytes;
-        bytes.reserve(sizeof(head) + these.size() * MoverSize);
-        Append(bytes, head);
+        std::vector<uint8_t> bytes = MoverUpdateHead(type, sequence++, first, these.size());
+        bytes.reserve(bytes.size() + these.size() * MoverSize);
 
         for (const MCMoverState& mover : these)
         {
-            Append(bytes, mover.Move);
+            AppendLinkupMessage(bytes, mover.Move);
         }
 
         for (const MCMoverState& mover : these)
         {
-            Append(bytes, mover.Status);
+            AppendLinkupMessage(bytes, mover.Status);
         }
 
         for (const MCMoverState& mover : these)
@@ -81,28 +93,48 @@ std::vector<std::vector<uint8_t>> MCWideMoverUpdates(uint16_t sequence, std::spa
 
 std::optional<MCWideMoverUpdate> MCReadWideMoverUpdate(std::span<const uint8_t> message)
 {
-    if (message.size() < sizeof(MCMPWideMoverUpdateMessage))
+    // The head: a MoreUnits match's names its movers in 16 bits, a ManyUnits match's in a byte.
+    const bool moreUnits =
+        message.size() >= sizeof(uint16_t) &&
+        (LinkupHeaderOf(message) & FIMSG_TYPE_MASK) == static_cast<uint16_t>(MCMPMessageType::MoreUnitsMoverUpdate);
+    const size_t headSize = moreUnits ? sizeof(MCMPMoreUnitsMoverUpdateMessage) : sizeof(MCMPWideMoverUpdateMessage);
+
+    if (message.size() < headSize)
     {
         return std::nullopt;
     }
 
-    const auto head = ReadLinkupMessage<MCMPWideMoverUpdateMessage>(message);
-    const size_t count = head.Count;
+    MCWideMoverUpdate update;
+    size_t count = 0;
 
-    if (message.size() < sizeof(MCMPWideMoverUpdateMessage) + count * MoverSize)
+    if (moreUnits)
+    {
+        const auto head = ReadLinkupMessage<MCMPMoreUnitsMoverUpdateMessage>(message);
+        update.Sequence = head.Sequence;
+        update.First = head.First;
+        count = head.Count;
+    }
+    else
+    {
+        const auto head = ReadLinkupMessage<MCMPWideMoverUpdateMessage>(message);
+        update.Sequence = head.Sequence;
+        update.First = head.First;
+        count = head.Count;
+    }
+
+    if (message.size() < headSize + count * MoverSize)
     {
         return std::nullopt;
     }
 
-    MCWideMoverUpdate update{
-        .Sequence = head.Sequence, .First = head.First, .Movers = std::vector<MCMoverState>(count)};
-    const size_t statusOffset = sizeof(MCMPWideMoverUpdateMessage) + count * ChunkSize;
+    update.Movers.resize(count);
+    const size_t statusOffset = headSize + count * ChunkSize;
     const size_t orderOffset = statusOffset + count * ChunkSize;
 
     for (size_t i = 0; i < count; i++)
     {
         MCMoverState& mover = update.Movers[i];
-        mover.Move = At<uint32_t>(message, sizeof(MCMPWideMoverUpdateMessage) + i * ChunkSize);
+        mover.Move = At<uint32_t>(message, headSize + i * ChunkSize);
         mover.Status = At<uint32_t>(message, statusOffset + i * ChunkSize);
         mover.Order = message[orderOffset + i];
     }

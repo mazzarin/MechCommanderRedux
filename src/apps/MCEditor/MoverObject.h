@@ -3,6 +3,7 @@
 #include <list>
 
 #include "EditorObject.h"
+#include "network/MCMapUnits.h"
 
 class DaoDatabase;
 class UnitBrain;
@@ -44,8 +45,8 @@ void loadMoverTables(DaoDatabase& database);
 /// scheme it is drawn in.
 /// </summary>
 /// <remarks>
-/// 0x30 bytes, virtual table 0x00502d18 (clone pure). <see cref="EditorObject::side"/> is its side (1 Clan, 2 the
-/// other).
+/// 0x30 bytes, virtual table 0x00502d18 (clone pure). <see cref="EditorObject::side"/> is its side (MCMapSide: 1 Clan,
+/// 2 the other, 3 a match map's third side).
 /// </remarks>
 class MoverObject : public EditorObject
 {
@@ -97,6 +98,11 @@ public:
     int32_t rank = 0;
     /// <summary>The paint scheme (an index into <see cref="PaintSchemeNames"/>).</summary>
     int32_t paintScheme = 0;
+    /// <summary>
+    /// Port-only (Redux HD): when it comes into play (MCUnitEntry: in play from the start, out of play, or the seconds
+    /// it comes in at); MissionAssignments' Exists and EntryTime.
+    /// </summary>
+    int32_t entryTime = MCUnitEntry::InPlay;
 
 protected:
     /// <summary>

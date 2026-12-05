@@ -14,8 +14,9 @@ namespace
     inline constexpr int INIT_FILE = 4;
     inline constexpr int STRUCTURE_FILE = 5;
     inline constexpr int MULTIPLAYER_FILE = 6;
-    /// <summary>The cases handleMessage can have before the reserved message codes (250 and up).</summary>
-    inline constexpr short MULTIPLAYER_CASE_LIMIT = 249;
+    /// <summary>The handleMessage events left out for want of room: one box at the end of the script.</summary>
+    const char* const EVENTS_LEFT_OUT =
+        "This map's script has room for %d multiplayer events: its last %d do nothing in a match.";
     /// <summary>The columns the code is indented to: an objective's actions, and each level under them.</summary>
     inline constexpr int ACTION_COLUMN = 18;
     inline constexpr int LEVEL_STEP = 6;
@@ -34,6 +35,22 @@ namespace
     int levelColumn(short level)
     {
         return (level == 0 ? 1 : level) * LEVEL_STEP + ACTION_COLUMN;
+    }
+
+    /// <summary>Writes handleMessage's <paramref name="lines"/> to <paramref name="file"/>, each at its column.</summary>
+    void writeLines(VbFile& file, const std::vector<MCScriptLine>& lines)
+    {
+        for (const MCScriptLine& line : lines)
+        {
+            if (line.Column == 0)
+            {
+                file.Line(CString(line.Text.c_str()));
+            }
+            else
+            {
+                file.Tab(line.Column).Line(CString(line.Text.c_str()));
+            }
+        }
     }
 }
 
@@ -154,7 +171,9 @@ bool FitAbl::openMission(short missionId)
 
 void FitAbl::openMultiplayerInclude()
 {
-    multiplayerCases = 0;
+    multiplayerCases = {};
+    multiplayerEvent = 0;
+    matchScript = false;
     line = outputFolder + scriptName + "_MP.ABI";
     VbFile& file = files[MULTIPLAYER_FILE];
     file.Open(line);
@@ -233,18 +252,19 @@ void FitAbl::openMultiplayerInclude()
 void FitAbl::closeMultiplayerInclude()
 {
     VbFile& file = files[MULTIPLAYER_FILE];
-
-    if (multiplayerCases > 0)
-    {
-        file.Tab(24).Line("endcase;");
-        file.Line();
-    }
-
+    writeLines(file, multiplayerCases.Close());
     file.Tab(12).Line("endswitch;");
     file.Line();
     file.Line("endfunction;");
     file.Line();
     file.Close();
+
+    if (multiplayerCases.LeftOut() > 0)
+    {
+        CString text;
+        text.Format(EVENTS_LEFT_OUT, MCScriptEvents::MaxEvents, multiplayerCases.LeftOut());
+        Vb::MsgBox(text);
+    }
 }
 
 short FitAbl::addMultiplayerEvent(const CString& code, bool newCase)
@@ -253,25 +273,22 @@ short FitAbl::addMultiplayerEvent(const CString& code, bool newCase)
 
     if (newCase)
     {
-        if (multiplayerCases >= multiplayerCaseLimit)
-        {
-            Vb::MsgBox("Too many Multiplayer Events.");
-            return multiplayerCases;
-        }
-
-        if (multiplayerCases > 0)
-        {
-            file.Tab(24).Line("endcase;");
-            file.Line();
-        }
-
-        ++multiplayerCases;
-        file.Tab(18).Line("Case " + Vb::CStr(multiplayerCases) + ":");
-        file.Line();
+        std::vector<MCScriptLine> lines;
+        multiplayerEvent = matchScript ? static_cast<short>(multiplayerCases.Open(lines)) : short{0};
+        writeLines(file, lines);
     }
 
-    file.Tab(24).Line(code);
-    return multiplayerCases;
+    if (multiplayerEvent > 0)
+    {
+        file.Tab(multiplayerCases.BodyColumn()).Line(code);
+    }
+
+    return multiplayerEvent;
+}
+
+CString FitAbl::sendEventCall(short event, const CString& param)
+{
+    return CString(MCScriptEventSend(event, static_cast<const char*>(param)).c_str());
 }
 
 void FitAbl::openVariableIncludes()
@@ -368,7 +385,7 @@ void FitAbl::writeObjectiveSuccess(short objective, short action, short level)
             messageCode = addMultiplayerEvent("endif;", false);
             line = "Objective_" + Vb::CStr(objective) + "_Decided = TRUE;";
             messageCode = addMultiplayerEvent(line, false);
-            line = "sendMessage(" + Vb::CStr(messageCode) + ",0);";
+            line = sendEventCall(messageCode, "0") + ";";
             script.Tab(column).Line(line);
             script.Tab(column).Line("handleMessage;");
         }
@@ -402,7 +419,7 @@ void FitAbl::writeObjectiveSuccess(short objective, short action, short level)
 
     if (Vb::Eq((*mission)["Multiplayer"], Vb::Boolean(true)))
     {
-        line = "sendMessage(" + Vb::CStr(addMultiplayerEvent(line, true)) + ",0);";
+        line = sendEventCall(addMultiplayerEvent(line, true), "0") + ";";
         script.Tab(column).Line(line);
         script.Tab(column).Line("handleMessage;");
     }
@@ -437,7 +454,7 @@ void FitAbl::writeObjectiveFailure(short objective, short action, short level)
 
         messageCode = addMultiplayerEvent("endif;", false);
         messageCode = addMultiplayerEvent("Objective_" + Vb::CStr(objective) + "_Decided = TRUE;", false);
-        line = "sendMessage(" + Vb::CStr(messageCode) + ",0);";
+        line = sendEventCall(messageCode, "0") + ";";
         script.Tab(column).Line(line);
         script.Tab(column).Line("handleMessage;");
         return;
@@ -502,7 +519,7 @@ void FitAbl::writeActionsSuccess(short count, short objective)
         messageCode = addMultiplayerEvent("endif;", false);
         text = "Objective_" + Vb::CStr(objective) + "_Decided = TRUE;";
         messageCode = addMultiplayerEvent(text, false);
-        text = "sendMessage(" + Vb::CStr(messageCode) + ",0);";
+        text = sendEventCall(messageCode, "0") + ";";
         script.Tab(ACTION_COLUMN + LEVEL_STEP).Line(text);
         script.Tab(ACTION_COLUMN + LEVEL_STEP).Line("handleMessage;");
     }
@@ -589,7 +606,7 @@ bool FitAbl::writeScript(short missionId)
         script.Line("          MSG_PERIMETER_ALARM_OFF = 252;");
         script.Line("          MSG_SET_EXIT_TIMER = 251;");
         script.Line("          MSG_PLAY_END_MUSIC = 250;");
-        multiplayerCaseLimit = MULTIPLAYER_CASE_LIMIT;
+        matchScript = true;
         script.Line();
         script.Line("          // Multiplayer Victory Codes");
         script.Line("          INNER_SPHERE_VICTORY = 1;");
@@ -868,6 +885,13 @@ bool FitAbl::writeScript(short missionId)
     line = scriptName + "_LOP.ABI";
     script.Line("            #include_ " + quote + line + quote);
     script.Line();
+
+    // Port-only (Redux HD): the units that come in at a time (FitAblUnits.cpp).
+    if (!writeUnitEntries(missionId, multiplayer))
+    {
+        return false;
+    }
+
     script.Line("            //---------------------------------------");
     script.Line("            // Force Dead Checks");
     script.Line("            //---------------------------------------");
@@ -933,7 +957,7 @@ bool FitAbl::writeScript(short missionId)
                 script.Line(line);
                 line = Vb::CStr(Vb::Cat(Vb::Cat(literal("setObjectiveStatus("), objective), literal(", FAILED);")));
                 const short messageCode = addMultiplayerEvent(line, true);
-                line = "                        sendMessage(" + Vb::CStr(messageCode) + ",0);";
+                line = "                        " + sendEventCall(messageCode, "0") + ";";
                 script.Line(line);
                 script.Line("                        handleMessage;");
                 script.Line("                  endif;");
@@ -959,7 +983,7 @@ bool FitAbl::writeScript(short missionId)
                 script.Line(line);
                 line = Vb::CStr(Vb::Cat(Vb::Cat(literal("setObjectiveStatus("), objective), literal(", FAILED);")));
                 const short messageCode = addMultiplayerEvent(line, true);
-                line = "                        sendMessage(" + Vb::CStr(messageCode) + ",0);";
+                line = "                        " + sendEventCall(messageCode, "0") + ";";
                 script.Line(line);
                 script.Line("                        handleMessage;");
                 script.Line("                  endif;");
@@ -1135,7 +1159,7 @@ bool FitAbl::writeScript(short missionId)
             script.Line(line);
             line = Vb::CStr(Vb::Cat(Vb::Cat(literal("setObjectiveStatus("), objective), literal(", FAILED);")));
             const short messageCode = addMultiplayerEvent(line, true);
-            line = "                        sendMessage(" + Vb::CStr(messageCode) + ",0);";
+            line = "                        " + sendEventCall(messageCode, "0") + ";";
             script.Line(line);
             script.Line("                        handleMessage;");
             script.Line("                  endif;");
@@ -1168,7 +1192,7 @@ bool FitAbl::writeScript(short missionId)
             script.Line(line);
             line = Vb::CStr(Vb::Cat(Vb::Cat(literal("setObjectiveStatus("), objective), literal(", FAILED);")));
             const short messageCode = addMultiplayerEvent(line, true);
-            line = "                        sendMessage(" + Vb::CStr(messageCode) + ",0);";
+            line = "                        " + sendEventCall(messageCode, "0") + ";";
             script.Line(line);
             script.Line("                        handleMessage;");
             script.Line("                  endif;");

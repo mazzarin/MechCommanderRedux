@@ -128,3 +128,13 @@ auto MCObjectMap::GetNumSensorBlockingObjects(int32_t tileR, int32_t tileC) cons
 {
     return CountObjects(tileR, tileC, true);
 }
+
+auto MCObjectMap::Row(int32_t tileR) const -> std::span<const std::shared_ptr<MCObjectPosition>>
+{
+    if (tileR < 0 || tileR >= _Height)
+    {
+        return {};
+    }
+
+    return _Rows[static_cast<size_t>(tileR)];
+}

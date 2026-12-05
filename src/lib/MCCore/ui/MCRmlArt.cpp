@@ -292,6 +292,24 @@ namespace
         return picture;
     }
 
+    /// <summary>Whether <paramref name="source"/> is one of a map's pictures (<c>map:</c>'s, <c>terrain:</c>'s).</summary>
+    bool IsMapPicture(std::string_view source)
+    {
+        return source.starts_with(MCRmlArt::MapScheme) || source.starts_with(MCRmlArt::TerrainScheme);
+    }
+
+    /// <summary>
+    /// Port-only: a map's picture just read, noted for the map's own HD copy (which the pack's lack of one leaves to
+    /// show), which is read from now off the game's thread. The game's thread.
+    /// </summary>
+    void NoteIfMapPicture(std::string_view source, const std::string& path, const MCArtPicture& picture)
+    {
+        if (IsMapPicture(source))
+        {
+            MCHdArt::NoteMapPicture(path, picture.Pixels, picture.Width, picture.Height);
+        }
+    }
+
     /// <summary>
     /// The game's picture <paramref name="source"/> names (<c>art:</c>'s, <c>map:</c>'s or <c>terrain:</c>'s), with its
     /// colours.
@@ -306,7 +324,20 @@ namespace
         }
 
         const std::expected<std::vector<uint8_t>, std::string> data = ReadGameBytes(*path);
-        return data ? ParseArt(*data, *path) : std::unexpected(data.error());
+
+        if (!data)
+        {
+            return std::unexpected(data.error());
+        }
+
+        std::expected<MCArtPicture, std::string> picture = ParseArt(*data, *path);
+
+        if (picture)
+        {
+            NoteIfMapPicture(source, *path, *picture);
+        }
+
+        return picture;
     }
 
     /// <summary>The 1998 picture in its colours, premultiplied (its key transparent).</summary>
@@ -1311,8 +1342,7 @@ namespace
 
     bool IsGameArt(std::string_view source)
     {
-        return source.starts_with(MCRmlArt::Scheme) || source.starts_with(MCRmlArt::MapScheme) ||
-               source.starts_with(MCRmlArt::TerrainScheme);
+        return source.starts_with(MCRmlArt::Scheme) || IsMapPicture(source);
     }
 
     /// <summary>The part's step reached (with what it made), and whoever waits on it woken.</summary>
@@ -1606,6 +1636,13 @@ namespace
         if (MCHdArt::Active())
         {
             const auto now = std::chrono::steady_clock::now();
+
+            // A map's own HD copy, where the pack has none, read meanwhile off the game's thread (and waited for
+            // below).
+            if (!part->Asked)
+            {
+                NoteIfMapPicture(part->Source, part->GamePath, part->Picture);
+            }
 
             // Finishing: found now, read here if it must be (asking the readers first would only wait on them).
             if (!part->Asked && !finishing)

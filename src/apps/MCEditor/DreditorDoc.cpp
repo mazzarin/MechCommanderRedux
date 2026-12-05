@@ -470,7 +470,7 @@ bool DreditorDoc::loadMissionRecord(long missionId, MissionRecordSet& missions)
         const CString name(nameValue.bstrVal);
         SetTitle(name);
         const CString fitPath = dataPath + "Data\\Terrain\\" + name + ".fit";
-        SetPathName(fitPath, TRUE);
+        nameDocument(fitPath);
 
         // The terrain set the map's .fit names, loaded whether it changed or not.
         {
@@ -539,7 +539,7 @@ void DreditorDoc::openMissionByMap()
     path += "Data\\Terrain\\";
     path += mapChooser.selectedName;
     path += ".fit";
-    SetPathName(path, TRUE);
+    nameDocument(path);
     CString filter;
     filter.Format("[MissionName] = '%s'", static_cast<const char*>(mapChooser.selectedName));
 
@@ -839,6 +839,7 @@ bool DreditorDoc::loadLibraries()
         return false;
     }
 
+    objectTypesPath = objectPath;
     const CString tilesFile = dataPath + "Teditor\\Tiles.csv";
     const CString idsFile = dataPath + "Teditor\\TedIds.csv";
     tileLibraryInstance.init(tile90Path, tilePath, tilesFile);

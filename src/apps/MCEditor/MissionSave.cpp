@@ -8,6 +8,7 @@
 #include "MapOverlay.h"
 #include "MissionRecordSet.h"
 #include "MoverObject.h"
+#include "MultiMap.h"
 #include "Objective.h"
 #include "ObjectiveMainRecord.h"
 #include "ObjectiveRecord.h"
@@ -21,7 +22,11 @@
 #include "lib/packet.h"
 #include "resource.h"
 #include "EditorFiles.h"
+#include "PlaceMoverTool.h"
+#include "network/MCMapNeeds.h"
+#include "network/MCMapUnits.h"
 
+#include <algorithm>
 #include <fstream>
 
 // The mission's records and files (0x00458d50, 0x004598e0, 0x0045ab80, 0x0045b450, 0x00470a90, 0x00471990,
@@ -40,12 +45,8 @@ namespace
     inline constexpr int32_t GTILES_OFFSET = 0x32;
     /// <summary>The map side (in tiles, less one) from which a mission counts as large.</summary>
     inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
-    /// <summary>The sides, in the order their units are written.</summary>
-    inline constexpr int32_t SIDE_PASSES = 3;
-    inline constexpr int32_t FIRST_SIDE = 2;
-    /// <summary>The force groups a side's units are put in, and the most units in one with no objective.</summary>
-    inline constexpr int32_t FORCE_GROUPS = 12;
-    inline constexpr int32_t GROUP_SIZE = 12;
+    /// <summary>What a mission's name takes for its script's (its warriors' orders file's).</summary>
+    const char* const SCRIPT_FILE_SUFFIX = "Params";
     /// <summary>What a mech's variant adds to its type's profile for its MechID (variants 0, 1 and 2).</summary>
     inline constexpr long VARIANT_OFFSETS[] = {100, 400, 300};
     /// <summary>A unit's facing in degrees: 90 a frame, from 45.</summary>
@@ -68,6 +69,42 @@ namespace
     CString dataPath()
     {
         return EditorDataPath();
+    }
+
+    /// <summary>The objectives of <paramref name="map"/> that refer to <paramref name="mover"/>, by their index, in order.</summary>
+    std::vector<int32_t> objectivesNaming(EditorMap& map, const MoverObject& mover)
+    {
+        std::vector<int32_t> naming;
+        int32_t index = 0;
+
+        for (Objective* objective : map.objectives)
+        {
+            if (objective->referencesObject(mover, map))
+            {
+                naming.push_back(index);
+            }
+
+            index++;
+        }
+
+        return naming;
+    }
+
+    /// <summary>
+    /// <paramref name="map"/>'s units as MCGroupUnits takes them, in their order: each one's side and the objectives that
+    /// refer to it.
+    /// </summary>
+    std::vector<MCUnitToGroup> unitsToGroup(EditorMap& map)
+    {
+        std::vector<MCUnitToGroup> units;
+
+        for (const EditorObject* object : map.movers)
+        {
+            const auto& mover = static_cast<const MoverObject&>(*object);
+            units.push_back({.Side = mover.side, .Objectives = objectivesNaming(map, mover)});
+        }
+
+        return units;
     }
 
     /// <summary>
@@ -248,151 +285,172 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId)
     CString filter;
     filter.Format(MISSION_ID_FILTER, missionId);
     mission.FindFirst(filter);
+
+    // Port-only (Redux HD): a match map's save names no script (the original's had no units), so its computer units'
+    // orders would go to Data\Missions\Warriors\.fit; it is named as the single-player save names it.
+    if (mission.m_ScriptFileName.IsEmpty() && !mission.m_MissionFileName.IsEmpty())
+    {
+        mission.Edit();
+        mission.m_ScriptFileName = mission.m_MissionFileName + SCRIPT_FILE_SUFFIX;
+        mission.Update();
+    }
+
     CString warriorPath = dataPath() + "\\Data\\Missions\\Warriors\\";
     warriorPath += mission.m_ScriptFileName;
     warriorPath += ".fit";
     std::ofstream warriors(static_cast<LPCTSTR>(warriorPath));
     warriors << "FITini\n";
 
-    // Each side's units get force groups: those an objective refers to share its group (the first free one), the
-    // others fill the first group no objective has, up to 12 units. The slots are an objective and a count.
-    for (int32_t pass = 0, side = FIRST_SIDE; pass < SIDE_PASSES; pass++, side--)
+    assignForceGroups();
+
+    // The rows and the orders, side by side; the warriors are numbered from 1 in that order. EB-134 fixed: the original
+    // took each side's units in their order on the map, while the mission's writer and the load number the warriors in
+    // the rows' order (each side's force groups, then roles): a unit an objective put in an earlier group than units
+    // placed before it took another's orders. Port-only (Redux HD): the third side's units come first, as their rows'
+    // Alignment, "Third", sorts.
+    std::vector<MoverObject*> ordered;
+
+    for (const int32_t side : MCUnitSidePasses)
     {
-        std::pair<Objective*, int32_t> groups[FORCE_GROUPS] = {};
+        const auto first = static_cast<std::ptrdiff_t>(ordered.size());
 
         for (EditorObject* object : movers)
         {
-            auto& mover = static_cast<MoverObject&>(*object);
+            auto* mover = static_cast<MoverObject*>(object);
 
-            if (mover.side != side)
+            if (MCUnitSideOf(MCUnitAlignmentOf(mover->side)) == side)
             {
-                continue;
-            }
-
-            bool grouped = false;
-
-            // Original behaviour: a unit several objectives refer to is grouped by each, the last one winning, and
-            // counts in every group.
-            for (Objective* objective : objectives)
-            {
-                if (!objective->referencesObject(mover, *this))
-                {
-                    continue;
-                }
-
-                for (int32_t group = 0; group < FORCE_GROUPS; group++)
-                {
-                    auto& [groupObjective, count] = groups[group];
-
-                    if (count == 0)
-                    {
-                        groupObjective = objective;
-                    }
-                    else if (groupObjective == nullptr || groupObjective != objective)
-                    {
-                        continue;
-                    }
-
-                    mover.forceGroup = group;
-                    mover.role = count++;
-                    grouped = true;
-                    break;
-                }
-            }
-
-            if (grouped)
-            {
-                continue;
-            }
-
-            for (int32_t group = 0; group < FORCE_GROUPS; group++)
-            {
-                auto& [groupObjective, count] = groups[group];
-
-                if (groupObjective == nullptr && count < GROUP_SIZE)
-                {
-                    mover.forceGroup = group;
-                    mover.role = count++;
-                    break;
-                }
+                ordered.push_back(mover);
             }
         }
+
+        std::stable_sort(ordered.begin() + first, ordered.end(), [](const MoverObject* a, const MoverObject* b)
+                         { return std::pair(a->forceGroup, a->role) < std::pair(b->forceGroup, b->role); });
     }
 
-    // The rows and the orders, side by side; the warriors are numbered from 1 in that order.
     int32_t warrior = 0;
 
-    for (int32_t pass = 0, side = FIRST_SIDE; pass < SIDE_PASSES; pass++, side--)
+    for (MoverObject* placed : ordered)
     {
-        for (EditorObject* object : movers)
+        MoverObject& mover = *placed;
+
+        // The type's profile, and for a mech its variant's.
+        const ObjectType& type = objectLibrary->moverGroups[objectIdGroup(mover.id)].types[objectIdType(mover.id)];
+        long profile = type.profile;
+        const bool isMech = objectIdClass(mover.id) == OBJECT_CLASS_MECH;
+
+        if (isMech)
         {
-            auto& mover = static_cast<MoverObject&>(*object);
+            const int32_t variant = static_cast<MechObject&>(mover).variant;
 
-            if (mover.side != side)
+            if (variant >= 0 && variant < static_cast<int32_t>(std::size(VARIANT_OFFSETS)))
             {
-                continue;
+                profile += VARIANT_OFFSETS[variant];
             }
-
-            // The type's profile, and for a mech its variant's.
-            const ObjectType& type = objectLibrary->moverGroups[objectIdGroup(mover.id)].types[objectIdType(mover.id)];
-            long profile = type.profile;
-            const bool isMech = objectIdClass(mover.id) == OBJECT_CLASS_MECH;
-
-            if (isMech)
-            {
-                const int32_t variant = static_cast<MechObject&>(mover).variant;
-
-                if (variant >= 0 && variant < static_cast<int32_t>(std::size(VARIANT_OFFSETS)))
-                {
-                    profile += VARIANT_OFFSETS[variant];
-                }
-            }
-
-            warrior++;
-            UnitRecord unit(&database);
-            unit.Open(dbOpenDynaset, nullptr, 0);
-            unit.AddNew();
-            unit.m_ActivationDelay = 0.0;
-            unit.m_ActivationRadius = 0.0;
-            unit.m_Active = TRUE;
-            unit.m_Alignment = mover.side == 1 ? "Clan" : "Other";
-            unit.m_ForceGroup = mover.forceGroup + 1;
-            unit.m_Exists = TRUE;
-            unit.m_Icon = 0.0;
-
-            if (isMech)
-            {
-                unit.m_MechID = profile;
-            }
-            else
-            {
-                unit.m_VehicleID = profile;
-            }
-
-            unit.m_MissionID = missionId;
-            unit.m_Role = mover.role;
-            int32_t x = 0;
-            int32_t y = 0;
-            cellToWorld(mover.cellCol, mover.cellRow, &x, &y);
-            unit.m_XCoordinate = x;
-            unit.m_YCoordinate = y;
-            unit.m_MWID = mover.findPilotId(database);
-            unit.m_Rotation = static_cast<int32_t>(objectIdFrame(mover.id)) * FRAME_DEGREES + FIRST_FRAME_DEGREES;
-            unit.m_BrainFile = mover.brain != nullptr ? mover.brain->brainName() : "";
-
-            // Original behaviour: the path of the brain's ABL file (the data path, the brain, ".abl") is built and not
-            // used.
-            if (mover.brain != nullptr)
-            {
-                mover.brain->write(warriors, *this, warrior);
-            }
-
-            unit.Update();
         }
+
+        warrior++;
+        UnitRecord unit(&database);
+        unit.Open(dbOpenDynaset, nullptr, 0);
+        unit.AddNew();
+        unit.m_ActivationDelay = 0.0;
+        unit.m_ActivationRadius = 0.0;
+        unit.m_Active = TRUE;
+        unit.m_Alignment = std::string(MCUnitAlignmentOf(mover.side)).c_str();
+        unit.m_ForceGroup = mover.forceGroup + 1;
+        // Port-only (Redux HD): a unit not in play from the start, and when it comes in (1998's editor's were all in
+        // play).
+        unit.m_Exists = MCUnitExistsAtStart(mover.entryTime) ? TRUE : FALSE;
+        unit.m_EntryTime = mover.entryTime;
+        unit.m_Icon = 0.0;
+
+        if (isMech)
+        {
+            unit.m_MechID = profile;
+        }
+        else
+        {
+            unit.m_VehicleID = profile;
+        }
+
+        unit.m_MissionID = missionId;
+        unit.m_Role = mover.role;
+        int32_t x = 0;
+        int32_t y = 0;
+        cellToWorld(mover.cellCol, mover.cellRow, &x, &y);
+        unit.m_XCoordinate = x;
+        unit.m_YCoordinate = y;
+        unit.m_MWID = mover.findPilotId(database);
+        unit.m_Rotation = static_cast<int32_t>(objectIdFrame(mover.id)) * FRAME_DEGREES + FIRST_FRAME_DEGREES;
+        unit.m_BrainFile = mover.brain != nullptr ? mover.brain->brainName() : "";
+
+        // Original behaviour: the path of the brain's ABL file (the data path, the brain, ".abl") is built and not
+        // used.
+        if (mover.brain != nullptr)
+        {
+            mover.brain->write(warriors, *this, warrior);
+        }
+
+        unit.Update();
     }
 
     warriors << "FITend\n";
     return true;
+}
+
+bool EditorMap::isMatchMap() const
+{
+    return dynamic_cast<const MultiMap*>(this) != nullptr;
+}
+
+int32_t EditorMap::maxUnits() const
+{
+    return isMatchMap() ? MCMapLimit::ComputerUnits : PlaceMoverTool::MAX_MOVERS;
+}
+
+void EditorMap::assignForceGroups()
+{
+    const std::vector<MCUnitPlace> places =
+        MCGroupUnits(unitsToGroup(*this), isMatchMap() ? MCUnitGroupsMatch : MCUnitGroupsSingle);
+    auto place = places.begin();
+
+    for (EditorObject* object : movers)
+    {
+        auto& mover = static_cast<MoverObject&>(*object);
+
+        // Original behaviour: a unit no group takes keeps its group and role (the original's 12 groups a side were
+        // never all taken by its 45 units, short of a dozen objectives naming units of one side).
+        if (place->Group >= 0)
+        {
+            mover.forceGroup = place->Group;
+            mover.role = place->Role;
+        }
+
+        ++place;
+    }
+}
+
+int32_t EditorMap::unitPartId(const MoverObject& mover, int32_t side)
+{
+    std::vector<MCUnitToGroup> units = unitsToGroup(*this);
+    const auto found = std::find(movers.begin(), movers.end(), &mover);
+
+    if (found == movers.end())
+    {
+        return -1;
+    }
+
+    const auto index = static_cast<size_t>(std::distance(movers.begin(), found));
+    units[index].Side = side;
+    const std::vector<MCUnitPlace> places = MCGroupUnits(units, isMatchMap() ? MCUnitGroupsMatch : MCUnitGroupsSingle);
+    std::vector<MCUnitSlot> slots;
+
+    for (size_t unit = 0; unit < units.size(); unit++)
+    {
+        slots.push_back({.Side = units[unit].Side, .Group = places[unit].Group, .Role = places[unit].Role});
+    }
+
+    return MCUnitPartIds(slots, isMatchMap())[index];
 }
 
 bool EditorMap::writeDropZones(DaoDatabase& database, long missionId)
@@ -729,7 +787,7 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name)
 
     mission.m_MissionFileName = name;
     mission.m_MissionName = name;
-    mission.m_ScriptFileName = name + "Params";
+    mission.m_ScriptFileName = name + SCRIPT_FILE_SUFFIX;
     mission.m_BriefingFileName = name + ".txt";
     mission.m_MapSize = maxRow >= LARGE_MAP_ROWS ? 1 : 0;
     mission.m_MissionDateTime = COleDateTime::GetCurrentTime();

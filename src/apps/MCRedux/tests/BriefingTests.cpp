@@ -2472,6 +2472,119 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
     }
 }
 
+namespace
+{
+    /// <summary>The 'Mech and MechWarrior a solo mission's force gets when it has none to deploy (Gold's own files).</summary>
+    constexpr std::string_view SoloStandInMech = "PM206100";
+    constexpr std::string_view SoloStandInPilot = "PMW00074";
+    /// <summary>The most frames a change of screen (and one queued behind it) takes before a tool goes on.</summary>
+    constexpr int32_t MostChangeFrames = 600;
+
+    /// <summary>Frames until the change of screen running (and one queued behind it) is done.</summary>
+    void RunWhileChanging()
+    {
+        for (int32_t pass = 0; pass < 2; pass++)
+        {
+            for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
+            {
+                MCTestGame::RunFrame(ToolFrameSeconds);
+            }
+
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+    }
+}
+
+/// <summary>
+/// Tool (Redux HD's fan campaigns' solo missions, tools/fan-maps/solo_test.py): <c>--solo-walk &lt;name&gt;</c> plays the
+/// single mission whose .sol is <c>&lt;name&gt;</c> as a player starts it: SOLO MISSIONS, its row picked, PLAY, its
+/// briefing's READY AREA units into the drop (spare 'Mechs crewed in the 'MECH BAY first when none is ready; a force with
+/// none at all gets one of Gold's 'Mechs and MechWarriors, and the line says so), BEGIN MISSION,
+/// <c>--campaign-seconds</c> of play (a minute by default), the mission ended won and its results closed. With
+/// <c>--campaign &lt;id&gt;</c>, from a fan campaign's package (main/MCFanCampaign.h); with <c>--campaign-hd
+/// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' PLAY, its force in the drop, ended won")
+{
+    const std::optional<std::string_view> name = MCTest::Option("solo-walk");
+
+    if (!name.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const int32_t seconds = NumberOption("campaign-seconds", DefaultPlaySeconds);
+    BootWithHdOption();
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    const MCMainMenuModel::MCSoloList solos = MCMainMenuModel::SoloMissions();
+    const auto found = std::ranges::find_if(solos.Files, [&name](const std::string& file)
+                                            { return MCPort::StrICmp(file, *name) == 0; });
+    REQUIRE(found != solos.Files.end());
+    const auto row = static_cast<size_t>(found - solos.Files.begin());
+    const std::string label = std::format("solo {} ({})", *found, solos.Rows[row].Title);
+    std::cout << std::format("  {}: listed {} of {}, \"{}\"\n", label, row + 1, solos.Files.size(),
+                             solos.Rows[row].Line);
+
+    if (!solos.Refusals[row].empty())
+    {
+        std::cout << std::format("  {}: SOLO MISSIONS refuses it: {}\n", label, solos.Refusals[row]);
+    }
+
+    REQUIRE(solos.Refusals[row].empty());
+    MCTestGuest::ClickOn(MCMainPanel::Main, "solo");
+    RunWhileChanging();
+    MCTestGuest::Panel(MCMainPanel::Solo).Pick(static_cast<int>(row));
+    MCTestGuest::ClickOn(MCMainPanel::Solo, "main");
+    RunWhileChanging();
+    REQUIRE(GlobalLog() != nullptr);
+    REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    REQUIRE(Solo);
+    const std::string mission = Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario));
+    std::cout << std::format("  {}: briefing of mission {}, {} RP\n", label, mission, ResourcePoints);
+    std::vector<std::string> bay;
+    PrintStore(label);
+    PrintRoster(label, bay);
+    size_t deployed = CrewAndDeploy(label);
+
+    if (deployed == 0)
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        REQUIRE(logistics->MechList->AddMech(SoloStandInMech, false, false, true) != nullptr);
+        REQUIRE(logistics->WarriorList->AddWarrior(SoloStandInPilot, false) >= 0);
+        std::cout << std::format("  {}: no units to deploy, {} and {} given as a player would buy them\n", label,
+                                 SoloStandInMech, SoloStandInPilot);
+        deployed = CrewAndDeploy(label);
+    }
+
+    std::cout << std::format("  {}: {} units deployed, {} tons of {}\n", label, deployed, CurDeployTonnage,
+                             MaxDeployTonnage);
+    REQUIRE(deployed > 0);
+    REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+
+    for (int32_t frame = 0;
+         frame < MostFramesToLoad &&
+         !(Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && !Scenario()->StartingUp);
+         frame++)
+    {
+        MCTestGame::RunFrame(ToolFrameSeconds);
+    }
+
+    REQUIRE(Scenario() != nullptr);
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
+    PrintScenario(label);
+    const bool played = PlayFor(seconds, label);
+    REQUIRE(WinToResults());
+    std::cout << std::format("  {}: {}, won\n", label,
+                             played ? std::format("played {} s", seconds) : std::string("ended by its script"));
+    ScenarioResult = WonResult;
+    Mission()->CloseResultsScreen();
+    RunWhileChanging();
+    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Solo));
+    std::cout << std::format("  {}: back to SOLO MISSIONS: {}\n", label,
+                             MCMainMenuScreens::Shown(MCMainPanel::Solo) ? "yes" : "no");
+}
+
 /// <summary>
 /// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-load &lt;save&gt;</c> lists the saves as LOAD GAME
 /// does, then loads that one as LOAD GAME loads it and prints the briefing it opens on: with <c>--campaign &lt;id&gt;</c>,

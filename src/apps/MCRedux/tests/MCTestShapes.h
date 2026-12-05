@@ -54,4 +54,20 @@ namespace MCTestShapes
 
         return table;
     }
+
+    /// <summary>
+    /// An 8-bit TGA as the game's pictures are and their loaders read them: <paramref name="width"/> by
+    /// <paramref name="height"/> at +0x0c and +0x0e, a palette of zeroes, then <paramref name="pixels"/> at 0x312.
+    /// </summary>
+    inline std::vector<uint8_t> PictureTga(int16_t width, int16_t height, std::span<const uint8_t> pixels)
+    {
+        constexpr size_t WidthAt = 0x0c;
+        constexpr size_t HeightAt = 0x0e;
+        constexpr size_t PixelsAt = 0x312;
+        std::vector<uint8_t> tga(PixelsAt);
+        std::memcpy(tga.data() + WidthAt, &width, sizeof(width));
+        std::memcpy(tga.data() + HeightAt, &height, sizeof(height));
+        tga.insert(tga.end(), pixels.begin(), pixels.end());
+        return tga;
+    }
 }

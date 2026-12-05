@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "sprite/MCHdArt.h"
 #include "lib/MCFastFile.h"
+#include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCFirstUse.h"
 #include "lib/MCInflate.h"
@@ -14,14 +15,17 @@
 #include "platform/MCSdlHandle.h"
 #include "platform/MCThreadPriority.h"
 #include "sprite/MCBc7.h"
+#include "sprite/MCHdfFile.h"
 #include "sprite/MCHoldLists.h"
 #include "sprite/MCOpeningLists.h"
 #include "sprite/MCInBetween.h"
 #include "sprite/MCShape.h"
 #include "sprite/MCSpriteMath.h"
 #include "sprite/MCPackRecords.h"
+#include "terrain/MCMapPictures.h"
 #include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxFunctions.h"
+#include "zstd.h"
 
 #include <array>
 #include <atomic>
@@ -222,18 +226,14 @@ namespace
     /// pack's highest is 735).
     /// </summary>
     constexpr int32_t MostArchivedPackets = 1024;
-    constexpr std::array<uint8_t, 4> HdfMagic = {'M', 'C', 'H', 'D'};
-    constexpr uint32_t HdfVersion = 1;
-    /// <summary>
-    /// A version 2 pack's frame (MCHdArt::Frame::Marked): the same layout, its green saying what each pixel is.
-    /// </summary>
-    constexpr uint32_t HdfMarkedVersion = 2;
-    constexpr uint32_t HdfBc7 = 1;
-    /// <summary>The colour format of a frame holding its blended pixels (MCHdArt::Frame::Blended).</summary>
-    constexpr uint32_t HdfBc7Blended = 2;
-    /// <summary>The colour format of a frame of BC5 blocks (MCHdArt::ColorFormat::Bc5: a relief map).</summary>
-    constexpr uint32_t HdfBc5 = 3;
-    constexpr size_t HdfHeaderBytes = 16;
+    // The frame file's layout (sprite/MCHdfFile.h).
+    constexpr std::array<uint8_t, 4> HdfMagic = MCHdfFile::Magic;
+    constexpr uint32_t HdfVersion = MCHdfFile::Version;
+    constexpr uint32_t HdfMarkedVersion = MCHdfFile::MarkedVersion;
+    constexpr uint32_t HdfBc7 = MCHdfFile::Bc7;
+    constexpr uint32_t HdfBc7Blended = MCHdfFile::Bc7Blended;
+    constexpr uint32_t HdfBc5 = MCHdfFile::Bc5;
+    constexpr size_t HdfHeaderBytes = MCHdfFile::HeaderBytes;
     constexpr size_t MaxHdfBytes = 64u * 1024u * 1024u;
     using MCHdArt::HasIndex;
     /// <summary>Shapes attached between sweeps of those that are gone.</summary>
@@ -1138,8 +1138,18 @@ namespace
         std::map<std::pair<MCAddressKey, int32_t>,
                  std::pair<MCHdArt::LineArtSet, std::vector<MCSharpLines::MCDrawnLoop>>>
             LineArtFrames;
-        /// <summary>The pictures the game made of the pack's (MCHdArt::KeepPicture), by their pixels' hash.</summary>
+        /// <summary>
+        /// The pictures the game made of the pack's (MCHdArt::KeepPicture), and the maps' own HD pictures read
+        /// (MCHdArt::NoteMapPicture), by their pixels' hash.
+        /// </summary>
         std::unordered_map<uint64_t, std::shared_ptr<const MCHdArt::Frame>> KeptPictures;
+        /// <summary>
+        /// Port-only: the maps' own HD pictures' files noted (MCHdArt::NoteMapPicture), by their 1998 pictures' hashes:
+        /// kept whatever the pack, so that one changed finds them again; one with no file, or a bad one, is dropped.
+        /// </summary>
+        std::unordered_map<uint64_t, std::string> MapPictureFiles;
+        /// <summary>Port-only: the maps' own pictures in KeptPictures, the earliest read first (MostMapPictures).</summary>
+        std::deque<uint64_t> MapPicturesKept;
         /// <summary>Port-only: the frames kept for the mission's end (Cached::ForMission, MCHdArt::KeepForMission).</summary>
         std::vector<FrameKey> ForMission;
         /// <summary>
@@ -1267,14 +1277,6 @@ namespace
         }
 
         return value;
-    }
-
-    void WriteLittle(std::vector<uint8_t>& bytes, uint32_t value, size_t size)
-    {
-        for (size_t i = 0; i < size; i++)
-        {
-            bytes.push_back(static_cast<uint8_t>(value >> (8 * i)));
-        }
     }
 
     /// <summary>The whole file at <paramref name="path"/>, up to <paramref name="limit"/> bytes, or what went wrong.</summary>
@@ -5279,16 +5281,11 @@ std::vector<uint8_t> MCHdArt::EncodeHdf(const Frame& frame, const MCBc7::MCBc7Op
     const std::vector<uint8_t> blocks = frame.Format != ColorFormat::Rgba8
                                             ? frame.Colors
                                             : MCBc7::Encode(frame.Colors, frame.Width, frame.Height, options);
-    std::vector<uint8_t> bytes(HdfMagic.begin(), HdfMagic.end());
-    WriteLittle(bytes, frame.Marked ? HdfMarkedVersion : HdfVersion, 2);
-    WriteLittle(bytes, frame.Format == ColorFormat::Bc5 ? HdfBc5 : (frame.Blended ? HdfBc7Blended : HdfBc7), 1);
-    WriteLittle(bytes, static_cast<uint32_t>(frame.Scale), 1);
-    WriteLittle(bytes, static_cast<uint32_t>(frame.OriginalWidth()), 2);
-    WriteLittle(bytes, static_cast<uint32_t>(frame.OriginalHeight()), 2);
-    WriteLittle(bytes, static_cast<uint32_t>(blocks.size()), 4);
-    bytes.insert(bytes.end(), blocks.begin(), blocks.end());
-    bytes.insert(bytes.end(), frame.Indices.begin(), frame.Indices.end());
-    return bytes;
+    return MCHdfFile::Bytes({frame.Marked ? HdfMarkedVersion : HdfVersion,
+                             frame.Format == ColorFormat::Bc5 ? HdfBc5 : (frame.Blended ? HdfBc7Blended : HdfBc7),
+                             static_cast<uint32_t>(frame.Scale), static_cast<uint32_t>(frame.OriginalWidth()),
+                             static_cast<uint32_t>(frame.OriginalHeight())},
+                            blocks, frame.Indices);
 }
 
 auto MCHdArt::DecodeHdf(std::span<const uint8_t> bytes, int32_t width, int32_t height)
@@ -5572,6 +5569,7 @@ void MCHdArt::SetPackFolder(const std::filesystem::path& folder)
 
     state.Archives.clear();
     state.KeptPictures.clear();
+    state.MapPicturesKept.clear();
     // Port-only: their frames went with the cache's (MCHdArt::KeepForMission).
     state.ForMission.clear();
     state.Neighbours.clear();
@@ -6474,6 +6472,125 @@ std::string MCHdArt::PictureName(uint64_t hash)
     return HashName(hash);
 }
 
+namespace
+{
+    /// <summary>
+    /// The most maps' own pictures kept read (MCHdArt::NoteMapPicture) apart from the cache, the earliest read going
+    /// first: CHOOSE MAP's pictures, browsed, with the minimap and briefing map of the map played, at a few MB each.
+    /// </summary>
+    constexpr size_t MostMapPictures = 16;
+
+    /// <summary>Whether the pack has an HD copy of picture <paramref name="hash"/> (PictureFolders').</summary>
+    bool PackHoldsPicture(uint64_t hash)
+    {
+        const std::string name = HashName(hash);
+        return std::ranges::any_of(PictureFolders,
+                                   [&](std::string_view folder)
+                                   {
+                                       const uint32_t index = FolderIndex(MCHdArt::PackFolder() / folder, Naming::Hash);
+                                       return HoldsFrame(TheState().Folders.at(index), name);
+                                   });
+    }
+
+    /// <summary>What a map's own HD picture's problems are logged as (the file after them).</summary>
+    constexpr std::string_view OwnPicture = "a map's own picture";
+
+    /// <summary>
+    /// The map's own HD picture in the game's file <paramref name="file"/> (loose or in an archive: terrain/MCMapPictures.h's
+    /// PackedPicture, a frame file packed by zstd with no dictionary) for a picture of <paramref name="width"/> x
+    /// <paramref name="height"/>: none when there is no such file (a map the map editor hasn't saved), else the frame or
+    /// what is wrong with the file.
+    /// </summary>
+    std::optional<std::expected<MCHdArt::Frame, std::string>> ReadMapPicture(const std::string& file, int32_t width,
+                                                                             int32_t height)
+    {
+        MCFile read;
+
+        if (read.Open(file) != 0)
+        {
+            return std::nullopt;
+        }
+
+        const size_t size = read.FileSize();
+
+        if (size > MaxHdfBytes)
+        {
+            read.Close();
+            return std::unexpected(std::format("{} is too large ({} bytes)", OwnPicture, size));
+        }
+
+        std::vector<uint8_t> packed(size);
+        const int32_t got = read.Read(packed);
+        read.Close();
+
+        if (got < 0 || static_cast<size_t>(got) != size)
+        {
+            return std::unexpected(std::format("{} can't be read", OwnPicture));
+        }
+
+        // Checked before unpacking, so a bad file can't make the game unpack a huge picture.
+        const unsigned long long unpacked = ZSTD_getFrameContentSize(packed.data(), packed.size());
+
+        if (unpacked == ZSTD_CONTENTSIZE_UNKNOWN || unpacked == ZSTD_CONTENTSIZE_ERROR || unpacked > MaxHdfBytes)
+        {
+            return std::unexpected(std::format("{} isn't packed", OwnPicture));
+        }
+
+        const std::expected<std::vector<uint8_t>, std::string> bytes =
+            MCZstd::Unpack(packed, static_cast<size_t>(unpacked));
+
+        if (!bytes)
+        {
+            return std::unexpected(std::format("{} doesn't unpack: {}", OwnPicture, bytes.error()));
+        }
+
+        std::expected<MCHdArt::Frame, std::string> frame = MCHdArt::DecodeHdf(*bytes, width, height);
+        return frame ? std::move(frame) : std::unexpected(std::format("{}: {}", OwnPicture, frame.error()));
+    }
+
+    /// <summary>
+    /// The map's own HD picture of the picture <paramref name="hash"/> names (<paramref name="width"/> x
+    /// <paramref name="height"/>), read from the file MCHdArt::NoteMapPicture noted and kept with KeptPictures; null
+    /// when none was noted, or its file is gone or bad (logged once), which is then dropped.
+    /// </summary>
+    std::shared_ptr<const MCHdArt::Frame> KeepMapPicture(uint64_t hash, int32_t width, int32_t height)
+    {
+        State& state = TheState();
+        const auto noted = state.MapPictureFiles.find(hash);
+
+        if (noted == state.MapPictureFiles.end())
+        {
+            return nullptr;
+        }
+
+        std::optional<std::expected<MCHdArt::Frame, std::string>> read = ReadMapPicture(noted->second, width, height);
+
+        if (!read.has_value() || !*read)
+        {
+            if (read.has_value())
+            {
+                LogOnce(noted->second, read->error());
+            }
+
+            state.MapPictureFiles.erase(noted);
+            return nullptr;
+        }
+
+        auto kept = std::make_shared<MCHdArt::Frame>(std::move(**read));
+        kept->Id = MCHdArt::NewFrameId();
+        state.KeptPictures.insert_or_assign(hash, kept);
+        state.MapPicturesKept.push_back(hash);
+
+        while (state.MapPicturesKept.size() > MostMapPictures)
+        {
+            state.KeptPictures.erase(state.MapPicturesKept.front());
+            state.MapPicturesKept.pop_front();
+        }
+
+        return kept;
+    }
+}
+
 std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindPicture(std::span<const uint8_t> pixels, int32_t width,
                                                            int32_t height)
 {
@@ -6489,7 +6606,38 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindPicture(std::span<const uint8
         return kept->second;
     }
 
-    return Cache(FrameKey{PictureFolderOf(hash), hash}, width, height);
+    // Port-only: the pack's copy, else the map's own (NoteMapPicture), read here only once a pack changed.
+    std::shared_ptr<const Frame> frame = Cache(FrameKey{PictureFolderOf(hash), hash}, width, height);
+    return frame != nullptr ? frame : KeepMapPicture(hash, width, height);
+}
+
+void MCHdArt::NoteMapPicture(std::string_view path, std::span<const uint8_t> pixels, int32_t width, int32_t height)
+{
+    std::string own = MCMapPictures::OwnPictureFile(path);
+
+    if (own.empty() || width <= 0 || height <= 0)
+    {
+        return;
+    }
+
+    const uint64_t hash = PictureHash(pixels, width, height);
+    State& state = TheState();
+
+    if (const auto [noted, added] = state.MapPictureFiles.try_emplace(hash, own); !added && noted->second != own)
+    {
+        // Another map whose 1998 picture is the same: its own file shows now, not the one read for the first.
+        noted->second = std::move(own);
+
+        if (std::erase(state.MapPicturesKept, hash) != 0)
+        {
+            state.KeptPictures.erase(hash);
+        }
+    }
+
+    if (Active() && !state.KeptPictures.contains(hash) && !PackHoldsPicture(hash))
+    {
+        static_cast<void>(KeepMapPicture(hash, width, height));
+    }
 }
 
 namespace

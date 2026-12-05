@@ -1,5 +1,10 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
 /// <summary>
 /// Port-only: BC7 texture compression for the HD art pack (sprite/MCHdArt.h), which keeps its colours as BC7 blocks the
 /// GPU samples directly: a quarter of RGBA8's size. A thin wrapper over bc7enc_rdo (src/lib/bc7enc_rdo, by Richard

@@ -1,5 +1,8 @@
-#include "stdafx.h"
 #include "sprite/MCBc7.h"
+
+#include <algorithm>
+#include <array>
+#include <mutex>
 
 // bc7enc_rdo (src/lib/bc7enc_rdo): the encoder, the decoder and the entropy reduction.
 #include "bc7decomp.h"

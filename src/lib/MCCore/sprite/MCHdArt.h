@@ -945,6 +945,17 @@ namespace MCHdArt
     void KeepPicture(std::span<const uint8_t> pixels, int32_t width, int32_t height, Frame&& frame);
 
     /// <summary>
+    /// Port-only (the workspace's SPEC-editor.md: the new-style briefing map and minimap): notes that the map picture at
+    /// game path <paramref name="path"/> (a map's <c>NAME.log.tga</c> or <c>NAME.tga</c>), with
+    /// <paramref name="pixels"/>, may have the map's own HD copy beside it, which the map editor draws at each save
+    /// (terrain/MCMapPictures.h: <c>NAME.log.hd</c>, <c>NAME.tga.hd</c>, loose or in the map's archive). Where the pack has
+    /// no HD copy of the picture, FindPicture finds the map's own: the pack's win. With HD art on it is read now (a load's
+    /// or a screen's set-up), so its first draw reads nothing; a pack changed reads it again at its draw. The game's
+    /// thread's.
+    /// </summary>
+    void NoteMapPicture(std::string_view path, std::span<const uint8_t> pixels, int32_t width, int32_t height);
+
+    /// <summary>
     /// Port-only (SPEC-memory.md's cache budget): keeps the HD copies of <paramref name="pictures"/> in the cache, its
     /// budget whatever, until the hold lets go (<see cref="LetGoHold"/>, at the mission's results' end or instead of
     /// them) or the pack changes: a screen's pictures first drawn at the mission's end, the frame it's decided, with no

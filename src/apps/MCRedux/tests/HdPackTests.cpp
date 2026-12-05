@@ -7669,22 +7669,6 @@ TEST_CASE("hd art: a shape file's loader takes the pack's copy of the original, 
 
 namespace
 {
-    /// <summary>
-    /// An 8-bit TGA as the game's pictures are and their loaders read them: <paramref name="width"/> by
-    /// <paramref name="height"/> at +0x0c and +0x0e, a palette of zeroes, then <paramref name="pixels"/> at 0x312.
-    /// </summary>
-    std::vector<uint8_t> PictureTga(int16_t width, int16_t height, std::span<const uint8_t> pixels)
-    {
-        constexpr size_t WidthAt = 0x0c;
-        constexpr size_t HeightAt = 0x0e;
-        constexpr size_t PixelsAt = 0x312;
-        std::vector<uint8_t> tga(PixelsAt);
-        std::memcpy(tga.data() + WidthAt, &width, sizeof(width));
-        std::memcpy(tga.data() + HeightAt, &height, sizeof(height));
-        tga.insert(tga.end(), pixels.begin(), pixels.end());
-        return tga;
-    }
-
     /// <summary>A port's pixels, copied.</summary>
     std::vector<uint8_t> PortPixels(const MCGuiPort& port)
     {
@@ -7710,8 +7694,8 @@ TEST_CASE("hd art: a menu's and a logistics screen's pictures take the pack's co
     const std::string menuPath = std::format("{}{}", std::string_view(ArtPath), MenuName);
     const std::string logPath = std::format("{}logart\\mapslog.tga", std::string_view(ArtPath));
     const std::string unpackedPath = std::format("{}logart\\mapsnone.tga", std::string_view(ArtPath));
-    const std::vector<uint8_t> game = PictureTga(Width, Height, gamePixels);
-    const std::vector<uint8_t> pack = PictureTga(Width, Height, packPixels);
+    const std::vector<uint8_t> game = MCTestShapes::PictureTga(Width, Height, gamePixels);
+    const std::vector<uint8_t> pack = MCTestShapes::PictureTga(Width, Height, packPixels);
     const PutFiles put;
 
     for (const std::string& path : {menuPath, logPath, unpackedPath})

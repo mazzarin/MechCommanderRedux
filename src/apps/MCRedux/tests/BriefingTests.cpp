@@ -2230,7 +2230,8 @@ TEST_CASE("tool: --briefing-json prints what the remade BRIEFING shows of each b
 /// <c>--campaign-from &lt;n&gt;</c> it starts at mission n with the campaign's starting force (saved at mission n and
 /// loaded back, as LOAD GAME loads a save), and with <c>--campaign-to &lt;n&gt;</c> it stops after mission n: one mission
 /// alone, or the rest of a walk a mission stopped. A briefing whose force is all lost (the walk's minute of attacks
-/// against a mission's whole garrison) gets the campaign's starting force back the same way, and says so.
+/// against a mission's whole garrison) gets the campaign's starting force back the same way, and says so. With
+/// <c>--shots &lt;folder&gt;</c>, each briefing's picture is saved there.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
 {
@@ -2265,6 +2266,15 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         const int32_t index = GlobalLog()->CurrentMission;
         const std::string mission = Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario));
         const std::string label = std::format("mission {} ({})", index, mission);
+
+        // With --shots, each briefing's picture as it first shows (the cleanup's review of what the remade BRIEFING
+        // reads from each fan briefing).
+        if (MCTest::Option("shots").has_value())
+        {
+            Settle();
+            SaveWindowShot(std::format("walk {} {:02} {}", *slot, index, mission));
+        }
+
         size_t deployed = CrewAndDeploy(label);
 
         if (deployed == 0)

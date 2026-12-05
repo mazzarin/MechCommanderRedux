@@ -23,6 +23,7 @@ namespace
     constexpr std::string_view WarningLead = "**TACTICAL";
     constexpr std::string_view WarningMark = "**";
     constexpr std::string_view ItemMark = "*";
+    constexpr std::string_view DashItemMark = "- ";
     constexpr std::string_view EndLine = "<<<<END DISPATCH";
     /// <summary>
     /// The fan campaigns' ends of a dispatch: a run of at least two arrows then END ("<<<<< END DISPATCH", "<<END
@@ -40,6 +41,13 @@ namespace
     /// and "1:".
     /// </summary>
     constexpr std::string_view NumberMarks = "-.):";
+    constexpr char OpenBracket = '(';
+    /// <summary>
+    /// A line a paragraph never carries on to: one under a short heading (at most this many words, no full stop or
+    /// other closing mark: "Waypoints", "ELEMENTALS"), one opening with a label ("Speed: 3 m/s"), or a bullet.
+    /// </summary>
+    constexpr size_t MostShortHeadingWords = 3;
+    constexpr std::string_view ClosingMarks = ".!?:;,\"')*";
     /// <summary>The most words a heading over objectives has ("Primary:", "Secondary Objectives:").</summary>
     constexpr size_t MostHeadingWords = 3;
     constexpr char HeadingMark = ':';
@@ -61,6 +69,11 @@ namespace
     constexpr std::array<std::string_view, 3> LimitWords = {"MISSION", "MINUTE", "MINUTES"};
     constexpr char TimeMark = ':';
     constexpr size_t SecondsDigits = 2;
+    constexpr int32_t SecondsPerMinute = 60;
+    /// <summary>Words too common to tell two objectives' words apart (campaign_lint.py's).</summary>
+    constexpr std::array<std::string_view, 5> CommonWords = {"THE", "A", "OF", "ALL", "TO"};
+    /// <summary>A briefing's note after a secondary objective's words, in upper case ("Destroy Bridge (secondary)").</summary>
+    constexpr std::string_view SecondaryNote = "(SECONDARY)";
 
     std::string Trimmed(std::string_view text)
     {
@@ -143,6 +156,12 @@ namespace
     /// </summary>
     std::optional<std::string> ObjectiveOf(std::string_view line, size_t due)
     {
+        // "(1) Destroy", 1998's match maps' way: the bracket before the number left out, the one after it a mark.
+        if (line.size() > 1 && line.front() == OpenBracket && std::isdigit(static_cast<unsigned char>(line[1])) != 0)
+        {
+            line.remove_prefix(1);
+        }
+
         size_t digits = 0;
 
         while (digits < line.size() && std::isdigit(static_cast<unsigned char>(line[digits])) != 0)
@@ -211,6 +230,30 @@ namespace
         return colon != std::string_view::npos && colon > 0 && words.find('/', colon) != std::string_view::npos;
     }
 
+    /// <summary>Whether <paramref name="line"/> is a short heading: a few words with nothing closing them.</summary>
+    bool IsShortHeading(std::string_view line)
+    {
+        return !line.empty() && static_cast<size_t>(std::ranges::count(line, ' ')) < MostShortHeadingWords &&
+               ClosingMarks.find(line.back()) == std::string_view::npos;
+    }
+
+    /// <summary>Whether <paramref name="line"/> opens with a label: a capital, at most a few words, then a colon.</summary>
+    bool HasLabel(std::string_view line)
+    {
+        const size_t colon = line.find(HeadingMark);
+
+        return colon != std::string_view::npos && colon > 0 &&
+               std::isupper(static_cast<unsigned char>(line.front())) != 0 &&
+               std::isalpha(static_cast<unsigned char>(line[colon - 1])) != 0 &&
+               static_cast<size_t>(std::ranges::count(line.substr(0, colon), ' ')) < MostShortHeadingWords;
+    }
+
+    /// <summary>Whether <paramref name="line"/> is a bullet: a star first ("*Mines reported."), or a dash and a space.</summary>
+    bool IsItem(std::string_view line)
+    {
+        return line.starts_with(ItemMark) || line.starts_with(DashItemMark);
+    }
+
     /// <summary>Whether <paramref name="words"/> is a rule between a briefing's sections: dashes only, five or more.</summary>
     bool IsRule(std::string_view words)
     {
@@ -258,7 +301,10 @@ namespace
         return std::string(words.substr(first, last - first + 1));
     }
 
-    /// <summary>A time limit a line names: its time as m:ss ("15:00", "6:00"), and whether it's an objective's.</summary>
+    /// <summary>
+    /// A time limit a line names: its time as m:ss ("15:00", "6:00"), empty when the line names the limit alone, and
+    /// whether it's an objective's.
+    /// </summary>
     struct MCLimitLine
     {
         std::string Time;
@@ -298,8 +344,11 @@ namespace
         return std::pair{minutes, seconds};
     }
 
-    /// <summary>The time limit <paramref name="line"/> names, if it is a time limit's line and nothing more.</summary>
-    std::optional<MCLimitLine> TimeLimitOf(std::string_view line)
+    /// <summary>
+    /// The time limit <paramref name="line"/> names, if it is a time limit's line and nothing more; with
+    /// <paramref name="nameAlone"/>, also a line naming the limit without its time ("**Objective Time Limit**").
+    /// </summary>
+    std::optional<MCLimitLine> TimeLimitOf(std::string_view line, bool nameAlone = false)
     {
         MCLimitLine limit;
         std::optional<std::pair<int32_t, int32_t>> time;
@@ -349,12 +398,16 @@ namespace
             word.clear();
         }
 
-        if (!named || !time.has_value())
+        if (!named || (!time.has_value() && !nameAlone))
         {
             return std::nullopt;
         }
 
-        limit.Time = std::format("{}:{:02}", time->first, time->second);
+        if (time.has_value())
+        {
+            limit.Time = MCBriefingText::Clock(time->first * SecondsPerMinute + time->second);
+        }
+
         return limit;
     }
 
@@ -373,6 +426,80 @@ namespace
     {
         return line.size() > WarningMark.size() * 2 && line.starts_with(WarningMark) && line.ends_with(WarningMark) &&
                line[WarningMark.size()] != WarningMark.front() && !line.starts_with(WarningLead);
+    }
+
+    /// <summary>
+    /// The words of an objective that tell it apart: its runs of letters (an apostrophe or hyphen between two kept) in
+    /// upper case, the <see cref="CommonWords"/> left out.
+    /// </summary>
+    std::vector<std::string> TellingWords(std::string_view text)
+    {
+        const auto letter = [&text](size_t at)
+        { return at < text.size() && std::isalpha(static_cast<unsigned char>(text[at])) != 0; };
+        std::vector<std::string> words;
+        std::string word;
+
+        for (size_t at = 0; at <= text.size(); ++at)
+        {
+            if (letter(at) ||
+                (!word.empty() && at < text.size() && (text[at] == '\'' || text[at] == '-') && letter(at + 1)))
+            {
+                word += static_cast<char>(std::toupper(static_cast<unsigned char>(text[at])));
+                continue;
+            }
+
+            if (!word.empty() && std::ranges::find(CommonWords, word) == CommonWords.end())
+            {
+                words.push_back(word);
+            }
+
+            word.clear();
+        }
+
+        return words;
+    }
+
+    /// <summary>
+    /// Whether a briefing's objectives are its battle's one for one: as many, each sharing a word with the battle's in
+    /// its place (one without telling words lines up with any). 1998's all do; 45 fan missions' lists didn't.
+    /// </summary>
+    bool LinesUp(const std::vector<MCBriefingText::MCObjective>& briefed,
+                 const std::vector<MCBriefingText::MCObjective>& battle)
+    {
+        if (briefed.size() != battle.size())
+        {
+            return false;
+        }
+
+        for (size_t at = 0; at < briefed.size(); ++at)
+        {
+            const std::vector<std::string> ours = TellingWords(briefed[at].Text);
+            const std::vector<std::string> theirs = TellingWords(battle[at].Text);
+
+            if (!ours.empty() && !theirs.empty() &&
+                std::ranges::none_of(ours, [&theirs](const std::string& word)
+                                     { return std::ranges::find(theirs, word) != theirs.end(); }))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary><paramref name="words"/> without a <see cref="SecondaryNote"/> at their end, in any case.</summary>
+    std::string WithoutSecondaryNote(std::string_view words)
+    {
+        const std::string_view trimmed = words.substr(0, words.find_last_not_of(' ') + 1);
+
+        if (trimmed.size() < SecondaryNote.size() ||
+            !std::ranges::equal(trimmed.substr(trimmed.size() - SecondaryNote.size()), SecondaryNote,
+                                [](char a, char b) { return std::toupper(static_cast<unsigned char>(a)) == b; }))
+        {
+            return std::string(words);
+        }
+
+        return Trimmed(trimmed.substr(0, trimmed.size() - SecondaryNote.size()));
     }
 
     /// <summary>"<paramref name="count"/> <paramref name="one"/>", its plural with an s.</summary>
@@ -490,9 +617,15 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
     // Whether the objectives read are lines unnumbered (Port-only, Redux HD's fan campaigns).
     bool lone = false;
 
-    const auto add = [&open](std::vector<std::string>& to, std::string_view line)
+    // The last line added: Port-only (Redux HD's fan campaigns, 4 Dec), a short heading's, a label's or a bullet's
+    // line starts a paragraph of its own, as 1998's pane showed it on its own line (Prometheus's lessons ran on, "Waypoints Waypoints
+    // give a commander...", "ELEMENTALS Weight: 1 ton Type: Power Armor").
+    std::string last;
+
+    // (A line carried on with a tab, 1998's way of wrapping, always joins its paragraph.)
+    const auto add = [&open, &last](std::vector<std::string>& to, std::string_view line, bool tabbed)
     {
-        if (open && !to.empty())
+        if (open && !to.empty() && (tabbed || (!IsShortHeading(last) && !HasLabel(line) && !IsItem(line))))
         {
             to.back() += ' ';
             to.back() += line;
@@ -502,8 +635,21 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
             to.emplace_back(line);
         }
 
+        last = line;
         open = true;
     };
+
+    // Port-only (Redux HD's fan campaigns, 4 Dec): a time limit's name on a line of its own, its time on the next (DH
+    // 4.2's Strange Bedfellows, "**Objective Time Limit**" over "4 Minutes"; the remade BRIEFING read both as the
+    // objective's words). Held for the next line only.
+    std::string heldLimit;
+    // Whether the last line among the objectives was a bullet under them (1998's brf0102.txt, "*Capture enemy HQ
+    // vehicle to reveal location of "prison""): a note, read as an order, its lines carried on with a tab its own.
+    bool noted = false;
+
+    // A time limit read: the objective's above it, or the mission's.
+    const auto setLimit = [&read](const MCLimitLine& limit)
+    { (limit.Objective && !read.Objectives.empty() ? read.Objectives.back().TimeLimit : read.TimeLimit) = limit.Time; };
 
     const std::vector<MCLine> lines = Lines(text);
     // Port-only (Redux HD, 4 Dec): a briefing with no title between three stars has its first between two (1998's
@@ -523,9 +669,21 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
             break;
         }
 
+        if (const std::string held = std::exchange(heldLimit, {}); !held.empty())
+        {
+            if (const std::optional<MCLimitLine> limit = TimeLimitOf(std::format("{} {}", held, words));
+                limit.has_value())
+            {
+                setLimit(*limit);
+                open = false;
+                continue;
+            }
+        }
+
         if (words.empty())
         {
             open = false;
+            noted = false;
 
             if (part == MCPart::Objectives)
             {
@@ -544,15 +702,15 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
         }
 
         // A time limit: the mission's, or the objective's above it (not words of the objective: it reads apart).
-        if (const std::optional<MCLimitLine> limit = TimeLimitOf(words); limit.has_value())
+        if (const std::optional<MCLimitLine> limit = TimeLimitOf(words, true); limit.has_value())
         {
-            if (limit->Objective && !read.Objectives.empty())
+            if (limit->Time.empty())
             {
-                read.Objectives.back().TimeLimit = limit->Time;
+                heldLimit = words;
             }
             else
             {
-                read.TimeLimit = limit->Time;
+                setLimit(*limit);
             }
 
             open = false;
@@ -598,7 +756,7 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
             // The heading its own paragraph, the lines under it the next.
 
             part = MCPart::Orders;
-            add(read.Orders, *banner);
+            add(read.Orders, *banner, false);
             open = false;
             continue;
         }
@@ -635,7 +793,7 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
                     break;
                 }
 
-                add(unsorted, words);
+                add(unsorted, words, line.Tabbed);
                 break;
             }
             case MCPart::Objectives:
@@ -644,6 +802,16 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
                 {
                     break;
                 }
+
+                if (!read.Objectives.empty() && !lone &&
+                    ((words.starts_with(ItemMark) && !words.starts_with(WarningMark)) || (noted && line.Tabbed)))
+                {
+                    add(read.Orders, words, line.Tabbed);
+                    noted = true;
+                    break;
+                }
+
+                noted = false;
 
                 if (std::optional<std::string> objective = ObjectiveOf(words, lone ? 1 : due); objective.has_value())
                 {
@@ -707,7 +875,7 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
                     break;
                 }
 
-                add(read.Orders, words);
+                add(read.Orders, words, line.Tabbed);
                 break;
             }
             case MCPart::Warnings:
@@ -724,12 +892,12 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
 
                     if (!item.empty())
                     {
-                        add(read.Warnings, item);
+                        add(read.Warnings, item, false);
                     }
                 }
                 else
                 {
-                    add(read.Warnings, words);
+                    add(read.Warnings, words, line.Tabbed);
                 }
 
                 break;
@@ -745,6 +913,42 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
     }
 
     return read;
+}
+
+void MCBriefingText::UseBattle(MCRead& read, const MCBattle& battle)
+{
+    if (LinesUp(read.Objectives, battle.Objectives))
+    {
+        // The briefing's own words (1998's are fuller than its battles': "Escort Allied Captain to Extraction Point"
+        // for "Escort Allied Cpt. to Extraction Point"), the rest the battle's; a secondary one's note left to its tag.
+        for (size_t at = 0; at < read.Objectives.size(); ++at)
+        {
+            MCObjective& objective = read.Objectives[at];
+            objective.TimeLimit = battle.Objectives[at].TimeLimit;
+            objective.Secondary = battle.Objectives[at].Secondary;
+
+            if (objective.Secondary)
+            {
+                objective.Text = WithoutSecondaryNote(objective.Text);
+            }
+        }
+    }
+    else
+    {
+        read.Objectives = battle.Objectives;
+    }
+
+    read.TimeLimit = battle.TimeLimit;
+
+    if (read.FireSupport.has_value() || battle.FireSupport != MCFireSupport{})
+    {
+        read.FireSupport = battle.FireSupport;
+    }
+}
+
+auto MCBriefingText::Clock(int32_t seconds) -> std::string
+{
+    return std::format("{}:{:02}", seconds / SecondsPerMinute, seconds % SecondsPerMinute);
 }
 
 auto MCBriefingText::Plain(std::string_view text) -> std::string

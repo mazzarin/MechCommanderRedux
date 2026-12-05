@@ -25,6 +25,8 @@ public:
         std::string Text;
         int Number = 0;
         std::string Limit;
+        /// <summary>A secondary objective's tag (MCCampaignMenu::SecondaryTag); empty for the rest.</summary>
+        std::string Tag;
     };
 
     /// <summary>A match's player under the map: the name in their colour, lit once in, and the word for it.</summary>

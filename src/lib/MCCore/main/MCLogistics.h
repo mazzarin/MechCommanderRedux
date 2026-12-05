@@ -7,6 +7,7 @@
 #include "gui/MCGuiRef.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "logistics/MCBriefingText.h"
 #include "logistics/MCLogPort.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomModel.h"
@@ -190,6 +191,13 @@ public:
     /// screen of a load with no logistics before it (-mission's game segment); none when the mission file names none.
     /// </summary>
     static std::optional<std::string> BriefingTextFile(std::string_view scenario);
+
+    /// <summary>
+    /// Port-only (Redux HD's fan campaigns, 4 Dec): what mission <paramref name="scenario"/>'s file sets for the battle,
+    /// as LoadObjectives and LoadForces read it: its primary and secondary objectives in order (one hidden until its
+    /// script shows it left out), its time limit and its fire support; none when the file can't be read.
+    /// </summary>
+    static std::optional<MCBriefingText::MCBattle> BattleOf(std::string_view scenario);
 
     /// <summary>
     /// Port-only: on a sharp screen, has the pack's readers read the HD copy of <see cref="BriefingMapOf"/>

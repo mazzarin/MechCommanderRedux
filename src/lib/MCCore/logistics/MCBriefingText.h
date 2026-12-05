@@ -20,11 +20,15 @@ namespace MCBriefingText
         bool operator==(const MCFireSupport&) const = default;
     };
 
-    /// <summary>An objective: its words, on one line, and its own time limit ("6:00"; empty with none).</summary>
+    /// <summary>
+    /// An objective: its words, on one line, its own time limit ("6:00"; empty with none), and whether it is secondary
+    /// (known from the mission file: <see cref="UseBattle"/>).
+    /// </summary>
     struct MCObjective
     {
         std::string Text;
         std::string TimeLimit;
+        bool Secondary = false;
 
         bool operator==(const MCObjective&) const = default;
     };
@@ -50,6 +54,17 @@ namespace MCBriefingText
     };
 
     /// <summary>
+    /// Port-only (Redux HD's fan campaigns, 4 Dec): what a mission file sets for the battle: the player's objectives (each
+    /// its name and timer, secondary or not), the mission's time limit (empty with none), and its fire support.
+    /// </summary>
+    struct MCBattle
+    {
+        std::vector<MCObjective> Objectives;
+        std::string TimeLimit;
+        MCFireSupport FireSupport;
+    };
+
+    /// <summary>
     /// A line of a briefing's text as MCSmuti writes it: to its %n (the file's own line ends left out), its formatting
     /// codes left out and its runs of spaces one; whether it's centred (its %c: 1998's briefings centre their heads), and
     /// whether it starts at a tab (a line carried on).
@@ -69,6 +84,18 @@ namespace MCBriefingText
 
     /// <summary>The parts of <paramref name="text"/>, a briefing's text as its file holds it.</summary>
     MCRead Read(std::string_view text);
+
+    /// <summary>
+    /// Port-only (Redux HD's fan campaigns, 4 Dec, the user's call): <paramref name="read"/> with the battle's
+    /// objectives, time limit and fire support in place of its text's, so the remade BRIEFING shows what the battle
+    /// tracks. 45 fan missions' briefings listed objectives other than their battles' (one left out, another in its
+    /// place), 56 timers went unmentioned and five gave the probes wrong; 1998's all match their missions. The fire
+    /// support shows when the text has its lines or the battle gives any.
+    /// </summary>
+    void UseBattle(MCRead& read, const MCBattle& battle);
+
+    /// <summary><paramref name="seconds"/> as a time limit reads ("15:00", "6:00").</summary>
+    std::string Clock(int32_t seconds);
 
     /// <summary><paramref name="text"/> (a description, in MCSmuti's codes) as plain words, its lines run together.</summary>
     std::string Plain(std::string_view text);

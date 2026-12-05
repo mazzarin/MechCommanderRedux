@@ -804,8 +804,6 @@ std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32
 
 uint32_t MCWantedRules(std::optional<uint32_t> chosen, bool prefsBraking)
 {
-    // SCRATCH probe: MC_PROBE_BRAKING has a host's match brake, as Redux HD's own defaults have it.
-    prefsBraking = prefsBraking || SDL_getenv("MC_PROBE_BRAKING") != nullptr;
     const uint32_t rules = chosen.value_or(MCMatchRule::BrakingFromPrefs);
     const uint32_t wanted = (rules & MCMatchRule::BrakingFromPrefs) == 0
                                 ? rules

@@ -308,10 +308,8 @@ void MCRmlLayer::Hidden(MCRmlScreen& screen)
     std::erase_if(_ShownOrder, [&screen](const MCGuiHandle<MCRmlScreen>& shown) { return !shown || shown.Is(screen); });
 }
 
-bool MCRmlLayer::TakeKey(int key, int modifiers)
+std::vector<std::shared_ptr<MCRmlScreen>> MCRmlLayer::ShownTopFirst() const
 {
-    // The shown screens, the top first, pinned for the key's length: its Back can close one (a window's CANCEL), which
-    // mustn't free it while Back runs.
     std::vector<std::shared_ptr<MCRmlScreen>> shown;
 
     for (auto at = _ShownOrder.rbegin(); at != _ShownOrder.rend(); ++at)
@@ -322,9 +320,40 @@ bool MCRmlLayer::TakeKey(int key, int modifiers)
         }
     }
 
-    for (const std::shared_ptr<MCRmlScreen>& screen : shown)
+    return shown;
+}
+
+bool MCRmlLayer::TakeKey(int key, int modifiers)
+{
+    // Pinned for the key's length: its Back can close one (a window's CANCEL), which mustn't free it while Back runs.
+    for (const std::shared_ptr<MCRmlScreen>& screen : ShownTopFirst())
     {
         if (TakeKeyOn(*screen, key, modifiers))
+        {
+            return true;
+        }
+
+        if (!screen->PassesKeys)
+        {
+            return false;
+        }
+    }
+
+    return false;
+}
+
+bool MCRmlLayer::GiveTyped(const SDL_KeyboardEvent& key)
+{
+    if (Typing())
+    {
+        return false;
+    }
+
+    // Pinned as TakeKey's: a window that passes keys (the operation's video docked at BRIEFING's orders) passes what's
+    // typed too.
+    for (const std::shared_ptr<MCRmlScreen>& screen : ShownTopFirst())
+    {
+        if (screen->OnTyped(key))
         {
             return true;
         }
@@ -498,8 +527,9 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
                 return false;
             }
 
-            // A screen waiting for a key (CONTROLS' PRESS A KEY) has it first, whatever it is.
-            if (GiveRawKey(*this, event.key))
+            // A screen waiting for a key (CONTROLS' PRESS A KEY) has it first, whatever it is; then a screen reading what's
+            // typed (the campaign screen's 1998 cheat codes) any key, those the menus don't use too.
+            if (GiveRawKey(*this, event.key) || GiveTyped(event.key))
             {
                 return true;
             }

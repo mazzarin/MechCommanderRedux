@@ -3,7 +3,9 @@
 #include "gui/MCGuiGlobals.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCForceMessages.h"
+#include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
+#include "network/MCMultiPlayer.h"
 
 namespace
 {
@@ -483,14 +485,38 @@ TEST_CASE("logistics: a cheat code typed in full fires once, a wrong key starts 
 
     CHECK_EQ(ResourcePoints, 1000100);
 
+    // Port-only: a key says whether it carried on a code (its second key on, its last included); a first key, or one
+    // that ends what was typed, doesn't. (OFFLESH's H began HEREITCOMES: started afresh.)
+    LogCurCheatChar = 0;
+    std::string carried;
+
+    for (const int16_t key : ScanCodes("INFXINFO"))
+    {
+        carried += logistics.ProcessCheatCode(key) ? '+' : '-';
+    }
+
+    CHECK_EQ(carried, std::string("-++--+++"));
+
     // With the cheats off, nothing is matched.
     CheatsOn = false;
 
     for (const int16_t key : ScanCodes("POUNDOFFLESH"))
     {
-        logistics.ProcessCheatCode(key);
+        CHECK(!logistics.ProcessCheatCode(key));
     }
 
+    CHECK_EQ(ResourcePoints, 1000100);
+
+    // Nor in a match, as in 1998.
+    CheatsOn = true;
+    MCGameContext::Current().SetMultiPlayer(std::make_shared<MCMultiPlayer>());
+
+    for (const int16_t key : ScanCodes("POUNDOFFLESH"))
+    {
+        CHECK(!logistics.ProcessCheatCode(key));
+    }
+
+    MCGameContext::Current().SetMultiPlayer(nullptr);
     CHECK_EQ(ResourcePoints, 1000100);
     CheatsOn = cheats;
     ResourcePoints = points;

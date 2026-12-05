@@ -415,6 +415,14 @@ public:
     bool HasVideo() const { return _Video; }
 
     bool OnKey(int key, int modifiers) override;
+    /// <summary>
+    /// Port-only: a key typed on the campaign's screen, as 1998's BRIEFING, PURCHASING and 'MECH BAY screens read it for
+    /// their cheat codes (MCLogistics::ProcessCheatCode, single player with the cheats on): a letter that carries on a
+    /// code is the code's, pressing nothing (E's tab, C's list, V's video: the user's, 5 Dec); a code's first letter, or
+    /// one that ends what was typed, does what it does. BRIEFING's Ctrl+Alt+= gives a thousand resource points, as
+    /// 1998's did.
+    /// </summary>
+    bool OnTyped(const SDL_KeyboardEvent& key) override;
     void OnFrame() override;
     void OnDestroy() override;
 
@@ -617,6 +625,8 @@ private:
     /// <summary>The map's box (pixels) the tags were last placed in.</summary>
     SDL_FPoint _ZoneBox{};
     bool _Video = false;
+    /// <summary>The key last taken as a code's (OnTyped), whose repeats while held are the code's too; none.</summary>
+    std::optional<SDL_Scancode> _CodeKey;
     /// <summary>Whether the operation's video is docked at BRIEFING's orders' foot (they end above it).</summary>
     bool _VideoDocked = false;
     /// <summary>The operation the video's window names ("Operation 1 · Beachhead").</summary>

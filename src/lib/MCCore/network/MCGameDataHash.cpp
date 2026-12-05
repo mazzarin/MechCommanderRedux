@@ -68,8 +68,12 @@ namespace
 
     /// <summary>The kind of the editors' backups, which the game never reads.</summary>
     constexpr std::array<std::string_view, 1> BackupKinds = {".BAK"};
-    /// <summary>The kinds of a map's pictures (the tactical map's and the briefing's), which only show it.</summary>
-    constexpr std::array<std::string_view, 2> PictureKinds = {".TGA", ".GIF"};
+    /// <summary>
+    /// The kinds of a map's pictures (the tactical map's and the briefing's, and their Redux HD copies the map editor
+    /// draws: terrain/MCMapPictures.h's <c>NAME.tga.hd</c> and <c>NAME.log.hd</c>), which only show it: copies of a map
+    /// with and without its Redux HD pictures share a room.
+    /// </summary>
+    constexpr std::array<std::string_view, 3> PictureKinds = {".TGA", ".GIF", ".HD"};
     /// <summary>
     /// The mechs' shape data their types read (MCBattleMechType): the hot spots their weapons fire from and how many
     /// a gesture has, their jumps' and falls' heights, their jump jets.

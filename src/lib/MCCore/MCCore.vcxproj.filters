@@ -1418,6 +1418,21 @@
     <ClCompile Include="terrain\MCMapBlockManager.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureData.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureLand.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureMarks.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureRaster.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictures.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCTacticalMap.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -2844,6 +2859,9 @@
     <ClInclude Include="sprite\MCHdArt.h">
       <Filter>sprite</Filter>
     </ClInclude>
+    <ClInclude Include="sprite\MCHdfFile.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
     <ClInclude Include="sprite\MCHdMovie.h">
       <Filter>sprite</Filter>
     </ClInclude>
@@ -2934,6 +2952,18 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCMapBlockManager.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMapPictureData.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMapPictureParts.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMapPictureRaster.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMapPictures.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCTacticalMap.h">

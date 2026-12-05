@@ -3280,7 +3280,8 @@ namespace
 /// includes, its map
 /// but its pictures; the objects', pilots' and profiles' folders, the game system, the ABL libraries and what they
 /// include, the mechs' shape data. A loose file of the player's own over a gameplay file changes it; one over the art,
-/// a map's picture, another mission's script, a mech's pictures or a backup doesn't. Without the mission file it is 0,
+/// a map's picture (or its Redux HD copy, which the map editor draws), another mission's script, a mech's pictures or a
+/// backup doesn't. Without the mission file it is 0,
 /// as the original's report; it is never 0 otherwise.
 /// </summary>
 TEST_CASE("network: the game data's hash changes with a gameplay file's loose override, not with an art file")
@@ -3328,8 +3329,8 @@ TEST_CASE("network: the game data's hash changes with a gameplay file's loose ov
 
     for (const std::string_view looks :
          {"data\\art\\button.tga", "data\\terrain\\mp0703.tga", "data\\terrain\\mp0703.log.tga",
-          "data\\missions\\other.abl", "data\\terrain\\mp0704.dat", "data\\sprites\\legs.pak",
-          "data\\missions\\warriors\\pbrain.bak"})
+          "data\\terrain\\mp0703.tga.hd", "data\\terrain\\mp0703.log.hd", "data\\missions\\other.abl",
+          "data\\terrain\\mp0704.dat", "data\\sprites\\legs.pak", "data\\missions\\warriors\\pbrain.bak"})
     {
         MCTest::Scope scope(looks);
         CHECK_EQ(DataGameHash({{looks, "the player's own"}}), original);

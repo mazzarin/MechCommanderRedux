@@ -778,8 +778,15 @@ namespace MCTestGame
         REQUIRE(MCCampaignMenu::Shown());
         ParkCursor();
         Mission()->RequestScenario(Mission()->Scenarios[0]);
+        return CampaignScenarioStarts();
+    }
 
-        for (int32_t frame = 0; frame < 3000; frame++)
+    bool CampaignScenarioStarts()
+    {
+        // 200 seconds: a fan campaign's mission loads its own map and art.
+        constexpr int32_t MostFrames = 3000;
+
+        for (int32_t frame = 0; frame < MostFrames; frame++)
         {
             RunFrame(1.0f / 15.0f);
 

@@ -102,6 +102,14 @@ jobs:
             throw "A cache's commit is built on $env:DEFAULT_BRANCH, whose builds every branch can start from, not on $env:GITHUB_REF_NAME."
           }
 
+      # Diagnostic branch only (never merged): Defender's state, and the workspace kept out of its scans.
+      - name: Defender
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          try { Get-MpComputerStatus | Format-List AMRunningMode, RealTimeProtectionEnabled, OnAccessProtectionEnabled, BehaviorMonitorEnabled } catch { "Get-MpComputerStatus: $_" }
+          try { Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE; "excluded: $((Get-MpPreference).ExclusionPath -join ', ')" } catch { "Add-MpPreference: $_" }
+
       - name: Check out
         uses: actions/checkout@v5
         with:

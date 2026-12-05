@@ -402,7 +402,9 @@ TEST_CASE("network: a mover's weapon fire that doesn't fit one message goes in t
     // Room for three in this message, the rest in the next.
     std::vector<uint32_t> first(3);
     REQUIRE_EQ(mover->GrabWeaponFireChunks(0, first), 3);
-    CHECK(first == std::vector<uint32_t>{0x11, 0x22, 0x33});
+    CHECK_EQ(first[0], 0x11u);
+    CHECK_EQ(first[1], 0x22u);
+    CHECK_EQ(first[2], 0x33u);
     CHECK_EQ(mover->NumWeaponFireChunks[0], 2);
 
     std::vector<uint32_t> next(3);

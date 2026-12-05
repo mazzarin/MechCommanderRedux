@@ -23,6 +23,7 @@
 #include "mission/MCScenarioPart.h"
 #include "mission/MCWeatherPlay.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCMoreUnitsMessages.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCWideMoverMessages.h"
@@ -879,7 +880,7 @@ TEST_CASE("network: the wide turret messages carry every turret's target and fir
 
     // Fire from turrets past 1998's 64 and up to the last a 16-bit index names; one turret's 300 chunks more than a
     // message holds.
-    std::vector<MCTurretFire> fire = {
+    std::vector<MCUnitFire> fire = {
         {.Index = 0, .Chunks = {0x100}}, {.Index = 64, .Chunks = {0x200, 0x300}}, {.Index = 0xffff, .Chunks = {}}};
 
     for (uint32_t i = 0; i < 300; ++i)
@@ -888,18 +889,18 @@ TEST_CASE("network: the wide turret messages carry every turret's target and fir
     }
 
     fire.push_back({.Index = 370, .Chunks = {0x400}});
-    const std::vector<std::vector<uint8_t>> fires = MCWideTurretFires(fire);
+    const std::vector<std::vector<uint8_t>> fires = MCFireMessages(MCMPMessageType::WideTurretFire, fire);
     CHECK(fires.size() > 2);
-    std::map<uint16_t, std::vector<uint32_t>> firedBy;
+    std::map<uint16_t, std::vector<uint64_t>> firedBy;
 
     for (const std::vector<uint8_t>& message : fires)
     {
         CHECK(message.size() <= MCMultiPlayer::MaxWireMessage);
         CHECK_EQ(LinkupHeaderOf(message), GuaranteedHeader(MCMPMessageType::WideTurretFire));
-        const std::optional<std::vector<MCTurretFire>> turretsFired = MCReadWideTurretFire(message);
+        const std::optional<std::vector<MCUnitFire>> turretsFired = MCReadFireMessage(message);
         REQUIRE(turretsFired.has_value());
 
-        for (const MCTurretFire& turret : *turretsFired)
+        for (const MCUnitFire& turret : *turretsFired)
         {
             CHECK(!turret.Chunks.empty());
             firedBy[turret.Index].insert(firedBy[turret.Index].end(), turret.Chunks.begin(), turret.Chunks.end());
@@ -908,18 +909,18 @@ TEST_CASE("network: the wide turret messages carry every turret's target and fir
 
     CHECK_EQ(firedBy.size(), fire.size());
 
-    for (const MCTurretFire& turret : fire)
+    for (const MCUnitFire& turret : fire)
     {
         CHECK(firedBy[turret.Index] == turret.Chunks);
     }
 
-    CHECK(MCWideTurretFires({}).empty());
+    CHECK(MCFireMessages(MCMPMessageType::WideTurretFire, {}).empty());
 
     // Short: under its head; fewer entries than it counts; an entry's chunks past its end.
     const std::vector<uint8_t>& first = fires.front();
-    CHECK(!MCReadWideTurretFire(std::span(first).first(sizeof(MCMPWideTurretFireMessage) - 1)).has_value());
-    CHECK(!MCReadWideTurretFire(std::span(first).first(sizeof(MCMPWideTurretFireMessage) + 1)).has_value());
-    CHECK(!MCReadWideTurretFire(std::span(first).first(first.size() - 1)).has_value());
+    CHECK(!MCReadFireMessage(std::span(first).first(sizeof(MCMPWideTurretFireMessage) - 1)).has_value());
+    CHECK(!MCReadFireMessage(std::span(first).first(sizeof(MCMPWideTurretFireMessage) + 1)).has_value());
+    CHECK(!MCReadFireMessage(std::span(first).first(first.size() - 1)).has_value());
 }
 
 /// <summary>
@@ -974,11 +975,11 @@ TEST_CASE("network: a client in a match with many turrets aims and fires them pa
 
     // Turret 99's shot reaches it; turret 200's, past the roster, no one's.
     constexpr uint32_t shot = 0x2a00;
-    const std::vector<MCTurretFire> fire = {{.Index = 99, .Chunks = {shot}}, {.Index = 200, .Chunks = {shot}}};
-    const std::vector<std::vector<uint8_t>> fires = MCWideTurretFires(fire);
+    const std::vector<MCUnitFire> fire = {{.Index = 99, .Chunks = {shot}}, {.Index = 200, .Chunks = {shot}}};
+    const std::vector<std::vector<uint8_t>> fires = MCFireMessages(MCMPMessageType::WideTurretFire, fire);
     REQUIRE_EQ(fires.size(), 1u);
     Deliver(serverId, fires.front());
-    CHECK(roster.back()->WeaponFireChunks[1] == std::vector<uint32_t>{shot});
+    CHECK(roster.back()->WeaponFireChunks[1] == std::vector<uint64_t>{shot});
     CHECK(roster.front()->WeaponFireChunks[1].empty());
 
     // One shorter than its entries is dropped.
@@ -996,7 +997,7 @@ TEST_CASE("network: a client in a match with many turrets aims and fires them pa
 TEST_CASE("network: the wide mover update carries every mover's chunks and order id, in messages a link carries")
 {
     // ManyUnits's 64 movers: two messages of 32, numbered 9 and 10.
-    std::vector<MCMoverState> movers(MCMultiPlayer::MaxMovers);
+    std::vector<MCMoverState> movers(MCMultiPlayer::MaxManyMovers);
 
     for (size_t i = 0; i < movers.size(); ++i)
     {
@@ -1048,8 +1049,8 @@ TEST_CASE("network: the wide mover update carries every mover's chunks and order
     CHECK(MCMoverPages(0).empty());
     CHECK(MCMoverPages(MCMultiPlayer::MaxMovers1998) == pages1998);
     CHECK(MCMoverPages(35) == pages35);
-    CHECK_EQ(MCMoverPages(MCMultiPlayer::MaxMovers).size(), 3u);
-    CHECK(MCMoverPages(MCMultiPlayer::MaxMovers).back() == lastOf64);
+    CHECK_EQ(MCMoverPages(MCMultiPlayer::MaxManyMovers).size(), 3u);
+    CHECK(MCMoverPages(MCMultiPlayer::MaxManyMovers).back() == lastOf64);
 
     // The start's flags past 24: what follows the name's end; none when nothing does, or the name has no end.
     MCMPStartScenarioMessage start{};
@@ -1181,7 +1182,7 @@ TEST_CASE("network: the chunks name movers from 32 to 63 in six bits, and those 
     const MCFeaturesInForce features(MCMatchFeature::ManyUnits);
     std::vector<std::shared_ptr<FakeMover>> roster;
 
-    for (int32_t i = 0; i < MCMultiPlayer::MaxMovers; ++i)
+    for (int32_t i = 0; i < MCMultiPlayer::MaxManyMovers; ++i)
     {
         roster.push_back(RosterMech(game));
     }
@@ -1255,7 +1256,7 @@ TEST_CASE("network: the chunks name movers from 32 to 63 in six bits, and those 
 
     // Mover 60's pilot's kill.
     MCWorldStateChunk kill;
-    kill.BuildPilotKillStat(60, 4, MCMultiPlayer::MaxMovers);
+    kill.BuildPilotKillStat(60, 4, MCMultiPlayer::MaxManyMovers);
     const MCWorldStateChunk killed = RoundTrip(kill);
     CHECK_EQ(kill.Data, 9u | (4u << 4) | (60u << 7));
     CHECK_EQ(killed.Param1, 60);
@@ -1270,6 +1271,549 @@ TEST_CASE("network: the chunks name movers from 32 to 63 in six bits, and those 
     orderReceived.Data[1] = order.Data[1];
     orderReceived.Unpack();
     CHECK(LockObject(orderReceived.Target) == roster[40]);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the roster holds 1998's 24 movers, ManyUnits' 64, MoreUnits' 256, by the features in force.
+/// </summary>
+TEST_CASE("network: the mover roster holds 24, 64 with many units, 256 with more units")
+{
+    CHECK_EQ(MCMultiPlayer::RosterLimit(), MCMultiPlayer::MaxMovers1998);
+    {
+        const MCFeaturesInForce features(MCMatchFeature::ManyUnits);
+        CHECK_EQ(MCMultiPlayer::RosterLimit(), MCMultiPlayer::MaxManyMovers);
+    }
+
+    {
+        const MCFeaturesInForce features(MCMatchFeature::MoreUnits);
+        CHECK_EQ(MCMultiPlayer::RosterLimit(), MCMultiPlayer::MaxMovers);
+    }
+
+    {
+        const MCFeaturesInForce features(MCMatchFeature::ManyUnits | MCMatchFeature::MoreUnits);
+        CHECK_EQ(MCMultiPlayer::RosterLimit(), MCMultiPlayer::MaxMovers);
+    }
+
+    CHECK_EQ(MCMultiPlayer::MaxMovers, 256);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match whose map needs MCMatchFeature::MoreUnits names every unit in 16 bits: the mover
+/// update's first mover and count, each fire entry (a chunk taking six bytes, its index's rest above the word), each
+/// mover's critical hits and radio lines, each turret's target. Each reads back whole from as many messages as a link
+/// carries; one shorter than its head or its entries is refused.
+/// </summary>
+TEST_CASE("network: a match with more units names every unit in 16 bits, in messages a link carries")
+{
+    // 256 movers' update: five messages of 52 or fewer, numbered 9 to 13, each head's first and count 16 bits.
+    std::vector<MCMoverState> movers(MCMultiPlayer::MaxMovers);
+
+    for (size_t i = 0; i < movers.size(); ++i)
+    {
+        movers[i].Move = 0x10000000u + static_cast<uint32_t>(i);
+        movers[i].Status = 0x20000000u + static_cast<uint32_t>(i) * 3;
+        movers[i].Order = static_cast<uint8_t>(i * 5);
+    }
+
+    const std::vector<std::vector<uint8_t>> updates =
+        MCWideMoverUpdates(9, movers, MCMPMessageType::MoreUnitsMoverUpdate);
+    REQUIRE_EQ(updates.size(), 5u);
+    std::vector<MCMoverState> read;
+
+    for (size_t i = 0; i < updates.size(); ++i)
+    {
+        CHECK(updates[i].size() <= MCMultiPlayer::MaxWireMessage);
+        CHECK_EQ(LinkupHeaderOf(updates[i]), PlainHeader(MCMPMessageType::MoreUnitsMoverUpdate));
+        const std::optional<MCWideMoverUpdate> update = MCReadWideMoverUpdate(updates[i]);
+        REQUIRE(update.has_value());
+        CHECK_EQ(update->Sequence, 9 + i);
+        CHECK_EQ(update->First, std::ssize(read));
+        read.insert(read.end(), update->Movers.begin(), update->Movers.end());
+    }
+
+    CHECK(read == movers);
+    CHECK_EQ(MCReadWideMoverUpdate(updates.back())->First, 208);
+    CHECK_EQ(updates.back().size(), sizeof(MCMPMoreUnitsMoverUpdateMessage) + 48 * 9);
+    CHECK(!MCReadWideMoverUpdate(std::span(updates[0]).first(sizeof(MCMPMoreUnitsMoverUpdateMessage) - 1)).has_value());
+    CHECK(!MCReadWideMoverUpdate(std::span(updates[0]).first(updates[0].size() - 1)).has_value());
+
+    // The fire chunks: four bytes in the wide turret fire, six in a MoreUnits match's.
+    CHECK_EQ(MCFireChunkBytes(MCMPMessageType::WideTurretFire), sizeof(uint32_t));
+    CHECK_EQ(MCFireChunkBytes(MCMPMessageType::MoreUnitsMoverFire), MCMoreUnitsChunkBytes);
+    CHECK_EQ(MCFireChunkBytes(MCMPMessageType::MoreUnitsTurretFire), MCMoreUnitsChunkBytes);
+    CHECK_EQ(MCFireChunkBytes(MCMPMessageType::MoreUnitsMoverUpdate), 0u);
+
+    // Movers 0 and 255 fire, a shot's index rest up to the 16th bit; mover 255's 300 chunks more than a message holds.
+    for (const MCMPMessageType type : {MCMPMessageType::MoreUnitsMoverFire, MCMPMessageType::MoreUnitsTurretFire})
+    {
+        std::vector<MCUnitFire> fire = {{.Index = 0, .Chunks = {0x100}},
+                                        {.Index = 64, .Chunks = {0x200 | (uint64_t{0x3ff} << 32), 0x300}},
+                                        {.Index = 255, .Chunks = {}}};
+
+        for (uint64_t i = 0; i < 300; ++i)
+        {
+            fire[2].Chunks.push_back(0x80001000u + (i << 8) + ((i % 4) << 32));
+        }
+
+        fire.push_back({.Index = 0xfffe, .Chunks = {0xffffffffffffull}});
+        const std::vector<std::vector<uint8_t>> fires = MCFireMessages(type, fire);
+        CHECK(fires.size() > 3);
+        std::map<uint16_t, std::vector<uint64_t>> firedBy;
+        size_t chunks = 0;
+
+        for (const std::vector<uint8_t>& message : fires)
+        {
+            CHECK(message.size() <= MCMultiPlayer::MaxWireMessage);
+            CHECK_EQ(LinkupHeaderOf(message), GuaranteedHeader(type));
+            const std::optional<std::vector<MCUnitFire>> unitsFired = MCReadFireMessage(message);
+            REQUIRE(unitsFired.has_value());
+            size_t messageChunks = 0;
+
+            for (const MCUnitFire& unit : *unitsFired)
+            {
+                CHECK(!unit.Chunks.empty());
+                messageChunks += unit.Chunks.size();
+                firedBy[unit.Index].insert(firedBy[unit.Index].end(), unit.Chunks.begin(), unit.Chunks.end());
+            }
+
+            CHECK_EQ(message.size(), sizeof(MCMPWideTurretFireMessage) +
+                                         unitsFired->size() * sizeof(MCMPWideTurretFireEntry) +
+                                         messageChunks * MCMoreUnitsChunkBytes);
+            chunks += messageChunks;
+        }
+
+        CHECK_EQ(chunks, 304u);
+        CHECK_EQ(firedBy.size(), fire.size());
+
+        for (const MCUnitFire& unit : fire)
+        {
+            CHECK(firedBy[unit.Index] == unit.Chunks);
+        }
+
+        CHECK(MCFireMessages(type, {}).empty());
+        const std::vector<uint8_t>& first = fires.front();
+        CHECK(!MCReadFireMessage(std::span(first).first(sizeof(MCMPWideTurretFireMessage) - 1)).has_value());
+        CHECK(!MCReadFireMessage(std::span(first).first(first.size() - 1)).has_value());
+    }
+
+    // 600 turrets' targets, two bytes each: three messages, numbered 4 to 6; movers 255 and none among them.
+    std::vector<uint16_t> targets(600);
+
+    for (size_t i = 0; i < targets.size(); ++i)
+    {
+        targets[i] = i % 3 == 0 ? MCMoreUnitsNoTarget : static_cast<uint16_t>(i % 256);
+    }
+
+    const std::vector<std::vector<uint8_t>> aims = MCMoreUnitsTurretUpdates(4, targets);
+    REQUIRE_EQ(aims.size(), 3u);
+    std::vector<uint16_t> aimed;
+
+    for (size_t i = 0; i < aims.size(); ++i)
+    {
+        CHECK(aims[i].size() <= MCMultiPlayer::MaxWireMessage);
+        CHECK_EQ(LinkupHeaderOf(aims[i]), PlainHeader(MCMPMessageType::MoreUnitsTurretUpdate));
+        const std::optional<MCMoreUnitsTurretUpdate> update = MCReadMoreUnitsTurretUpdate(aims[i]);
+        REQUIRE(update.has_value());
+        CHECK_EQ(update->Sequence, 4 + i);
+        CHECK_EQ(update->First, aimed.size());
+        aimed.insert(aimed.end(), update->Targets.begin(), update->Targets.end());
+    }
+
+    CHECK(aimed == targets);
+    CHECK_EQ(std::ranges::count(aimed, uint16_t{255}), 1);
+    CHECK(MCMoreUnitsTurretUpdates(0, {}).empty());
+    CHECK(!MCReadMoreUnitsTurretUpdate(std::span(aims[0]).first(sizeof(MCMPWideTurretUpdateMessage) - 1)).has_value());
+
+    // Critical hits and radio lines for 40 movers up to 255, the most of each a mover queues: many messages, each mover
+    // whole in one.
+    std::vector<MCUnitCriticalHits> hits;
+
+    for (uint16_t i = 0; i < 40; ++i)
+    {
+        MCUnitCriticalHits mover{.Index = static_cast<uint16_t>(255 - i * 6)};
+        mover.CriticalHits.assign(i % 2 == 0 ? size_t{MCMover::MaxWeaponFireChunks} : size_t{i},
+                                  static_cast<uint8_t>(i));
+        mover.Radio.assign(size_t{i} % MCMover::MaxRadioChunks, static_cast<uint8_t>(0x80 + i));
+        hits.push_back(std::move(mover));
+    }
+
+    const std::vector<std::vector<uint8_t>> criticals = MCMoreUnitsCriticalHitMessages(hits);
+    CHECK(criticals.size() > 5);
+    std::vector<MCUnitCriticalHits> hitsRead;
+
+    for (const std::vector<uint8_t>& message : criticals)
+    {
+        CHECK(message.size() <= MCMultiPlayer::MaxWireMessage);
+        CHECK_EQ(LinkupHeaderOf(message), GuaranteedHeader(MCMPMessageType::MoreUnitsCriticalHits));
+        const std::optional<std::vector<MCUnitCriticalHits>> movers = MCReadMoreUnitsCriticalHits(message);
+        REQUIRE(movers.has_value());
+        hitsRead.insert(hitsRead.end(), movers->begin(), movers->end());
+    }
+
+    CHECK(hitsRead == hits);
+    CHECK(MCMoreUnitsCriticalHitMessages({}).empty());
+    const std::vector<uint8_t>& first = criticals.front();
+    CHECK(
+        !MCReadMoreUnitsCriticalHits(std::span(first).first(sizeof(MCMPMoreUnitsCriticalHitsMessage) - 1)).has_value());
+    CHECK(
+        !MCReadMoreUnitsCriticalHits(std::span(first).first(sizeof(MCMPMoreUnitsCriticalHitsMessage) + 1)).has_value());
+    CHECK(!MCReadMoreUnitsCriticalHits(std::span(first).first(first.size() - 1)).has_value());
+}
+
+/// <summary>
+/// Port-only (Redux HD): in a match whose map needs MCMatchFeature::MoreUnits, the roster takes 256 movers, and a client
+/// gives each what the server says of it in 16 bits: its chunks and order id from the mover update, its weapon fire,
+/// its critical hits and radio lines, a turret's aim at it, its pilot's escape by ejecting from the start's flags. A
+/// mover or turret past the roster gets nothing.
+/// </summary>
+TEST_CASE("network: a client in a match with more units updates, fires, hits, aims and starts the movers past 64")
+{
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    constexpr uint32_t serverId = 1;
+    game.ServerID = serverId;
+    const MCFeaturesInForce features(MCMatchFeature::MoreUnits);
+    constexpr int32_t movers = MCMultiPlayer::MaxMovers;
+    constexpr int32_t last = movers - 1;
+    std::vector<std::shared_ptr<FakeMover>> roster;
+
+    for (int32_t i = 0; i < movers; ++i)
+    {
+        roster.push_back(RosterMech(game));
+    }
+
+    CHECK_EQ(game.NumMovers, movers);
+    CHECK_EQ(roster.back()->NetRosterIndex, last);
+    game.MoverUpdateSequence = 6;
+
+    // Updates 6 to 10, one each message.
+    constexpr uint32_t moveBase = 0x100;
+    constexpr uint32_t statusBase = 0x200;
+    std::vector<MCMoverState> states(movers);
+
+    for (size_t i = 0; i < states.size(); ++i)
+    {
+        states[i].Move = moveBase + static_cast<uint32_t>(i);
+        states[i].Status = statusBase + static_cast<uint32_t>(i);
+        states[i].Order = static_cast<uint8_t>(i);
+    }
+
+    const std::vector<std::vector<uint8_t>> updates =
+        MCWideMoverUpdates(6, states, MCMPMessageType::MoreUnitsMoverUpdate);
+
+    for (const std::vector<uint8_t>& update : updates)
+    {
+        Deliver(serverId, update);
+    }
+
+    CHECK_CALLED_WITH(roster.front()->MoveChunks, moveBase);
+    CHECK_CALLED_WITH(roster[200]->MoveChunks, moveBase + 200);
+    CHECK_CALLED_WITH(roster.back()->MoveChunks, moveBase + last);
+    CHECK_CALLED_WITH(roster.back()->StatusChunks, 0, statusBase + last);
+    CHECK_EQ(roster.back()->FakePilot->LastTacOrderId, last);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 6 + std::ssize(updates));
+
+    // Weapon fire for movers 200 and 255, its index rest kept; mover 300's, past the roster, no one's.
+    constexpr uint64_t shot = 0x2a00 | (uint64_t{3} << 32);
+    const std::vector<MCUnitFire> fire = {
+        {.Index = 200, .Chunks = {shot}}, {.Index = last, .Chunks = {shot, shot}}, {.Index = 300, .Chunks = {shot}}};
+    const std::vector<std::vector<uint8_t>> fires = MCFireMessages(MCMPMessageType::MoreUnitsMoverFire, fire);
+    REQUIRE_EQ(fires.size(), 1u);
+    Deliver(serverId, fires.front());
+    CHECK_EQ(roster[200]->NumWeaponFireChunks[1], 1);
+    CHECK_EQ(roster[200]->WeaponFireChunks[1][0], shot);
+    CHECK_EQ(roster.back()->NumWeaponFireChunks[1], 2);
+    CHECK_EQ(roster[200 - MCMultiPlayer::MaxManyMovers]->NumWeaponFireChunks[1], 0);
+
+    // Critical hits and a radio line for mover 255.
+    const std::vector<MCUnitCriticalHits> hits = {{.Index = last, .CriticalHits = {5, 6}, .Radio = {1}},
+                                                  {.Index = 300, .CriticalHits = {7}, .Radio = {}}};
+    Deliver(serverId, MCMoreUnitsCriticalHitMessages(hits).front());
+    CHECK_EQ(roster.back()->NumCriticalHitChunks[1], 2);
+    CHECK_EQ(roster.back()->NumRadioChunks[1], 1);
+
+    // A turret aims at mover 255, then at none, then at one past the roster (none).
+    const auto turret = std::make_shared<MCTurret>();
+    turret->ObjectClass = MCObjectClass::Turret;
+    game.AddToTurretRoster(turret);
+    Deliver(serverId, MCMoreUnitsTurretUpdates(0, std::vector<uint16_t>{last}).front());
+    CHECK(LockObject(turret->Target) == roster.back());
+    Deliver(serverId, MCMoreUnitsTurretUpdates(1, std::vector<uint16_t>{MCMoreUnitsNoTarget}).front());
+    CHECK(LockObject(turret->Target) == nullptr);
+    Deliver(serverId, MCMoreUnitsTurretUpdates(2, std::vector<uint16_t>{last}).front());
+    Deliver(serverId, MCMoreUnitsTurretUpdates(3, std::vector<uint16_t>{300}).front());
+    CHECK(LockObject(turret->Target) == nullptr);
+
+    // The start: mover 255's pilot escapes by ejecting, its flag the 232nd past the name.
+    MCMPStartScenarioMessage start{};
+    start.Header = GuaranteedHeader(MCMPMessageType::StartScenario);
+    const std::span<uint8_t> head = LinkupBytes(start);
+    std::vector<uint8_t> message(head.begin(), head.end());
+    constexpr std::string_view name = "mp0304t";
+    message.insert(message.end(), name.begin(), name.end());
+    message.push_back(0);
+    message.resize(message.size() + movers - MCMultiPlayer::MaxMovers1998, 0);
+    message.back() = 1;
+    CHECK(message.size() <= MCMultiPlayer::MaxWireMessage);
+    game.InMission = false;
+    HandleAppStartScenario(serverId, message);
+    CHECK(game.InMission);
+    CHECK_EQ(roster[last - 1]->FakePilot->EscapesThruEjection, 0);
+    CHECK_EQ(roster.back()->FakePilot->EscapesThruEjection, 1);
+}
+
+/// <summary>
+/// Port: update numbers come in RFC 1982's order (MCSerialBefore). Its section 5.2's pairs at 8 bits, the first of each
+/// greater; its undefined pairs, half the numbers apart, in neither order; every other pair of different numbers in one.
+/// At the updates' 16 bits the number after 65,535 is 0, and later.
+/// </summary>
+TEST_CASE("network: update numbers come in RFC 1982's order, counted round the top of their bits")
+{
+    constexpr std::array<std::pair<uint8_t, uint8_t>, 10> greater = {
+        {{1, 0}, {44, 0}, {100, 0}, {100, 44}, {200, 100}, {255, 200}, {0, 255}, {100, 255}, {0, 200}, {44, 200}}};
+
+    for (const auto& [later, earlier] : greater)
+    {
+        CHECK(MCSerialBefore(earlier, later));
+        CHECK(!MCSerialBefore(later, earlier));
+    }
+
+    constexpr int numbers = UINT8_MAX + 1;
+    constexpr int half = numbers / 2;
+    int misordered = 0;
+
+    for (int a = 0; a < numbers; ++a)
+    {
+        for (int b = 0; b < numbers; ++b)
+        {
+            const auto first = static_cast<uint8_t>(a);
+            const auto second = static_cast<uint8_t>(b);
+            const int orders = int{MCSerialBefore(first, second)} + int{MCSerialBefore(second, first)};
+            const int expected = a == b || std::abs(a - b) == half ? 0 : 1;
+            misordered += orders == expected ? 0 : 1;
+        }
+    }
+
+    CHECK_EQ(misordered, 0);
+
+    constexpr uint16_t top = UINT16_MAX;
+    CHECK(MCSerialBefore<uint16_t>(top, 0));
+    CHECK(!MCSerialBefore<uint16_t>(0, top));
+    CHECK(MCSerialBefore<uint16_t>(top - 1, 1));
+    CHECK(MCSerialBefore<uint16_t>(4, 6));
+    CHECK(!MCSerialBefore<uint16_t>(6, 4));
+    CHECK(!MCSerialBefore<uint16_t>(6, 6));
+}
+
+/// <summary>
+/// Port-only (Redux HD) (OB-274): a host drops out as the mover and turret updates' numbers come round from 65,535 to 0,
+/// its last updates reaching one guest only. That guest, taking the match over, numbers its own on from 0; the other,
+/// still awaiting 65,535, takes them from 0 on in every kind of update (1998's, the wide ones and MoreUnits'), and drops
+/// the old host's 65,535 when it comes late. The original dropped every update after, and that guest's units stood
+/// still for the rest of the match.
+/// </summary>
+TEST_CASE("network: a client that missed the last updates before their numbers came round to 0 takes the next server's")
+{
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    const std::shared_ptr<FakeMover> mover = RosterMech(game);
+    const auto turret = std::make_shared<MCTurret>();
+    turret->ObjectClass = MCObjectClass::Turret;
+    game.AddToTurretRoster(turret);
+    constexpr uint32_t oldServer = 1;
+    constexpr uint32_t newServer = 2;
+    constexpr uint16_t top = UINT16_MAX;
+    constexpr uint8_t moverIndex = 0;
+    constexpr uint8_t noTarget = UINT8_MAX;
+    constexpr uint8_t orderId = 3;
+    constexpr uint32_t moveChunk = 0x100;
+    constexpr uint32_t statusChunk = 0x200;
+
+    // 1998's updates for the one mover and the one turret.
+    const auto numbered = [](MCMPMessageType type, uint16_t sequence)
+    { return Message(type, {static_cast<uint8_t>(sequence), static_cast<uint8_t>(sequence >> CHAR_BIT)}); };
+    const auto moverUpdate = [&](uint16_t sequence, uint32_t step)
+    {
+        std::vector<uint8_t> update = numbered(MCMPMessageType::MoverUpdate, sequence);
+        PutWord(update, moveChunk + step);
+        PutWord(update, statusChunk + step);
+        update.push_back(orderId);
+        return update;
+    };
+
+    const auto turretUpdate = [&](uint16_t sequence, uint8_t target)
+    {
+        std::vector<uint8_t> update = numbered(MCMPMessageType::TurretUpdate, sequence);
+        update.push_back(target);
+        return update;
+    };
+
+    const auto states = [&](uint32_t step)
+    { return std::vector<MCMoverState>{{.Move = moveChunk + step, .Status = statusChunk + step, .Order = orderId}}; };
+
+    // The guest taking over got the old server's 65,535s: it numbers its own on from 0.
+    game.MoverUpdateSequence = top;
+    game.TurretUpdateSequence = top;
+    HandleAppMoverUpdate(oldServer, moverUpdate(top, 0));
+    HandleAppTurretUpdate(oldServer, turretUpdate(top, noTarget));
+    CHECK_EQ(int{game.MoverUpdateSequence}, 0);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 0);
+
+    // The other guest, still awaiting 65,535, takes the new server's 0 in each kind of update, one update missed.
+    game.MoverUpdateSequence = top;
+    game.TurretUpdateSequence = top;
+    HandleAppMoverUpdate(newServer, moverUpdate(0, 1));
+    CHECK_CALLED_WITH(mover->MoveChunks, moveChunk + 1);
+    CHECK_CALLED_WITH(mover->StatusChunks, 1, statusChunk + 1);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 1);
+
+    game.MoverUpdateSequence = top;
+    HandleAppWideMoverUpdate(newServer, MCWideMoverUpdates(0, states(2)).front());
+    CHECK_CALLED_WITH(mover->MoveChunks, moveChunk + 2);
+    CHECK_CALLED_WITH(mover->StatusChunks, 1, statusChunk + 2);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 1);
+
+    game.MoverUpdateSequence = top;
+    HandleAppWideMoverUpdate(newServer,
+                             MCWideMoverUpdates(0, states(3), MCMPMessageType::MoreUnitsMoverUpdate).front());
+    CHECK_CALLED_WITH(mover->MoveChunks, moveChunk + 3);
+    CHECK_CALLED_WITH(mover->StatusChunks, 1, statusChunk + 3);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 1);
+
+    HandleAppTurretUpdate(newServer, turretUpdate(0, moverIndex));
+    CHECK(LockObject(turret->Target) == mover);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 1);
+
+    game.TurretUpdateSequence = top;
+    HandleAppWideTurretUpdate(newServer, MCWideTurretUpdates(0, std::vector<uint8_t>{noTarget}).front());
+    CHECK(LockObject(turret->Target) == nullptr);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 1);
+
+    game.TurretUpdateSequence = top;
+    HandleAppMoreUnitsTurretUpdate(newServer, MCMoreUnitsTurretUpdates(0, std::vector<uint16_t>{moverIndex}).front());
+    CHECK(LockObject(turret->Target) == mover);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 1);
+
+    // The old server's 65,535s come late: older, dropped.
+    HandleAppMoverUpdate(oldServer, moverUpdate(top, 0));
+    HandleAppWideMoverUpdate(oldServer, MCWideMoverUpdates(top, states(0)).front());
+    HandleAppTurretUpdate(oldServer, turretUpdate(top, noTarget));
+    HandleAppMoreUnitsTurretUpdate(oldServer,
+                                   MCMoreUnitsTurretUpdates(top, std::vector<uint16_t>{MCMoreUnitsNoTarget}).front());
+    CHECK_CALLED(mover->MoveChunks, 4);
+    CHECK(LockObject(turret->Target) == mover);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 1);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 1);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the chunks of a match whose map needs MCMatchFeature::MoreUnits name a mover past 63: a shot
+/// keeps its index's bits from the seventh on above its word (bits 32-41 of MCWeaponFireChunk::Data, a MoreUnits
+/// fire message's six bytes), a hit its bits from the sixth on in its word's spare bits 27-31 (ten bits); a status's
+/// target, a pilot's kill and an order's target read 16 bits at their word's top. A mover under 64 packs as a ManyUnits
+/// match's did, its word alone.
+/// </summary>
+TEST_CASE("network: the chunks name movers from 64 to 255 in a match with more units, and those under 64 as before")
+{
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    const MCFeaturesInForce features(MCMatchFeature::MoreUnits);
+    std::vector<std::shared_ptr<FakeMover>> roster;
+
+    for (int32_t i = 0; i < MCMultiPlayer::MaxMovers; ++i)
+    {
+        roster.push_back(RosterMech(game));
+    }
+
+    // A turret attacker whose weapon is a laser, then a missile launcher.
+    const std::vector<MCMasterComponent> savedComponents = MasterComponentList;
+    MasterComponentList.assign(2, MCMasterComponent{});
+    MasterComponentList[0].Form = MCComponentForm::WeaponEnergy;
+    MasterComponentList[1].Form = MCComponentForm::WeaponMissile;
+    const auto turretType = std::make_shared<MCTurretType>();
+    turretType->WeaponType = 0;
+    const auto attacker = std::make_shared<MCTurret>();
+    attacker->ObjectClass = MCObjectClass::Turret;
+    attacker->ObjType = turretType;
+
+    // Weapon 7 hits mover 255 (low five 31, sixth 1, rest 3) in location 3, from the right; mover 37 packs as a
+    // ManyUnits match's did.
+    MCWeaponFireChunk fire;
+    fire.Init();
+    fire.BuildMoverTarget(*roster[255], 7, 1, 100.0f, 0, 0, 0, 3);
+    MCWeaponFireChunk received = RoundTrip(fire, *attacker);
+    CHECK_EQ(fire.Data,
+             0u | (7u << 2) | (1u << 7) | (31u << 8) | (5u << 13) | (3u << 17) | (1u << 31) | (uint64_t{3} << 32));
+    CHECK(received.EqualTo(fire) != 0);
+    CHECK_EQ(received.TargetId, 255);
+    fire.Init();
+    fire.BuildMoverTarget(*roster[37], 7, 1, 100.0f, 0, 0, 0, 3);
+    received = RoundTrip(fire, *attacker);
+    CHECK_EQ(fire.Data, 0u | (7u << 2) | (1u << 7) | (5u << 8) | (5u << 13) | (3u << 17) | (1u << 31));
+    CHECK_EQ(received.TargetId, 37);
+
+    // The missile launcher's 9 missiles at mover 200 (low five 8, sixth 0, rest 3).
+    turretType->WeaponType = 1;
+    fire.Init();
+    fire.BuildMoverTarget(*roster[200], 7, 1, 0.0f, 9, 7, 3, 3);
+    received = RoundTrip(fire, *attacker);
+    CHECK_EQ(fire.Data, 0u | (7u << 2) | (1u << 7) | (3u << 8) | (7u << 12) | (9u << 16) | (8u << 20) | (5u << 25) |
+                            (uint64_t{3} << 32));
+    CHECK(received.EqualTo(fire) != 0);
+    CHECK_EQ(received.TargetId, 200);
+    MasterComponentList = savedComponents;
+
+    // A hit on mover 255 (low five 31, the rest 7 at bit 27); one on mover 45 as a ManyUnits match's.
+    MCWeaponHitChunk hit = EmptyWeaponHitChunk();
+    hit.TargetType = 0;
+    hit.TargetId = 255;
+    hit.Cause = -2;
+    hit.Damage = 12.25f;
+    hit.HitLocation = 4;
+    hit.EntryAngle = 2;
+    hit.Pack();
+    CHECK_EQ(hit.Data, 0u | (49u << 2) | (31u << 12) | (5u << 17) | (6u << 20) | (2u << 24) | (7u << 27));
+    MCWeaponHitChunk hitReceived = EmptyWeaponHitChunk();
+    hitReceived.Data = hit.Data;
+    hitReceived.Unpack();
+    CHECK(hitReceived.EqualTo(hit) != 0);
+    CHECK_EQ(hitReceived.TargetId, 255);
+    hit.TargetId = 45;
+    hit.Pack();
+    CHECK_EQ(hit.Data, 0u | (49u << 2) | (13u << 12) | (5u << 17) | (6u << 20) | (2u << 24) | (1u << 27));
+
+    // A status whose target is mover 250.
+    MCStatusChunk status;
+    status.BodyState = 2;
+    status.TargetType = 1;
+    status.TargetId = 250;
+    StatusChunkUnpackErr = 0;
+    status.Pack();
+    CHECK_EQ(StatusChunkUnpackErr, 0);
+    CHECK_EQ(status.Data, 2u | (1u << 5) | (250u << 8));
+    MCStatusChunk statusReceived;
+    statusReceived.Data = status.Data;
+    statusReceived.Unpack();
+    CHECK_EQ(StatusChunkUnpackErr, 0);
+    CHECK_EQ(statusReceived.TargetId, 250);
+
+    // Mover 255's pilot's kill.
+    MCWorldStateChunk kill;
+    kill.BuildPilotKillStat(255, 4, MCMultiPlayer::MaxMovers);
+    const MCWorldStateChunk killed = RoundTrip(kill);
+    CHECK_EQ(kill.Data, 9u | (4u << 4) | (255u << 7));
+    CHECK_EQ(killed.Param1, 255);
+
+    // An order to attack mover 254.
+    MCTacticalOrder order;
+    order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 1);
+    order.Target = roster[254];
+    order.Pack();
+    MCTacticalOrder orderReceived;
+    orderReceived.Data[0] = order.Data[0];
+    orderReceived.Data[1] = order.Data[1];
+    orderReceived.Unpack();
+    CHECK(LockObject(orderReceived.Target) == roster[254]);
 }
 
 /// <summary>
@@ -2052,6 +2596,9 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
     CHECK(MCMatchNeedsOf("") == MCMatchNeeds{});
     CHECK(MCMatchNeedsOf(" , ").Playable());
     CHECK_EQ(MCMatchNeedsOf("ManyTurrets").Features, MCMatchFeature::ManyTurrets);
+    CHECK_EQ(MCMatchNeedsOf("ManyUnits moreunits").Features, MCMatchFeature::ManyUnits | MCMatchFeature::MoreUnits);
+    // A map of more than 64 units says UNITS, as one of more than 24 does.
+    CHECK_EQ(MCFeaturesShown(MCMatchFeature::ManyUnits | MCMatchFeature::MoreUnits), std::string("UNITS"));
     // Both look the same to a player: named once. Turrets and units are a row each, each a plural a line names.
     CHECK_EQ(MCFeaturesShown(both), std::string("TURRETS"));
     CHECK_EQ(MCFeaturesShown(0), std::string());

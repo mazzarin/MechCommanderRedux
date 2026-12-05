@@ -197,6 +197,15 @@ template <class T> T ReadLinkupMessage(std::span<const uint8_t> bytes)
     return message;
 }
 
+/// <summary>Appends <paramref name="value"/>'s bytes, a message layout or a field of one, to <paramref name="bytes"/>.</summary>
+template <class T> void AppendLinkupMessage(std::vector<uint8_t>& bytes, const T& value)
+{
+    static_assert(std::is_trivially_copyable_v<T>);
+    const size_t at = bytes.size();
+    bytes.resize(at + sizeof(T));
+    std::memcpy(bytes.data() + at, &value, sizeof(T));
+}
+
 /// <summary>
 /// The first <paramref name="size"/> bytes of <paramref name="message"/>, a message layout: what the session manager's
 /// sends take.

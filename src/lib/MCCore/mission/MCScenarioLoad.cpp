@@ -182,8 +182,6 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     // without debug info, debugger or profile log. Its debugger print callback did nothing.
     AblInit({.DebuggerPrint = [](std::string_view) {}});
     Turn = 0;
-    // Port-only (SPEC-unit-ai.md's "When pilots think"): the brains' frames counted afresh with the turns.
-    MCMechWarrior::BrainSchedule = MCBrainSchedule();
 
     // The objects placed now but brought into play later by the script.
     ScenarioObjectList = std::make_unique<MCObjectQueue>();
@@ -251,6 +249,9 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     // Port-only (Redux HD): and what its map needs, which every player's game has (the room started only then): the
     // turrets' roster and messages as the map's objects are read below.
     MCSetMatchFeaturesInForce(match.Features);
+    // Port-only (SPEC-unit-ai.md's "When pilots think"): the brains' frames counted afresh with the turns; a match past
+    // 64 units (MoreUnits) shares a tick's frames among more pilots than it has frames.
+    MCMechWarrior::BrainSchedule = MCBrainSchedule(MCMatchHas(MCMatchFeature::MoreUnits));
     LoadPalette(file);
     LoadForces(file);
     const std::array<int32_t, VisualRangeTableSize> gameSystemSight = VisualRangeTable;

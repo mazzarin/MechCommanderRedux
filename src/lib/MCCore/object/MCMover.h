@@ -256,10 +256,10 @@ public:
     std::shared_ptr<MCMover> GetPoint() const;
     /// <summary>Packs and queues a weapon fire chunk (Fatal past <see cref="MaxWeaponFireChunks"/>).</summary>
     int32_t AddWeaponFireChunk(int32_t which, MCWeaponFireChunk& chunk);
-    int32_t AddWeaponFireChunks(int32_t which, std::span<const uint32_t> packedChunks);
+    int32_t AddWeaponFireChunks(int32_t which, std::span<const uint64_t> packedChunks);
     /// <summary>Takes up to <paramref name="packedChunks"/>'s size queued chunks into it.</summary>
     /// <returns>How many.</returns>
-    int32_t GrabWeaponFireChunks(int32_t which, std::span<uint32_t> packedChunks);
+    int32_t GrabWeaponFireChunks(int32_t which, std::span<uint64_t> packedChunks);
     int32_t ClearCriticalHitChunks(int32_t which);
     int32_t AddCriticalHitChunk(int32_t which, int32_t bodyLocation, int32_t criticalSpace);
     int32_t AddCriticalHitChunks(int32_t which, std::span<const uint8_t> packedChunks);
@@ -471,9 +471,9 @@ public:
     bool NewMoveChunk = false;
     /// <summary>The network move chunk.</summary>
     MCMoveChunk MoveChunk{};
-    /// <summary>Weapon fire chunks queued, out (0) and in (1).</summary>
+    /// <summary>Weapon fire chunks queued, out (0) and in (1) (MCWeaponFireChunk::Data).</summary>
     int32_t NumWeaponFireChunks[2] = {};
-    std::array<std::array<uint32_t, MaxWeaponFireChunks>, 2> WeaponFireChunks{};
+    std::array<std::array<uint64_t, MaxWeaponFireChunks>, 2> WeaponFireChunks{};
     /// <summary>Critical hit chunks queued.</summary>
     int32_t NumCriticalHitChunks[2] = {};
     std::array<std::array<uint8_t, MaxWeaponFireChunks>, 2> CriticalHitChunks{};

@@ -295,6 +295,7 @@
     <ClCompile Include="network\MCMcoSeats.cpp" />
     <ClCompile Include="network\MCMcoSwitch.cpp" />
     <ClCompile Include="network\MCMechHandover.cpp" />
+    <ClCompile Include="network\MCMoreUnitsMessages.cpp" />
     <ClCompile Include="network\MCMPGameConfiguration.cpp" />
     <ClCompile Include="network\MCMultiPlayer.cpp" />
     <ClCompile Include="network\MCMultiPlayerHandlers.cpp" />
@@ -823,6 +824,7 @@
     <ClInclude Include="network\MCMcoSeats.h" />
     <ClInclude Include="network\MCMcoSwitch.h" />
     <ClInclude Include="network\MCMechHandover.h" />
+    <ClInclude Include="network\MCMoreUnitsMessages.h" />
     <ClInclude Include="network\MCMPGameConfiguration.h" />
     <ClInclude Include="network\MCMultiPlayer.h" />
     <ClInclude Include="network\MCMultiPlayerHandlers.h" />

@@ -945,7 +945,7 @@ auto MCMover::AddWeaponFireChunk(int32_t which, MCWeaponFireChunk& chunk) -> int
     return NumWeaponFireChunks[which];
 }
 
-auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint32_t> packedChunks) -> int32_t
+auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint64_t> packedChunks) -> int32_t
 {
     // The chunks come from the server; those that don't fit are dropped (the original was fatal).
     if (NumWeaponFireChunks[which] + std::ssize(packedChunks) > MaxWeaponFireChunks - 1)
@@ -954,7 +954,7 @@ auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint32_t> packe
             packedChunks.first(static_cast<size_t>(std::max(MaxWeaponFireChunks - 1 - NumWeaponFireChunks[which], 0)));
     }
 
-    for (const uint32_t packed : packedChunks)
+    for (const uint64_t packed : packedChunks)
     {
         WeaponFireChunks[which][NumWeaponFireChunks[which]] = packed;
         NumWeaponFireChunks[which]++;
@@ -968,7 +968,7 @@ auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint32_t> packe
     return NumWeaponFireChunks[which];
 }
 
-auto MCMover::GrabWeaponFireChunks(int32_t which, std::span<uint32_t> packedChunks) -> int32_t
+auto MCMover::GrabWeaponFireChunks(int32_t which, std::span<uint64_t> packedChunks) -> int32_t
 {
     // The count drops by those taken, but the ones left are the first ones again (as the original left them).
     const int32_t numChunks = NumWeaponFireChunks[which];

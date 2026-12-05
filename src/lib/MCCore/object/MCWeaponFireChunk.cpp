@@ -16,12 +16,22 @@ namespace
     /// <summary>
     /// Port-only (Redux HD): where a shot at a mover keeps its roster index's sixth bit (MCMatchFeature::ManyUnits's
     /// movers from 32 on): the word's top bit, which no shot of 1998's sets (a shot at a missile's target fills bits
-    /// 0-30); the low five stay where 1998's chunk has them. That bit is the last: it bounds MCMultiPlayer::MaxMovers.
+    /// 0-30); the low five stay where 1998's chunk has them. That bit is the word's last: it bounds
+    /// MCMultiPlayer::MaxManyMovers.
     /// </summary>
     constexpr uint32_t MoverIndexHighBit = 31;
     constexpr uint32_t MoverIndexLowCount = 5;
+    /// <summary>
+    /// Port-only (Redux HD): where a shot at a mover keeps the rest of its roster index, bits 6-15
+    /// (MCMatchFeature::MoreUnits's movers from 64 on): above the word, in the bits a MoreUnits match's messages carry
+    /// after it (MCMoreUnitsChunkBytes).
+    /// </summary>
+    constexpr uint32_t MoverIndexWordCount = MoverIndexLowCount + 1;
+    constexpr uint32_t MoverIndexRestShift = 32;
+    constexpr uint64_t MoverIndexRestBits = MCMultiPlayer::MoverIndexBits >> MoverIndexWordCount;
 
-    static_assert(MCMultiPlayer::MoverIndexBits >> MoverIndexLowCount == 1);
+    static_assert(MCMultiPlayer::ManyMoverIndexBits >> MoverIndexLowCount == 1);
+    static_assert(MCMultiPlayer::MaxMovers - 1 <= static_cast<int32_t>(MCMultiPlayer::MoverIndexBits));
 }
 
 auto MCWeaponFireChunk::Init() -> void
@@ -138,7 +148,7 @@ auto MCWeaponFireChunk::Pack() -> void
 {
     // From the low bit: target type (2), weapon index (5), hit (1), then the target, and for a missile weapon the
     // missile counts (4 bits each) in front of it.
-    Data = 0;
+    uint32_t word = 0;
     uint32_t packed;
     bool packTarget = true;
 
@@ -148,13 +158,13 @@ auto MCWeaponFireChunk::Pack() -> void
         {
             packed = static_cast<uint32_t>((HitLocation + 2) * 0x20) | (static_cast<uint32_t>(EntryAngle) << 9) |
                      (static_cast<uint32_t>(TargetId) & MCMultiPlayer::MoverIndexBits1998);
-            Data = packed;
+            word = packed;
 
             if (NumMissiles > 0)
             {
                 packed = ((packed << 4 | static_cast<uint32_t>(NumMissiles)) << 4) |
                          static_cast<uint32_t>(NumMissilesPastAms);
-                Data = packed << 4 | static_cast<uint32_t>(NumAntiMissileShots);
+                word = packed << 4 | static_cast<uint32_t>(NumAntiMissileShots);
             }
             break;
         }
@@ -164,11 +174,11 @@ auto MCWeaponFireChunk::Pack() -> void
                 ((static_cast<uint32_t>(TargetBlockOrTrainNumber) << 9 | static_cast<uint32_t>(TargetVertexOrCarNumber))
                  << 3) |
                 static_cast<uint32_t>(TargetItemNumber);
-            Data = packed;
+            word = packed;
 
             if (NumMissiles > 0)
             {
-                Data = packed << 4 | static_cast<uint32_t>(NumMissiles);
+                word = packed << 4 | static_cast<uint32_t>(NumMissiles);
             }
             break;
         }
@@ -176,22 +186,22 @@ auto MCWeaponFireChunk::Pack() -> void
         {
             packed = ((static_cast<uint32_t>(EntryAngle) << 8 | static_cast<uint32_t>(TargetBlockOrTrainNumber)) << 8) |
                      static_cast<uint32_t>(TargetVertexOrCarNumber);
-            Data = packed;
+            word = packed;
 
             if (NumMissiles > 0)
             {
-                Data = packed << 4 | static_cast<uint32_t>(NumMissiles);
+                word = packed << 4 | static_cast<uint32_t>(NumMissiles);
             }
             break;
         }
         case 3:
         {
             packed = static_cast<uint32_t>(TargetCell[0]) << 10 | TargetCell[1];
-            Data = packed;
+            word = packed;
 
             if (NumMissiles > 0)
             {
-                Data = packed << 4 | static_cast<uint32_t>(NumMissiles);
+                word = packed << 4 | static_cast<uint32_t>(NumMissiles);
             }
             break;
         }
@@ -204,25 +214,33 @@ auto MCWeaponFireChunk::Pack() -> void
 
     if (packTarget)
     {
-        Data = Data << 1;
+        word = word << 1;
     }
 
     if (Hit != 0)
     {
-        Data |= 1;
+        word |= 1;
     }
 
-    Data = ((static_cast<uint32_t>(WeaponIndex) | Data << 5) << 2) | static_cast<uint32_t>(TargetType);
+    word = ((static_cast<uint32_t>(WeaponIndex) | word << 5) << 2) | static_cast<uint32_t>(TargetType);
 
     if (TargetType == 0)
     {
-        Data |= ((static_cast<uint32_t>(TargetId) >> MoverIndexLowCount) & 1) << MoverIndexHighBit;
+        word |= ((static_cast<uint32_t>(TargetId) >> MoverIndexLowCount) & 1) << MoverIndexHighBit;
+    }
+
+    Data = word;
+
+    // Port-only (Redux HD): a mover's index past the word's six bits (MCMatchFeature::MoreUnits) above it.
+    if (TargetType == 0)
+    {
+        Data |= ((static_cast<uint64_t>(TargetId) >> MoverIndexWordCount) & MoverIndexRestBits) << MoverIndexRestShift;
     }
 }
 
 auto MCWeaponFireChunk::Unpack(MCBigGameObject& attacker) -> void
 {
-    const uint32_t packed = Data;
+    const auto packed = static_cast<uint32_t>(Data);
     WeaponIndex = static_cast<uint8_t>((packed >> 2) & 0x1f);
     TargetType = static_cast<int8_t>(packed & 3);
     Hit = static_cast<int32_t>((packed >> 7) & 1);
@@ -261,7 +279,9 @@ auto MCWeaponFireChunk::Unpack(MCBigGameObject& attacker) -> void
             }
 
             const uint32_t sixth = ((packed >> MoverIndexHighBit) & 1) << MoverIndexLowCount;
-            TargetId = static_cast<int32_t>((rest & MCMultiPlayer::MoverIndexBits1998) | sixth);
+            const auto past = static_cast<uint32_t>((Data >> MoverIndexRestShift) & MoverIndexRestBits)
+                              << MoverIndexWordCount;
+            TargetId = static_cast<int32_t>((rest & MCMultiPlayer::MoverIndexBits1998) | sixth | past);
             HitLocation = static_cast<int8_t>(((rest >> 5) & 0xf) - 2);
             EntryAngle = static_cast<int8_t>((rest >> 9) & 3);
             return;

@@ -29,6 +29,7 @@
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
+#include "object/MCMasterComponent.h"
 #include "object/MCMechGameSystem.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -341,10 +342,25 @@ namespace
     bool RenegadesMatch = false;
 
     /// <summary>
+    /// Port-only (Redux HD): how long a turret holds its aim before a turret update surely carries it (two of a LAN
+    /// match's 0.5 s apart, and more), in the match's seconds.
+    /// </summary>
+    constexpr float AimHeldSeconds = 2.0f;
+    /// <summary>
+    /// Port-only (Redux HD): the last of a battle's seconds whose shots and aims the host's game doesn't hold the guest's
+    /// to seeing: the guest sees the server's a mover update late, and its clock runs apart from the host's.
+    /// </summary>
+    constexpr float UnseenSeconds = 5.0f;
+    /// <summary>Port-only (Redux HD): a streak weapon's bit in its master component's flags.</summary>
+    constexpr uint8_t StreakFlag = 1;
+
+    /// <summary>
     /// What a game sees a map's computer units do, frame by frame from the battle's start: the ones that went more than a
     /// tile from where they started, and the shots they fired (a weapon's recycle started, by the server's own fire or,
-    /// in a guest's game, the server's fire it replays); by roster index, so a match with more units than 1998's
-    /// messages number (MCMatchFeature::ManyUnits) shows those past its 24 apart.
+    /// in a guest's game, the server's fire it replays; a streak's only as far as its ammo went down, for a streak
+    /// without a lock starts its recycle and fires nothing, 1998's FireWeapon); by roster index, so a match with more units than 1998's
+    /// messages number (MCMatchFeature::ManyUnits) shows those past its 24 apart, and one with more than ManyUnits'
+    /// (MCMatchFeature::MoreUnits) those past 64: each one's shots, and the turrets' aims at them.
     /// </summary>
     struct MCComputerWatch
     {
@@ -354,12 +370,31 @@ namespace
         std::set<int32_t> Moved;
         std::set<int32_t> Fired;
         int32_t Shots = 0;
+        /// <summary>Port-only (Redux HD): each unit's shots' match seconds, by roster index.</summary>
+        std::map<int32_t, std::vector<float>> ShotTimes;
+        /// <summary>Port-only (Redux HD): the mover each roster turret aims at (its roster index, or -1), and since when.</summary>
+        std::map<int32_t, std::pair<int32_t, float>> Aiming;
+        /// <summary>Port-only (Redux HD): every turret's aim seen (turret, mover; roster indexes).</summary>
+        std::set<std::pair<int32_t, int32_t>> Aims;
+        /// <summary>Port-only (Redux HD): the aims held <see cref="AimHeldSeconds"/>, by when each such hold began.</summary>
+        std::map<std::pair<int32_t, int32_t>, float> HeldAims;
+        /// <summary>Port-only (Redux HD): the match seconds of its last look (the battle's end, if the Renegades end it).</summary>
+        float LastLook = 0.0f;
+        /// <summary>Port-only (Redux HD): each unit's ammo of each type at the last look (part id, ammo index).</summary>
+        std::map<std::pair<int32_t, int32_t>, int32_t> Ammo;
 
         /// <summary>How many of <paramref name="units"/> (roster indexes) are past 1998's 24.</summary>
         static size_t Past1998(const std::set<int32_t>& units)
         {
             return static_cast<size_t>(
                 std::ranges::count_if(units, [](int32_t index) { return index >= MCMultiPlayer::MaxMovers1998; }));
+        }
+
+        /// <summary>Port-only (Redux HD): how many of <paramref name="units"/> (roster indexes) are past ManyUnits' 64.</summary>
+        static size_t PastMany(const std::set<int32_t>& units)
+        {
+            return static_cast<size_t>(
+                std::ranges::count_if(units, [](int32_t index) { return index >= MCMultiPlayer::MaxManyMovers; }));
         }
 
         void Begin()
@@ -374,6 +409,15 @@ namespace
             Look(false);
         }
 
+        /// <summary>A shot of <paramref name="unit"/>'s seen.</summary>
+        void Shot(MCMover& unit)
+        {
+            ++Shots;
+            Fired.insert(unit.NetRosterIndex);
+            ShotTimes[unit.NetRosterIndex].push_back(Scenario()->RunningTime);
+            RenegadesWatch.GuardFired(unit);
+        }
+
         void Look(bool count)
         {
             for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
@@ -383,26 +427,113 @@ namespace
                     Moved.insert(unit->NetRosterIndex);
                 }
 
+                // Port-only (Redux HD): by ammo type, the rounds spent since the last look that no other weapon's shot
+                // took, and its streaks' recycles started: a streak's shot spends a round, a streak without a lock none.
+                std::map<int32_t, int32_t> spent;
+                std::map<int32_t, int32_t> streaks;
+
                 for (int32_t weapon = unit->NumOther; weapon < unit->NumOther + unit->NumWeapons; ++weapon)
                 {
-                    const float ready = unit->Inventory[static_cast<size_t>(weapon)].ReadyTime;
-                    float& seen = Ready[{unit->PartId, weapon}];
+                    const MCInventoryItem& item = unit->Inventory[static_cast<size_t>(weapon)];
+                    const MCMasterComponent& fired = MasterComponentList[item.MasterID];
+                    // Weapons without ammo (energy) never run out (MCMover::GetWeaponShots).
+                    const bool rounds = fired.MissileType != 0;
 
-                    if (count && ready != seen)
+                    if (rounds && !spent.contains(item.AmmoIndex))
                     {
-                        ++Shots;
-                        Fired.insert(unit->NetRosterIndex);
-                        RenegadesWatch.GuardFired(*unit);
+                        const int32_t now = unit->GetAmmoTypeTotal(item.AmmoIndex);
+                        int32_t& was = Ammo.try_emplace({unit->PartId, item.AmmoIndex}, now).first->second;
+                        spent[item.AmmoIndex] = was - now;
+                        was = now;
                     }
 
-                    seen = ready;
+                    float& seen = Ready[{unit->PartId, weapon}];
+
+                    if (count && item.ReadyTime != seen)
+                    {
+                        if (rounds && (fired.WeaponFlags & StreakFlag) != 0)
+                        {
+                            ++streaks[item.AmmoIndex];
+                        }
+                        else
+                        {
+                            Shot(*unit);
+
+                            if (rounds)
+                            {
+                                --spent[item.AmmoIndex];
+                            }
+                        }
+                    }
+
+                    seen = item.ReadyTime;
+                }
+
+                for (const auto& [ammo, started] : streaks)
+                {
+                    for (int32_t shot = 0; shot < std::min(started, spent[ammo]); ++shot)
+                    {
+                        Shot(*unit);
+                    }
+                }
+            }
+
+            LookAtTurrets();
+        }
+
+        /// <summary>Port-only (Redux HD): what each roster turret aims at now.</summary>
+        void LookAtTurrets()
+        {
+            const float now = Scenario()->RunningTime;
+            LastLook = now;
+
+            for (int32_t i = 0; i < MultiPlayer()->NumTurrets; ++i)
+            {
+                const std::shared_ptr<MCTurret> turret = MultiPlayer()->RosterTurret(i);
+                const auto target =
+                    turret != nullptr ? std::dynamic_pointer_cast<MCMover>(LockObject(turret->Target)) : nullptr;
+                const int32_t aim = target != nullptr ? target->NetRosterIndex : -1;
+                const auto [aiming, first] = Aiming.try_emplace(i, aim, now);
+
+                if (!first && aiming->second.first != aim)
+                {
+                    aiming->second = {aim, now};
+                }
+
+                if (aim >= 0)
+                {
+                    Aims.insert({i, aim});
+
+                    if (now - aiming->second.second >= AimHeldSeconds)
+                    {
+                        HeldAims.try_emplace({i, aim}, aiming->second.second);
+                    }
                 }
             }
         }
 
+        /// <summary>
+        /// Its counts; then each unit's shots (how many units, then each one's roster index and shots); then the aims seen
+        /// (how many, then each turret's and mover's roster indexes).
+        /// </summary>
         std::string Said() const
         {
-            return std::format("{} {} {} {} {}", Moved.size(), Fired.size(), Shots, Past1998(Moved), Past1998(Fired));
+            std::string said = std::format("{} {} {} {} {}\n{}", Moved.size(), Fired.size(), Shots, Past1998(Moved),
+                                           Past1998(Fired), ShotTimes.size());
+
+            for (const auto& [index, times] : ShotTimes)
+            {
+                said += std::format(" {} {}", index, times.size());
+            }
+
+            said += std::format("\n{}", Aims.size());
+
+            for (const auto& [turret, mover] : Aims)
+            {
+                said += std::format(" {} {}", turret, mover);
+            }
+
+            return said + "\n";
         }
     };
 
@@ -959,6 +1090,91 @@ namespace
             CHECK(movedPast > 0);
             CHECK(firedPast > 0);
         }
+
+        std::map<int32_t, size_t> shotsSeen;
+        size_t units = 0;
+        REQUIRE(theirs >> units);
+
+        for (size_t i = 0; i < units; ++i)
+        {
+            int32_t index = 0;
+            REQUIRE(theirs >> index);
+            REQUIRE(theirs >> shotsSeen[index]);
+        }
+
+        std::set<std::pair<int32_t, int32_t>> aimsSeen;
+        size_t aims = 0;
+        REQUIRE(theirs >> aims);
+
+        for (size_t i = 0; i < aims; ++i)
+        {
+            std::pair<int32_t, int32_t> aim;
+            REQUIRE(theirs >> aim.first >> aim.second);
+            aimsSeen.insert(aim);
+        }
+
+        // Port-only (Redux HD): more units than ManyUnits' messages number (MCMatchFeature::MoreUnits): both games saw
+        // those past its 64 move and fire; the guest saw every shot of theirs the host's did, and every turret's aim at
+        // one of them the host's held, but in the battle's last seconds.
+        if (MultiPlayer()->NumMovers > MCMultiPlayer::MaxManyMovers)
+        {
+            CHECK(MCComputerWatch::PastMany(Watch.Moved) > 0);
+            CHECK(MCComputerWatch::PastMany(Watch.Fired) > 0);
+            // What the host's game saw by the battle's end (its minute and the guards' standing, or when the Renegades
+            // ended it), but its last seconds, which may not have reached the guest's game.
+            const float seenBy = std::min(BattleSeconds + StandingSeconds, Watch.LastLook) - UnseenSeconds;
+            size_t firing = 0;
+            size_t hostShots = 0;
+            size_t guestShots = 0;
+            // The units under 64, whose shots ManyUnits' messages carry, for the watch's own misses beside them.
+            size_t hostShotsUnder = 0;
+            size_t guestShotsUnder = 0;
+
+            for (const auto& [index, times] : Watch.ShotTimes)
+            {
+                const auto shots =
+                    static_cast<size_t>(std::ranges::count_if(times, [seenBy](float at) { return at < seenBy; }));
+
+                if (index < MCMultiPlayer::MaxManyMovers)
+                {
+                    hostShotsUnder += shots;
+                    guestShotsUnder += std::min(shots, shotsSeen[index]);
+                    continue;
+                }
+
+                if (shots == 0)
+                {
+                    continue;
+                }
+
+                MCTest::Scope scope(std::format("unit {}: {} shots", index, shots));
+                ++firing;
+                hostShots += shots;
+                guestShots += std::min(shots, shotsSeen[index]);
+                CHECK(shotsSeen[index] >= shots);
+            }
+
+            size_t held = 0;
+
+            for (const auto& [aim, since] : Watch.HeldAims)
+            {
+                if (aim.second >= MCMultiPlayer::MaxManyMovers && since + AimHeldSeconds < seenBy)
+                {
+                    MCTest::Scope scope(std::format("turret {} at unit {} from {:.1f}", aim.first, aim.second, since));
+                    ++held;
+                    CHECK(aimsSeen.contains(aim));
+                }
+            }
+
+            std::cout << std::format(
+                "  past ManyUnits' 64: {} units fired {} shots, the guest saw {} of them (under 64: {} of {}); the "
+                "turrets held {} aims at them, the guest saw {} turrets' aims at them\n",
+                firing, hostShots, guestShots, guestShotsUnder, hostShotsUnder, held,
+                std::ranges::count_if(aimsSeen, [](const std::pair<int32_t, int32_t>& aim)
+                                      { return aim.second >= MCMultiPlayer::MaxManyMovers; }));
+            CHECK(firing > 0);
+            CHECK(held > 0);
+        }
     }
 
     /// <summary>
@@ -1484,6 +1700,11 @@ namespace
             const std::filesystem::path guestSaw = folder / GuestRenegadesFile;
             PlayTo("the guest's shots seen", [&guestSaw] { return std::filesystem::exists(guestSaw); });
             CompareRenegades(guestSaw);
+
+            if (!Watch.Start.empty())
+            {
+                CompareComputerUnits(folder / GuestComputerFile);
+            }
         }
     }
 
@@ -1507,7 +1728,10 @@ namespace
 
         const std::vector<MCUnit> end = Battle();
 
-        // Port-only (Redux HD): what it saw of the Renegades, however the battle ended (they may end it).
+        // Port-only (Redux HD): what it saw of the computer units and the Renegades, however the battle ended (they may
+        // end it); the computer units' first, for the host waits on the Renegades'.
+        Say(folder / GuestComputerFile, Watch.Said());
+
         if (RenegadesMatch)
         {
             Say(folder / GuestRenegadesFile, RenegadesWatch.Said());
@@ -1521,8 +1745,6 @@ namespace
             {
                 units += std::format("{} {} {}\n", unit.PartId, unit.At.X, unit.At.Y);
             }
-
-            Say(folder / GuestComputerFile, Watch.Said());
 
             Say(folder / GuestUnitsFile, units);
         }

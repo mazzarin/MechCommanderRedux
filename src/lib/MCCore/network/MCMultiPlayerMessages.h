@@ -152,7 +152,32 @@ enum class MCMPMessageType : uint16_t
     /// message holds, each message numbered as an update of its own. Sent only in such a match, so every game in it
     /// knows it.
     /// </summary>
-    WideMoverUpdate = 63
+    WideMoverUpdate = 63,
+    /// <summary>
+    /// Port-only (Redux HD): the mover update of a match whose map needs MCMatchFeature::MoreUnits
+    /// (<c>MCMPMoreUnitsMoverUpdateMessage</c>): the wide mover update with its first mover and count in 16 bits. This and
+    /// the four after it are sent only in such a match, so every game in it knows them (network/MCMoreUnitsMessages.h).
+    /// </summary>
+    MoreUnitsMoverUpdate = 64,
+    /// <summary>
+    /// Port-only (Redux HD): the movers' weapon fire of such a match (<c>MCMPWideTurretFireMessage</c>'s layout): each
+    /// firing mover's 16-bit roster index and number of chunks, then the chunks, each its word and its index's rest
+    /// (MCMoreUnitsChunkBytes), in as many messages as it takes.
+    /// </summary>
+    MoreUnitsMoverFire = 65,
+    /// <summary>Port-only (Redux HD): the turrets' weapon fire of such a match, as its movers' (MoreUnitsMoverFire).</summary>
+    MoreUnitsTurretFire = 66,
+    /// <summary>
+    /// Port-only (Redux HD): the movers' critical hits and radio lines of such a match
+    /// (<c>MCMPMoreUnitsCriticalHitsMessage</c>): each mover's 16-bit roster index and its critical hit and radio counts,
+    /// then their bytes, in as many messages as it takes.
+    /// </summary>
+    MoreUnitsCriticalHits = 67,
+    /// <summary>
+    /// Port-only (Redux HD): the turret update of such a match (<c>MCMPWideTurretUpdateMessage</c>'s head): each turret's
+    /// target as a 16-bit mover roster index (MCMoreUnitsNoTarget for none), from a 16-bit roster index on.
+    /// </summary>
+    MoreUnitsTurretUpdate = 68
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -589,6 +614,46 @@ struct MCMPWideMoverUpdateMessage
 };
 
 static_assert(sizeof(MCMPWideMoverUpdateMessage) == 6);
+
+/// <summary>
+/// Port-only (Redux HD): a MoreUnits match's mover update's head (MCMPMessageType::MoreUnitsMoverUpdate, plain): the wide
+/// mover update's, its first mover and count in 16 bits; then the movers as it has them.
+/// </summary>
+struct MCMPMoreUnitsMoverUpdateMessage
+{
+    uint16_t Header = 0;
+    /// <summary>The message's number (receivers drop older ones, as 1998's update's).</summary>
+    uint16_t Sequence = 0;
+    uint16_t First = 0;
+    uint16_t Count = 0;
+};
+
+static_assert(sizeof(MCMPMoreUnitsMoverUpdateMessage) == 8);
+
+/// <summary>
+/// Port-only (Redux HD): a MoreUnits match's critical hits' head (MCMPMessageType::MoreUnitsCriticalHits): then
+/// <see cref="Count"/> entries (<c>MCMPMoreUnitsCriticalHitsEntry</c>), then each entry's critical hit bytes and radio
+/// bytes in the entries' order.
+/// </summary>
+struct MCMPMoreUnitsCriticalHitsMessage : public MCFIGuaranteedMessageHeader
+{
+    uint16_t Count = 0;
+};
+
+static_assert(sizeof(MCMPMoreUnitsCriticalHitsMessage) == 0xa);
+
+/// <summary>
+/// Port-only (Redux HD): a mover in a MoreUnits match's critical hits: its roster index, then how many critical hit
+/// bytes and radio bytes it has, as 1998's update counts them.
+/// </summary>
+struct MCMPMoreUnitsCriticalHitsEntry
+{
+    uint16_t Index = 0;
+    uint8_t CriticalHits = 0;
+    uint8_t Radio = 0;
+};
+
+static_assert(sizeof(MCMPMoreUnitsCriticalHitsEntry) == 4);
 
 #pragma pack(pop)
 

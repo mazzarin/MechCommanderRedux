@@ -7,6 +7,7 @@
 // messages, a page of 24 movers to each, from the first mover each names; the start-scenario message carries the flags
 // past its 24 after the mission's name. Built and read here, apart from the game, so the tests take them apart.
 
+#include "network/MCMultiPlayerMessages.h"
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -26,16 +27,19 @@ struct MCMoverState
 };
 
 /// <summary>
-/// Port-only (Redux HD): the most movers a wide mover update's message holds: 9 bytes each after its 6-byte head, in the
-/// 512 bytes a message carries.
+/// Port-only (Redux HD): the most movers a wide mover update's message holds: 9 bytes each after its 6-byte head (a
+/// MoreUnits match's, 8), in the 512 bytes a message carries.
 /// </summary>
 inline constexpr size_t MCWideMoverUpdateCapacity = 56;
 
 /// <summary>
-/// Port-only (Redux HD): the wide mover update's messages (MCMPWideMoverUpdateMessage) for <paramref name="movers"/>,
-/// each roster mover's state, numbered from <paramref name="sequence"/> on: as few as hold them, split evenly.
+/// Port-only (Redux HD): the wide mover update's messages (MCMPWideMoverUpdateMessage; with <paramref name="type"/>
+/// MCMPMessageType::MoreUnitsMoverUpdate, a MoreUnits match's, MCMPMoreUnitsMoverUpdateMessage) for
+/// <paramref name="movers"/>, each roster mover's state, numbered from <paramref name="sequence"/> on: as few as hold
+/// them, split evenly.
 /// </summary>
-std::vector<std::vector<uint8_t>> MCWideMoverUpdates(uint16_t sequence, std::span<const MCMoverState> movers);
+std::vector<std::vector<uint8_t>> MCWideMoverUpdates(uint16_t sequence, std::span<const MCMoverState> movers,
+                                                     MCMPMessageType type = MCMPMessageType::WideMoverUpdate);
 
 /// <summary>Port-only (Redux HD): what a wide mover update says.</summary>
 struct MCWideMoverUpdate
@@ -47,7 +51,8 @@ struct MCWideMoverUpdate
 };
 
 /// <summary>
-/// Port-only (Redux HD): what <paramref name="message"/> says; none when it is shorter than its head or its movers.
+/// Port-only (Redux HD): what <paramref name="message"/>, a wide or MoreUnits mover update, says; none when it is
+/// shorter than its head or its movers.
 /// </summary>
 std::optional<MCWideMoverUpdate> MCReadWideMoverUpdate(std::span<const uint8_t> message);
 

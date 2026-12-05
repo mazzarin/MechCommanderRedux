@@ -382,15 +382,25 @@ void MCMultiPlayer::AddToLocalMovers(std::shared_ptr<MCMover> mover)
     NumLocalMovers++;
 }
 
+int32_t MCMultiPlayer::RosterLimit()
+{
+    if (MCMatchHas(MCMatchFeature::MoreUnits))
+    {
+        return MaxMovers;
+    }
+
+    return MCMatchHas(MCMatchFeature::ManyUnits) ? MaxManyMovers : MaxMovers1998;
+}
+
 void MCMultiPlayer::AddToMoverRoster(std::shared_ptr<MCMover> mover)
 {
     // Port-only (Redux HD): as many as the match's messages number.
-    const bool many = MCMatchHas(MCMatchFeature::ManyUnits);
-
-    if (NumMovers == (many ? MaxMovers : MaxMovers1998))
+    if (const int32_t limit = RosterLimit(); NumMovers == limit)
     {
-        Fatal(NumMovers, many ? " Too many movers for the wide mover messages "
-                              : " Too many movers for multiplay: a map with more than 24 needs ManyUnits ");
+        Fatal(NumMovers, limit == MaxMovers ? " Too many movers for a match: a map holds 256 units at most "
+                         : limit == MaxManyMovers
+                             ? " Too many movers for multiplay: a map with more than 64 needs MoreUnits "
+                             : " Too many movers for multiplay: a map with more than 24 needs ManyUnits ");
     }
 
     MoverRoster[NumMovers] = mover;

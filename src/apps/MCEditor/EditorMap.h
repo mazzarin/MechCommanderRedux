@@ -569,6 +569,21 @@ public:
     /// own cell point to it.
     /// </summary>
     std::vector<EditorObject*> cellGrid;
+    /// <summary>A vertex's view position, as <see cref="findNearestVertex"/> computes it.</summary>
+    struct VertexView
+    {
+        int32_t x = 0;
+        int32_t y = 0;
+        /// <summary>Whether it is a vertex (<see cref="getVertex"/>'s result).</summary>
+        bool valid = false;
+    };
+
+    /// <summary>
+    /// Port-only: every vertex's view position (column by column, <see cref="maxCol"/> + 1 a column) while
+    /// <see cref="readObjects"/> places the objects, which holds the map and its tile sizes still; empty otherwise.
+    /// <see cref="findNearestVertex"/> reads them, where it projected every vertex for each object.
+    /// </summary>
+    std::vector<VertexView> vertexViews;
     /// <summary>The tools' marks, in the order added (+0x7098).</summary>
     std::list<MapMark> marks;
     /// <summary>The selected vertices (column, row), in the order selected (+0x70a4).</summary>

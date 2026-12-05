@@ -352,10 +352,13 @@ namespace
         std::shared_ptr<int32_t> Quits = std::make_shared<int32_t>(0);
     };
 
-    /// <summary>Runs the updater's frames until <paramref name="done"/>, as the game does; false if it never is.</summary>
-    bool FramesUntil(const std::function<bool()>& done)
+    /// <summary>
+    /// Runs the updater's frames until <paramref name="done"/>, as the game does; false if it isn't within
+    /// <paramref name="wait"/>.
+    /// </summary>
+    bool FramesUntil(const std::function<bool()>& done, std::chrono::seconds wait = WorkWait)
     {
-        const auto until = std::chrono::steady_clock::now() + WorkWait;
+        const auto until = std::chrono::steady_clock::now() + wait;
 
         while (!done())
         {
@@ -5125,4 +5128,143 @@ TEST_CASE("updater: a package's download that can't reach the host fails as Unre
     CHECK(Row(Dh42).Stage == MCStage::Downloading);
     REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
     CHECK(Row(Dh42).Stage == MCStage::None);
+}
+
+namespace
+{
+    /// <summary>How long the trial's tool waits for a step's work: a real package over http, a real copy's hashes.</summary>
+    constexpr std::chrono::seconds TrialWait{600};
+
+    /// <summary>A package's row as the tool prints it.</summary>
+    std::string Shown(const MCUpdater::MCCampaignPackage& row)
+    {
+        return std::format("{} {} ({} bytes): {}{}, stage {}, {} of {} bytes", row.Id, row.Version, row.Bytes,
+                           row.Installed ? "installed" : "not installed", row.Chosen ? ", chosen" : "",
+                           static_cast<int>(row.Stage), row.Received, row.Expected);
+    }
+}
+
+/// <summary>
+/// Tool, for a trial (tools/release/trial/campaign_trial.sh): <c>--campaign-step get:&lt;id&gt;|update|remove:&lt;id&gt;
+/// --campaign-game &lt;game folder&gt; --campaign-user &lt;user folder&gt; --campaign-build &lt;build&gt; --content-host
+/// &lt;http address&gt; --root-key &lt;base64&gt;</c> takes a fan campaign's package through one step as CAMPAIGNS and
+/// UPDATE do, with the game's own updater (main/MCUpdater.h), against a release the release script made, hosted on this
+/// machine (serve.py): the start's check, then GET (in at once), INSTALL on the update found and the next start's swap,
+/// or REMOVE. It holds the game's lock as a running game does, and runs as the build given. Prints what it did.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --campaign-step takes a fan campaign's package through GET, an update or REMOVE")
+{
+    const std::optional<std::string_view> step = MCTest::Option("campaign-step");
+
+    if (!step.has_value())
+    {
+        return;
+    }
+
+    const std::optional<std::string_view> gameOption = MCTest::Option("campaign-game");
+    const std::optional<std::string_view> userOption = MCTest::Option("campaign-user");
+    const std::optional<std::string_view> buildOption = MCTest::Option("campaign-build");
+    const std::optional<std::string_view> hostOption = MCTest::Option("content-host");
+    const std::optional<std::string_view> rootOption = MCTest::Option("root-key");
+    REQUIRE(gameOption.has_value());
+    REQUIRE(userOption.has_value());
+    REQUIRE(buildOption.has_value());
+    REQUIRE(hostOption.has_value());
+    REQUIRE(rootOption.has_value());
+    const std::optional<MCSignedFile::MCPublicKey> root = MCSignedFile::KeyFromBase64(*rootOption);
+    REQUIRE(root.has_value());
+    uint64_t build = 0;
+    REQUIRE(std::from_chars(buildOption->data(), buildOption->data() + buildOption->size(), build).ec == std::errc());
+    const std::filesystem::path game = MCFileSystem::FromUtf8(*gameOption);
+    const MCContentUpdater::MCSetup setup{.GameFolder = game,
+                                          .UserFolder = MCFileSystem::FromUtf8(*userOption),
+                                          .RootKeys = {*root},
+                                          .Platform = "mac",
+                                          .RunningBuild = build,
+                                          .RunningVersion = std::format("trial ({})", build)};
+    const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(lock != nullptr);
+    REQUIRE(lock->TryShared());
+    MCUpdater::SetContent(setup,
+                          [host = std::string(*hostOption)]() -> std::unique_ptr<MCContentStage::MCSource>
+                          {
+                              auto made = MCHttpSource::Make(host, MCMakeHttpGet);
+
+                              if (!made)
+                              {
+                                  std::cout << std::format("  {}\n", made.error());
+                                  return nullptr;
+                              }
+
+                              return std::move(*made);
+                          });
+    MCUpdater::SetGameLock(*lock);
+    const auto row = [](std::string_view id)
+    {
+        const auto& packages = MCUpdater::CampaignPackages();
+        const auto found = std::ranges::find(packages, id, &MCUpdater::MCCampaignPackage::Id);
+        REQUIRE(found != packages.end());
+        return *found;
+    };
+
+    const auto start = std::chrono::steady_clock::now();
+    const auto seconds = [&]
+    { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); };
+    MCUpdater::CheckAtStart();
+
+    if (*step == "update")
+    {
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Found || !MCUpdater::Working(); }, TrialWait));
+        REQUIRE(Stage() == MCStage::Found);
+        std::cout << std::format("  update found: {}, {} bytes ({:.1f} s)\n", MCUpdater::Status().Version,
+                                 MCUpdater::Status().Expected, seconds());
+        MCUpdater::Answer(MCAnswer::Install);
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Ready || Stage() == MCStage::Failed; }, TrialWait));
+        std::cout << std::format("  {} ({:.1f} s)\n", Stage() == MCStage::Ready ? "ready" : MCUpdater::Status().Error,
+                                 seconds());
+        REQUIRE(Stage() == MCStage::Ready);
+        MCUpdater::SetGameLock(std::nullopt);
+        MCUpdater::ClearContent();
+        lock->Release();
+        // The next start's swap, as RESTART's.
+        const MCContentSwap::MCResult swapped = MCContentSwap::Run(*MakeDisk(), game);
+        REQUIRE(swapped.Outcome == MCContentSwap::MCOutcome::Swapped);
+        std::cout << std::format("  swapped in at the next start ({:.1f} s)\n", seconds());
+    }
+    else
+    {
+        REQUIRE(FramesUntil([] { return !MCUpdater::Working(); }, TrialWait));
+        const bool get = step->starts_with("get:");
+        REQUIRE((get || step->starts_with("remove:")));
+        const std::string_view id = step->substr(step->find(':') + 1);
+        std::cout << std::format("  before: {}\n", Shown(row(id)));
+
+        if (get)
+        {
+            MCUpdater::GetCampaign(id);
+        }
+        else
+        {
+            MCUpdater::RemoveCampaign(id);
+        }
+
+        REQUIRE(FramesUntil([] { return !MCUpdater::Working(); }, TrialWait));
+        const MCUpdater::MCCampaignPackage after = row(id);
+        std::cout << std::format("  after {}: {} ({:.1f} s)\n", get ? "GET" : "REMOVE", Shown(after), seconds());
+        CHECK(after.Installed == get);
+        CHECK(after.Stage == MCStage::None);
+        MCUpdater::SetGameLock(std::nullopt);
+        MCUpdater::ClearContent();
+    }
+
+    const auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    std::string sets;
+
+    for (const std::string& set : record->Sets)
+    {
+        sets += (sets.empty() ? "" : ", ") + set;
+    }
+
+    std::cout << std::format("  installed: release {}, sets {}\n", record->Release, sets);
 }

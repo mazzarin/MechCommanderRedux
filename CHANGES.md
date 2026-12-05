@@ -341,6 +341,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   mission's, so a fan campaign's copy of a mission that kept the script of the one it copied (X-Ray Remastered's
   PARedux) lost its salvage and losses, and in Redux the next mission's load found no results and the campaign stopped
   (OB-273).
+- A campaign mission that gives you a 'Mech with a MechWarrior you already have no longer crashes the next briefing
+  or gives you a second copy: the 'Mech joins your 'Mech bay without a pilot. The original matched the returning
+  MechWarriors by callsign, so the gift overwrote yours when yours was in the force, and the force's pilots each moved
+  one place, the last past the list (OB-275). 1998's campaigns give no MechWarriors; fan campaigns do (Prometheus
+  gives BURNOUT twice).
 - A save file far longer than any the game writes (damaged, or made up) is refused before it's read. The original copied
   the whole file into memory to check it, whatever its length (OB-201).
 - The settings are written beside prefs.cfg and replace it only once they are all on the disk, so a power cut or a full

@@ -1703,6 +1703,24 @@ TEST_CASE_ISOLATED("game: the mission's start file puts the deployed mech and it
 }
 
 /// <summary>
+/// OB-275: a won mission's gifted pilot whom the player has already (on the roster, or given by an earlier gift of the
+/// same mission) stays out of its results, and the gifted mech comes back without a pilot. The results match their
+/// pilots to the roster by callsign, so the original's second copy overwrote the player's own, and the next briefing's
+/// load found a mech whose pilot slot pointed past the list (Prometheus's 64th mission, BURNOUT given again).
+/// </summary>
+TEST_CASE("logistics: a mission's gifted pilot the player has already isn't given again (OB-275)")
+{
+    const std::vector<std::string> roster = {"HAWK", "BURNOUT", "ROOSTER"};
+    // BURNOUT is the player's; LANCER is new, then given again; ISIS is new.
+    const std::vector<std::string> gifts = {"BURNOUT", "LANCER", "LANCER", "ISIS"};
+    const std::vector<bool> withRoster = {true, false, true, false};
+    const std::vector<bool> withoutRoster = {false, false, true, false};
+    CHECK_EQ(MCMissionLogisticsBridge::GiftsHadAlready(roster, gifts), withRoster);
+    CHECK(MCMissionLogisticsBridge::GiftsHadAlready(roster, {}).empty());
+    CHECK_EQ(MCMissionLogisticsBridge::GiftsHadAlready({}, gifts), withoutRoster);
+}
+
+/// <summary>
 /// OB-273: a mission's results save takes the campaign's name for the mission, which the next mission's load reads,
 /// not its script's: X-Ray Remastered's PARedux runs the expansion's MCXS0404, and its results went where the campaign
 /// never looked. Outside the campaign's list (none playing), the script's name, as the original's.
@@ -1858,6 +1876,64 @@ namespace
         std::cout << std::format("  {}: store: {} of {} 'Mechs on sale; {} vehicles: {}\n", label, mechsOnSale,
                                  logistics.PurMechList->Mechs.size(), logistics.PurVehicleList->Vehicles.size(),
                                  vehicles.empty() ? std::string("none") : vehicles);
+    }
+
+    /// <summary>
+    /// A line counting the player's MechWarriors, alive and not sold back, naming any callsign held twice (OB-275: a
+    /// mission's gift of a pilot the player had), and the 'Mechs that joined the 'Mech bay since <paramref name="bay"/>,
+    /// which then holds the bay's 'Mechs.
+    /// </summary>
+    void PrintRoster(std::string_view label, std::vector<std::string>& bay)
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        std::map<std::string, int32_t> callsigns;
+        int32_t pilots = 0;
+
+        auto countList = [&callsigns, &pilots](const MCLogWarriorList& list)
+        {
+            for (const std::shared_ptr<MCLogWarrior>& warrior : list.Warriors)
+            {
+                if (!warrior->Sold && 0.0f < warrior->Health)
+                {
+                    ++callsigns[warrior->Callsign];
+                    ++pilots;
+                }
+            }
+        };
+
+        countList(*logistics.WarriorList);
+        countList(*logistics.AssignedWarriorList);
+        std::string twice;
+
+        for (const auto& [callsign, count] : callsigns)
+        {
+            if (1 < count)
+            {
+                twice += std::format("{}{} x{}", twice.empty() ? "" : ", ", callsign, count);
+            }
+        }
+
+        std::vector<std::string> now;
+
+        for (const std::shared_ptr<MCLogMech>& mech : logistics.MechList->Mechs)
+        {
+            now.push_back(mech->MechName);
+        }
+
+        std::ranges::sort(now);
+        std::vector<std::string> joined;
+        std::ranges::set_difference(now, bay, std::back_inserter(joined));
+        std::string joinedText;
+
+        for (const std::string& name : joined)
+        {
+            joinedText += std::format("{}{}", joinedText.empty() ? "" : ", ", name);
+        }
+
+        std::cout << std::format("  {}: roster: {} MechWarriors, {}; 'Mech bay: {}, joined: {}\n", label, pilots,
+                                 twice.empty() ? std::string("none twice") : "twice: " + twice, now.size(),
+                                 joinedText.empty() ? std::string("none") : joinedText);
+        bay = std::move(now);
     }
 
     /// <summary>A line naming the scenario playing, its objectives and both sides' units in play.</summary>
@@ -2262,7 +2338,7 @@ TEST_CASE("tool: --briefing-json prints what the remade BRIEFING shows of each b
 /// NEW CAMPAIGN from the main menu and plays its missions in turn, as a player does: each briefing's READY AREA units
 /// into the drop, BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the mission ended won, its
 /// results closed, the next briefing; to the campaign's end. A line a mission, for the campaign's whole way through
-/// logistics, its start file and each mission's force and store. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
+/// logistics, its start file and each mission's force, roster and store. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
 /// <c>--campaign-from &lt;n&gt;</c> it starts at mission n with the campaign's starting force (saved at mission n and
 /// loaded back, as LOAD GAME loads a save), and with <c>--campaign-to &lt;n&gt;</c> it stops after mission n: one mission
 /// alone, or the rest of a walk a mission stopped. A briefing whose force is all lost (the walk's minute of attacks
@@ -2295,6 +2371,8 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         JumpWithStartingForce(from);
     }
 
+    std::vector<std::string> bay;
+
     for (;;)
     {
         REQUIRE(GlobalLog() != nullptr);
@@ -2312,6 +2390,7 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         }
 
         PrintStore(label);
+        PrintRoster(label, bay);
         size_t deployed = CrewAndDeploy(label);
 
         if (deployed == 0)

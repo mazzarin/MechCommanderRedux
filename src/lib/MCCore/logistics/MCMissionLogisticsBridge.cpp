@@ -536,6 +536,98 @@ namespace
                (notMineYet == 0 || ScenarioResult > 3);
     }
 
+    /// <summary>A won mission's gifted mechs whose pilots the player has already, and those pilots (OB-275).</summary>
+    struct MCGiftsHad
+    {
+        std::vector<std::shared_ptr<MCBaseObject>> Mechs;
+        std::vector<std::shared_ptr<MCMechWarrior>> Pilots;
+    };
+
+    /// <summary>
+    /// The callsigns of the pilots in the last start file written (LogisticsStartingFitWriter), which a mission's
+    /// results are matched to when they load: MCLogistics::PrepareScenario writes it last before the mission plays,
+    /// and the logistics lists are gone by the mission's end. Taken by the results' writer (OB-275).
+    /// </summary>
+    std::vector<std::string> StartFileRoster;
+
+    /// <summary>
+    /// The callsigns of the pilots a start file holds (WriteWarriors: the unassigned ones and those in the force). The
+    /// mission's gifted pilots, put at the head of the force for the mission (MCLogistics::PrepareScenario), aren't
+    /// assigned, so aren't among them. A pilot a mission once gave keeps its NotMineYet for good, so it can't tell
+    /// them apart.
+    /// </summary>
+    std::vector<std::string> RosterCallsigns(const MCLogistics& logistics)
+    {
+        std::vector<std::string> callsigns;
+
+        auto addList = [&callsigns](const MCLogWarriorList& list, bool assigned)
+        {
+            for (const std::shared_ptr<MCLogWarrior>& warrior : list.Warriors)
+            {
+                if (warrior->Assigned == assigned)
+                {
+                    callsigns.push_back(warrior->Callsign);
+                }
+            }
+        };
+
+        addList(*logistics.WarriorList, false);
+        addList(*logistics.AssignedWarriorList, true);
+        return callsigns;
+    }
+
+    /// <summary>
+    /// The mission's gifted mechs coming back (it was won) whose pilots the player has already
+    /// (MCMissionLogisticsBridge::GiftsHadAlready), in the scenario's pilots' order. A gift is known by its mech's
+    /// NotMineYet (the results' loader clears a mech's, MCLogistics::ReadCampaignMission), and its pilot by the mech
+    /// the pilot rides: the gifted mech names no pilot of its own (its Pilot is -1).
+    /// </summary>
+    MCGiftsHad GiftsWithPilotsHad()
+    {
+        std::vector<std::shared_ptr<MCBaseObject>> gifts;
+        std::vector<std::shared_ptr<MCMechWarrior>> pilots;
+        std::vector<std::string> callsigns;
+        const auto scenarioWarriors = static_cast<int32_t>(Scenario()->NumWarriors());
+
+        for (int32_t i = 1; i <= scenarioWarriors; i++)
+        {
+            std::shared_ptr<MCMechWarrior> pilot = ScenarioWarrior(static_cast<uint32_t>(i));
+            const std::shared_ptr<MCGameObject> vehicle = pilot != nullptr ? LockObject(pilot->Vehicle) : nullptr;
+
+            if (vehicle == nullptr || vehicle->ObjectClass != MCObjectClass::BattleMech)
+            {
+                continue;
+            }
+
+            auto& mech = static_cast<MCBattleMech&>(*vehicle);
+
+            if (mech.NotMineYet == 0 ||
+                !ReturnsFromMission(vehicle->ObjectClass, mech.GetAlignment(), mech.NetPlayerId, mech.NotMineYet))
+            {
+                continue;
+            }
+
+            callsigns.push_back(pilot->Callsign);
+            gifts.push_back(vehicle);
+            pilots.push_back(std::move(pilot));
+        }
+
+        const std::vector<bool> had =
+            MCMissionLogisticsBridge::GiftsHadAlready(std::exchange(StartFileRoster, {}), callsigns);
+        MCGiftsHad found;
+
+        for (size_t gift = 0; gift < gifts.size(); ++gift)
+        {
+            if (had[gift])
+            {
+                found.Mechs.push_back(gifts[gift]);
+                found.Pilots.push_back(pilots[gift]);
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>Writes the logistics inventory's component counts.</summary>
     void WriteInventoryComponents(MCFitIniFile& file, MCLogistics& logistics)
     {
@@ -597,6 +689,26 @@ void DestroyAllFitFiles(std::string_view path)
 
 namespace MCMissionLogisticsBridge
 {
+    std::vector<bool> GiftsHadAlready(std::span<const std::string> roster, std::span<const std::string> gifts)
+    {
+        std::vector<std::string> had(roster.begin(), roster.end());
+        std::vector<bool> already;
+        already.reserve(gifts.size());
+
+        for (const std::string& callsign : gifts)
+        {
+            const bool found = std::ranges::find(had, callsign) != had.end();
+            already.push_back(found);
+
+            if (!found)
+            {
+                had.push_back(callsign);
+            }
+        }
+
+        return already;
+    }
+
     int32_t MissionResultsStartingFitWriter(std::string_view fileName)
     {
         const std::string fitName = TempFit(fileName);
@@ -614,13 +726,23 @@ namespace MCMissionLogisticsBridge
         file.WriteBlock("ResourcePoints");
         file.WriteIdULong("numPoints", static_cast<uint32_t>(Scenario()->CalcResourcePointsEarned()));
 
+        // OB-275 (fixed): a gifted mech's pilot the player has already stays out of the results, and the mech comes
+        // back as the salvage does, to the 'Mech bay without a pilot. The results' pilots replace the roster's by
+        // callsign, so the original's second copy overwrote the player's own instead of joining; each gifted mech
+        // takes a pilot from the head of the list (MCLogistics::ReadCampaignMission), so every pilot in the force then
+        // shifted by one and the last pointed past the list (Prometheus's 64th mission gives BURNOUT, whom its 20th
+        // gave: the next briefing's load crashed).
+        const MCGiftsHad giftsHad = GiftsWithPilotsHad();
+
         // The surviving pilots of the player's mechs.
         file.WriteBlock("Warriors");
-        auto warriorReturns = [](MCMechWarrior& warrior)
+        auto warriorReturns = [&giftsHad](MCMechWarrior& warrior)
         {
             const auto vehicle = std::static_pointer_cast<MCMover>(LockObject(warrior.Vehicle));
             return ReturnsFromMission(vehicle->ObjectClass, warrior.Alignment, vehicle->NetPlayerId,
-                                      warrior.NotMineYet);
+                                      warrior.NotMineYet) &&
+                   std::ranges::none_of(giftsHad.Pilots, [&warrior](const std::shared_ptr<MCMechWarrior>& pilot)
+                                        { return pilot.get() == &warrior; });
         };
 
         const auto scenarioWarriors = static_cast<int32_t>(Scenario()->NumWarriors());
@@ -656,13 +778,14 @@ namespace MCMissionLogisticsBridge
             ++packet;
         }
 
-        // The player's mechs, then the salvaged ones.
+        // The player's mechs, then the gifts without their pilots and the salvaged ones, neither with a pilot slot.
         file.WriteBlock("Mechs");
-        auto mechReturns = [](const std::shared_ptr<MCBaseObject>& object)
+        auto mechReturns = [&giftsHad](const std::shared_ptr<MCBaseObject>& object)
         {
             auto& mech = static_cast<MCBattleMech&>(*object);
             return object->ObjectClass == MCObjectClass::BattleMech &&
-                   ReturnsFromMission(object->ObjectClass, mech.GetAlignment(), mech.NetPlayerId, mech.NotMineYet);
+                   ReturnsFromMission(object->ObjectClass, mech.GetAlignment(), mech.NetPlayerId, mech.NotMineYet) &&
+                   std::ranges::find(giftsHad.Mechs, object) == giftsHad.Mechs.end();
         };
 
         auto salvagedMech = [](const std::shared_ptr<MCGameObject>& salvage)
@@ -670,6 +793,7 @@ namespace MCMissionLogisticsBridge
 
         const std::shared_ptr<MCTacticalMap> tacMap = TacticalMap();
         const auto numMechs = static_cast<uint32_t>(std::ranges::count_if(*InnerSphereMechList(), mechReturns) +
+                                                    std::ssize(giftsHad.Mechs) +
                                                     std::ranges::count_if(tacMap->Salvage.Pins(), salvagedMech));
         file.WriteIdULong("NumMechs", numMechs);
         uint32_t mechIndex = 0;
@@ -695,15 +819,10 @@ namespace MCMissionLogisticsBridge
             ++packet;
         }
 
-        for (const std::shared_ptr<MCGameObject>& salvage : tacMap->Salvage.Pins())
+        // A mech that joins the player's 'Mech bay, with no pilot slot.
+        auto writeUnassigned = [&](MCBattleMech& mech) -> int32_t
         {
-            if (!salvagedMech(salvage))
-            {
-                continue;
-            }
-
             WritePacketBlock(file, "Mech", mechIndex, packet);
-            auto& mech = static_cast<MCBattleMech&>(*salvage);
             mech.NotMineYet = false;
 
             if (const int32_t result = MissionResultsMechProfileWriter(ProfileName(packet), mech, true); result != 0)
@@ -713,6 +832,28 @@ namespace MCMissionLogisticsBridge
 
             ++mechIndex;
             ++packet;
+            return 0;
+        };
+
+        for (const std::shared_ptr<MCBaseObject>& gift : giftsHad.Mechs)
+        {
+            if (const int32_t result = writeUnassigned(static_cast<MCBattleMech&>(*gift)); result != 0)
+            {
+                return result;
+            }
+        }
+
+        for (const std::shared_ptr<MCGameObject>& salvage : tacMap->Salvage.Pins())
+        {
+            if (!salvagedMech(salvage))
+            {
+                continue;
+            }
+
+            if (const int32_t result = writeUnassigned(static_cast<MCBattleMech&>(*salvage)); result != 0)
+            {
+                return result;
+            }
         }
 
         file.WriteIdULong("NumVehicles", 0);
@@ -949,6 +1090,8 @@ namespace MCMissionLogisticsBridge
         {
             return result;
         }
+
+        StartFileRoster = RosterCallsigns(logistics);
 
         // The unassigned mechs.
         auto unassigned = [](MCLogPart& part) { return part.Assigned == 0; };

@@ -321,8 +321,14 @@ auto MCCollisionGrid::CheckGiants(const MCFiled& object,
     float x = 0.0f;
     float y = 0.0f;
     float radius = 0.0f;
-    // Wider than a cell (the list's reckoning), it meets every fixed giant, as CheckArea.
+    // Wider than a cell (the list's reckoning), or of a negative extent (InReach's sum of the two extents can then
+    // reach past a cell's), it meets every fixed giant, as CheckArea.
     bool everyFixed = false;
+
+    if (_Moving.empty() && _FixedAt.empty())
+    {
+        return;
+    }
 
     while (true)
     {
@@ -340,7 +346,7 @@ auto MCCollisionGrid::CheckGiants(const MCFiled& object,
             x = position.X;
             y = position.Y;
             radius = first->GetExtentRadius();
-            everyFixed = !(radius <= static_cast<float>(_CellSize));
+            everyFixed = !(radius >= 0.0f && radius <= static_cast<float>(_CellSize));
             const std::optional<uint32_t> col = CellAlong(x, _XOffset, _XCheck);
             const std::optional<uint32_t> row = CellAlong(y, _YOffset, _YCheck);
 

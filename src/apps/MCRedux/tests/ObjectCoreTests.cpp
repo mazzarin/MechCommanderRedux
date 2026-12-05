@@ -14,6 +14,8 @@
 #include "object/MCSortList.h"
 #include "object/MCTeam.h"
 #include "terrain/MCTerrain.h"
+#include <algorithm>
+#include <numeric>
 #include <random>
 
 namespace
@@ -646,9 +648,11 @@ namespace
 /// Port-only (Redux HD): the grid meets an object with only the fixed giants (turrets and gates bigger than a cell)
 /// whose reach its cell's index lists, so the Starbase's 370 turrets aren't each walked by every unit each frame. It
 /// hands on the very pairs the walk before handed on, in its order, however many: over random worlds of movers, turrets
-/// and gates big and small, train cars and explosions, some off the grid (never at no number: MCCollisionGrid::Add's
-/// cell of a NaN place is undefined, a Fatal on x86), with collisions that move a mover mid-walk (its place, and its
-/// cell's list, read again), the index kept from frame to frame and made again when a turret is added.
+/// and gates big and small, train cars and explosions, some of a negative extent, some off the grid (never at no
+/// number: MCCollisionGrid::Add's cell of a NaN place is undefined, a Fatal on x86), filed in a mixed order (moving and
+/// fixed giants interleaved), with collisions that move a mover mid-walk (its place, and its cell's list, read again),
+/// a small mover grown past a cell since it was filed, the index kept from frame to frame and made again when a turret
+/// is added.
 /// </summary>
 TEST_CASE("collision grid: the fixed giants' index hands on the pairs the full walk did, in its order")
 {
@@ -667,11 +671,13 @@ TEST_CASE("collision grid: the fixed giants' index hands on the pairs the full w
     {
         MCTest::Scope at("world " + std::to_string(world));
         std::vector<std::shared_ptr<MCGameObject>> objects;
+        std::vector<std::shared_ptr<MCObjectType>> types;
         // A type of its own for each object, so an extent can be anything up to a turret's reach.
         const auto add = [&](MCObjectClass objectClass, float radius, float x, float y)
         {
             auto type = std::make_shared<MCObjectType>();
             type->ExtentRadius = radius;
+            types.push_back(type);
             objects.push_back(CollidingObject(std::move(type), objectClass, x, y));
         };
 
@@ -682,8 +688,10 @@ TEST_CASE("collision grid: the fixed giants' index hands on the pairs the full w
         {
             const std::array kinds = {MCObjectClass::BattleMech, MCObjectClass::GroundVehicle, MCObjectClass::Explosion,
                                       MCObjectClass::TrainCar};
-            // Mostly a cell or under; now and then wider (a giant that moves).
-            const float radius = pick(10) == 0 ? 120.0f + static_cast<float>(pick(300)) : static_cast<float>(pick(101));
+            // Mostly a cell or under; now and then wider (a giant that moves), or of a negative extent.
+            const float radius = pick(10) == 0   ? 120.0f + static_cast<float>(pick(300))
+                                 : pick(12) == 0 ? -static_cast<float>(pick(600))
+                                                 : static_cast<float>(pick(101));
             add(kinds[static_cast<size_t>(pick(static_cast<int>(kinds.size())))], radius, place(), place());
         }
 
@@ -695,6 +703,21 @@ TEST_CASE("collision grid: the fixed giants' index hands on the pairs the full w
             add(objectClass, radius, place(), place());
         }
 
+        // Filed in a mixed order, so the walk's order interleaves moving and fixed giants.
+        std::vector<size_t> order(objects.size());
+        std::iota(order.begin(), order.end(), size_t{0});
+        std::ranges::shuffle(order, random);
+        std::vector<std::shared_ptr<MCGameObject>> shuffledObjects;
+        std::vector<std::shared_ptr<MCObjectType>> shuffledTypes;
+
+        for (const size_t i : order)
+        {
+            shuffledObjects.push_back(objects[i]);
+            shuffledTypes.push_back(types[i]);
+        }
+
+        objects = std::move(shuffledObjects);
+        types = std::move(shuffledTypes);
         std::vector<MCVector3D> start;
 
         for (const std::shared_ptr<MCGameObject>& object : objects)
@@ -759,6 +782,20 @@ TEST_CASE("collision grid: the fixed giants' index hands on the pairs the full w
         // Kept for the next frame: the same again.
         file();
         CHECK(walk(false) == expected);
+
+        // A small mover grown past a cell since it was filed: from its cell it meets every fixed giant, as the walk did.
+        if (const auto grown = static_cast<size_t>(pick(static_cast<int>(objects.size())));
+            objects[grown]->ObjectClass != MCObjectClass::Turret &&
+            objects[grown]->ObjectClass != MCObjectClass::Gate && types[grown]->ExtentRadius >= 0.0f &&
+            types[grown]->ExtentRadius <= static_cast<float>(Size))
+        {
+            const float was = types[grown]->ExtentRadius;
+            types[grown]->ExtentRadius = 150.0f + static_cast<float>(pick(300));
+            const auto wider = walk(true);
+            CHECK(walk(false) == wider);
+            types[grown]->ExtentRadius = was;
+        }
+
         // A turret more: the index made again.
         add(MCObjectClass::Turret, 150.0f + static_cast<float>(pick(300)), place(), place());
         start.push_back(objects.back()->Position);

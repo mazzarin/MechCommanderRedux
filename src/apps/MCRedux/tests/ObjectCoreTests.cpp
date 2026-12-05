@@ -14,6 +14,9 @@
 #include "object/MCSortList.h"
 #include "object/MCTeam.h"
 #include "terrain/MCTerrain.h"
+#include <algorithm>
+#include <numeric>
+#include <random>
 
 namespace
 {
@@ -518,6 +521,292 @@ TEST_CASE("collision grid: an object's pairs with a turret or gate out of reach 
     CHECK(!pairs.contains({0, 4}));
     CHECK(!pairs.contains({2, 3}));
     CHECK(!pairs.contains({2, 4}));
+}
+
+namespace
+{
+    /// <summary>The grid's pair walk as it was before the fixed giants' index (Redux HD's 2ece8c22 and 2522a065 on
+    /// 1998's): every object against every giant, for <see cref="GridWalksAsBefore"/>.</summary>
+    class PairWalkBefore
+    {
+    public:
+        using Detect = std::function<void(MCGameObject&, MCGameObject&)>;
+
+        static void Pairs(const MCCollisionGrid& grid, uint32_t cellsAcross, const Detect& detect)
+        {
+            const std::span<const MCCollisionGrid::MCFiled> giants = grid.Giants();
+
+            for (size_t i = giants.size(); i-- > 0;)
+            {
+                Area(giants[i], giants, i, detect);
+            }
+
+            const auto width = static_cast<int32_t>(cellsAcross);
+
+            for (int32_t row = 0; row < width; row++)
+            {
+                for (int32_t col = 0; col < width; col++)
+                {
+                    const std::span<const MCCollisionGrid::MCFiled> cell =
+                        grid.Cell(static_cast<uint32_t>(row), static_cast<uint32_t>(col));
+
+                    for (size_t i = cell.size(); i-- > 0;)
+                    {
+                        const MCCollisionGrid::MCFiled& object = cell[i];
+                        Area(object, giants, giants.size(), detect);
+                        Area(object, cell, i, detect);
+
+                        if (col < width - 1)
+                        {
+                            const auto right = grid.Cell(static_cast<uint32_t>(row), static_cast<uint32_t>(col + 1));
+                            Area(object, right, right.size(), detect);
+
+                            if (row < width - 1)
+                            {
+                                const auto below =
+                                    grid.Cell(static_cast<uint32_t>(row + 1), static_cast<uint32_t>(col + 1));
+                                Area(object, below, below.size(), detect);
+                            }
+                        }
+
+                        if (row < width - 1)
+                        {
+                            const auto below = grid.Cell(static_cast<uint32_t>(row + 1), static_cast<uint32_t>(col));
+                            Area(object, below, below.size(), detect);
+                        }
+                    }
+                }
+            }
+        }
+
+    private:
+        static bool NeverCollide(MCObjectClass class1, MCObjectClass class2)
+        {
+            const auto fixed = [](MCObjectClass c) { return c == MCObjectClass::Turret || c == MCObjectClass::Gate; };
+            return (fixed(class1) && fixed(class2)) ||
+                   (class1 == MCObjectClass::TrainCar && class2 == MCObjectClass::TrainCar) ||
+                   (class1 == MCObjectClass::Explosion && class2 == MCObjectClass::Explosion);
+        }
+
+        static void Area(const MCCollisionGrid::MCFiled& object, std::span<const MCCollisionGrid::MCFiled> area,
+                         size_t count, const Detect& detect)
+        {
+            bool read = false;
+            float x = 0.0f;
+            float y = 0.0f;
+            float radius = 0.0f;
+
+            for (size_t i = count; i-- > 0;)
+            {
+                const MCCollisionGrid::MCFiled& filed = area[i];
+
+                if (NeverCollide(object.Class, filed.Class))
+                {
+                    continue;
+                }
+
+                if (filed.Fixed)
+                {
+                    if (!read)
+                    {
+                        const std::shared_ptr<MCGameObject> first = LockObject(object.Object);
+
+                        if (first == nullptr)
+                        {
+                            return;
+                        }
+
+                        const MCVector3D position = first->GetPosition();
+                        x = position.X;
+                        y = position.Y;
+                        radius = first->GetExtentRadius();
+                        read = true;
+                    }
+
+                    if (!MCCollisionGrid::InReach(x, y, radius, filed.X, filed.Y, filed.Radius))
+                    {
+                        continue;
+                    }
+                }
+
+                const std::shared_ptr<MCGameObject> first = LockObject(object.Object);
+                const std::shared_ptr<MCGameObject> other = LockObject(filed.Object);
+
+                if (first == nullptr || other == nullptr)
+                {
+                    continue;
+                }
+
+                detect(*first, *other);
+                read = false;
+            }
+        }
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD): the grid meets an object with only the fixed giants (turrets and gates bigger than a cell)
+/// whose reach its cell's index lists, so the Starbase's 370 turrets aren't each walked by every unit each frame. It
+/// hands on the very pairs the walk before handed on, in its order, however many: over random worlds of movers, turrets
+/// and gates big and small, train cars and explosions, some of a negative extent, some off the grid (never at no
+/// number: MCCollisionGrid::Add's cell of a NaN place is undefined, a Fatal on x86), filed in a mixed order (moving and
+/// fixed giants interleaved), with collisions that move a mover mid-walk (its place, and its cell's list, read again),
+/// a small mover grown past a cell since it was filed, the index kept from frame to frame and made again when a turret
+/// is added.
+/// </summary>
+TEST_CASE("collision grid: the fixed giants' index hands on the pairs the full walk did, in its order")
+{
+    constexpr uint32_t Across = 8;
+    constexpr uint32_t Size = 100;
+    constexpr int Worlds = 300;
+    // Places from a little past the grid's edges (it spans -450 to 350), so some clamp to an edge's cells.
+    static constexpr float Low = -700.0f;
+    static constexpr float High = 600.0f;
+    std::mt19937 random(20261205);
+    const auto place = [&random] { return std::uniform_real_distribution<float>(Low, High)(random); };
+    const auto pick = [&random](int n) { return std::uniform_int_distribution<int>(0, n - 1)(random); };
+    size_t pairs = 0;
+
+    for (int world = 0; world < Worlds; world++)
+    {
+        MCTest::Scope at("world " + std::to_string(world));
+        std::vector<std::shared_ptr<MCGameObject>> objects;
+        std::vector<std::shared_ptr<MCObjectType>> types;
+        // A type of its own for each object, so an extent can be anything up to a turret's reach.
+        const auto add = [&](MCObjectClass objectClass, float radius, float x, float y)
+        {
+            auto type = std::make_shared<MCObjectType>();
+            type->ExtentRadius = radius;
+            types.push_back(type);
+            objects.push_back(CollidingObject(std::move(type), objectClass, x, y));
+        };
+
+        const int movers = 5 + pick(40);
+        const int turrets = pick(60);
+
+        for (int i = 0; i < movers; i++)
+        {
+            const std::array kinds = {MCObjectClass::BattleMech, MCObjectClass::GroundVehicle, MCObjectClass::Explosion,
+                                      MCObjectClass::TrainCar};
+            // Mostly a cell or under; now and then wider (a giant that moves), or of a negative extent.
+            const float radius = pick(10) == 0   ? 120.0f + static_cast<float>(pick(300))
+                                 : pick(12) == 0 ? -static_cast<float>(pick(600))
+                                                 : static_cast<float>(pick(101));
+            add(kinds[static_cast<size_t>(pick(static_cast<int>(kinds.size())))], radius, place(), place());
+        }
+
+        for (int i = 0; i < turrets; i++)
+        {
+            const MCObjectClass objectClass = pick(8) == 0 ? MCObjectClass::Gate : MCObjectClass::Turret;
+            // Mostly a turret's reach (a giant); now and then one within a cell.
+            const float radius = pick(5) == 0 ? static_cast<float>(pick(101)) : 101.0f + static_cast<float>(pick(500));
+            add(objectClass, radius, place(), place());
+        }
+
+        // Filed in a mixed order, so the walk's order interleaves moving and fixed giants.
+        std::vector<size_t> order(objects.size());
+        std::iota(order.begin(), order.end(), size_t{0});
+        std::ranges::shuffle(order, random);
+        std::vector<std::shared_ptr<MCGameObject>> shuffledObjects;
+        std::vector<std::shared_ptr<MCObjectType>> shuffledTypes;
+
+        for (const size_t i : order)
+        {
+            shuffledObjects.push_back(objects[i]);
+            shuffledTypes.push_back(types[i]);
+        }
+
+        objects = std::move(shuffledObjects);
+        types = std::move(shuffledTypes);
+        std::vector<MCVector3D> start;
+
+        for (const std::shared_ptr<MCGameObject>& object : objects)
+        {
+            start.push_back(object->Position);
+        }
+
+        MCCollisionGrid grid(Across, Size);
+        // Filed at their places at the start (a walk's collisions move some).
+        const auto file = [&]
+        {
+            for (size_t i = 0; i < objects.size(); i++)
+            {
+                objects[i]->Position = start[i];
+            }
+
+            grid.Clear();
+
+            for (const std::shared_ptr<MCGameObject>& object : objects)
+            {
+                grid.Add(*object);
+            }
+        };
+
+        // Every seventh pair handed on moves its first object if it's a mover (a turret or gate never moves).
+        const auto walk = [&](bool before)
+        {
+            for (size_t i = 0; i < objects.size(); i++)
+            {
+                objects[i]->Position = start[i];
+            }
+
+            std::vector<std::pair<const MCGameObject*, const MCGameObject*>> handed;
+            const auto detect = [&](MCGameObject& first, MCGameObject& second)
+            {
+                handed.emplace_back(&first, &second);
+
+                if (handed.size() % 7 == 0 && first.ObjectClass != MCObjectClass::Turret &&
+                    first.ObjectClass != MCObjectClass::Gate)
+                {
+                    const auto step = static_cast<float>(handed.size());
+                    first.Position.X = std::fmod(first.Position.X + step * 37.0f, High - Low) + Low;
+                    first.Position.Y = std::fmod(first.Position.Y + step * 53.0f, High - Low) + Low;
+                }
+            };
+
+            if (before)
+            {
+                PairWalkBefore::Pairs(grid, Across, detect);
+            }
+            else
+            {
+                grid.CheckPairs(detect);
+            }
+
+            return handed;
+        };
+
+        file();
+        const auto expected = walk(true);
+        CHECK(walk(false) == expected);
+        // Kept for the next frame: the same again.
+        file();
+        CHECK(walk(false) == expected);
+
+        // A small mover grown past a cell since it was filed: from its cell it meets every fixed giant, as the walk did.
+        if (const auto grown = static_cast<size_t>(pick(static_cast<int>(objects.size())));
+            objects[grown]->ObjectClass != MCObjectClass::Turret &&
+            objects[grown]->ObjectClass != MCObjectClass::Gate && types[grown]->ExtentRadius >= 0.0f &&
+            types[grown]->ExtentRadius <= static_cast<float>(Size))
+        {
+            const float was = types[grown]->ExtentRadius;
+            types[grown]->ExtentRadius = 150.0f + static_cast<float>(pick(300));
+            const auto wider = walk(true);
+            CHECK(walk(false) == wider);
+            types[grown]->ExtentRadius = was;
+        }
+
+        // A turret more: the index made again.
+        add(MCObjectClass::Turret, 150.0f + static_cast<float>(pick(300)), place(), place());
+        start.push_back(objects.back()->Position);
+        file();
+        const auto more = walk(true);
+        CHECK(walk(false) == more);
+        pairs += expected.size() + more.size();
+    }
+
+    // The worlds meet plenty of pairs, the index's merge with the moving giants included.
+    CHECK(pairs > 10000u);
 }
 
 TEST_CASE("sort list: values sort highest or lowest first, the cleared filler last")

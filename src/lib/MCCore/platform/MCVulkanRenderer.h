@@ -2308,7 +2308,8 @@ private:
     size_t _PictureBytes = 0;
     /// <summary>
     /// The HD art frames on the GPU (their indices R8G8, their colours BC7 or RGBA8), by their frame's number, and the
-    /// bytes they take.
+    /// bytes they take. Port-only (unit-cost): _LastHdPicture holds a reference to one: they go only through
+    /// DropHdPicture, which counts _HdPictureDrops.
     /// </summary>
     std::unordered_map<uint64_t, Picture> _HdPictures;
     size_t _HdPictureBytes = 0;
@@ -2316,6 +2317,20 @@ private:
     MCMemoryLedger::MCShare _HdPicturePayload{MCMemoryLedger::MCHolder::GpuHdPictures};
     /// <summary>Port-only: the HD pictures' frames' numbers, the least recently drawn first.</summary>
     std::list<uint64_t> _HdOrder;
+    /// <summary>
+    /// Port-only (unit-cost): the HD picture the last look found (HdPictureOf), while no HD picture has gone since: a
+    /// frame's draw looks for it two or three times, and its sun shadow and the unit's next draw the same again.
+    /// </summary>
+    struct LastHdPicture
+    {
+        uint64_t Id = 0;
+        uint64_t Drops = 0;
+        std::reference_wrapper<Picture> Found;
+    };
+
+    std::optional<LastHdPicture> _LastHdPicture;
+    /// <summary>Port-only (unit-cost): how many HD pictures have gone (DropHdPicture), which ends _LastHdPicture.</summary>
+    uint64_t _HdPictureDrops = 0;
     /// <summary>
     /// Port-only: what the machine says the HD art frames may take (made with the device), the pack the HD pictures were
     /// last made from (MCHdArt::PackVersion), and the frame it last changed in (those drawn before then go).

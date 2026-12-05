@@ -376,6 +376,29 @@ namespace
     };
 
     /// <summary>
+    /// Port-only (unit-cost): the slots a draw's frame is remembered in (<see cref="Remembered"/>): 4096, for the few
+    /// hundred tables and frames a 256-unit battle draws in a frame.
+    /// </summary>
+    constexpr int RememberedBits = 12;
+
+    /// <summary>
+    /// Port-only (unit-cost): a frame drawn, remembered by its table's address (or, <c>ByHash</c>, its table's hash) and
+    /// its number with the sequence it was found by and its record in the cache, so a draw of it again (98% of a
+    /// battle's: the same frame of a unit, or of another unit like it, earlier in the frame or in the one before) skips
+    /// the looks in the attached tables, the folders and the cache. Good while State::Changes is <c>Changes</c>: no
+    /// table has been attached, detached or let go since, nor the cache emptied (a record stays in it till then).
+    /// </summary>
+    struct Remembered
+    {
+        uint64_t Table = 0;
+        uint64_t Name = 0;
+        bool ByHash = false;
+        uint64_t Changes = 0;
+        MCOptionalRef<const Sequence> Found;
+        MCOptionalRef<Cached> Entry;
+    };
+
+    /// <summary>
     /// A frame for the reading thread to read: its name, its entry in the follow's archive and that's name, and the size
     /// in original pixels it must have (0 x 0: any; port-only, a picture read ahead's).
     /// </summary>
@@ -886,8 +909,17 @@ namespace
         std::optional<bool> FolderExists;
         /// <summary>The pack's sharp.hda, once looked for (MCHdArt::SharpArchive).</summary>
         std::optional<std::optional<std::filesystem::path>> Sharp;
+        /// <summary>
+        /// The tables attached. Port-only (unit-cost): State::Drawn holds references to these: whatever assigns, erases
+        /// or clears one counts State::Changes.
+        /// </summary>
         std::unordered_map<MCAddressKey, Sequence> Sequences;
         size_t Attached = 0;
+        /// <summary>
+        /// Port-only (unit-cost): counts each change that can end a remembered draw (Remembered): a table attached,
+        /// detached or let go, the cache emptied. From 1, so an empty slot never matches.
+        /// </summary>
+        uint64_t Changes = 1;
         /// <summary>The folders frames were looked up in, and each one's index there.</summary>
         std::vector<FrameFolder> Folders;
         std::unordered_map<PathKey, uint32_t> FolderIndices;
@@ -968,7 +1000,13 @@ namespace
         uint64_t PlacedCounted = 0;
         size_t PlacedHanded = 0;
         uint64_t TakenOffGpuBytes = 0;
+        /// <summary>
+        /// The frames' records, never erased one by one (Drop empties a record). Port-only (unit-cost): State::Drawn
+        /// holds references to these: whatever erases or clears one counts State::Changes.
+        /// </summary>
         std::unordered_map<FrameKey, Cached, FrameKeyHash> Frames;
+        /// <summary>Port-only (unit-cost): the frames drawn, remembered (Remembered).</summary>
+        std::array<Remembered, size_t{1} << RememberedBits> Drawn{};
         /// <summary>The keys of the frames held (those in Frames with one), least recently used first.</summary>
         std::list<FrameKey> Order;
         /// <summary>
@@ -5571,6 +5609,7 @@ void MCHdArt::SetPackFolder(const std::filesystem::path& folder)
     state.SpritesMatch.reset();
     state.Listed.reset();
     state.Sequences.clear();
+    ++state.Changes;
 
     for (const auto& kept : state.Frames)
     {
@@ -5904,6 +5943,7 @@ namespace
 
         state.Sequences[MCAddressKey::OfData(table)] =
             Sequence{owner, FolderIndex(path, Naming::Number), keepsEdges, stripped};
+        ++state.Changes;
     }
 
     /// <summary>
@@ -6208,7 +6248,9 @@ void MCHdArt::VisitShape(std::span<const uint8_t> table, int32_t frame,
 
 void MCHdArt::Detach(std::span<const uint8_t> table)
 {
-    TheState().Sequences.erase(MCAddressKey::OfData(table));
+    State& state = TheState();
+    state.Sequences.erase(MCAddressKey::OfData(table));
+    ++state.Changes;
 }
 
 std::filesystem::path MCHdArt::FolderOf(const ObjectShapeKey& key)
@@ -6411,6 +6453,108 @@ void MCHdArt::Attach(std::span<const uint8_t> table, const std::shared_ptr<const
     AttachTo(table, owner, FolderOf(key), true);
 }
 
+namespace
+{
+    /// <summary>Port-only (unit-cost): the slot a draw's frame is remembered in (State::Drawn).</summary>
+    Remembered& DrawnSlot(State& state, uint64_t table, uint64_t name)
+    {
+        constexpr uint64_t Spread = 0x9e3779b97f4a7c15ull;
+        constexpr uint64_t Mix = 0xbf58476d1ce4e5b9ull;
+        return state.Drawn[static_cast<size_t>(((table ^ (name * Spread)) * Mix) >> (64 - RememberedBits))];
+    }
+
+    /// <summary>
+    /// Port-only (unit-cost): the frame <paramref name="drawn"/> remembers for this table and number, touched as Cache
+    /// touches a kept frame drawn before (asked for in this frame, last in the order); null when the slot holds another,
+    /// a change ended it, or its record's frame isn't kept and drawn (then the whole look, as before).
+    /// </summary>
+    std::shared_ptr<const MCHdArt::Frame> Recall(State& state, const Remembered& drawn, uint64_t table, uint64_t name,
+                                                 bool byHash)
+    {
+        if (drawn.Changes != state.Changes || drawn.Table != table || drawn.Name != name || drawn.ByHash != byHash ||
+            !drawn.Entry.has_value() || (drawn.Found.has_value() && drawn.Found->get().Owner.expired()))
+        {
+            return nullptr;
+        }
+
+        Cached& cached = drawn.Entry->get();
+
+        if (cached.Frame == nullptr || cached.Undrawn)
+        {
+            return nullptr;
+        }
+
+        cached.LastFrame = state.Frame;
+        state.Order.splice(state.Order.end(), state.Order, cached.InOrder);
+        return cached.Frame;
+    }
+
+    /// <summary>
+    /// Port-only (unit-cost): remembers <paramref name="key"/>'s record for this table and number, as found when the
+    /// changes counted were <paramref name="changes"/> (a change since leaves it unmatched).
+    /// </summary>
+    void Remember(State& state, Remembered& drawn, uint64_t table, uint64_t name, bool byHash, uint64_t changes,
+                  MCOptionalRef<const Sequence> found, const FrameKey& key)
+    {
+        const auto entry = state.Frames.find(key);
+        drawn = entry == state.Frames.end() ? Remembered{}
+                                            : Remembered{.Table = table,
+                                                         .Name = name,
+                                                         .ByHash = byHash,
+                                                         .Changes = changes,
+                                                         .Found = found,
+                                                         .Entry = entry->second};
+    }
+
+    /// <summary>
+    /// Port-only (unit-cost): MCHdArt::FindAttached's look, which lets go of a table whose owner has gone when
+    /// <paramref name="letGoDead"/> (MCHdArt::Find's way).
+    /// </summary>
+    std::optional<std::shared_ptr<const MCHdArt::Frame>> LookAttached(std::span<const uint8_t> table, int32_t frame,
+                                                                      int32_t width, int32_t height, int32_t step,
+                                                                      bool letGoDead)
+    {
+        State& state = TheState();
+        const auto address = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(table.data()));
+        const uint64_t name = NumberedKey(frame, step);
+        Remembered& drawn = DrawnSlot(state, address, name);
+
+        // Port-only (unit-cost): a frame drawn before from this table, while its owner lives.
+        if (std::shared_ptr<const MCHdArt::Frame> recalled = Recall(state, drawn, address, name, false);
+            recalled != nullptr)
+        {
+            return recalled;
+        }
+
+        const auto found = state.Sequences.find(MCAddressKey::OfData(table));
+
+        if (found == state.Sequences.end())
+        {
+            return std::nullopt;
+        }
+
+        // The bytes at the address may be another shape's now (its owner gone). Find lets go of it, as it did; HdShape's
+        // look leaves it for Attach's sweep, as AttachedFolder's did, since KeepsFrameEdges still reads it.
+        if (found->second.Owner.expired())
+        {
+            if (letGoDead)
+            {
+                state.Sequences.erase(found);
+                ++state.Changes;
+            }
+
+            return std::nullopt;
+        }
+
+        const uint64_t changes = state.Changes;
+        const Sequence& sequence = found->second;
+        const FrameKey key{sequence.Folder, name};
+        std::shared_ptr<const MCHdArt::Frame> cached = Cache(key, width, height, FramesIn(table));
+        Remember(state, drawn, address, name, false, changes, sequence, key);
+        return cached;
+    }
+}
+
 std::shared_ptr<const MCHdArt::Frame> MCHdArt::Find(std::span<const uint8_t> table, int32_t frame, int32_t width,
                                                     int32_t height, int32_t step)
 {
@@ -6419,22 +6563,14 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::Find(std::span<const uint8_t> tab
         return nullptr;
     }
 
-    State& state = TheState();
-    const auto found = state.Sequences.find(MCAddressKey::OfData(table));
+    return LookAttached(table, frame, width, height, step, true).value_or(nullptr);
+}
 
-    if (found == state.Sequences.end())
-    {
-        return nullptr;
-    }
-
-    // The bytes at the address may be another shape's now (its owner gone).
-    if (found->second.Owner.expired())
-    {
-        state.Sequences.erase(found);
-        return nullptr;
-    }
-
-    return Cache(FrameKey{found->second.Folder, NumberedKey(frame, step)}, width, height, FramesIn(table));
+std::optional<std::shared_ptr<const MCHdArt::Frame>> MCHdArt::FindAttached(std::span<const uint8_t> table,
+                                                                           int32_t frame, int32_t width, int32_t height,
+                                                                           int32_t step)
+{
+    return LookAttached(table, frame, width, height, step, false);
 }
 
 std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindInFolder(const std::filesystem::path& folder, int32_t frame,
@@ -7764,7 +7900,21 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindShape(uint64_t hash, int32_t 
         return nullptr;
     }
 
-    return Cache(FrameKey{ShapeTableFolderIndex(hash), NumberedKey(frame, step)}, width, height, frames);
+    State& state = TheState();
+    const uint64_t name = NumberedKey(frame, step);
+    Remembered& drawn = DrawnSlot(state, hash, name);
+
+    // Port-only (unit-cost): a frame drawn before from a table of these bytes.
+    if (std::shared_ptr<const Frame> recalled = Recall(state, drawn, hash, name, true); recalled != nullptr)
+    {
+        return recalled;
+    }
+
+    const uint64_t changes = state.Changes;
+    const FrameKey key{ShapeTableFolderIndex(hash), name};
+    std::shared_ptr<const Frame> cached = Cache(key, width, height, frames);
+    Remember(state, drawn, hash, name, true, changes, std::nullopt, key);
+    return cached;
 }
 
 void MCHdArt::ReadShapesAhead(std::span<const ShapeAhead> shapes, ReadAs as)

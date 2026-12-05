@@ -656,8 +656,8 @@ TEST_CASE("collision grid: the fixed giants' index hands on the pairs the full w
     constexpr uint32_t Size = 100;
     constexpr int Worlds = 300;
     // Places from a little past the grid's edges (it spans -450 to 350), so some clamp to an edge's cells.
-    constexpr float Low = -700.0f;
-    constexpr float High = 600.0f;
+    static constexpr float Low = -700.0f;
+    static constexpr float High = 600.0f;
     std::mt19937 random(20261205);
     const auto place = [&random] { return std::uniform_real_distribution<float>(Low, High)(random); };
     const auto pick = [&random](int n) { return std::uniform_int_distribution<int>(0, n - 1)(random); };

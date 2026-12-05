@@ -172,7 +172,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A launcher can premake a match: the host's command line (`-host`) can name the mission, each team's resource points
   and tech base, and who is on which team (`-matchmap`, `-team1rp`, `-team2rp`, `-team1tech`, `-team2tech`, `-slot`).
   Once everyone has joined, the game goes straight from "Waiting for Players" to the mech bay, without the ready room or
-  the map selector. See the [README](README.md#premade-matches).
+  the map selector. See the [manual](MANUAL.md#premade-matches).
 - **Redux HD.** With `MechBraking` in `PREFS.CFG`, mechs brake to a halt through the stopping art the original drew for every mech
   (its walk to stand and run to walk), instead of dropping from mid-stride to standing where a move ends. Six of the
   expansion's mechs have no run to walk drawn (the Wendigo, Turkina, BushWhacker and Mauler none, the ShadowCat and
@@ -187,7 +187,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   LIGHTING choices; a player with either off sees the original's clear day. Whatever the player sees, units see as far
   as in a mission set at the host's time of day (as the editor's dusk and night missions: 0.8 and 0.6 of the day's
   sight), and the weather changes sight, long-range aim, footing, fires and vehicles' speed (see the
-  [README](README.md#a-missions-weather)). Each is played only if every player's game has it, as each says when the
+  [manual](MANUAL.md#a-missions-weather)). Each is played only if every player's game has it, as each says when the
   session screen opens: while one lacks it (a game that says nothing, as the original's, lacks them all), the match
   plays the mission's own (braking off; artillery, probes, sensors and mines on) and MATCH OPTIONS names whose games
   lack it. The guests see what the match plays, and new chat makes MULTIPLAYER CHAT blink behind the options. A
@@ -196,14 +196,14 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** At night the mechs' and vehicles' headlights change sight: units see half as far as by day all round, a
   lit unit's headlight shows the ground ahead to 85% of the day's sight, and the enemy sees a lit unit from as far.
   **LIGHTS** (N) turns the selected units' headlights off or on. In a night mission, and in a match at night when every
-  player's game has it (see the [README](README.md#a-missions-time-of-day)). Without HD LIGHTING (or with the SOFTWARE
+  player's game has it (see the [manual](MANUAL.md#a-missions-time-of-day)). Without HD LIGHTING (or with the SOFTWARE
   renderer) the night still shows: the world dimmed through the original's own darkening tables, a lit unit's
   headlight showing the ground it lights as drawn.
 
 ### Files and Saves
 
 - The game reads its data from your MechCommander Gold folder and never writes to it. See the
-  [README](README.md#running-the-game) for how the folder is found.
+  [manual](MANUAL.md#running-the-game) for how the folder is found.
 - Started from somewhere else, the game finds the folder itself: on a Mac beside the app, in the Applications folders
   (including inside a Wineskin, Porting Kit or Kegworks app) and in CrossOver's bottles. If it finds more than one
   copy, or none, it asks, and it remembers the answer. Hold Option as the Mac app opens to choose again.
@@ -234,10 +234,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   CD image or an old editor folder. Nothing on the CD is run, and nothing is written to the registry.
 - The editor finds the game in its own folder, or in the folder given with `--data`.
 - **Redux HD.** **Mission > Time of Day** sets a mission at day, dusk or night. Units see less at dusk and night, and with HD
-  lighting on the game shows the mission darker. See the [README](README.md#a-missions-time-of-day).
+  lighting on the game shows the mission darker. See the [manual](MANUAL.md#a-missions-time-of-day).
 - **Redux HD.** **Mission > Weather** sets a mission in clear weather, rain, a downpour, light snow, snow or a
   blizzard. With WEATHER on, the game rains or snows on the mission; in a match whose every player's game has it, the
-  weather changes play too. See the [README](README.md#a-missions-weather).
+  weather changes play too. See the [manual](MANUAL.md#a-missions-weather).
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
 
 ---

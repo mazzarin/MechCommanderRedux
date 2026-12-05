@@ -184,6 +184,17 @@ public:
     /// a warning names what kept them from being drawn.
     /// </summary>
     void writeHdPictures(const CString& base);
+    /// <summary>
+    /// Names the document <paramref name="path"/> (MFC's SetPathName), putting it on File's recent maps when its file
+    /// is there.
+    /// </summary>
+    /// <remarks>
+    /// Port: the 1998 editor named a map before its first save wrote it (SetPathName(path, TRUE)); MFC's recent files
+    /// list now takes only a file that exists (on Windows 7 and later CRecentFileList::Add makes a shell item of it and
+    /// throws CInvalidArgException, "Encountered an improper argument.", when it can't), so a new map's save stopped
+    /// before writing anything. A save names it again once written.
+    /// </remarks>
+    void nameDocument(const CString& path);
     /// <summary>Saves the map and its mission under <paramref name="lpszPathName"/>, which becomes the document's path.</summary>
     /// <remarks>0x00448670 (virtual table slot 30).</remarks>
     BOOL OnSaveDocument(LPCTSTR lpszPathName) override;

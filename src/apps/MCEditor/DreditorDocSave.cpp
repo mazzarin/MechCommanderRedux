@@ -431,11 +431,28 @@ void DreditorDoc::warnStuckMovers()
     }
 }
 
+void DreditorDoc::nameDocument(const CString& path)
+{
+    SetPathName(path, FALSE);
+
+    if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES)
+    {
+        AfxGetApp()->AddToRecentFileList(path);
+    }
+}
+
 BOOL DreditorDoc::OnSaveDocument(LPCTSTR lpszPathName)
 {
     const CString path = lpszPathName;
-    SetPathName(path, TRUE);
-    return saveAll(path, true) ? TRUE : FALSE;
+    nameDocument(path);
+
+    if (!saveAll(path, true))
+    {
+        return FALSE;
+    }
+
+    nameDocument(path);
+    return TRUE;
 }
 
 BOOL DreditorDoc::DoSave(LPCTSTR lpszPathName, BOOL bReplace)
@@ -472,7 +489,7 @@ BOOL DreditorDoc::DoSave(LPCTSTR lpszPathName, BOOL bReplace)
             return FALSE;
         }
 
-        SetPathName(dialog.mapPath, TRUE);
+        nameDocument(dialog.mapPath);
         newName = dialog.mapPath;
     }
 
@@ -498,7 +515,7 @@ BOOL DreditorDoc::DoSave(LPCTSTR lpszPathName, BOOL bReplace)
 
     if (bReplace)
     {
-        SetPathName(newName, TRUE);
+        nameDocument(newName);
     }
 
     return TRUE;
@@ -518,10 +535,14 @@ void DreditorDoc::OnQuickSave()
         }
 
         path = dialog.mapPath;
-        SetPathName(path, TRUE);
+        nameDocument(path);
     }
 
-    saveMap(path, true);
+    if (saveMap(path, true))
+    {
+        nameDocument(path);
+    }
+
     undoActions.reset();
 }
 
@@ -550,7 +571,7 @@ bool DreditorDoc::saveChecked()
         return false;
     }
 
-    SetPathName(dialog.mapPath, TRUE);
+    nameDocument(dialog.mapPath);
     return OnSaveDocument(dialog.mapPath) != FALSE;
 }
 
@@ -570,7 +591,7 @@ void DreditorDoc::OnFileSaveAs()
 
     if (dialog.DoModal() == IDOK)
     {
-        SetPathName(dialog.mapPath, TRUE);
+        nameDocument(dialog.mapPath);
         OnSaveDocument(dialog.mapPath);
     }
 }
@@ -586,10 +607,14 @@ void DreditorDoc::OnFileSaveMapOnly()
             return;
         }
 
-        SetPathName(dialog.mapPath, TRUE);
+        nameDocument(dialog.mapPath);
     }
 
-    if (!saveAll(m_strPathName, false))
+    if (saveAll(m_strPathName, false))
+    {
+        nameDocument(m_strPathName);
+    }
+    else
     {
         CString message;
         message.LoadString(AFX_IDP_FAILED_TO_SAVE_DOC);

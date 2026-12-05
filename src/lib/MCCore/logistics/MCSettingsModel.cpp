@@ -318,9 +318,8 @@ namespace
             {
                 if (pack.Error.empty())
                 {
-                    return std::format("{} {} tries again.",
-                                       pack.Chosen ? "The download failed." : "It couldn't be removed.",
-                                       HdPackWord(pack));
+                    return std::format("{} Please try again.",
+                                       pack.Chosen ? "The download failed." : "It couldn't be removed.");
                 }
 
                 return Because(pack.Chosen ? "The download failed" : "It couldn't be removed", pack.Error);

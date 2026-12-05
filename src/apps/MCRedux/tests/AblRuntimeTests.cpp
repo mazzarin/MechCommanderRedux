@@ -8,11 +8,15 @@
 #include "abl/MCAblSymbolTable.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "fakes/MCScriptedRandom.h"
+#include "lib/MCFitIniFile.h"
 #include "main/MCGameContext.h"
 #include "mission/MCScenario.h"
+#include "network/MCScriptEvents.h"
+#include "network/MCWorldStateChunk.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCObjectQueue.h"
+#include "object/MCBrainParameters.h"
 #include "object/MCMechWarrior.h"
 
 // ABL's runtime: running modules (arithmetic, control flow, calls, arrays, statics, libraries, parameters from C++),
@@ -618,6 +622,88 @@ TEST_CASE("abl modules: statics set from C++, and symbols found by name")
     CHECK(module->FindFunction("COUNT") == MCAblSymbolId::None);
 }
 
+/// <summary>
+/// A pilot's orders (MCMechWarrior::LoadBrainParameters, the original's loadBrainParameters): its section of its
+/// mission's brain parameter file, as the map editor writes it, sets its brain's memory cells and statics; port-only
+/// (Redux HD), the same orders written under another pilot's number (MCBrainParametersText, a match's start file's) set
+/// the same. A section that fails part way sets what came before it, as the original did.
+/// </summary>
+TEST_CASE("abl modules: a pilot's orders set its brain's cells and statics")
+{
+    MCAblRuntimeScope abl;
+    const int32_t brain =
+        abl.Register("module pilotorders : integer;\r\n"
+                     "var\r\n"
+                     "    static real[4] Path1;\r\n"
+                     "    static integer NumPoints;\r\n"
+                     "    static integer StartTime;\r\n"
+                     "code\r\n"
+                     "    return(trunc(Path1[0] + Path1[1] + Path1[2] + Path1[3]) * 100 + NumPoints * 10 "
+                     "+ StartTime);\r\n"
+                     "endmodule.\r\n");
+    // UnitBrainWrite.cpp's PathBrain::write, for pilot 1: cells 2 (a real), 9, 28 and 31; the path, its count, its start.
+    abl.Add("data\\missions\\warriors\\ordersParams.fit",
+            "FITini\n[Warrior1]\nl NumCells = 4\nl NumStaticVars = 3\n"
+            "\n[Warrior1Cell0]\nl Cell = 2\nl MemType = 1\nf Value = 300\n"
+            "\n[Warrior1Cell1]\nl Cell = 9\nl MemType = 0\nl Value = 1\n"
+            "\n[Warrior1Cell2]\nl Cell = 28\nl MemType = 0\nl Value = 4\n"
+            "\n[Warrior1Cell3]\nl Cell = 31\nl MemType = 0\nl Value = 1\n"
+            "\n[Warrior1Static0]\nl Type = 3\nst Name = \"Path1\"\nl NumValues = 4\n"
+            "f[4] Values = \n-1500,\n2250.5,\n-700,\n3100,\n"
+            "\n[Warrior1Static1]\nl Type = 0\nst Name = \"NumPoints\"\nl Value = 2\n"
+            "\n[Warrior1Static2]\nl Type = 0\nst Name = \"StartTime\"\nl Value = 30\nFITend\n");
+    constexpr int32_t PathSum = 3150;
+    constexpr int32_t Orders = PathSum * 100 + 2 * 10 + 30;
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\warriors\\ordersParams.fit"), 0);
+
+    const auto check = [&](MCFitIniFile& from, int32_t number)
+    {
+        const auto warrior = std::make_shared<MCMechWarrior>();
+        REQUIRE_EQ(warrior->SetBrain(brain), 0);
+        CHECK_EQ(warrior->LoadBrainParameters(from, number), 0);
+        CHECK_EQ(warrior->Memory[2].Real, 300.0f);
+        CHECK_EQ(warrior->Memory[9].Integer, 1);
+        CHECK_EQ(warrior->Memory[28].Integer, 4);
+        CHECK_EQ(warrior->Memory[31].Integer, 1);
+        warrior->Brain->Execute();
+        CHECK_EQ(warrior->Brain->ReturnValue(), Orders);
+    };
+
+    check(file, 1);
+
+    // Under pilot 12's number, as a match carries them.
+    const MCBrainParametersRead read = MCReadBrainParameters(file, 1);
+    REQUIRE(read.Parameters.has_value());
+    abl.Add("data\\missions\\warriors\\startParams.fit",
+            "FITini\n" + MCBrainParametersText(*read.Parameters, 12) + "FITend\n");
+    MCFitIniFile carried;
+    REQUIRE_EQ(carried.Open("data\\missions\\warriors\\startParams.fit"), 0);
+    check(carried, 12);
+
+    // A pilot without a section keeps its brain as it is.
+    const auto unordered = std::make_shared<MCMechWarrior>();
+    REQUIRE_EQ(unordered->SetBrain(brain), 0);
+    CHECK_EQ(unordered->LoadBrainParameters(carried, 1), BLOCK_NOT_FOUND);
+    unordered->Brain->Execute();
+    CHECK_EQ(unordered->Brain->ReturnValue(), 0);
+
+    // Failing at its second static (a type there is none of): its cell and first static set.
+    abl.Add("data\\missions\\warriors\\partway.fit",
+            "FITini\n[Warrior5]\nl NumCells = 1\nl NumStaticVars = 2\n\n[Warrior5Cell0]\nl Cell = 9\nl MemType = 0\n"
+            "l Value = 7\n\n[Warrior5Static0]\nl Type = 0\nst Name = \"StartTime\"\nl Value = 3\n\n"
+            "[Warrior5Static1]\nl Type = 9\nst Name = \"NumPoints\"\nl Value = 2\n\nFITend\n");
+    MCFitIniFile partway;
+    REQUIRE_EQ(partway.Open("data\\missions\\warriors\\partway.fit"), 0);
+    const auto failed = std::make_shared<MCMechWarrior>();
+    REQUIRE_EQ(failed->SetBrain(brain), 0);
+    constexpr int32_t UnknownStaticType = 0x29b;
+    CHECK_EQ(failed->LoadBrainParameters(partway, 5), UnknownStaticType);
+    CHECK_EQ(failed->Memory[9].Integer, 7);
+    failed->Brain->Execute();
+    CHECK_EQ(failed->Brain->ReturnValue(), 3);
+}
+
 TEST_CASE("abl modules: a brain scope sets whose brain runs and clears it")
 {
     MCAblRuntimeScope abl;
@@ -775,4 +861,97 @@ TEST_CASE_ISOLATED("game: mission 1's world through script routines: objects, si
     const MCTacticalOrder& order = lead->GetPilot()->TacOrderOf(MCOrderState::General);
     CHECK(order.Code == MCTacticalOrderCode::MoveToPoint);
     CHECK(order.Origin == MCOrderOrigin::Commander);
+}
+
+TEST_CASE("abl runtime: a match script's events, in shared codes too, each run by its own case with its own value")
+{
+    // Port-only (Redux HD): the map editor's handleMessage (network/MCScriptEvents.h) with every event it can hold, each
+    // recording its number and value, sent as the editor's script sends them and through the network's chunk.
+    using namespace MCScriptEvents;
+    MCAblRuntimeScope abl;
+    const std::array<int32_t, 9> events = {1,
+                                           2,
+                                           LastOwnCode,
+                                           LastOwnCode + 1,
+                                           LastOwnCode + 2,
+                                           LastOwnCode + EventsPerSharedCode,
+                                           LastOwnCode + EventsPerSharedCode + 1,
+                                           MaxEvents - 1,
+                                           MaxEvents};
+    // The editor's events send 0, a side or a crate's (commander + 1) * 10 + strike type; the room is -128 to 127.
+    const std::array<int32_t, 6> values = {-ParamOffset, -1, 0, 3, 93, ParamOffset - 1};
+
+    // The sender: the editor's call for each event, its value a parameter.
+    std::string sender = "module eventsender (integer which, integer amount, @integer sentcode, @integer sentraw) : "
+                         "integer;\r\ncode\r\n    switch (which)\r\n";
+
+    for (const int32_t event : events)
+    {
+        sender += std::format("        case {}:\r\n            {};\r\n        endcase;\r\n", event,
+                              MCScriptEventSend(event, "amount"));
+    }
+
+    sender += "    endswitch;\r\n    sentcode = getmessage(sentraw);\r\n    return(0);\r\nendmodule.\r\n";
+
+    // The handler: handleMessage's switch on the code, every event's case in it.
+    std::string handler =
+        "module eventhandler (integer gotcode, integer gotraw, @integer fired, @integer firedvalue) : "
+        "integer;\r\nvar\r\n    integer MsgParams, MsgCode;\r\ncode\r\n    sendmessage(gotcode, gotraw);"
+        "\r\n    MsgCode = getmessage(MsgParams);\r\n    Switch (MsgCode)\r\n";
+    const auto add = [&](const std::vector<MCScriptLine>& lines)
+    {
+        for (const MCScriptLine& line : lines)
+        {
+            handler += line.Column > 0 ? std::string(static_cast<size_t>(line.Column - 1), ' ') + line.Text : line.Text;
+            handler += "\r\n";
+        }
+    };
+
+    MCScriptEventCases cases;
+
+    while (cases.Events() < MaxEvents)
+    {
+        std::vector<MCScriptLine> lines;
+        const int32_t event = cases.Open(lines);
+        add(lines);
+        add({{cases.BodyColumn(), std::format("fired = {};", event)}, {cases.BodyColumn(), "firedvalue = MsgParams;"}});
+    }
+
+    add(cases.Close());
+    handler += "    endswitch;\r\n    return(0);\r\nendmodule.\r\n";
+    const std::shared_ptr<MCAblModule> send = MCAblModule::Create(abl.Register(sender));
+    const std::shared_ptr<MCAblModule> handle = MCAblModule::Create(abl.Register(handler));
+
+    for (const int32_t event : events)
+    {
+        for (const int32_t value : values)
+        {
+            MCTest::Scope scope(std::format("event {}, value {}", event, value));
+            std::array<MCAblParam, 4> sent{};
+            sent[0].SetInteger(event);
+            sent[1].SetInteger(value);
+            sent[2].SetInteger(0);
+            sent[3].SetInteger(0);
+            REQUIRE(send->Run(sent).has_value());
+            CHECK_EQ(sent[2].Integer, MCScriptEventCodeOf(event)->Code);
+
+            // Over the network as the host's game sends it: the code in 8 bits, the value within the chunk's range.
+            CHECK(sent[3].Integer >= -ParamLimit && sent[3].Integer <= ParamLimit);
+            MCWorldStateChunk chunk;
+            chunk.BuildMissionScriptMessage(sent[2].Integer, sent[3].Integer);
+            chunk.Pack();
+            MCWorldStateChunk received;
+            received.Data = chunk.Data;
+            REQUIRE(received.Unpack());
+
+            std::array<MCAblParam, 4> handled{};
+            handled[0].SetInteger(received.Param1);
+            handled[1].SetInteger(received.Param2);
+            handled[2].SetInteger(0);
+            handled[3].SetInteger(0);
+            REQUIRE(handle->Run(handled).has_value());
+            CHECK_EQ(handled[2].Integer, event);
+            CHECK_EQ(handled[3].Integer, value);
+        }
+    }
 }

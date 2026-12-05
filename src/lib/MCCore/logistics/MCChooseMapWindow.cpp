@@ -7,6 +7,7 @@
 #include "ui/MCRmlModel.h"
 #include "lib/MCFile.h"
 #include "main/MCGamePaths.h"
+#include "network/MCMapSettings.h"
 #include "platform/MCFileSystem.h"
 
 #include <RmlUi/Core/Context.h>
@@ -33,8 +34,6 @@ namespace
     constexpr std::string_view BothTeamsFormat = "{} / {}";
     constexpr std::string_view TimeLimitFormat = "Time limit {}.";
     constexpr std::string_view NoTimeLimit = "No time limit.";
-    constexpr std::string_view TimeFormat = "{}:{:02}";
-    constexpr uint32_t SecondsAMinute = 60;
     /// <summary>The picked map's description's scroller (choose_map.rml's).</summary>
     constexpr const char* WordsId = "pick-words";
     /// <summary>A description's row's kinds as its markup names them (MCDescriptionKind's order).</summary>
@@ -47,12 +46,10 @@ namespace
         return made;
     }
 
-    /// <summary>A time limit as the list writes it ("15:00"); empty for none.</summary>
+    /// <summary>A time limit as the list writes it ("15:00", as the room does); empty for none.</summary>
     std::string TimeOf(const MCMatchMap& map)
     {
-        return map.Seconds.has_value() && *map.Seconds > 0
-                   ? std::format(TimeFormat, *map.Seconds / SecondsAMinute, *map.Seconds % SecondsAMinute)
-                   : std::string();
+        return MCTimeLimitText(map.Seconds);
     }
 
     /// <summary>Whether <paramref name="map"/>'s file is <paramref name="file"/>, whatever its capitals.</summary>

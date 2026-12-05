@@ -40,6 +40,7 @@
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfx.h"
 #include "vfx/MCVfxFunctions.h"
+#include "sprite/MCHdArt.h"
 #include "sprite/MCShapeFile.h"
 
 #include <unordered_set>
@@ -652,6 +653,12 @@ auto MCTacticalMap::Init(int32_t xPos, int32_t yPos) -> int32_t
     Assert(result == 0, static_cast<uint32_t>(result), " could not start tacticalMap ");
     MapWidth = MapPort->Bitmap().XMax;
     MapHeight = MapPort->Bitmap().YMax;
+
+    // Port-only: the map's own HD minimap, where the pack has none (MCHdArt::NoteMapPicture).
+    if (const std::shared_ptr<MCTexture> picture = MapPort->Bitmap().Texture.lock(); picture != nullptr)
+    {
+        MCHdArt::NoteMapPicture(pictureName, picture->Pixels, picture->Width, picture->Height);
+    }
 
     // The fog of war: a port whose pixels are the home side's visible bits.
     VisibilityPort = std::make_unique<MCGuiPort>();

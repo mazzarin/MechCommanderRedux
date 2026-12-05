@@ -9,6 +9,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "linkup/MCSessionManager.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCPreviewMap.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBaseObject.h"
@@ -148,7 +149,7 @@ auto MCViewWindow::HandleEvent(MCGuiEvent& event) -> void
         {
             // Port: the zoom toggle goes between the closest and the furthest zoom; the camera stays at scale 100
             // (the original flipped it between 100 and 1, and to 1 while paused or asked).
-            if (GetCamera() != nullptr && GamePaused == 0 && GameAsked == 0)
+            if (GetCamera() != nullptr && MCViewZooms())
             {
                 GetCamera()->ForceUpdate = true;
                 MCTerrain::ForceRedraw = true;
@@ -635,6 +636,11 @@ auto MCOverlayX(float x) -> float
 auto MCOverlayY(float y) -> float
 {
     return (y + MCOverlay.Shift[1]) * MCOverlay.ScaleY;
+}
+
+auto MCViewZooms() -> bool
+{
+    return GameAsked == 0 && (GamePaused == 0 || MCPreviewMap::Running());
 }
 
 auto MCMainView() -> std::shared_ptr<MCViewWindow>

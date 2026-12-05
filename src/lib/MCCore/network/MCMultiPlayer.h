@@ -14,6 +14,7 @@
 #include "network/MCGameDataHash.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMPGameConfiguration.h"
+#include "network/MCMapSettings.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "network/MCWorldStateChunk.h"
 #include "object/MCWeaponHitChunk.h"
@@ -29,6 +30,18 @@ class MCMenuDialog;
 class MCTacticalOrder;
 class MCTurret;
 class MCVector3D;
+
+/// <summary>
+/// Port: whether serial number <paramref name="first"/> comes before <paramref name="second"/>, RFC 1982's "less than"
+/// for numbers that count round their bits (the top's next is 0): the later of two is the one less than half the
+/// numbers on from the other, round the top if need be. Two half the numbers apart come in neither order.
+/// </summary>
+template <std::unsigned_integral T> constexpr bool MCSerialBefore(T first, T second)
+{
+    constexpr auto half = static_cast<T>(T{1} << (sizeof(T) * CHAR_BIT - 1));
+    return (first < second && static_cast<T>(second - first) < half) ||
+           (first > second && static_cast<T>(first - second) > half);
+}
 
 /// <summary>
 /// Port: the rules beyond the original a match can play by, as bits (MCMultiPlayer::MatchRules), and the host's match
@@ -147,6 +160,11 @@ namespace MCMatchRule
     /// host's PREFS say (MCWantedRules), with the other rules chosen.
     /// </summary>
     inline constexpr uint32_t BrakingFromPrefs = 1u << 31;
+    /// <summary>
+    /// Port-only (Redux HD): what a choice of braking covers in the host's chosen rules: braking, its version's rules
+    /// (MCWantedRules) and the PREFS' (-matchbraking's, BRAKING's, a map's Braking).
+    /// </summary>
+    inline constexpr uint32_t BrakingChoice = MechBraking | BrakingFromPrefs | BrakingV2;
     /// <summary>
     /// Every rule this build plays by, and what its file report carries (<see cref="DataHashV2"/>; no longer
     /// <see cref="DataHash"/>, whose hash an earlier build compares with its own).
@@ -323,9 +341,6 @@ std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, bool 
                                              uint32_t rules,
                                              std::span<const MCOptionCapability> map = MCOptionCapabilities);
 
-/// <summary>"BOB", "BOB AND ANN", "BOB, ANN AND SALLY": <paramref name="names"/> as a line names them.</summary>
-std::string MCNamesJoined(std::span<const std::string> names);
-
 /// <summary>
 /// Port: <paramref name="text"/> (a player's name, which may hold any byte) in capitals, as the game's letters show it.
 /// </summary>
@@ -440,6 +455,14 @@ std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32
                                        const std::map<uint32_t, uint32_t>& said);
 
 /// <summary>
+/// Port-only (Redux HD): the features a game has: those it says (<paramref name="features"/>, its join card's or rules
+/// message's), and those it has by a rule it plays by (<paramref name="rules"/>): the weather's play
+/// (MCMatchFeature::WeatherPlay) and the night lights (MCMatchFeature::NightLights), which an earlier Redux HD's game
+/// plays without a word for them.
+/// </summary>
+uint32_t MCFeaturesHad(uint32_t features, uint32_t rules);
+
+/// <summary>
 /// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: braking as its PREFS,
 /// <paramref name="prefsBraking"/>; MCMatchRule::BrakingFromPrefs the same, with the others chosen). Braking is wanted
 /// with its latest version's rules (MCMatchRule::BrakingV2), so the match plays the latest every build plays.
@@ -510,18 +533,29 @@ public:
     static constexpr int32_t MaxMovers1998 = 24;
     /// <summary>
     /// Port-only (Redux HD): the synchronised movers of a match whose map needs MCMatchFeature::ManyUnits. Its bound is
-    /// the weapon fire chunk's (object/MCWeaponFireChunk.h): a shot at a missile's target fills bits 0-30, leaving bit 31
-    /// for the sixth bit of the target's roster index. The rest number more: a weapon hit's index has bits 27-31 spare,
-    /// the status chunk's, an order's and a pilot's kill's sit at their word's top; the start flags go on after the
-    /// mission's name, the fire and critical hits in pages of <see cref="MaxMovers1998"/>, the mover update in the wide
-    /// mover update (network/MCWideMoverMessages.h).
+    /// the weapon fire chunk's word (object/MCWeaponFireChunk.h): a shot at a missile's target fills bits 0-30, leaving
+    /// bit 31 for the sixth bit of the target's roster index. The rest number more: a weapon hit's index has bits 27-31
+    /// spare, the status chunk's, an order's and a pilot's kill's sit at their word's top; the start flags go on after
+    /// the mission's name, the fire and critical hits in pages of <see cref="MaxMovers1998"/>, the mover update in the
+    /// wide mover update (network/MCWideMoverMessages.h).
     /// </summary>
-    static constexpr int32_t MaxMovers = 64;
+    static constexpr int32_t MaxManyMovers = 64;
     /// <summary>
-    /// Port-only (Redux HD): the bits of a mover's roster index where a chunk or message names one (six, for
-    /// <see cref="MaxMovers"/>); 1998's readers took five, which hold every index of a roster of 24.
+    /// Port-only (Redux HD): the synchronised movers of a match whose map needs MCMatchFeature::MoreUnits (SPEC-editor.md:
+    /// 256 a match, the players' included), whose messages name a mover in 16 bits (network/MCMoreUnitsMessages.h). What
+    /// bounds it is the server's frame (its brains, MCBrainSchedule) and a match's bytes, not the messages.
     /// </summary>
-    static constexpr uint32_t MoverIndexBits = MaxMovers - 1;
+    static constexpr int32_t MaxMovers = 256;
+    /// <summary>
+    /// Port-only (Redux HD): the bits of a mover's roster index where a status chunk, an order or a pilot's kill names
+    /// one, read in 16 bits (each writes it unmasked at its word's top, so a roster of 24 or 64 packs as before), and
+    /// where a MoreUnits message names one.
+    /// </summary>
+    static constexpr uint32_t MoverIndexBits = 0xffff;
+    /// <summary>
+    /// Port-only (Redux HD): the bits of a mover's roster index a ManyUnits weapon fire or hit chunk's word holds: six.
+    /// </summary>
+    static constexpr uint32_t ManyMoverIndexBits = MaxManyMovers - 1;
     /// <summary>The bits of a mover's roster index 1998's chunks hold where they name one.</summary>
     static constexpr uint32_t MoverIndexBits1998 = 0x1f;
     /// <summary>
@@ -585,10 +619,16 @@ public:
     void AddToLocalMovers(std::shared_ptr<MCMover> mover);
 
     /// <summary>
-    /// Adds a mover to the synchronised roster (at most <see cref="MaxMovers1998"/>; port-only (Redux HD): at most
-    /// <see cref="MaxMovers"/> in a match whose map needs MCMatchFeature::ManyUnits); stores its index in the mover.
+    /// Adds a mover to the synchronised roster (at most <see cref="RosterLimit"/>); stores its index in the mover.
     /// </summary>
     void AddToMoverRoster(std::shared_ptr<MCMover> mover);
+
+    /// <summary>
+    /// The synchronised movers the match being played holds: <see cref="MaxMovers1998"/>; port-only (Redux HD),
+    /// <see cref="MaxManyMovers"/> where its map needs MCMatchFeature::ManyUnits, <see cref="MaxMovers"/> where it needs
+    /// MCMatchFeature::MoreUnits.
+    /// </summary>
+    static int32_t RosterLimit();
 
     /// <summary>Adds a mover to player <paramref name="playerNumber"/>'s roster (first free of 12 slots).</summary>
     void AddToPlayerMoverRoster(int32_t playerNumber, std::shared_ptr<MCMover> mover);
@@ -771,8 +811,25 @@ public:
     /// <summary>Port: MCPlayersWithout among the session's other players (with a number).</summary>
     std::vector<uint32_t> PlayersWithout(uint32_t rule) const;
 
-    /// <summary>Port-only (Redux HD): MCPlayersLacking among the session's other players (with a number).</summary>
+    /// <summary>
+    /// Port-only (Redux HD): MCPlayersLacking among the session's other players (with a number), each game's features
+    /// those it has (<see cref="FeaturesOf"/>).
+    /// </summary>
     std::vector<uint32_t> PlayersLacking(uint32_t features) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): the features player <paramref name="playerId"/>'s game has (MCFeaturesHad of what it said,
+    /// <see cref="PlayerFeatures"/>, and its rules, <see cref="PlayerRules"/>); none for a game that said neither.
+    /// </summary>
+    uint32_t FeaturesOf(uint32_t playerId) const;
+
+    /// <summary>
+    /// Port-only (Redux HD), the host: the room's map's starting values (<see cref="RoomMap"/>'s) into its match
+    /// options, over its own (<see cref="OwnOptions"/>), when the map is another than the one whose values they last
+    /// took (<see cref="MapOptionsFrom"/>): a room loading the same map again (shown again, a rematch's picks) keeps the
+    /// host's changes. Says whether they took them.
+    /// </summary>
+    bool TakeMapOptions();
 
     /// <summary>
     /// Port-only (Redux HD): of <paramref name="features"/>, those every one of the session's other players' games has
@@ -1011,6 +1068,18 @@ public:
     /// </summary>
     MCMatchNeeds RoomNeeds;
     /// <summary>
+    /// Port-only (Redux HD): what the room's map says of itself (its mission's own time of day, weather and time limit,
+    /// its starting values for the match options), read as the room loads it (MCRoomModel::LoadMission), on a guest
+    /// too: MATCH OPTIONS' MISSION'S names its own, and a guest that takes the room over has them. None without a map.
+    /// </summary>
+    MCRoomMap RoomMap;
+    /// <summary>
+    /// Port-only (Redux HD), the host: the room packet whose starting values its match options last took
+    /// (<see cref="TakeMapOptions"/>) in this room; empty: none (a room hosted afresh, CreateSession). A rematch's room
+    /// and a room taken over set it to their map.
+    /// </summary>
+    std::string MapOptionsFrom;
+    /// <summary>
     /// Port: this game's MCMissionDataHash of the mission file it last asked the players about (SendFileInquiry), as the
     /// inquiry went out; 0 before.
     /// </summary>
@@ -1054,6 +1123,12 @@ public:
     /// </summary>
     MCMatchOptions MatchOptions = GameConfiguration.Options;
     /// <summary>
+    /// Port-only (Redux HD), the host: its own match options: its command line's, with each change it made in MATCH
+    /// OPTIONS (a room taken over: what the room played). The rows a room's map leaves out start at these
+    /// (<see cref="TakeMapOptions"/>).
+    /// </summary>
+    MCMatchOptions OwnOptions = GameConfiguration.Options;
+    /// <summary>
     /// Port: the match options the match plays (MCScenarioLoad, the session screen's MATCH OPTIONS): those the host last
     /// sent, on a guest its last match options message; none (the mission's own, no rules) until then.
     /// </summary>
@@ -1088,11 +1163,11 @@ public:
     /// more of its move (<see cref="MoverCellsAwaited"/>) has the next sent early: at most three a regular interval.
     /// </summary>
     static constexpr float EarlyMoverUpdateShare = 1.0f / 3.0f;
-    /// <summary>The number of the next mover update (receivers drop older ones).</summary>
+    /// <summary>The number of the next mover update (receivers drop older ones, by MCSerialBefore).</summary>
     uint16_t MoverUpdateSequence = 0;
     float NextTurretUpdateTime = 0;
     float TurretUpdateFrequency = 0;
-    /// <summary>The number of the next turret update (receivers drop older ones).</summary>
+    /// <summary>The number of the next turret update (receivers drop older ones, by MCSerialBefore).</summary>
     uint16_t TurretUpdateSequence = 0;
     float NextWorldStateUpdateTime = 0;
     float WorldStateUpdateFrequency = 0;

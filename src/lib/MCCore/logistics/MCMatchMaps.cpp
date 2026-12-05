@@ -7,6 +7,8 @@
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "main/MCGamePaths.h"
+#include "network/MCMapPacket.h"
+#include "network/MCMapSettings.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCServices.h"
 
@@ -70,13 +72,25 @@ namespace
         map.Written = *name;
         map.MapFile = *mapFile;
 
-        if (uint32_t seconds = 0; facts.ReadIdULong("MissionTime", seconds) == 0)
+        // Port-only (Redux HD): its time limit and needs as the room shows them (MCRoomModel::LoadMission): its mission's
+        // own limit, which the battle plays (the packet's only where its mission can't be read), and what its mission's
+        // weather and time of day need with what the packet says.
+        const MCFitResult<std::string> mission = facts.Read<std::string>(MCMissionNameKey);
+        const std::optional<MCMissionSettings> own =
+            mission.has_value() ? MCReadMissionSettings(*mission) : std::optional<MCMissionSettings>();
+
+        if (own.has_value())
+        {
+            map.Seconds = own->Seconds;
+        }
+        else if (uint32_t seconds = 0; facts.ReadIdULong(MCMissionTimeKey, seconds) == 0)
         {
             map.Seconds = seconds;
         }
 
         // Port-only (Redux HD): what its map needs of every game in its room.
         map.Needs = MCMatchNeedsOf(facts.Read<std::string>(MCMatchNeedsKey).value_or(""));
+        map.Needs.Features |= own.has_value() ? MCNeedsOf(*own) : 0;
 
         // Each team's points; an older file has one figure for both (as the room reads it).
         if (facts.SeekBlock("ResourcePoints") == 0)

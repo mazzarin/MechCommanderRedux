@@ -5,6 +5,7 @@
 #include "object/MCSensorSystem.h"
 #include "lib/MCMsvcSort.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -211,7 +212,7 @@ static_assert(MCMissionResults::MaxCommanders == static_cast<size_t>(MCForces::M
 namespace
 {
     /// <summary>
-    /// Port-only (Redux HD): counts a unit of the Renegades (MCMatchFeature::Renegades) on their line,
+    /// Port-only (Redux HD): counts a unit of the map's third side (MCMatchFeature::Renegades) on its line,
     /// <paramref name="score"/>: its pilot's kills, and it as lost once disabled.
     /// </summary>
     void CountRenegade(MCMissionCommanderScore& score, const MCMechWarrior& warrior, MCMover& vehicle)
@@ -238,10 +239,12 @@ auto GatherMultiplayerResults(const MCScenario& scenario) -> MCMissionResults
         results.Commanders[static_cast<size_t>(i)] = {i, -1};
     }
 
-    // Port-only (Redux HD): the Renegades have a line of their own, kills or none (MCMissionEnd::CommanderLines).
-    if (RenegadesTeam() != nullptr)
+    // Port-only (Redux HD): the map's third side has a line of its own under its name, kills or none, whichever team
+    // it fights alongside (MCMissionEnd::CommanderLines).
+    if (MultiPlayer() != nullptr && MCMatchHas(MCMatchFeature::Renegades))
     {
         results.Commanders[static_cast<size_t>(MCForces::RenegadesCommander)] = {MCForces::RenegadesCommander, 0, 0};
+        results.ThirdSideName = Forces().ThirdSide.Name;
     }
 
     for (uint32_t i = 1; i <= scenario.NumWarriors(); i++)
@@ -255,8 +258,10 @@ auto GatherMultiplayerResults(const MCScenario& scenario) -> MCMissionResults
 
         const auto vehicle = std::static_pointer_cast<MCMover>(LockObject(warrior->Vehicle));
 
-        // Port-only (Redux HD): the Renegades' units count for the Renegades' line alone (their kills and losses).
-        if (vehicle != nullptr && vehicle->GetCommanderId() == MCForces::RenegadesCommander)
+        // Port-only (Redux HD): the third side's units count for its line alone (their kills and losses), found by
+        // their commander.
+        if (vehicle != nullptr && vehicle->GetCommanderId() == MCForces::RenegadesCommander &&
+            !results.ThirdSideName.empty())
         {
             CountRenegade(results.Commanders[static_cast<size_t>(MCForces::RenegadesCommander)], *warrior, *vehicle);
         }

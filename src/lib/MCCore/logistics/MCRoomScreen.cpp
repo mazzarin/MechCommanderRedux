@@ -159,7 +159,7 @@ namespace
 
         const int value = row.Value->get();
         const auto found = std::ranges::find(row.Choices, value, &MCOptionChoice::Value);
-        return found != row.Choices.end() ? Sentence(found->Name) : std::to_string(value);
+        return found != row.Choices.end() ? Sentence(MCChoiceName(*found)) : std::to_string(value);
     }
 }
 

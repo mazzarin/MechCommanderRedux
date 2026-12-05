@@ -18,6 +18,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
 #include "main/MCBenchmark.h"
+#include "main/MCPreviewMap.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "main/MCGameContext.h"
@@ -621,8 +622,10 @@ auto MCGuiSystem::Run() -> void
         }
 
         // Port (personal): the updater's content work, done on a thread of its own (main/MCUpdater.h); its downloads
-        // wait while a match's mission plays, and while a benchmark runs (Redux HD, main/MCBenchmark.h).
-        MCUpdater::PauseWork((MultiPlayer() != nullptr && MultiPlayer()->InMission) || MCBenchmark::Running());
+        // wait while a match's mission plays, and while a benchmark or a map's preview runs (Redux HD,
+        // main/MCBenchmark.h, main/MCPreviewMap.h).
+        MCUpdater::PauseWork((MultiPlayer() != nullptr && MultiPlayer()->InMission) || MCBenchmark::Running() ||
+                             MCPreviewMap::Running());
         MCUpdater::Frame();
 
         // Port-only (Redux HD): a host's closed session keeps its joiners' links open until they've read that it ends,

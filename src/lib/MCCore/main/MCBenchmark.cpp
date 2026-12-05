@@ -258,15 +258,7 @@ namespace
         const float halfMap = static_cast<float>(MCTerrain::VerticesBlockSide * MCTerrain::BlocksMapSide) *
                               MCTerrain::MetersPerVertex * 0.5f;
         const float radius = halfMap * PanRingShare;
-        MCVector3D position(radius * std::cos(angle), radius * std::sin(angle), 0.0f);
-        position.Z = MCTerrain::GetTerrainElevation(position);
-        const std::shared_ptr<MCCamera> eye = Eye();
-
-        if (eye != nullptr)
-        {
-            eye->ChangeTarget(nullptr, true);
-            eye->SetPosition(position);
-        }
+        MCSetEyeOnGround(radius * std::cos(angle), radius * std::sin(angle));
     }
 
     /// <summary>The mouse put in the middle of the window, where it scrolls nothing (as the recorder parks it).</summary>

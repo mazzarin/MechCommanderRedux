@@ -592,6 +592,13 @@ protected:
     afx_msg void OnUpdateIndicatorSetting(CCmdUI* pCmdUI);
 
     /// <summary>
+    /// Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI_RANGE(ID_INDICATOR_UNITS, ID_INDICATOR_NEEDS): a match map's
+    /// counts and needs, blank on a single-player map (the frame keeps its status bar when the view changes, and a
+    /// pane keeps its last text); MultiView shows them.
+    /// </summary>
+    afx_msg void OnUpdateIndicatorMatchOnly(CCmdUI* pCmdUI);
+
+    /// <summary>
     /// Port-only: shows <paramref name="text"/> in the status bar's pane <paramref name="pCmdUI"/> updates, widening the
     /// pane to fit it.
     /// </summary>

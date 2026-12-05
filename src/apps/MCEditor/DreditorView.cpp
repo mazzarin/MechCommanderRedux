@@ -973,6 +973,7 @@ ON_COMMAND_RANGE(MISSION_WEATHER_FIRST_COMMAND, MISSION_WEATHER_LAST_COMMAND, &D
 ON_UPDATE_COMMAND_UI_RANGE(MISSION_WEATHER_FIRST_COMMAND, MISSION_WEATHER_LAST_COMMAND,
                            &DreditorView::OnUpdateMissionWeather)
 ON_UPDATE_COMMAND_UI(ID_INDICATOR_SETTING, &DreditorView::OnUpdateIndicatorSetting)
+ON_UPDATE_COMMAND_UI_RANGE(ID_INDICATOR_UNITS, ID_INDICATOR_NEEDS, &DreditorView::OnUpdateIndicatorMatchOnly)
 END_MESSAGE_MAP()
 
 void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
@@ -2909,6 +2910,11 @@ void DreditorView::OnUpdateIndicatorSetting(CCmdUI* pCmdUI)
     const UINT weatherCommand = weather != MISSION_WEATHERS.end() ? weather->command : MISSION_WEATHER_FIRST_COMMAND;
     showInPane(pCmdUI, commandName(ID_MISSION_TIME_OF_DAY_DAY + static_cast<UINT>(editorMap.timeOfDay)) + ", " +
                            commandName(weatherCommand));
+}
+
+void DreditorView::OnUpdateIndicatorMatchOnly(CCmdUI* pCmdUI)
+{
+    pCmdUI->SetText("");
 }
 
 void DreditorView::showInPane(CCmdUI* pCmdUI, const CString& text)

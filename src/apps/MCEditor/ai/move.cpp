@@ -7,7 +7,10 @@
 #include "ObjectLibrary.h"
 #include "lib/pqueue.h"
 
+#include <atomic>
+#include <system_error>
 #include <fstream>
+#include <thread>
 
 namespace
 {
@@ -552,6 +555,17 @@ namespace
         }
     }
 
+    /// <summary>Frees this thread's open list.</summary>
+    void DestroyOpenList()
+    {
+        if (openList != nullptr)
+        {
+            openList->destroy();
+            delete openList;
+            openList = nullptr;
+        }
+    }
+
     /// <summary>Writes a value to a CFile as its raw bytes.</summary>
     template <typename T> void WriteValue(CFile* file, const T& value)
     {
@@ -660,7 +674,7 @@ float tileRowToWorldCoord[MAX_MAP_TILE_WIDTH] = {};
 float tileColToWorldCoord[MAX_MAP_TILE_WIDTH] = {};
 float worldUnitsMapSide = 0.0f;
 int ClearBridgeTiles = 0;
-PriorityQueue* openList = nullptr;
+thread_local PriorityQueue* openList = nullptr;
 int JumpOnBlocked = 0;
 int FindingEscapePath = 0;
 ScenarioMap* GameMap = nullptr;
@@ -1657,6 +1671,10 @@ GlobalMap::GlobalMap()
     sectorDim = 12;
 }
 
+GlobalMap::GlobalMap(SearchCopy)
+{
+}
+
 void GlobalMap::init(int32_t newWidth, int32_t newHeight)
 {
     width = newWidth;
@@ -2622,22 +2640,99 @@ void GlobalMap::calcSectorPaths(ScenarioMap*, int32_t, int32_t)
 void GlobalMap::calcPathCostTable()
 {
     pathCostTable = AllocZeroed<uint8_t>(static_cast<size_t>(numAreas * numAreas));
-    GlobalPathStep path[MAX_GLOBAL_PATH];
 
-    for (int32_t startArea = 0; startArea < numAreas; startArea++)
+    // Port: the start areas taken in turn by threads, as many as the machine runs, where the original searched every
+    // pair on one. Each thread searches its own copy of the doors and their links, which a search writes (the start and
+    // goal doors' links, the back links in the spare slots), with its own open list; the areas are only read, and a
+    // start area's row is written by the thread that took it. A search starts from nothing an earlier one left but
+    // the open list's slots past its items, which only OB-025's change reads (propogateCost reaching an open door: on
+    // none of the game's terrains), so the table is the one a single thread makes.
+    int32_t maxAreaDoors = 0;
+
+    for (int32_t i = 0; i < numAreas; i++)
     {
-        for (int32_t goalArea = 0; goalArea < numAreas; goalArea++)
+        maxAreaDoors = (std::max)(maxAreaDoors, static_cast<int32_t>(areas[i].numDoors));
+    }
+
+    std::atomic<int32_t> nextStart = 0;
+    const auto searchRows = [this, maxAreaDoors, &nextStart]
+    {
+        GlobalMap search{SearchCopy{}};
+        search.numAreas = numAreas;
+        search.numDoors = numDoors;
+        search.areas = areas;
+        search.pathCostTable = pathCostTable;
+        const int32_t totalDoors = numDoors + 2;
+        std::vector<GlobalMapDoor> doorCopies(doors, doors + totalDoors);
+        std::vector<std::vector<DoorLink>> linkCopies;
+        linkCopies.reserve(static_cast<size_t>(totalDoors) * 2);
+
+        for (int32_t i = 0; i < totalDoors; i++)
         {
-            if (startArea == goalArea)
+            for (int32_t side = 0; side < 2; side++)
             {
-                pathCostTable[numAreas * startArea + goalArea] = 0;
-            }
-            else
-            {
-                pathCostTable[startArea * numAreas + goalArea] =
-                    static_cast<uint8_t>(calcPath(startArea, goalArea, path));
+                if (i < numDoors)
+                {
+                    const DoorLink* const links = doors[i].links[side];
+                    linkCopies.emplace_back(links, links + doors[i].numLinks[side] + 2);
+                }
+                else
+                {
+                    // The start and goal doors: room for the most doors an area has, filled by each search.
+                    linkCopies.emplace_back(static_cast<size_t>((side == 0 ? maxAreaDoors : 0) + 2), DoorLink{});
+                }
+
+                doorCopies[static_cast<size_t>(i)].links[side] = linkCopies.back().data();
             }
         }
+
+        search.doors = doorCopies.data();
+        GlobalPathStep path[MAX_GLOBAL_PATH];
+
+        for (int32_t startArea = nextStart++; startArea < numAreas; startArea = nextStart++)
+        {
+            for (int32_t goalArea = 0; goalArea < numAreas; goalArea++)
+            {
+                if (startArea == goalArea)
+                {
+                    pathCostTable[numAreas * startArea + goalArea] = 0;
+                }
+                else
+                {
+                    pathCostTable[startArea * numAreas + goalArea] =
+                        static_cast<uint8_t>(search.calcPath(startArea, goalArea, path));
+                }
+            }
+        }
+
+        // The copy's arrays are this map's and the vectors': none of them is its to free.
+        search.areas = nullptr;
+        search.doors = nullptr;
+        search.pathCostTable = nullptr;
+        DestroyOpenList();
+    };
+
+    const auto threads = static_cast<int32_t>((std::max)(std::thread::hardware_concurrency(), 1u));
+    std::vector<std::jthread> searchers;
+    searchers.reserve(static_cast<size_t>((std::min)(threads, numAreas)));
+
+    for (int32_t i = 0; i < (std::min)(threads, numAreas); i++)
+    {
+        try
+        {
+            searchers.emplace_back(searchRows);
+        }
+        catch (const std::system_error& error)
+        {
+            // No thread to be had: the ones started search on, and with none this thread searches every row.
+            TRACE("GlobalMap::calcPathCostTable: thread %d of %d not started: %s\n", i + 1, threads, error.what());
+            break;
+        }
+    }
+
+    if (searchers.empty())
+    {
+        searchRows();
     }
 }
 

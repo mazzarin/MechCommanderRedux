@@ -80,8 +80,8 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t NightLights = 256;
     /// <summary>Every feature this build has.</summary>
-    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades | MoreUnits |
-                                          AlliedSide | WeatherPlay | NightLights;
+    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
+                                          MoreUnits | AlliedSide | WeatherPlay | NightLights;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>

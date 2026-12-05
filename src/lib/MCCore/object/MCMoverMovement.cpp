@@ -141,7 +141,8 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): which movers took each cell in their range locks, by part id (MCMover::RangeLockHoldersOf),
-    /// and whether each mover files under its own roster slot.
+    /// once for each mover's lock (two movers sharing an id each have theirs), a cell's list kept when it empties (no
+    /// allocation as units lock and unlock each frame), and whether each mover files under its own roster slot.
     /// </summary>
     struct RangeLockFiling
     {
@@ -157,12 +158,7 @@ namespace
 
     void FileRangeLock(const MCPathRangeLock& cell, int32_t partId)
     {
-        std::vector<int32_t>& holders = TheRangeLockFiling().Holders[RangeLockKey(cell)];
-
-        if (std::ranges::find(holders, partId) == holders.end())
-        {
-            holders.push_back(partId);
-        }
+        TheRangeLockFiling().Holders[RangeLockKey(cell)].push_back(partId);
     }
 
     void UnfileRangeLock(const MCPathRangeLock& cell, int32_t partId)
@@ -171,11 +167,9 @@ namespace
 
         if (const auto found = holders.find(RangeLockKey(cell)); found != holders.end())
         {
-            std::erase(found->second, partId);
-
-            if (found->second.empty())
+            if (const auto held = std::ranges::find(found->second, partId); held != found->second.end())
             {
-                holders.erase(found);
+                found->second.erase(held);
             }
         }
     }
@@ -205,7 +199,10 @@ auto MCMover::RefileRangeLocks(int32_t newPartId) -> void
         return;
     }
 
-    if (GetMoverFromPartId(PartId).get() == this)
+    // Still in its old slot, it would stand in two; taking another live mover's slot, two movers share an id (the
+    // marines' count from 0xfff down meeting the missions' ids): either way the roster's walk is the answer.
+    if (const std::shared_ptr<MCMover> other = GetMoverFromPartId(newPartId);
+        GetMoverFromPartId(PartId).get() == this || (other != nullptr && other.get() != this))
     {
         TheRangeLockFiling().ByRoster = false;
     }

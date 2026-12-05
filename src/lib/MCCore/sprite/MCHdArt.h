@@ -672,7 +672,8 @@ namespace MCHdArt
 
     /// <summary>
     /// Port-only: <see cref="Find"/>'s frame (HD art on), or none when the shape table starting at
-    /// <paramref name="table"/> isn't attached (or its owner is gone): one look in the attached tables a draw.
+    /// <paramref name="table"/> isn't attached (or its owner is gone, the table then left attached for Attach's sweep,
+    /// unlike Find): one look in the attached tables a draw.
     /// </summary>
     std::optional<std::shared_ptr<const Frame>> FindAttached(std::span<const uint8_t> table, int32_t frame,
                                                              int32_t width, int32_t height, int32_t step = 0);

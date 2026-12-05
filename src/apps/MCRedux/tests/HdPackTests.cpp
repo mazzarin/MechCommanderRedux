@@ -2974,6 +2974,81 @@ namespace
 } // namespace
 
 /// <summary>
+/// Port-only (unit-cost): a frame found again (MCHdArt's remembered draws) is the one the whole look finds: the same
+/// record for a table's frame drawn again; another folder's once the table is attached there instead; none once it is
+/// detached, or once the pack is set again until it is attached again; its own once back.
+/// </summary>
+TEST_CASE("hd art: a frame found again is the whole look's, as its table is attached elsewhere, detached and back")
+{
+    constexpr uint32_t Mech = 1;
+    constexpr uint32_t Packets = 2;
+    constexpr int32_t Frames = 2;
+    const ScratchFolder scratch("found-again");
+    const std::filesystem::path legs = scratch.Path() / "mechs" / "legs90";
+    std::filesystem::create_directories(legs);
+    // Each packet's frames made with its own seed, so no packet's frame is another's.
+    const auto seed = [](uint32_t packet) { return static_cast<uint8_t>(Mech * Packets + packet); };
+    std::vector<ArchiveEntry> entries;
+
+    for (uint32_t packet = 0; packet < Packets; ++packet)
+    {
+        for (int32_t frame = 0; frame < Frames; ++frame)
+        {
+            entries.push_back(
+                Raw(std::format("{}\\{}.hdf", packet, AheadName({frame, 0})), AheadFile({frame, 0}, seed(packet))));
+        }
+    }
+
+    WriteBytes(legs / std::format("{}.hda", Mech), BuildArchive(entries));
+    const PackOn on(scratch.Path());
+    const std::vector<uint8_t> table =
+        MCTestShapes::FramesTable(std::vector<MCTestShapes::TableFrame>(Frames, {0, 0, AheadWidth, AheadHeight, {}}));
+    MCRegisteredBlock block(table.size(), MCDataKind::Shapes);
+    std::ranges::copy(table, block.Bytes().begin());
+    const auto shape = std::make_shared<MCShape>(std::move(block), std::weak_ptr<MCAppearanceType>(), 0);
+    const auto attach = [&](uint32_t packet)
+    {
+        const MCHdArt::MechShapeKey key{"legs90", Mech, packet};
+        shape->HdFolder = MCHdArt::FolderOf(key);
+        MCHdArt::Attach(shape, key);
+    };
+
+    const auto found = [&](int32_t frame) { return MCHdArt::Find(shape->FrameList(), frame, AheadWidth, AheadHeight); };
+    const auto packetsFrame = [&](int32_t frame, uint32_t packet)
+    {
+        const std::shared_ptr<const MCHdArt::Frame> frameFound = found(frame);
+        return frameFound != nullptr && SameFrame(*frameFound, AheadFrame({frame, 0}, seed(packet)));
+    };
+
+    attach(0);
+    const std::shared_ptr<const MCHdArt::Frame> first = found(0);
+    REQUIRE(first != nullptr);
+    CHECK(SameFrame(*first, AheadFrame({0, 0}, seed(0))));
+    // Drawn again: the same record.
+    CHECK(found(0) == first);
+    CHECK(found(0) == first);
+    CHECK(packetsFrame(1, 0));
+    // Attached to packet 1's folder instead: its frames.
+    attach(1);
+    CHECK(packetsFrame(0, 1));
+    CHECK(packetsFrame(1, 1));
+    CHECK(packetsFrame(0, 1));
+    // Detached: none.
+    MCHdArt::Detach(shape->FrameList());
+    CHECK(found(0) == nullptr);
+    CHECK(found(0) == nullptr);
+    // Back: packet 0's again, its record kept.
+    attach(0);
+    CHECK(found(0) == first);
+    // The pack set again: nothing attached until the table is attached again, then packet 0's frame read again.
+    MCHdArt::SetPackFolder(scratch.Path());
+    CHECK(found(0) == nullptr);
+    MCHdArt::AttachFolder(shape);
+    CHECK(packetsFrame(0, 0));
+    CHECK(packetsFrame(0, 0));
+}
+
+/// <summary>
 /// Port-only: the frames the reading thread read ahead are kept in the cache at a frame's start (MCHdArt::KeepReadAhead),
 /// so that one drawn long after its read is still there: its draw finds it without a read, the same frame, and has the
 /// frames drawn after it read ahead, as a first draw that reads one does; asked for at a size it wasn't made for, it is

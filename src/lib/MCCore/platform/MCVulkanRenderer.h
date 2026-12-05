@@ -2308,7 +2308,8 @@ private:
     size_t _PictureBytes = 0;
     /// <summary>
     /// The HD art frames on the GPU (their indices R8G8, their colours BC7 or RGBA8), by their frame's number, and the
-    /// bytes they take.
+    /// bytes they take. Port-only (unit-cost): _LastHdPicture holds a reference to one: they go only through
+    /// DropHdPicture, which counts _HdPictureDrops.
     /// </summary>
     std::unordered_map<uint64_t, Picture> _HdPictures;
     size_t _HdPictureBytes = 0;

@@ -1824,6 +1824,42 @@ namespace
         }
     }
 
+    /// <summary>A stock as the store shows it: a count, "sold out" at none, "unlimited" below none.</summary>
+    std::string StockText(int32_t stock)
+    {
+        return stock < 0 ? std::string("unlimited") : stock == 0 ? std::string("sold out") : std::to_string(stock);
+    }
+
+    /// <summary>
+    /// A line naming what the briefing's store sells (a fan campaign's store that sells nothing it means to: a forum
+    /// report, 4 Dec, of Prometheus's vehicles): how many 'Mechs are on sale of those listed, and each vehicle's stock.
+    /// </summary>
+    void PrintStore(std::string_view label)
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        int32_t mechsOnSale = 0;
+
+        for (const std::shared_ptr<MCPurMech>& mech : logistics.PurMechList->Mechs)
+        {
+            mechsOnSale += std::ranges::any_of(mech->Variants, [](const std::unique_ptr<MCPurMechData>& variant)
+                                               { return variant != nullptr && variant->NumAvailable != 0; })
+                               ? 1
+                               : 0;
+        }
+
+        std::string vehicles;
+
+        for (const std::shared_ptr<MCPurVehicle>& vehicle : logistics.PurVehicleList->Vehicles)
+        {
+            vehicles += std::format("{}{} {}", vehicles.empty() ? "" : ", ", vehicle->Data->Name,
+                                    StockText(vehicle->Data->NumAvailable));
+        }
+
+        std::cout << std::format("  {}: store: {} of {} 'Mechs on sale; {} vehicles: {}\n", label, mechsOnSale,
+                                 logistics.PurMechList->Mechs.size(), logistics.PurVehicleList->Vehicles.size(),
+                                 vehicles.empty() ? std::string("none") : vehicles);
+    }
+
     /// <summary>A line naming the scenario playing, its objectives and both sides' units in play.</summary>
     void PrintScenario(std::string_view label)
     {
@@ -2226,7 +2262,7 @@ TEST_CASE("tool: --briefing-json prints what the remade BRIEFING shows of each b
 /// NEW CAMPAIGN from the main menu and plays its missions in turn, as a player does: each briefing's READY AREA units
 /// into the drop, BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the mission ended won, its
 /// results closed, the next briefing; to the campaign's end. A line a mission, for the campaign's whole way through
-/// logistics, its start file and each mission's force. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
+/// logistics, its start file and each mission's force and store. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
 /// <c>--campaign-from &lt;n&gt;</c> it starts at mission n with the campaign's starting force (saved at mission n and
 /// loaded back, as LOAD GAME loads a save), and with <c>--campaign-to &lt;n&gt;</c> it stops after mission n: one mission
 /// alone, or the rest of a walk a mission stopped. A briefing whose force is all lost (the walk's minute of attacks
@@ -2275,6 +2311,7 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
             SaveWindowShot(std::format("walk {} {:02} {}", *slot, index, mission));
         }
 
+        PrintStore(label);
         size_t deployed = CrewAndDeploy(label);
 
         if (deployed == 0)

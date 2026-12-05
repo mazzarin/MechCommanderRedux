@@ -13,6 +13,7 @@
 #include "iface/MCCommandParser.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFile.h"
+#include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCSessionManager.h"
@@ -23,10 +24,14 @@
 #include "main/MCGamePaths.h"
 #include "main/MCLogMechList.h"
 #include "main/MCLogistics.h"
+#include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
+#include "network/MCMapNeeds.h"
+#include "network/MCMapPacket.h"
+#include "network/MCMapSettings.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBattleMech.h"
@@ -42,6 +47,8 @@
 #include "object/MCTurretType.h"
 #include "object/MCWeaponShotInfo.h"
 #include "platform/MCFileSystem.h"
+#include "sprite/MCSceneLights.h"
+#include "sprite/MCWeather.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfx.h"
@@ -227,10 +234,85 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD): the orders the third side's map gives its first unit in play, as the map editor saves a
+    /// unit's orders: the editor's patrol brain, and its section of the map's brain parameter file (named after the map,
+    /// as the editor names it): the engage radius, run, the tactic and move and fire in cells 2, 9, 28 and 31, a path
+    /// from where it stands to a point <see cref="PatrolReach"/> east, back and forth from the match's start.
+    /// </summary>
+    constexpr std::string_view OrdersBrain = "DredPatrol01";
+    constexpr std::string_view OrdersFileSuffix = "Params";
+    constexpr float PatrolEngageRadius = 300.0f;
+    constexpr int32_t PatrolRun = 1;
+    constexpr int32_t PatrolTactic = 0;
+    constexpr int32_t PatrolMoveAndFire = 1;
+    constexpr float PatrolReach = 400.0f;
+    /// <summary>The brain cells the orders set (UnitBrainWrite.cpp's).</summary>
+    constexpr int32_t EngageRadiusCell = 2;
+    constexpr int32_t RunCell = 9;
+    constexpr int32_t TacticCell = 28;
+    constexpr int32_t MoveAndFireCell = 31;
+
+    /// <summary>Port-only (Redux HD): the patrol orders (<see cref="OrdersBrain"/>) of a unit standing at <paramref name="at"/>.</summary>
+    MCBrainParameters PatrolOrders(const std::array<float, 3>& at)
+    {
+        constexpr int32_t Points = 2;
+        return {.Cells = {{.Cell = EngageRadiusCell, .Value = PatrolEngageRadius},
+                          {.Cell = RunCell, .Value = PatrolRun},
+                          {.Cell = TacticCell, .Value = PatrolTactic},
+                          {.Cell = MoveAndFireCell, .Value = PatrolMoveAndFire}},
+                .Statics = {{.Name = "Path1", .Value = std::vector<float>{at[0], at[1], at[0] + PatrolReach, at[1]}},
+                            {.Name = "NumPoints", .Value = Points},
+                            {.Name = "StartTime", .Value = 0}}};
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="fit"/> (a mission's text) with pilot <paramref name="pilot"/>'s brain
+    /// <paramref name="brain"/>.
+    /// </summary>
+    std::string WithPilotBrain(std::string fit, uint32_t pilot, std::string_view brain)
+    {
+        const size_t block = fit.find(std::format("[Warrior{}]", pilot));
+        REQUIRE(block != std::string::npos);
+        const size_t line = fit.find("st Brain", block);
+        REQUIRE(line != std::string::npos);
+        const size_t open = fit.find('"', line);
+        const size_t close = open != std::string::npos ? fit.find('"', open + 1) : std::string::npos;
+        REQUIRE(close != std::string::npos);
+        fit.replace(open + 1, close - open - 1, brain);
+        return fit;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): what map <paramref name="mission"/> (its mission file) holds, as the map editor works it out
+    /// from the map it saves (network/MCMapNeeds.h): its computer units and those on the third side (MCReadComputerUnits),
+    /// whom the side fights (<paramref name="ally"/>), its weather and time of day (MCMissionSettingsOf). Its turrets the
+    /// test can't count (they are its map's objects, which only a load reads): as the room packet it was made from says
+    /// of them (<paramref name="needs"/>), past 1998's 64 for ManyTurrets, one on the third side for RogueTurrets.
+    /// </summary>
+    MCMapContents ThirdSideMapContents(MCFitIniFile& mission, std::optional<int32_t> ally, uint32_t needs)
+    {
+        constexpr size_t ThirdSide = 2;
+        static_assert(MCComputerUnits::TeamIds[ThirdSide] == MCForces::RenegadesId);
+        const MCComputerUnits units = MCReadComputerUnits(mission);
+        const MCMissionSettings own = MCMissionSettingsOf(mission);
+        return {.Turrets = (needs & MCMatchFeature::ManyTurrets) != 0 ? MCMapLimit::Turrets1998 + 1 : 0,
+                .ThirdSideBuildings = (needs & MCMatchFeature::RogueTurrets) != 0 ? 1 : 0,
+                .Units = static_cast<int32_t>(units.Units.size()),
+                .ThirdSideUnits = static_cast<int32_t>(
+                    std::ranges::count(units.Units, static_cast<int32_t>(ThirdSide), &MCComputerUnit::Side)),
+                .ThirdSideAlly = ally,
+                .ClearWeather = own.Weather == MCWeatherKind::Clear,
+                .Night = own.TimeOfDay == MCTimeOfDay::Night};
+    }
+
+    /// <summary>
     /// Port-only (Redux HD): a third side's map the test makes in this game's user folder from a map's own
-    /// (<paramref name="from"/>, read as the game reads it): its mission with the [Teams] block naming the side and, alongside
-    /// a team, its ally (the keys the map editor writes); its room packet naming that mission, needing AlliedSide too
-    /// alongside a team. Each game of the match makes the same. Gone when the test ends.
+    /// (<paramref name="from"/>, read as the game reads it), as the map editor will save it: its mission with the third
+    /// side's lines in its [Teams] block (MCThirdSideLines: the side's name and, alongside a team, its ally), its first
+    /// unit in play on patrol (PatrolOrders, in the map's brain parameter file, which the mission names); its room
+    /// packet naming that mission, with what the map needs worked out from what it holds (MCMapNeedsOf: AlliedSide too
+    /// alongside a team) and its time limit, the mission's, in the room packet's keys (MCRoomPacketWithKeys). Each game
+    /// of the match makes the same. Gone when the test ends.
     /// </summary>
     class MCThirdSideMap
     {
@@ -246,8 +328,9 @@ namespace
         MCThirdSideMap(std::string_view from, const MCThirdSideRun& run)
             : _Room{GamePath(SavePath, ThirdSideMapName, ".mpk")}
             , _Mission{GamePath(MissionPath, ThirdSideMapName, ".fit")}
+            , _Orders{GamePath(WarriorPath, OrdersFileName(), ".fit")}
         {
-            // The room packet's packets, the first naming the made mission and what the map needs.
+            // The room packet's packets, the first naming the made mission.
             MCPacketFile room;
             REQUIRE_EQ(room.Open(GamePath(SavePath, from, ".mpk")), 0);
             std::vector<std::vector<uint8_t>> packets;
@@ -264,22 +347,10 @@ namespace
             std::string text(packets.front().begin(), packets.front().end());
             const std::string mission = FitText(text, "MissionName");
             text = WithFitText(std::move(text), "MissionName", ThirdSideMapName);
-            const std::string needs = FitText(text, MCMatchNeedsKey);
-            text = WithFitText(std::move(text), MCMatchNeedsKey,
-                               run.Ally.has_value() ? std::format("{} AlliedSide", needs) : needs);
-            packets.front().assign(text.begin(), text.end());
-            MCPacketFile made;
-            REQUIRE_EQ(made.Create(_Room.Path), 0);
-            made.Reserve(static_cast<int32_t>(packets.size()));
+            const MCMatchNeeds fromNeeds = MCMatchNeedsOf(FitText(text, MCMatchNeedsKey));
+            REQUIRE(fromNeeds.Playable());
 
-            for (size_t packet = 0; packet < packets.size(); ++packet)
-            {
-                made.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
-            }
-
-            REQUIRE_EQ(made.Finish(), 0);
-
-            // The mission, its [Teams] block naming the side and its ally.
+            // The mission, its [Teams] block with the third side's lines.
             MCFile source;
             REQUIRE_EQ(source.Open(GamePath(MissionPath, mission, ".fit")), 0);
             std::vector<uint8_t> bytes(source.GetLength());
@@ -290,32 +361,84 @@ namespace
             REQUIRE(teams != std::string::npos);
             const size_t after = fit.find('\n', teams);
             REQUIRE(after != std::string::npos);
-            std::string keys = std::format("st {} = \"{}\"\r\n", MCThirdSideKey, run.Name);
+            std::string lines;
 
-            if (run.Ally.has_value())
+            for (const std::string& line :
+                 MCThirdSideLines(MCThirdSide{.Name = std::string(run.Name), .Ally = run.Ally}))
             {
-                keys += std::format("st {} = \"{}\"\r\n", MCThirdSideAllyKey,
-                                    MCThirdSideAllies[static_cast<size_t>(*run.Ally)]);
+                lines += std::format("{}\r\n", line);
             }
 
-            fit.insert(after + 1, keys);
+            fit.insert(after + 1, lines);
+
+            // Its first unit in play on patrol: its pilot's brain the editor's, and its orders in the map's own file.
+            MCFitIniFile sourceMission;
+            REQUIRE_EQ(sourceMission.Open(GamePath(MissionPath, mission, ".fit")), 0);
+            const MCComputerUnits units = MCReadComputerUnits(sourceMission);
+            sourceMission.Close();
+            const auto patrol =
+                std::ranges::find_if(units.Units, [](const MCComputerUnit& unit) { return unit.Part.Exists != 0; });
+            REQUIRE(patrol != units.Units.end());
+            REQUIRE(!fit.contains("BrainParameterFile"));
+            fit = WithPilotBrain(std::move(fit), patrol->Part.Pilot, OrdersBrain);
+            const size_t warriors = fit.find("[Warriors]");
+            REQUIRE(warriors != std::string::npos);
+            const size_t warriorsEnd = fit.find('\n', warriors);
+            REQUIRE(warriorsEnd != std::string::npos);
+            fit.insert(warriorsEnd + 1, std::format("st BrainParameterFile = \"{}\"\r\n", OrdersFileName()));
+            const std::string orders = std::format(
+                "FITini\n{}FITend\n", MCBrainParametersText(PatrolOrders(patrol->Part.Position), patrol->Part.Pilot));
+            MCFile ordersFile;
+            REQUIRE_EQ(ordersFile.Create(_Orders.Path), 0);
+            REQUIRE_EQ(ordersFile.Write(std::span(reinterpret_cast<const uint8_t*>(orders.data()), orders.size())),
+                       static_cast<int32_t>(orders.size()));
+            ordersFile.Close();
             MCFile written;
             REQUIRE_EQ(written.Create(_Mission.Path), 0);
             REQUIRE_EQ(written.Write(std::span(reinterpret_cast<const uint8_t*>(fit.data()), fit.size())),
                        static_cast<int32_t>(fit.size()));
             written.Close();
-            std::cout << std::format("  made {} from {}'s mission {}: the third side \"{}\"{}; needs \"{}\"\n",
+
+            // The room packet's keys, from what the made mission holds.
+            MCFitIniFile made;
+            REQUIRE_EQ(made.Open(_Mission.Path), 0);
+            const MCMapContents contents = ThirdSideMapContents(made, run.Ally, fromNeeds.Features);
+            const MCMapPacketKeys keys{.Needs = MCNeedsWords(MCMapNeedsOf(contents)),
+                                       .MissionTime = MCMissionSettingsOf(made).Seconds};
+            made.Close();
+            text = MCRoomPacketWithKeys(text, keys);
+            packets.front().assign(text.begin(), text.end());
+            MCPacketFile madeRoom;
+            REQUIRE_EQ(madeRoom.Create(_Room.Path), 0);
+            madeRoom.Reserve(static_cast<int32_t>(packets.size()));
+
+            for (size_t packet = 0; packet < packets.size(); ++packet)
+            {
+                madeRoom.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
+            }
+
+            REQUIRE_EQ(madeRoom.Finish(), 0);
+            std::cout << std::format("  made {} from {}'s mission {}: the third side \"{}\"{}; {} units, {} on the "
+                                     "third side; needs \"{}\"\n",
                                      ThirdSideMapName, from, mission, run.Name,
                                      run.Ally.has_value() ? std::format(" alongside team {}", *run.Ally + 1) : "",
-                                     FitText(text, MCMatchNeedsKey));
+                                     contents.Units, contents.ThirdSideUnits, keys.Needs);
+            std::cout << std::format(
+                "  its pilot {}'s unit ({}) at ({:.0f}, {:.0f}) on patrol {:.0f} east, its orders in {}\n",
+                patrol->Part.Pilot, patrol->Part.ProfileName, patrol->Part.Position[0], patrol->Part.Position[1],
+                PatrolReach, _Orders.Path);
         }
 
         MCThirdSideMap(const MCThirdSideMap&) = delete;
         MCThirdSideMap& operator=(const MCThirdSideMap&) = delete;
 
     private:
+        /// <summary>The map's brain parameter file, named after it, as the editor names a mission's.</summary>
+        static std::string OrdersFileName() { return std::format("{}{}", ThirdSideMapName, OrdersFileSuffix); }
+
         MCMadeFile _Room;
         MCMadeFile _Mission;
+        MCMadeFile _Orders;
     };
 
     /// <summary>
@@ -914,6 +1037,73 @@ namespace
         CHECK_EQ(renegadeTurrets > 0, !side.Ally.has_value());
     }
 
+    /// <summary>Port-only (Redux HD): the third side's map's unit on patrol and where it stood at the start, as loaded.</summary>
+    struct MCPatrolUnit
+    {
+        std::weak_ptr<MCMover> Unit;
+        MCVector3D Start;
+    };
+
+    std::optional<MCPatrolUnit> Patrol;
+
+    /// <summary>
+    /// Port-only (Redux HD): the third side's map's unit on patrol (MCThirdSideMap) as this game loaded it, the map's
+    /// orders carried by the match's start file in a brain parameter file of its own under the unit's pilot's number
+    /// there: one computer unit's pilot has the patrol brain, and the orders in its brain's cells. Nothing without
+    /// --match-third-side.
+    /// </summary>
+    void CheckPatrolLoaded()
+    {
+        Patrol.reset();
+
+        if (!ThirdSideRun().has_value())
+        {
+            return;
+        }
+
+        std::vector<std::shared_ptr<MCMover>> patrols;
+
+        for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
+        {
+            if (const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+                pilot != nullptr && pilot->BrainStr == OrdersBrain)
+            {
+                patrols.push_back(unit);
+            }
+        }
+
+        REQUIRE_EQ(patrols.size(), 1u);
+        const std::shared_ptr<MCMover>& unit = patrols.front();
+        const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+        CHECK_EQ(pilot->Memory[EngageRadiusCell].Real, PatrolEngageRadius);
+        CHECK_EQ(pilot->Memory[RunCell].Integer, PatrolRun);
+        CHECK_EQ(pilot->Memory[TacticCell].Integer, PatrolTactic);
+        CHECK_EQ(pilot->Memory[MoveAndFireCell].Integer, PatrolMoveAndFire);
+        Patrol = MCPatrolUnit{.Unit = unit, .Start = unit->GetPosition()};
+        std::cout << std::format("  unit {} on patrol (pilot {}): its orders loaded, engage radius {:.0f}, run {}, "
+                                 "move and fire {}\n",
+                                 unit->PartId, pilot->Index, pilot->Memory[EngageRadiusCell].Real,
+                                 pilot->Memory[RunCell].Integer, pilot->Memory[MoveAndFireCell].Integer);
+    }
+
+    /// <summary>Port-only (Redux HD): where the unit on patrol has got to since the start (<see cref="CheckPatrolLoaded"/>).</summary>
+    void SayPatrol()
+    {
+        if (!Patrol.has_value())
+        {
+            return;
+        }
+
+        if (const std::shared_ptr<MCMover> unit = Patrol->Unit.lock(); unit != nullptr)
+        {
+            const MCVector3D went = unit->GetPosition() - Patrol->Start;
+            std::cout << std::format(
+                "  unit {} on patrol went {:.0f} ({:.0f} east, {:.0f} north) at the match's second "
+                "{:.0f}\n",
+                unit->PartId, went.Magnitude(), went.X, went.Y, Scenario()->RunningTime);
+        }
+    }
+
     /// <summary>Port-only (Redux HD): whether <paramref name="object"/> is the map's third side's: its unit, or on side 3.</summary>
     bool OnThirdSide(MCGameObject& object)
     {
@@ -1134,6 +1324,7 @@ namespace
         CHECK(MCTestGuest::DialogText().empty());
         // Port-only (Redux HD): a map's third side, where it has one.
         CheckThirdSideLoaded();
+        CheckPatrolLoaded();
         CheckThirdSideDots("at the start");
     }
 
@@ -1409,6 +1600,8 @@ namespace
                                      Watch.Moved.size(), Watch.Start.size(), Watch.Fired.size(), Watch.Shots,
                                      RenegadesWatch.Described());
         }
+
+        SayPatrol();
 
         if (!Over())
         {

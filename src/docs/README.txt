@@ -200,6 +200,29 @@ In the mission's .FIT file this is [Environment]'s st Weather ("Clear", "Rain",
 or night mission's TimeOfDay; the project's README.md has the details.
 
 
+Match maps for Redux HD
+
+Redux HD only: on a multiplayer map the editor makes maps with what Redux HD's matches
+have beyond 1998's.
+
+- The Units tab works on a match map: each unit on Team 1, Team 2 or the third side,
+  coming in at a time or kept out of play for a script. Structures and turrets go on
+  Team 1, Team 2, the third side or Neutral.
+- Mission > Third Side names the third side (Renegades until you type another) and sets
+  whom it fights: both teams, or alongside Team 1 or Team 2.
+- Mission > Time Limit sets the match's time limit (it was on Settings--Team 1).
+- Mission > Match Options sets the value each row of the room's MATCH OPTIONS starts at,
+  or leaves it to the host.
+- The status bar counts the map's units and turrets and says what a player's game needs
+  to join its room (ANY GAME for a map every game plays).
+- Saving also draws the map's briefing map and minimap in Redux HD's look; the
+  distribution file packs them.
+- Mission > Preview in Redux HD saves the map and opens it in the game, paused, with the
+  whole map shown.
+
+The project's README.md has the details.
+
+
 If something goes wrong
 
 "... isn't a MechCommander Gold folder: it has no SYSTEM.CFG."

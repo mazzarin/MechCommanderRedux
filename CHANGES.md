@@ -238,6 +238,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** **Mission > Weather** sets a mission in clear weather, rain, a downpour, light snow, snow or a
   blizzard. With WEATHER on, the game rains or snows on the mission; in a match whose every player's game has it, the
   weather changes play too. See the [README](README.md#a-missions-weather).
+- **Redux HD.** Match maps for Redux HD: the computer's units on Team 1, Team 2 or a third side (coming in at a time,
+  or kept for a script), structures and turrets on any of them, up to 65,536 turrets and 232 units; **Mission > Third
+  Side**, **Time Limit**, **Match Options** and **Preview in Redux HD**; the counts and what the map needs in the status
+  bar. Saving draws the map's briefing map and minimap in Redux HD's look, and the distribution file packs them. See
+  the [README](README.md#match-maps-for-redux-hd).
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
 
 ---

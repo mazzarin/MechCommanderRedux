@@ -7,7 +7,10 @@
 #include <array>
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 #include <vector>
 
 /// <summary>
@@ -39,6 +42,81 @@ namespace MCContentList
     constexpr std::string_view GameSet = "game";
     constexpr std::string_view HdSet = "hd";
     constexpr std::string_view Hd2xSet = "hd2x";
+
+    /// <summary>The HD pack's folder in the game folder, and a fan campaign's HD in its package's.</summary>
+    constexpr std::string_view HdFolder = "HD";
+
+    /// <summary>
+    /// Port-only (Redux HD's fan campaigns, SPEC-campaigns.md's A package): a package's sets. <c>campaign:&lt;id&gt;</c>
+    /// is its files, all in <c>Campaigns/&lt;id&gt;/</c> (main/MCFanCampaign.h's folder), and
+    /// <c>campaign:&lt;id&gt;:hd</c> its HD, all in <c>Campaigns/&lt;id&gt;/HD/</c>, which goes only with the HD set; the
+    /// id is MCFanCampaign::IsId's. No other set's file is in <c>Campaigns/</c>. A game before these sets plans none of
+    /// them: it fetches only its own sets' files and removes only those it recorded, so the list's format stays.
+    /// </summary>
+    constexpr std::string_view CampaignSetPrefix = "campaign:";
+    constexpr std::string_view CampaignHdSuffix = ":hd";
+
+    /// <summary>The set of the package <paramref name="id"/>'s files.</summary>
+    std::string CampaignSet(std::string_view id);
+
+    /// <summary>The set of the package <paramref name="id"/>'s HD.</summary>
+    std::string CampaignHdSet(std::string_view id);
+
+    /// <summary>The package <paramref name="set"/> is a set of (its files' or its HD's); none for any other set.</summary>
+    std::optional<std::string_view> CampaignOf(std::string_view set);
+
+    /// <summary>Whether <paramref name="set"/> is a package's HD (<see cref="CampaignHdSet"/>).</summary>
+    bool IsCampaignHdSet(std::string_view set);
+
+    /// <summary>
+    /// The fan campaigns' shared HD: art keyed by its pixels (pictures, maps, portraits), which two packages can never
+    /// draw differently, made and downloaded once, all in <c>Campaigns/HD/</c>. The copy has it with the HD set while a
+    /// package it has needs it (<see cref="MCPackage::SharedHd"/>); a list may not hold it yet, which a copy takes as
+    /// nothing to get.
+    /// </summary>
+    constexpr std::string_view CampaignsHdSet = "campaigns:hd";
+
+    /// <summary>
+    /// Whether <paramref name="id"/> can be a package's: one main/MCFanCampaign.h's IsId takes, but the shared HD's
+    /// folder's name in any case (<c>Campaigns/hd/</c> is <c>Campaigns/HD/</c> where names ignore case).
+    /// </summary>
+    bool IsPackageId(std::string_view id);
+
+    /// <summary>One campaign of a package (a slot it fills), as its <c>campaign.json</c> describes it.</summary>
+    struct MCCampaignFacts
+    {
+        /// <summary>The slot it fills: "original" (MechCommander's) or "expansion" (Desperate Measures').</summary>
+        std::string Slot;
+        std::string Name;
+        std::vector<std::string> Authors;
+        uint64_t Missions = 0;
+        /// <summary>What a merge holds ("X-Ray User Campaign (24)"); empty for a campaign of its own.</summary>
+        std::vector<std::string> Includes;
+        /// <summary>
+        /// Its credit as CAMPAIGNS' row shows it ("RizZen and NimoStar"), and as its page does (empty: the row's); both
+        /// empty when its <c>campaign.json</c> gives none.
+        /// </summary>
+        std::string Credit;
+        std::string CreditPage;
+
+        bool operator==(const MCCampaignFacts&) const = default;
+    };
+
+    /// <summary>
+    /// A fan campaign's package as the list names it, with its <c>campaign.json</c>'s facts, so CAMPAIGNS can show one
+    /// not got (main/MCUpdater.h's MCCampaignPackage).
+    /// </summary>
+    struct MCPackage
+    {
+        std::string Id;
+        std::string Version;
+        std::string Name;
+        std::vector<MCCampaignFacts> Campaigns;
+        /// <summary>Whether it needs the shared HD (<see cref="CampaignsHdSet"/>) where the copy has HD.</summary>
+        bool SharedHd = false;
+
+        bool operator==(const MCPackage&) const = default;
+    };
 
     /// <summary>
     /// The folders in the game folder updates keep for themselves, never content. Every path in the update folder is
@@ -148,6 +226,11 @@ namespace MCContentList
         /// <c>variants</c>: a list with them is format 2 (<see cref="KnownFormat"/>); one of format 1 is read the same.
         /// </summary>
         std::vector<MCFile> Variants;
+        /// <summary>
+        /// Port-only (Redux HD): the fan campaigns' packages the release holds (<c>packages</c>, which a game before them
+        /// reads past), each id once; their files are in their sets (<see cref="CampaignSet"/>).
+        /// </summary>
+        std::vector<MCPackage> Packages;
     };
 
     /// <summary>

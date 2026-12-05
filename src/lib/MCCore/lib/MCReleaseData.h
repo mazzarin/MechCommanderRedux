@@ -54,6 +54,12 @@ namespace MCReleaseData
     /// </summary>
     uint32_t Switches();
 
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): what's read changed otherwise, the game's data changed in place to a fan campaign's
+    /// or back (MCFanCampaign::Change): counted in <see cref="Switches"/>, so what's kept across missions is read again.
+    /// </summary>
+    void Changed();
+
     /// <summary>Where the copy holds <paramref name="gamePath"/>, when it's read now.</summary>
     struct MCHeld
     {

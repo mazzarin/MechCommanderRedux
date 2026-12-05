@@ -235,13 +235,31 @@ public:
     /// <remarks>0x00458d50 (MissionSave.cpp).</remarks>
     bool saveUnits(DaoDatabase& database, long missionId);
     /// <summary>
-    /// Puts each side's units in force groups (by the objectives that refer to them), then writes a MissionAssignments
-    /// row per unit, the other side first, and its orders to the mission's warrior FIT
-    /// (Data\Missions\Warriors\&lt;ScriptFileName&gt;.fit).
+    /// Puts each side's units in force groups (<see cref="assignForceGroups"/>), then writes a MissionAssignments row per
+    /// unit, side by side in the order the rows are read back (MCUnitSidePasses, force group, role), and its orders to
+    /// the mission's warrior FIT (Data\Missions\Warriors\&lt;ScriptFileName&gt;.fit).
     /// </summary>
     /// <returns>true.</returns>
     /// <remarks>0x004598e0.</remarks>
     bool writeUnits(DaoDatabase& database, long missionId);
+    /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
+    bool isMatchMap() const;
+    /// <summary>
+    /// Port-only (Redux HD): the most units the map may hold: 1998's 45 on a single-player map, the game's 232 computer
+    /// units on a match map (MCMapLimit::ComputerUnits).
+    /// </summary>
+    int32_t maxUnits() const;
+    /// <summary>
+    /// Puts each side's units in force groups by the objectives that refer to them (MCGroupUnits): 12 a side, 32 on a
+    /// match map. A unit no group takes keeps the group and role it had.
+    /// </summary>
+    /// <remarks>Part of 0x004598e0.</remarks>
+    void assignForceGroups();
+    /// <summary>
+    /// Port-only (Redux HD): the number <paramref name="mover"/> has in play (its part id, for map makers' scripts) were
+    /// it on <paramref name="side"/>, its force group as the save gives it (MCUnitPartIds); -1 when it would have none.
+    /// </summary>
+    int32_t unitPartId(const MoverObject& mover, int32_t side);
     /// <summary>Replaces the mission's DropZones rows with the drop zones, the other side's first.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045ab80.</remarks>
@@ -551,6 +569,21 @@ public:
     /// own cell point to it.
     /// </summary>
     std::vector<EditorObject*> cellGrid;
+    /// <summary>A vertex's view position, as <see cref="findNearestVertex"/> computes it.</summary>
+    struct VertexView
+    {
+        int32_t x = 0;
+        int32_t y = 0;
+        /// <summary>Whether it is a vertex (<see cref="getVertex"/>'s result).</summary>
+        bool valid = false;
+    };
+
+    /// <summary>
+    /// Port-only: every vertex's view position (column by column, <see cref="maxCol"/> + 1 a column) while
+    /// <see cref="readObjects"/> places the objects, which holds the map and its tile sizes still; empty otherwise.
+    /// <see cref="findNearestVertex"/> reads them, where it projected every vertex for each object.
+    /// </summary>
+    std::vector<VertexView> vertexViews;
     /// <summary>The tools' marks, in the order added (+0x7098).</summary>
     std::list<MapMark> marks;
     /// <summary>The selected vertices (column, row), in the order selected (+0x70a4).</summary>

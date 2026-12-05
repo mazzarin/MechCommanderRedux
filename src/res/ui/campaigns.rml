@@ -9,7 +9,8 @@
      CAMPAIGNS, a screen of its own (logistics/MCCampaignsMenu), a panel over the painting in LOAD GAME's place: the
      campaigns in a list, each group named over its rows; the picked one's page beside it; its actions along the foot,
      each in its place: BACK at the left, the main action at the right (CONTINUE, or NEW CAMPAIGN for one not started),
-     LOAD and NEW CAMPAIGN before it. -->
+     LOAD and NEW CAMPAIGN before it. A fan campaign's package not got: GET, STOP (plain), RESUME, RETRY or RESTART in the
+     main action's place, its download's sentence and meter on its page; got, REMOVE beside its size. -->
 <body class="stone painting" data-model="campaigns">
     <div class="stage16">
         <div id="frame" class="content">
@@ -30,7 +31,7 @@
                                     <div class="list-row camp-row" data-class-picked="i == picked"
                                          data-event-click="pick(i)" data-event-focus="pick(i)">
                                         <div class="camp-name">{{row.name}}</div>
-                                        <div class="camp-line">{{row.line}}</div>
+                                        <div class="camp-line"><span class="credit">{{row.credit}}</span>{{row.line}}</div>
                                     </div>
                                 </div>
                             </div>
@@ -41,9 +42,12 @@
                         <div id="picture"></div>
                         <div data-if="shown" class="column">
                             <div class="heading caps" id="page-name">{{pageName}}</div>
-                            <div class="by data grey caps nowrap" id="page-authors">{{pageAuthors}}</div>
-                            <div class="fact"><div class="label">Played</div><div class="grow">{{pagePlayed}}</div></div>
+                            <div class="by data grey caps" id="page-authors">{{pageAuthors}}</div>
+                            <div class="fact" data-if="pagePlayed != ''"><div class="label">Played</div><div class="grow">{{pagePlayed}}</div></div>
                             <div class="fact" data-if="pageMissions != ''"><div class="label">Missions</div><div class="grow">{{pageMissions}}</div></div>
+                            <div class="fact" data-if="pageSize != ''"><div class="label">Size</div><div class="grow">{{pageSize}}</div><div class="button small" id="remove" data-if="removable" data-hint="Remove">Remove</div></div>
+                            <div class="say grey" id="page-summary" data-if="pageSummary != ''">{{pageSummary}}</div>
+                            <div class="say" data-if="pageSay != ''" data-class-red="sayFailed"><div id="page-say">{{pageSay}}</div><div class="meter" data-if="meter != ''"><div class="meter-fill cream" data-style-width="meter"></div></div></div>
                         </div>
                     </div>
                 </div>
@@ -52,7 +56,7 @@
                     <div class="grow"></div>
                     <div class="button" id="load-saves" data-if="started" data-hint="Load">Load</div>
                     <div class="button" id="new" data-if="started" data-hint="New campaign">New campaign</div>
-                    <div class="button main" id="main" data-attr-data-hint="mainWord">{{mainWord}}</div>
+                    <div class="button" id="main" data-if="mainWord != ''" data-class-main="mainIsMain" data-attr-data-hint="mainWord">{{mainWord}}</div>
                 </div>
             </div>
         </div>

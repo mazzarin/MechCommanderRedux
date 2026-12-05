@@ -7,6 +7,7 @@
 #include "ui/MCRmlFlow.h"
 #include "fakes/MCManualClock.h"
 #include "camera/MCCamera.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
@@ -30,6 +31,7 @@
 #include "sprite/MCHdArt.h"
 #include "sprite/MCShapeFile.h"
 #include "sprite/MCSpriteTree.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCLogMech.h"
@@ -120,6 +122,62 @@ namespace MCTestGame
     std::filesystem::path UserFolder()
     {
         return std::filesystem::temp_directory_path() / "mc_tests_user";
+    }
+
+    void CopyRoomPacket(std::string_view from, std::string_view to, const std::function<std::string(std::string)>& edit)
+    {
+        MCPacketFile room;
+        REQUIRE_EQ(room.Open(from), 0);
+        std::vector<std::vector<uint8_t>> packets;
+
+        for (int32_t packet = 0; packet < room.GetNumPackets(); ++packet)
+        {
+            REQUIRE_EQ(room.SeekPacket(packet), 0);
+            std::vector<uint8_t>& bytes = packets.emplace_back(static_cast<size_t>(room.GetPacketSize()));
+            REQUIRE_EQ(room.ReadPacket(packet, bytes), static_cast<int32_t>(bytes.size()));
+        }
+
+        room.Close();
+        REQUIRE(!packets.empty());
+        const std::string text = edit(std::string(packets.front().begin(), packets.front().end()));
+        packets.front().assign(text.begin(), text.end());
+        MCPacketFile made;
+        REQUIRE_EQ(made.Create(to), 0);
+        made.Reserve(static_cast<int32_t>(packets.size()));
+
+        for (size_t packet = 0; packet < packets.size(); ++packet)
+        {
+            made.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
+        }
+
+        REQUIRE_EQ(made.Finish(), 0);
+    }
+
+    namespace
+    {
+        /// <summary>Where the value of FIT text <paramref name="text"/>'s <c>st</c> key <paramref name="key"/> lies, between its quotes.</summary>
+        std::pair<size_t, size_t> FitValueAt(std::string_view text, std::string_view key)
+        {
+            const size_t line = text.find(std::format("st {}", key));
+            REQUIRE(line != std::string_view::npos);
+            const size_t open = text.find('"', line);
+            const size_t close = open != std::string_view::npos ? text.find('"', open + 1) : std::string_view::npos;
+            REQUIRE(close != std::string_view::npos);
+            return {open + 1, close - open - 1};
+        }
+    }
+
+    std::string FitText(std::string_view text, std::string_view key)
+    {
+        const auto [at, length] = FitValueAt(text, key);
+        return std::string(text.substr(at, length));
+    }
+
+    std::string WithFitText(std::string text, std::string_view key, std::string_view value)
+    {
+        const auto [at, length] = FitValueAt(text, key);
+        text.replace(at, length, value);
+        return text;
     }
 
     PinnedSaves::PinnedSaves(std::span<const std::string_view> names) : _Kept(SavePath)
@@ -472,8 +530,9 @@ namespace MCTestGame
 
     namespace
     {
-        /// <summary>What the process booted: 0 nothing yet, -1 logistics, else a mission segment.</summary>
+        /// <summary>What the process booted: 0 nothing yet, -1 logistics, -2 a map's preview, else a mission segment.</summary>
         int32_t booted = 0;
+        constexpr int32_t BootedPreview = -2;
 
         /// <summary>Set by StartLogistics: the boot's clock moves on with the presents.</summary>
         bool clockFollowsPresents = false;
@@ -559,6 +618,40 @@ namespace MCTestGame
         }
 
         std::cout << "  the scenario never started (mission state " << std::to_underlying(Mission()->State) << ")\n";
+        return false;
+    }
+
+    bool StartPreview(std::string_view map)
+    {
+        constexpr int32_t MostFrames = 3000;
+        constexpr float FrameSeconds = 1.0f / 15.0f;
+
+        if (booted != 0)
+        {
+            return false;
+        }
+
+        booted = BootedPreview;
+
+        if (!Boot(std::format("--preview-map {}", map)))
+        {
+            return false;
+        }
+
+        ParkCursor();
+
+        // The scenario loads and counts down its start-up; the preview pauses it then.
+        for (int32_t frame = 0; frame < MostFrames; frame++)
+        {
+            RunFrame(FrameSeconds);
+
+            if (Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && GamePaused)
+            {
+                return true;
+            }
+        }
+
+        std::cout << "  the preview never paused (mission state " << std::to_underlying(Mission()->State) << ")\n";
         return false;
     }
 
@@ -685,8 +778,15 @@ namespace MCTestGame
         REQUIRE(MCCampaignMenu::Shown());
         ParkCursor();
         Mission()->RequestScenario(Mission()->Scenarios[0]);
+        return CampaignScenarioStarts();
+    }
 
-        for (int32_t frame = 0; frame < 3000; frame++)
+    bool CampaignScenarioStarts()
+    {
+        // 200 seconds: a fan campaign's mission loads its own map and art.
+        constexpr int32_t MostFrames = 3000;
+
+        for (int32_t frame = 0; frame < MostFrames; frame++)
         {
             RunFrame(1.0f / 15.0f);
 
@@ -737,6 +837,21 @@ namespace MCTestGame
             const std::filesystem::path userRoot = UserFolder();
             std::filesystem::create_directories(userRoot);
             MCFileSystem::SetUserRoot(userRoot);
+
+            // Port-only (Redux HD's fan campaigns): --campaign <id> plays the package the game folder's Campaigns\<id>
+            // holds, as the game's start does, its writes in the user folder's Campaigns\<id>.
+            if (const std::optional<std::string_view> campaign = MCTest::Option("campaign"); campaign.has_value())
+            {
+                const auto played = MCFanCampaign::Find(MCFileSystem::GameRoot(), userRoot, *campaign);
+
+                if (!played)
+                {
+                    std::cout << "  --campaign: " << played.error() << "\n";
+                    return false;
+                }
+
+                MCFanCampaign::Play(std::move(*played));
+            }
 
             // The sound system still runs (as in play), into SDL's silent driver.
             SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");

@@ -17,6 +17,7 @@
 #include "abl/MCAblRuntime.h"
 #include "gui/MCGuiStartup.h"
 #include "main/MCBenchmark.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCHdSettings.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
@@ -79,6 +80,8 @@ namespace
         bool GetContent = false;
         /// <summary>--report: where --remove-content says why it failed (the uninstaller shows it); empty, nowhere.</summary>
         std::filesystem::path ReportFile;
+        /// <summary>--campaign: the fan campaign the start plays (main/MCFanCampaign.h); without it, the game's own data.</summary>
+        std::optional<std::string> Campaign;
     };
 
     /// <summary>The player's own folder of settings and saves, which SDL keeps for the game (made if missing).</summary>
@@ -154,7 +157,7 @@ namespace
     /// <summary>The command line's help text.</summary>
     constexpr std::string_view UsageText =
         "MechCommander Redux HD " MC_VERSION_SHOWN ", commit " MC_VERSION_COMMIT "\n\n"
-        "MCRedux [-d|--data <install folder>] [--user <save folder>] [game options]\n\n"
+        "MCRedux [-d|--data <install folder>] [--user <save folder>] [--campaign <id>] [game options]\n\n"
         "  -d, --data     - The MechCommander Gold install; without it, or when it has no\n"
         "                   SYSTEM.CFG, the current folder, then the executable's folder;\n"
         "                   without any, the folder chosen last time or found, else ask.\n"
@@ -172,6 +175,8 @@ namespace
         "  --mco-probe guest | sign-in | create [--name n] [--seconds n] [--user <folder>]\n"
         "                 - Signs in to MechCommander Online and lists its rooms\n"
         "  --user         - Where saves, prefs and temp files go (default: the SDL pref path)\n"
+        "  --campaign <id> - Start in the fan campaign the install's Campaigns\\<id> holds,\n"
+        "                   its saves its own (without it, the game's own data)\n"
         "                   game options, as MCX.EXE takes them.\n"
         "  -mission <n>   - Start game segment n of SYSTEM.CFG's missionName (skips logistics)\n"
         "  -benchmark [words] - Play the trailer's canyon battle and a pan round the map at\n"
@@ -180,6 +185,12 @@ namespace
         "                   by commas: a weather (clear, rain, downpour, lightsnow, snow,\n"
         "                   blizzard), a time of day (day, dusk, night), hd or original\n"
         "                   (default clear,day,hd); the window and vsync as the game's own\n"
+        "  --preview-map <name> - Open multiplayer map <name> (data\\savegame\\<name>.mpk,\n"
+        "                   the game folder's copy over the save folder's) as the map\n"
+        "                   editor's Preview does: nobody playing, paused once it starts,\n"
+        "                   the whole map and every unit shown, the camera free. RESUME\n"
+        "                   lets the computer's units play; ABORT MISSION (or Enter while\n"
+        "                   paused) quits, with no results\n"
         "  -load <file>   - Load a saved game\n"
         "  -host [port]   - Host a multiplayer game (default port 28800)\n"
         "  -join <addr>   - Join a multiplayer game at host[:port]\n"
@@ -357,6 +368,15 @@ namespace
                                               : arg == "--user"   ? options.UserFolder
                                                                   : options.DataFolder;
                 path = MCFileSystem::FromUtf8(arguments[++i]);
+            }
+            else if (arg == MCFanCampaign::Option)
+            {
+                if (i + 1 >= arguments.size())
+                {
+                    return std::unexpected(std::format("{} needs a campaign's id", arg));
+                }
+
+                options.Campaign = arguments[++i];
             }
             else if (arg == RemoveContentOption)
             {
@@ -937,6 +957,27 @@ int main(int argc, char** argv)
         SDL_Log("Settings: the player's own, in %s", MCFileSystem::ToUtf8(options->SettingsFolder).c_str());
     }
 
+    // Port-only (Redux HD's fan campaigns, SPEC-campaigns.md): the game starts in its own data, or in the campaign
+    // --campaign names laid over it, its saves its own. A match a launcher starts always plays the game's own data.
+    std::optional<MCFanCampaign::MCPlayed> campaign;
+
+    if (options->Campaign.has_value())
+    {
+        if (StartsInLobby(options->GameCommandLine))
+        {
+            SDL_Log("Campaign: a match a launcher starts plays the game's own data, not %s",
+                    options->Campaign->c_str());
+        }
+        else
+        {
+            campaign = MCFanCampaign::Choose(options->DataFolder, options->UserFolder, *options->Campaign);
+        }
+    }
+
+    MCFanCampaign::Play(std::move(campaign));
+    // Its campaign the one held (the main menu changes the data back to it after MULTIPLAYER and SOLO MISSIONS).
+    MCFanCampaign::Hold();
+
     // The game folder's own settings and saves show through the user folder; what the original wrote into it from
     // Program Files went to Windows' VirtualStore, so the first start copies that into the user folder.
     if (const std::filesystem::path store = MCGameFolder::VirtualStore(options->DataFolder); !store.empty())
@@ -998,6 +1039,8 @@ int main(int argc, char** argv)
         // The record as the start read it (after any install it made), not read again.
         MCUpdater::SetContent(ContentSetup(*options, std::move(rootKeys)), MakeContentSource,
                               installed ? MCOptionalRef<const MCInstalled::MCRecord>(*installed) : std::nullopt);
+        // Port-only (Redux HD): a fan campaign's package got or removed goes in at once under it (taken exclusive).
+        MCUpdater::SetGameLock(heldLock);
     }
 
     MCTelemetry::SetBackend(MCMakeTelemetryBackend(options->UserFolder));

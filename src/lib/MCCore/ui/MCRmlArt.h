@@ -32,6 +32,14 @@ namespace MCRmlArt
     /// <c>art:</c>'s pictures are, with the pack's HD copy (found by its pixels, as the briefing finds it) on HD.
     /// </summary>
     inline constexpr std::string_view MapScheme = "map:";
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md, CAMPAIGNS' pages): the <c>map:</c> source of mission <paramref name="scenario"/>'s
+    /// briefing map in package <paramref name="package"/>'s data (none: the release's own): <c>map:mis0101</c> for the
+    /// data in play, else <c>map:mis0101@dh42</c> (<c>map:mis0101@</c> the release's), read without playing it
+    /// (MCFanCampaign::MCReader).
+    /// </summary>
+    std::string MapSource(std::string_view scenario, const std::optional<std::string>& package);
     /// <summary>
     /// Port-only (stage 8): a unit's outline as 1998's READY AREA tile draws it, each location coloured for its damage:
     /// <c>unit:mech/&lt;name index&gt;/&lt;states&gt;</c> or <c>unit:vehicle/...</c>, a state a location (0 to 3 its damage's
@@ -167,6 +175,26 @@ namespace MCRmlArt
     /// the pictures they read (the menus' documents read ahead, MCRmlFiles::ReadAhead).
     /// </summary>
     void OnReader(std::function<void()> work);
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): waits until the menus' readers have nothing to do, so nothing reads the game's files
+    /// (the game's data about to change in place: MCFanCampaign::Change). The game's thread's.
+    /// </summary>
+    void SettleReaders();
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): the game's data changed in place (a fan campaign's, or back): its pictures
+    /// (<c>art:</c>, <c>map:</c>, <c>terrain:</c>, the outlines) read again from the new data as they're next read ahead
+    /// or drawn, the briefing maps' file names and the outlines' colours forgotten; RmlUi keeps those it has drawn for the
+    /// screen fading out until <see cref="ReleaseChangedArt"/>. The readers settled first (<see cref="SettleReaders"/>).
+    /// </summary>
+    void GameDataChanged();
+
+    /// <summary>
+    /// The screen dark after a change of the game's data: RmlUi lets go of the game's pictures it drew before it, so
+    /// their next draw takes the new data's (read ahead meanwhile).
+    /// </summary>
+    void ReleaseChangedArt();
 
     /// <summary>The menus stopped: what was drawn, read ahead or kept (the outlines' colours) forgotten.</summary>
     void Forget();

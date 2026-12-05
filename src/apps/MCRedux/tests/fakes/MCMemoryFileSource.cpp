@@ -154,6 +154,22 @@ const std::filesystem::path& MCMemoryFileSource::LauncherRoot() const
     return _LauncherRoot;
 }
 
+void MCMemoryFileSource::SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes)
+{
+    _CampaignRoot = package;
+    _CampaignWriteRoot = writes;
+}
+
+const std::filesystem::path& MCMemoryFileSource::CampaignRoot() const
+{
+    return _CampaignRoot;
+}
+
+const std::filesystem::path& MCMemoryFileSource::CampaignWriteRoot() const
+{
+    return _CampaignWriteRoot;
+}
+
 std::filesystem::path MCMemoryFileSource::Resolve(std::string_view gamePath)
 {
     return ScratchPath(gamePath);

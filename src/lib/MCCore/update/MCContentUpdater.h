@@ -287,6 +287,13 @@ namespace MCContentUpdater
                   MCFor purpose = MCFor::Keeping);
 
     /// <summary>
+    /// Port-only (Redux HD): <paramref name="sets"/> with the fan campaigns' HD sets as <see cref="Wanted"/> settles them
+    /// for a copy keeping its release (<paramref name="installed"/>): each package's HD, and the shared HD the packages
+    /// need, with HD alone.
+    /// </summary>
+    MCSets WithCampaignsHd(MCSets sets, const MCInstalled::MCRecord& installed);
+
+    /// <summary>
     /// Whether the copy awaits its first install: an installer left its answer (<see cref="ChosenFile"/>), and no
     /// content is recorded installed yet. The game then gets the content before anything opens.
     /// </summary>

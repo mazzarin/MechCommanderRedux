@@ -229,6 +229,44 @@ TEST_CASE("hd art: BC7 blocks decode close to the pixels encoded, padding exactl
 }
 
 /// <summary>
+/// BC7 in stripes (MCBc7Options::Stripes, the map pictures' packing on several threads): without the entropy
+/// reduction the blocks are those of one pass; with it each stripe is reduced on its own, the same blocks at every
+/// call, as close to the pixels as one pass's, and with a shorter look back. More stripes than block rows are as many
+/// as there are rows.
+/// </summary>
+TEST_CASE("hd art: BC7 in stripes encodes the blocks of one pass, entropy-reduced a stripe at a time")
+{
+    constexpr int32_t Width = 157;
+    constexpr int32_t Height = 131;
+    constexpr int32_t Stripes = 7;
+    constexpr float Lambda = 0.5f;
+    const std::vector<uint8_t> picture = SpriteLike(Width, Height);
+    const std::vector<uint8_t> onePass = MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, 0.0f});
+    CHECK(MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, 0.0f, Stripes}) == onePass);
+
+    const std::vector<uint8_t> reduced = MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda});
+    const std::vector<uint8_t> striped = MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, Stripes});
+    CHECK(MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, Stripes}) == striped);
+    CHECK_EQ(striped.size(), onePass.size());
+    const double reducedPsnr = Psnr(picture, MCBc7::Decode(reduced, Width, Height));
+    const double stripedPsnr = Psnr(picture, MCBc7::Decode(striped, Width, Height));
+    std::cout << std::format("  BC7 PSNR {:.2f} dB reduced in one pass, {:.2f} dB in {} stripes\n", reducedPsnr,
+                             stripedPsnr, Stripes);
+    CHECK(stripedPsnr >= MinimumPsnr);
+    CHECK(std::abs(stripedPsnr - reducedPsnr) < 0.5);
+
+    constexpr uint32_t Window = 64;
+    const double windowPsnr =
+        Psnr(picture, MCBc7::Decode(MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, Stripes, Window}),
+                                    Width, Height));
+    CHECK(windowPsnr >= MinimumPsnr);
+
+    const int32_t blockRows = MCBc7::Padded(Height) / MCBc7::BlockSide;
+    CHECK(MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, blockRows * 2}) ==
+          MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, blockRows}));
+}
+
+/// <summary>
 /// A frame file (.hdf) reads back as written: its colours as BC7 within the floor, its indices exactly; one made for
 /// another shape size, cut short or not a frame file is refused.
 /// </summary>
@@ -2972,6 +3010,81 @@ namespace
         int _Previous;
     };
 } // namespace
+
+/// <summary>
+/// Port-only (unit-cost): a frame found again (MCHdArt's remembered draws) is the one the whole look finds: the same
+/// record for a table's frame drawn again; another folder's once the table is attached there instead; none once it is
+/// detached, or once the pack is set again until it is attached again; its own once back.
+/// </summary>
+TEST_CASE("hd art: a frame found again is the whole look's, as its table is attached elsewhere, detached and back")
+{
+    constexpr uint32_t Mech = 1;
+    constexpr uint32_t Packets = 2;
+    constexpr int32_t Frames = 2;
+    const ScratchFolder scratch("found-again");
+    const std::filesystem::path legs = scratch.Path() / "mechs" / "legs90";
+    std::filesystem::create_directories(legs);
+    // Each packet's frames made with its own seed, so no packet's frame is another's.
+    const auto seed = [](uint32_t packet) { return static_cast<uint8_t>(Mech * Packets + packet); };
+    std::vector<ArchiveEntry> entries;
+
+    for (uint32_t packet = 0; packet < Packets; ++packet)
+    {
+        for (int32_t frame = 0; frame < Frames; ++frame)
+        {
+            entries.push_back(
+                Raw(std::format("{}\\{}.hdf", packet, AheadName({frame, 0})), AheadFile({frame, 0}, seed(packet))));
+        }
+    }
+
+    WriteBytes(legs / std::format("{}.hda", Mech), BuildArchive(entries));
+    const PackOn on(scratch.Path());
+    const std::vector<uint8_t> table =
+        MCTestShapes::FramesTable(std::vector<MCTestShapes::TableFrame>(Frames, {0, 0, AheadWidth, AheadHeight, {}}));
+    MCRegisteredBlock block(table.size(), MCDataKind::Shapes);
+    std::ranges::copy(table, block.Bytes().begin());
+    const auto shape = std::make_shared<MCShape>(std::move(block), std::weak_ptr<MCAppearanceType>(), 0);
+    const auto attach = [&](uint32_t packet)
+    {
+        const MCHdArt::MechShapeKey key{"legs90", Mech, packet};
+        shape->HdFolder = MCHdArt::FolderOf(key);
+        MCHdArt::Attach(shape, key);
+    };
+
+    const auto found = [&](int32_t frame) { return MCHdArt::Find(shape->FrameList(), frame, AheadWidth, AheadHeight); };
+    const auto packetsFrame = [&](int32_t frame, uint32_t packet)
+    {
+        const std::shared_ptr<const MCHdArt::Frame> frameFound = found(frame);
+        return frameFound != nullptr && SameFrame(*frameFound, AheadFrame({frame, 0}, seed(packet)));
+    };
+
+    attach(0);
+    const std::shared_ptr<const MCHdArt::Frame> first = found(0);
+    REQUIRE(first != nullptr);
+    CHECK(SameFrame(*first, AheadFrame({0, 0}, seed(0))));
+    // Drawn again: the same record.
+    CHECK(found(0) == first);
+    CHECK(found(0) == first);
+    CHECK(packetsFrame(1, 0));
+    // Attached to packet 1's folder instead: its frames.
+    attach(1);
+    CHECK(packetsFrame(0, 1));
+    CHECK(packetsFrame(1, 1));
+    CHECK(packetsFrame(0, 1));
+    // Detached: none.
+    MCHdArt::Detach(shape->FrameList());
+    CHECK(found(0) == nullptr);
+    CHECK(found(0) == nullptr);
+    // Back: packet 0's again, its record kept.
+    attach(0);
+    CHECK(found(0) == first);
+    // The pack set again: nothing attached until the table is attached again, then packet 0's frame read again.
+    MCHdArt::SetPackFolder(scratch.Path());
+    CHECK(found(0) == nullptr);
+    MCHdArt::AttachFolder(shape);
+    CHECK(packetsFrame(0, 0));
+    CHECK(packetsFrame(0, 0));
+}
 
 /// <summary>
 /// Port-only: the frames the reading thread read ahead are kept in the cache at a frame's start (MCHdArt::KeepReadAhead),
@@ -7669,22 +7782,6 @@ TEST_CASE("hd art: a shape file's loader takes the pack's copy of the original, 
 
 namespace
 {
-    /// <summary>
-    /// An 8-bit TGA as the game's pictures are and their loaders read them: <paramref name="width"/> by
-    /// <paramref name="height"/> at +0x0c and +0x0e, a palette of zeroes, then <paramref name="pixels"/> at 0x312.
-    /// </summary>
-    std::vector<uint8_t> PictureTga(int16_t width, int16_t height, std::span<const uint8_t> pixels)
-    {
-        constexpr size_t WidthAt = 0x0c;
-        constexpr size_t HeightAt = 0x0e;
-        constexpr size_t PixelsAt = 0x312;
-        std::vector<uint8_t> tga(PixelsAt);
-        std::memcpy(tga.data() + WidthAt, &width, sizeof(width));
-        std::memcpy(tga.data() + HeightAt, &height, sizeof(height));
-        tga.insert(tga.end(), pixels.begin(), pixels.end());
-        return tga;
-    }
-
     /// <summary>A port's pixels, copied.</summary>
     std::vector<uint8_t> PortPixels(const MCGuiPort& port)
     {
@@ -7710,8 +7807,8 @@ TEST_CASE("hd art: a menu's and a logistics screen's pictures take the pack's co
     const std::string menuPath = std::format("{}{}", std::string_view(ArtPath), MenuName);
     const std::string logPath = std::format("{}logart\\mapslog.tga", std::string_view(ArtPath));
     const std::string unpackedPath = std::format("{}logart\\mapsnone.tga", std::string_view(ArtPath));
-    const std::vector<uint8_t> game = PictureTga(Width, Height, gamePixels);
-    const std::vector<uint8_t> pack = PictureTga(Width, Height, packPixels);
+    const std::vector<uint8_t> game = MCTestShapes::PictureTga(Width, Height, gamePixels);
+    const std::vector<uint8_t> pack = MCTestShapes::PictureTga(Width, Height, packPixels);
     const PutFiles put;
 
     for (const std::string& path : {menuPath, logPath, unpackedPath})
@@ -8302,4 +8399,136 @@ TEST_CASE("tool: --hold-lists-table writes the missions' hold lists as the table
         folders.size(), names, files.size(), fileNames, lists, missions.size(), missionRows);
     std::cout << std::format("  {} missions, {} folders, {} files' pieces of {} files, to {}\n", missions.size(),
                              folders.size(), pieceCount, files.size(), MCFileSystem::ToUtf8(out));
+}
+
+namespace
+{
+    /// <summary>Puts the game's own data and pack back as a test of a fan campaign's HD ends, whether or not it passed.</summary>
+    struct MCCampaignHdRestore
+    {
+        int Previous = GHdArt;
+
+        MCCampaignHdRestore(const MCCampaignHdRestore&) = delete;
+        MCCampaignHdRestore& operator=(const MCCampaignHdRestore&) = delete;
+        MCCampaignHdRestore() = default;
+
+        ~MCCampaignHdRestore()
+        {
+            MCFileSystem::SetCampaignRoots({}, {});
+            GHdArt = Previous;
+            MCHdArt::SetPackFolder({});
+        }
+    };
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md's "HD"): while a fan campaign is in play, its package's HD is searched before the pack in
+/// use (a picture, a numbered folder, a movie), a picture in the fan campaigns' shared HD between them, and the pack's
+/// folders of art its package changed (its hd-unmade.txt) have no frames there, so the original's pixels draw; a folder
+/// its HD has draws from it. Out of the campaign (a change found at the next frame) the pack's draw again. Its missions'
+/// hold lists are its own, in its writes' folder.
+/// </summary>
+TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its package changed draws as the original")
+{
+    constexpr int32_t Width = AheadWidth;
+    constexpr int32_t Height = AheadHeight;
+    constexpr uint8_t PackSeed = 1;
+    constexpr uint8_t CampaignSeed = 2;
+    constexpr uint8_t SharedSeed = 3;
+    // Pictures: the pack's alone, the campaign's own over the shared HD's and the pack's, the shared HD's over the pack's.
+    constexpr uint8_t Pictures = 3;
+    // An appearance the package changed, one it left the game's, and one only its HD has.
+    constexpr int32_t Changed = 37;
+    constexpr int32_t Kept = 38;
+    constexpr int32_t Added = 39;
+    const ScratchFolder scratch("campaign-hd");
+    const std::filesystem::path pack = scratch.Path() / "HD";
+    const std::filesystem::path package = scratch.Path() / "Campaigns" / "fan";
+    const std::filesystem::path writes = scratch.Path() / "user" / "Campaigns" / "fan";
+    const std::filesystem::path campaignHd = package / "HD";
+    const std::filesystem::path sharedHd = package.parent_path() / "HD";
+    const auto appearance = [](int32_t number)
+    { return std::filesystem::path("objects") / "shapes90" / std::to_string(number) / "0"; };
+
+    // Three pictures in the pack's archive: the campaign's own of the second, the shared HD's of the second and third.
+    std::vector<std::vector<uint8_t>> pixels;
+    std::vector<std::string> names;
+
+    for (uint8_t picture = 0; picture < Pictures; ++picture)
+    {
+        std::vector<uint8_t>& shown = pixels.emplace_back(static_cast<size_t>(Width) * Height);
+        std::ranges::generate(shown, [&, at = 0]() mutable { return static_cast<uint8_t>(picture * Width + at++); });
+        names.push_back(MCHdArt::PictureName(MCHdArt::PictureHash(shown, Width, Height)) + ".hdf");
+    }
+
+    std::filesystem::create_directories(pack / "movies");
+    std::filesystem::create_directories(campaignHd / "menus");
+    std::filesystem::create_directories(campaignHd / "movies");
+    std::filesystem::create_directories(sharedHd / "menus");
+    WriteBytes(pack / "menus.hda",
+               BuildArchive({Raw(names[0], AheadFile({0, 0}, PackSeed)), Raw(names[1], AheadFile({1, 0}, PackSeed)),
+                             Raw(names[2], AheadFile({2, 0}, PackSeed))}));
+    WriteBytes(campaignHd / "menus" / names[1], AheadFile({1, 0}, CampaignSeed));
+    WriteBytes(sharedHd / "menus" / names[1], AheadFile({1, 0}, SharedSeed));
+    WriteBytes(sharedHd / "menus" / names[2], AheadFile({2, 0}, SharedSeed));
+
+    for (const int32_t number : {Changed, Kept})
+    {
+        std::filesystem::create_directories(pack / appearance(number));
+        WriteBytes(pack / appearance(number) / "0.hdf", AheadFile({0, 0}, PackSeed));
+    }
+
+    std::filesystem::create_directories(campaignHd / appearance(Added));
+    WriteBytes(campaignHd / appearance(Added) / "0.hdf", AheadFile({0, 0}, CampaignSeed));
+    const std::array<uint8_t, 1> movie = {1};
+    WriteBytes(pack / "movies" / "PILOT01A.ivf", movie);
+    WriteBytes(pack / "movies" / "INTRO.ivf", movie);
+    WriteBytes(campaignHd / "movies" / "NEW01.ivf", movie);
+    // A note, a Windows line end, and a line outside the pack, left out.
+    std::ofstream(package / "hd-unmade.txt", std::ios::binary)
+        << "# made by the import\nobjects/shapes90/37\r\nmovies/PILOT01A.ivf\n../objects/shapes90/38\n";
+
+    const MCCampaignHdRestore restore;
+    GHdArt = 1;
+    MCFileSystem::SetCampaignRoots(package, writes);
+    MCHdArt::SetPackFolder(pack);
+
+    const auto same = [](const std::shared_ptr<const MCHdArt::Frame>& found, const std::vector<uint8_t>& file)
+    {
+        REQUIRE(found != nullptr);
+        const auto decoded = MCHdArt::DecodeHdf(file, Width, Height);
+        REQUIRE(decoded.has_value());
+        CHECK(SameFrame(*found, *decoded));
+    };
+
+    const auto frameOf = [&](int32_t number) { return MCHdArt::FindInFolder(appearance(number), 0, Width, Height); };
+
+    same(MCHdArt::FindPicture(pixels[0], Width, Height), AheadFile({0, 0}, PackSeed));
+    same(MCHdArt::FindPicture(pixels[1], Width, Height), AheadFile({1, 0}, CampaignSeed));
+    same(MCHdArt::FindPicture(pixels[2], Width, Height), AheadFile({2, 0}, SharedSeed));
+    CHECK(frameOf(Changed) == nullptr);
+    same(frameOf(Kept), AheadFile({0, 0}, PackSeed));
+    same(frameOf(Added), AheadFile({0, 0}, CampaignSeed));
+    CHECK(!MCHdArt::FindMovie("data\\movies\\pilot01a.smk").has_value());
+    CHECK(MCHdArt::FindMovie("intro.smk") == pack / "movies" / "INTRO.ivf");
+    CHECK(MCHdArt::FindMovie("NEW01") == campaignHd / "movies" / "NEW01.ivf");
+
+    // Its hold lists: in its writes' folder, the program's (the game's own missions') not its.
+    const std::array<std::string, 1> held = {appearance(Kept).generic_string()};
+    MCHdArt::KeepHoldList("MIS0101", held);
+    CHECK(std::filesystem::is_regular_file(writes / "hold-lists" / "mis0101.txt"));
+    CHECK(MCHdArt::BriefingFolders("mis0101") == std::vector<std::filesystem::path>{appearance(Kept)});
+    CHECK(MCHdArt::BriefingFolders("mis0102").empty());
+    CHECK(MCHdArt::MissionFilePieces("mis0102").empty());
+
+    // Out of the campaign, found at the next frame: the pack's again, and the program's lists.
+    MCFileSystem::SetCampaignRoots({}, {});
+    MCHdArt::NextFrame(false);
+    same(MCHdArt::FindPicture(pixels[1], Width, Height), AheadFile({1, 0}, PackSeed));
+    same(MCHdArt::FindPicture(pixels[2], Width, Height), AheadFile({2, 0}, PackSeed));
+    same(frameOf(Changed), AheadFile({0, 0}, PackSeed));
+    CHECK(frameOf(Added) == nullptr);
+    CHECK(MCHdArt::FindMovie("pilot01a") == pack / "movies" / "PILOT01A.ivf");
+    CHECK(!MCHdArt::BriefingFolders("mis0102").empty());
+    CHECK(!MCHdArt::MissionFilePieces("mis0102").empty());
 }

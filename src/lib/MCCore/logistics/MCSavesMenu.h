@@ -83,6 +83,8 @@ public:
         std::string When;
         std::string Points;
         std::string Date;
+        /// <summary>Port-only (SPEC-campaigns.md): a removed fan campaign's save, dim, REMOVED in place of its facts.</summary>
+        bool Removed = false;
     };
 
     MCSavesScreen();
@@ -90,10 +92,12 @@ public:
 
     /// <summary>
     /// The screen set for <paramref name="mode"/>, the saves read again and the list on <paramref name="campaign"/>
-    /// (every campaign's without one): LOAD GAME with its newest save picked, SAVE GAME with none and the first free
-    /// name typed.
+    /// (every campaign's without one) of <paramref name="package"/>'s data (port-only, SPEC-campaigns.md: a fan
+    /// campaign's; none, the release's own): LOAD GAME with its newest save picked, SAVE GAME with none and the first
+    /// free name typed.
     /// </summary>
-    void SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campaign);
+    void SetUp(MCMode mode, std::optional<MCSaves::MCCampaign> campaign,
+               std::optional<std::string> package = std::nullopt);
 
     MCMode Mode() const { return _Mode; }
 
@@ -103,9 +107,12 @@ public:
     /// <summary>The saves the rows show, by name, in the rows' order.</summary>
     const std::vector<std::string>& Saves() const { return _Names; }
     std::optional<std::string> PickedSave() const;
+    /// <summary>Port-only: the package whose save the picked row is (none: the release's own, or none picked).</summary>
+    std::optional<std::string> PickedPackage() const;
 
-    /// <summary>The campaign shown (none: ALL).</summary>
+    /// <summary>The campaign shown (none: ALL), and its package's (none: the release's own).</summary>
     std::optional<MCSaves::MCCampaign> Campaign() const { return _Campaign; }
+    const std::optional<std::string>& Package() const { return _Package; }
 
     /// <summary>The name SAVE GAME's box holds.</summary>
     const std::string& Name() const { return _Name; }
@@ -145,7 +152,7 @@ protected:
 
 private:
     /// <summary>The list filled again from the saves list, the save named <paramref name="keep"/> picked if listed.</summary>
-    void Fill(std::optional<std::string> keep);
+    void Fill(std::optional<std::string> keep, const std::optional<std::string>& keepPackage);
     /// <summary>The picked save's facts (or SAVE GAME's "This save") and its map shown beside the list.</summary>
     void ShowPick();
     /// <summary>The switch, its words and the buttons set as the list and mode say.</summary>
@@ -153,8 +160,13 @@ private:
     void Changed();
     /// <summary>The window, made on first use, saying <paramref name="say"/>.</summary>
     void Say(MCSavesDialog::MCSay say);
-    void Load(const std::string& name);
+    void Load(const std::string& name, const std::optional<std::string>& package);
     void Save(const std::string& name);
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): the campaigns the stepper steps through with fan campaigns got (none without: the
+    /// switch's three), after ALL: the release's two, then each package's (MCFanCampaign::Installed), and their names.
+    /// </summary>
+    void ReadCampaignChoices();
     /// <summary>SAVE's write of <paramref name="name"/> ended: the music on again, and how it went said.</summary>
     void ShowWritten(const std::string& name, MCSaves::MCWritten written);
     /// <summary>SAVE GAME's way out once saved: the campaign screen it was left from.</summary>
@@ -163,8 +175,18 @@ private:
     std::unique_ptr<MCRmlModel> _Model;
     MCMode _Mode = MCMode::Load;
     std::optional<MCSaves::MCCampaign> _Campaign;
-    /// <summary>The saves the rows show, by name, in the rows' order.</summary>
+    std::optional<std::string> _Package;
+    /// <summary>The saves the rows show, by name and package, in the rows' order.</summary>
     std::vector<std::string> _Names;
+    std::vector<std::optional<std::string>> _Packages;
+    /// <summary>
+    /// Port-only: the stepper's campaigns after ALL (<see cref="ReadCampaignChoices"/>), by slot and package, and its
+    /// words; whether it shows (fan campaigns got), and the picked save's removal said ("Exodus was removed.").
+    /// </summary>
+    std::vector<std::pair<MCSaves::MCCampaign, std::optional<std::string>>> _Choices;
+    std::string _ChoiceWords;
+    bool _Fans = false;
+    std::string _PickRemoved;
     std::vector<MCRow> _Rows;
     int _Picked = -1;
     uint64_t _Revision = 0;
@@ -221,9 +243,10 @@ namespace MCSavesMenu
 
     /// <summary>
     /// Port-only (stage 7): LOAD GAME opened through the flow on <paramref name="campaign"/>'s saves (a campaign's LOAD
-    /// in CAMPAIGNS); every campaign's without one, as the main menu's LOAD GAME opens.
+    /// in CAMPAIGNS), of <paramref name="package"/>'s data (none: the release's own); every campaign's without one, as
+    /// the main menu's LOAD GAME opens.
     /// </summary>
-    void OpenLoad(std::optional<MCSaves::MCCampaign> campaign);
+    void OpenLoad(std::optional<MCSaves::MCCampaign> campaign, std::optional<std::string> package = std::nullopt);
 
     /// <summary>
     /// The words: "This save couldn't be loaded.", the save's, the name's, the disk's and the delete's refusals, the saved

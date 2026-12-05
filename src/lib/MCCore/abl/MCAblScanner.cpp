@@ -333,10 +333,13 @@ auto MCAblScanner::NextChar() -> void
     {
         if (!ReadLine())
         {
-            // The end of an include goes back to the including file without a new character.
+            // The end of an include goes back to the including file, its last token ended as a line end ends it: an
+            // include whose last line has no line end (X-Ray's sw4, 2001, in every fan campaign since) once left its
+            // last character current, read again as a second token (a declaration's ';' twice, a syntax error).
             if (_OpenFiles.size() > 1)
             {
                 CloseFile();
+                _CurChar = ' ';
                 return;
             }
 

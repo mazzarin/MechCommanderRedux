@@ -111,11 +111,26 @@ namespace MCTestGame
     bool StartLobby(std::string_view commandLine);
 
     /// <summary>
+    /// Port-only (Redux HD): boots the whole game with <c>--preview-map &lt;map&gt;</c> (main/MCPreviewMap.h), the map
+    /// there to read before the boot, and runs frames until the preview has paused its scenario. Same rules as
+    /// <see cref="StartMission"/>: a TEST_CASE_ISOLATED test only, and one boot per process.
+    /// </summary>
+    /// <returns>Whether the preview is up and paused.</returns>
+    bool StartPreview(std::string_view map);
+
+    /// <summary>
     /// From logistics' main menu (<see cref="StartLogistics"/>): a new campaign's first mission, started with the
     /// force's first mech deployed. Runs frames until its scenario has started up.
     /// </summary>
     /// <returns>Whether the scenario is up.</returns>
     bool StartCampaignMission();
+
+    /// <summary>
+    /// Once a campaign's mission is asked for (its briefing's BEGIN MISSION): runs frames until its scenario has started
+    /// up, or says it never did.
+    /// </summary>
+    /// <returns>Whether the scenario is up.</returns>
+    bool CampaignScenarioStarts();
 
     /// <summary>
     /// Logistics started (<see cref="StartLogistics"/>), a new campaign's first mission (<see cref="StartCampaignMission"/>)
@@ -130,6 +145,23 @@ namespace MCTestGame
     /// test's own folder (MCTest::SettingsFolder).
     /// </summary>
     std::filesystem::path UserFolder();
+
+    /// <summary>
+    /// Port-only (Redux HD): room packet <paramref name="to"/> (a game path, written to the user folder) made as
+    /// <paramref name="from"/>'s, its first packet's text (the map's facts) as <paramref name="edit"/> makes it: a match
+    /// map a test makes from another.
+    /// </summary>
+    void CopyRoomPacket(std::string_view from, std::string_view to,
+                        const std::function<std::string(std::string)>& edit);
+
+    /// <summary>Port-only (Redux HD): the value of FIT text <paramref name="text"/>'s <c>st</c> key <paramref name="key"/> (the first line naming it).</summary>
+    std::string FitText(std::string_view text, std::string_view key);
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="text"/> with the value of its <c>st</c> key <paramref name="key"/> (the first
+    /// line naming it) made <paramref name="value"/>.
+    /// </summary>
+    std::string WithFitText(std::string text, std::string_view key, std::string_view value);
 
     /// <summary>
     /// The test's PREFS.CFG, where the game saves it (MCTest::SettingsFolder) and reads it first: none as the test

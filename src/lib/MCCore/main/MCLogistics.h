@@ -7,6 +7,7 @@
 #include "gui/MCGuiRef.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "logistics/MCBriefingText.h"
 #include "logistics/MCLogPort.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomModel.h"
@@ -190,6 +191,13 @@ public:
     /// screen of a load with no logistics before it (-mission's game segment); none when the mission file names none.
     /// </summary>
     static std::optional<std::string> BriefingTextFile(std::string_view scenario);
+
+    /// <summary>
+    /// Port-only (Redux HD's fan campaigns, 4 Dec): what mission <paramref name="scenario"/>'s file sets for the battle,
+    /// as LoadObjectives and LoadForces read it: its primary and secondary objectives in order (one hidden until its
+    /// script shows it left out), its time limit and its fire support; none when the file can't be read.
+    /// </summary>
+    static std::optional<MCBriefingText::MCBattle> BattleOf(std::string_view scenario);
 
     /// <summary>
     /// Port-only: on a sharp screen, has the pack's readers read the HD copy of <see cref="BriefingMapOf"/>
@@ -497,8 +505,18 @@ public:
     /// <summary>Writes the multiplayer start file <paramref name="startFile"/> (every player's drop slots) and the profiles.</summary>
     int32_t PrepareMultiplayerScenario(std::string_view scenarioName, std::string_view startFile);
 
-    /// <summary>Feeds a typed key (a scan code) to the cheat code matcher.</summary>
-    void ProcessCheatCode(int16_t key);
+    /// <summary>
+    /// Whether the 1998 logistics codes can be typed: the cheats on (the cheats' file), in single player, outside the
+    /// demo (a match's screens never take them, as in 1998).
+    /// </summary>
+    static bool CheatCodesOn();
+
+    /// <summary>
+    /// Feeds a typed key (a scan code) to the cheat code matcher. Port-only: whether the key carried on a code typed
+    /// (its second key or later, its last included), which a remade screen's key then leaves pressing nothing: the
+    /// campaign screen's letters (MCCampaignScreen::OnTyped).
+    /// </summary>
+    bool ProcessCheatCode(int16_t key);
 
 protected:
     /// <summary>Marks which of the 12 drop slots are the local player's.</summary>

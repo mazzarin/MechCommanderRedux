@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lib/MCOptionalRef.h"
+#include "update/MCContentList.h"
 #include "update/MCUpdateWork.h"
 
 #include <cstdint>
@@ -9,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Port-only (the personal build): the updater. An update has two halves (SPEC-install-and-updates.md):
 //
@@ -24,8 +26,9 @@
 // nothing downloads until the player chooses INSTALL, but what comes by itself: a program below release.json's lowest
 // release a copy may stay on, and the art a program installed alone came for. With neither half (the tests, a build
 // without one) there is nothing to update and the main menu keeps ORIGINAL CINEMA. Everything here happens on the main
-// thread: Sparkle calls its driver there, as the frame pumps the window's events. Standard headers only
-// (update/MCUpdateWork.h is too): the Mac's Sparkle backend includes it without the precompiled header.
+// thread: Sparkle calls its driver there, as the frame pumps the window's events. Standard headers only, and ours that
+// are (update/MCContentList.h, update/MCUpdateWork.h): the Mac's Sparkle backend includes it without the precompiled
+// header.
 
 namespace MCContentUpdater
 {
@@ -41,6 +44,8 @@ namespace MCInstalled
 {
     struct MCRecord;
 }
+
+class MCUpdateLock;
 
 namespace MCUpdater
 {
@@ -95,7 +100,9 @@ namespace MCUpdater
         Later,
     };
 
-    /// <summary>Why HD OPTIONS can't change the HD pack now: an update's work comes first.</summary>
+    /// <summary>
+    /// Why HD OPTIONS can't change the HD pack now, or CAMPAIGNS a fan campaign's package: an update's work comes first.
+    /// </summary>
     enum class MCHdHold : uint8_t
     {
         /// <summary>It can change.</summary>
@@ -106,7 +113,7 @@ namespace MCUpdater
         UpdateDownloading,
         /// <summary>An update waits for a restart (it goes in as the game quits).</summary>
         UpdateReady,
-        /// <summary>A change of the pack goes in at the next start.</summary>
+        /// <summary>A change of the pack (or a package) goes in at the next start.</summary>
         NextStart,
     };
 
@@ -151,6 +158,48 @@ namespace MCUpdater
         /// (MCUpdater::NoteCopyRunningAtStart). It waits, ready, for a start with that copy closed.
         /// </summary>
         bool CopyRunning = false;
+        MCHdHold Hold = MCHdHold::None;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): a fan campaign's package as CAMPAIGNS shows it: what it is, whether the copy has it, and its
+    /// change under way. A package's sets (update/MCContentList.h's CampaignSet) come and go whole, its HD with HD. A
+    /// change of packages alone, none of them the one in play, goes in at once, the game playing on; any other change
+    /// goes in at the next start (RESTART, as the HD pack's).
+    /// </summary>
+    struct MCCampaignPackage
+    {
+        /// <summary>Its id ("dh42"): its folder in the game folder's <c>Campaigns/</c>.</summary>
+        std::string Id;
+        /// <summary>
+        /// Its version and name at the release installed ("4.2", "Darkest Hours 4.2"), and its campaigns, each a slot it
+        /// fills: only what the game's fonts write, each fact cut short.
+        /// </summary>
+        std::string Version;
+        std::string Name;
+        std::vector<MCContentList::MCCampaignFacts> Campaigns;
+        /// <summary>Whether the copy has it (its files in place: it plays), and whether the player chose it (GET).</summary>
+        bool Installed = false;
+        bool Chosen = false;
+        /// <summary>Its size at the release installed, its HD with it when the HD pack is chosen (0: not known).</summary>
+        uint64_t Bytes = 0;
+        /// <summary>
+        /// Its change: none; downloading (<see cref="Received"/> of <see cref="Expected"/>; taken out, a moment's work);
+        /// ready (in at the next start: <see cref="CanRestartForCampaigns"/>); or failed (<see cref="Failure"/>).
+        /// </summary>
+        MCStage Stage = MCStage::None;
+        uint64_t Received = 0;
+        uint64_t Expected = 0;
+        /// <summary>The player stopped its download (STOP): it waits, its files kept, until RESUME.</summary>
+        bool Stopped = false;
+        /// <summary>
+        /// Failed: its kind, as UPDATE words it (Unreachable, DiskFull, Damaged, ...), and for DiskFull the bytes free
+        /// the change needs and those the disk had. GET tries again (RETRY).
+        /// </summary>
+        MCUpdateWork::MCFailureKind Failure = MCUpdateWork::MCFailureKind::Other;
+        uint64_t NeededBytes = 0;
+        uint64_t FreeBytes = 0;
+        /// <summary>An update's work, or a change waiting for the next start, comes first: a choice now waits for it.</summary>
         MCHdHold Hold = MCHdHold::None;
     };
 
@@ -346,6 +395,48 @@ namespace MCUpdater
     /// check): one that can't takes the 2x HD art by default (MCContentUpdater::Takes2x).
     /// </summary>
     void SetGpuSamplesBc7(bool samples);
+
+    /// <summary>
+    /// Port-only (Redux HD): the fan campaigns' packages the installed release holds, got or not, in its list's order,
+    /// as CAMPAIGNS shows them (none without the content's updater). <see cref="Revision"/> moves on at each change.
+    /// </summary>
+    const std::vector<MCCampaignPackage>& CampaignPackages();
+
+    /// <summary>
+    /// GET on the package <paramref name="id"/>: kept as the copy's choice, then planned against the release installed and
+    /// downloaded while the game plays (with an update shown, the update is put aside and offered again once the package
+    /// is in). It goes in at once when it changes packages alone and none is in play, else at the next start. GET again
+    /// after a failure tries again (RETRY). A choice made while an update's work comes first waits for it.
+    /// </summary>
+    void GetCampaign(std::string_view id);
+
+    /// <summary>STOP on a package downloading: its download waits where it is, its files kept, until RESUME.</summary>
+    void StopCampaign(std::string_view id);
+
+    /// <summary>RESUME: the package's download stopped goes on (once a match's mission is over, if one plays).</summary>
+    void ResumeCampaign(std::string_view id);
+
+    /// <summary>
+    /// REMOVE on the package <paramref name="id"/>: taken out of the copy from its record alone, offline, deleted whatever
+    /// its files hold (the player's saves for it, in the user folder, stay). At once when it isn't in play (change the
+    /// game's data back to its own first), else at the next start. On a package downloading or stopped, its GET is called
+    /// off and what it downloaded goes.
+    /// </summary>
+    void RemoveCampaign(std::string_view id);
+
+    /// <summary>Whether <see cref="RestartForCampaigns"/> restarts now: a package's change is ready for the next start.</summary>
+    bool CanRestartForCampaigns();
+
+    /// <summary>RESTART on CAMPAIGNS: as HD OPTIONS' (<see cref="RestartForHd"/>), putting the packages' change in.</summary>
+    void RestartForCampaigns();
+
+    /// <summary>
+    /// Port-only (Redux HD): the game's lock (update/MCUpdateLock.h), held shared for the run, as the start took it: a
+    /// change of packages that goes in at once takes it exclusive for the swap, so no other copy of the game runs, then
+    /// holds it shared again. None (the tests, a build without updates): the swap runs as it is. <see cref="Quit"/> lets
+    /// go of it.
+    /// </summary>
+    void SetGameLock(MCOptionalRef<MCUpdateLock> lock);
 
     /// <summary>The version running, as shown, or empty without a backend.</summary>
     std::string RunningVersion();

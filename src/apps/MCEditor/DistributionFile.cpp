@@ -53,6 +53,22 @@ bool copyMissionFile(const CString& name, const CString& copyName, const char* f
     return CopyFileA(source, copy, FALSE) != FALSE;
 }
 
+CString copyHdPictures(const CString& name, const CString& copyName, const char* folder)
+{
+    // The briefing map's and the minimap's, as MCMapPictures::OwnPictureFile names them beside the 1998 pictures.
+    CString lines;
+
+    for (const char* extension : {".LOG.HD", ".TGA.HD"})
+    {
+        if (copyMissionFile(name, copyName, folder, extension))
+        {
+            lines += CString(folder) + copyName + extension + "\n";
+        }
+    }
+
+    return lines;
+}
+
 bool rewriteMissionFile(CString& name, const CString& copyName, const char* folder, const char* extension,
                         CStringArray& lines)
 {

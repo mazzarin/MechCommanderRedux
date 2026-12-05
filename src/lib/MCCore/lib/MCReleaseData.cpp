@@ -166,6 +166,11 @@ uint32_t MCReleaseData::Switches()
     return TheState().Switches;
 }
 
+void MCReleaseData::Changed()
+{
+    ++TheState().Switches;
+}
+
 MCReleaseData::MCHeld MCReleaseData::Find(std::string_view gamePath)
 {
     State& state = TheState();

@@ -48,13 +48,20 @@ namespace
     }
 }
 
-auto MCLogistics::ProcessCheatCode(int16_t key) -> void
+auto MCLogistics::CheatCodesOn() -> bool
 {
+    return InDemo == 0 && MultiPlayer() == nullptr && CheatsOn;
+}
+
+auto MCLogistics::ProcessCheatCode(int16_t key) -> bool
+{
+    // The keys of a code typed before this one.
+    const int32_t typed = LogCurCheatChar;
     int32_t position = LogCurCheatChar;
 
-    if (InDemo != 0 || MultiPlayer() != nullptr || !CheatsOn)
+    if (!CheatCodesOn())
     {
-        return;
+        return false;
     }
 
     // Every code still matching so far stays active; a code whose last key this is fires.
@@ -95,7 +102,8 @@ auto MCLogistics::ProcessCheatCode(int16_t key) -> void
 
     if (!matched.has_value())
     {
-        return;
+        // A key that leaves no code matching ends what was typed: not a code's key, it does what it does.
+        return typed > 0 && LogCurCheatChar > 0;
     }
 
     switch (*matched)
@@ -164,4 +172,5 @@ auto MCLogistics::ProcessCheatCode(int16_t key) -> void
 
     // Port-only (the WIP 14 review): the screens told of the change (PURCHASING and the 'MECH BAY fill again).
     MCDeploy::Changed();
+    return typed > 0;
 }

@@ -19,6 +19,14 @@
 /// (<see cref="IsLauncherContent"/>): those are looked up there after the user folder and before the install, listed
 /// with the folder's other files, and never written. SPEC-install-and-updates.md's A launcher's game folder.
 ///
+/// Port-only (Redux HD's fan campaigns, SPEC-campaigns.md): a fan campaign plays from its package's folder laid over
+/// the install (<see cref="SetCampaignRoots"/>), as its authors copied their files over their game folder, without
+/// touching the install's: a relative path is looked up in the campaign's own writes' folder, then the package, then
+/// the install, and the archives of both list together in name order (a package's archive named as the install's
+/// takes its place). Everything the game writes goes to the campaign's folder, but the player's own files
+/// (<see cref="IsPlayersFile"/>), which stay in the user folder the same in every campaign; the rest of the user
+/// folder (the game's own campaigns' saves) isn't seen, nor are the install's saves.
+///
 /// Every function forwards to the current context's <see cref="MCFileSource"/> (platform/MCServices.h): the disk
 /// (<see cref="MCDiskFileSource"/>) in the game, maybe files in memory in a test.
 ///
@@ -66,6 +74,28 @@ namespace MCFileSystem
     bool IsLauncherContent(std::string_view gamePath);
 
     /// <summary>
+    /// Port-only (Redux HD's fan campaigns): plays a fan campaign. <paramref name="package"/> is its package, its files
+    /// as its authors laid them over the game folder, read and never written (never its saves nor the player's own
+    /// files, <see cref="IsPlayersFile"/>); <paramref name="writes"/> is where the game's writes for it go (made as
+    /// they're written; MCFanCampaign::Play makes it first), and the first place a file is looked for: its saves, the
+    /// temp files. Both empty: the game's own data.
+    /// </summary>
+    void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes);
+
+    /// <summary>The fan campaign's package folder, or empty when the game's own data plays.</summary>
+    const std::filesystem::path& CampaignRoot();
+
+    /// <summary>The folder the fan campaign's writes go to, or empty when the game's own data plays.</summary>
+    const std::filesystem::path& CampaignWriteRoot();
+
+    /// <summary>
+    /// Port-only (Redux HD's fan campaigns): whether <paramref name="gamePath"/> is one of the player's own files, which
+    /// a fan campaign reads and writes in the user folder as the game's own data does: a <c>.cfg</c> in the folders'
+    /// root (PREFS.CFG, the reports', the registry's, the internet copy's, MCO's switch) but the game's SYSTEM.CFG.
+    /// </summary>
+    bool IsPlayersFile(std::string_view gamePath);
+
+    /// <summary>
     /// Port-only: sets the folder that keeps the player's own settings (PREFS.CFG, the reports' state) when it isn't the
     /// user folder, as when a launcher gives a match a user folder of its own (created if missing; empty: the user
     /// folder keeps them, as it keeps everything else). A folder the game's paths can't reach (a network share), or
@@ -88,9 +118,11 @@ namespace MCFileSystem
 
     /// <summary>
     /// Maps a path as the game writes it to the file on disk, for reading. A relative path is taken from the user
-    /// folder when it exists there, else (a map or mod, IsLauncherContent) from the launcher's folder when it's there,
-    /// else from the game root; each component is matched without regard to case against what exists. Components that
-    /// don't exist yet (a file about to be created) are kept as written.
+    /// folder when it exists there (in a fan campaign, its writes' folder, SetCampaignRoots), else from the campaign's
+    /// package when it's there, else (a map or mod, IsLauncherContent) from the launcher's folder when it's there, else
+    /// from the game root; each component is matched without regard to case against what exists. Components that don't
+    /// exist yet (a file about to be created) are kept as written. In a fan campaign, a save is its writes' folder's
+    /// alone.
     /// </summary>
     /// <param name="gamePath">The path as the original code spells it.</param>
     std::filesystem::path Resolve(std::string_view gamePath);
@@ -168,7 +200,7 @@ namespace MCFileSystem
     /// <summary>
     /// Deletes a save game (<c>.sav</c>, <c>.sol</c>) wherever it is: the user folder's copy and the install's. Saves
     /// are the player's files, not the game's; the original kept them in its own folder, and the install may still
-    /// hold some (the retail game ships a few).
+    /// hold some (the retail game ships a few). In a fan campaign, its writes' folder's copy alone.
     /// </summary>
     /// <returns>Whether no copy is left.</returns>
     bool RemoveSave(std::string_view gamePath);

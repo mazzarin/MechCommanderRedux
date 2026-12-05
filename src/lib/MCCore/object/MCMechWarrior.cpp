@@ -9,6 +9,7 @@
 #include "lib/MCPacketFile.h"
 #include "main/MCMissionGlobals.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCBrainParameters.h"
 #include "object/MCForces.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
@@ -972,166 +973,45 @@ auto MCMechWarrior::LoadBrainParameters(MCFitIniFile& brainFile, int32_t warrior
         Fatal(0, " Warrior.loadBrainParameters: NULL brain ");
     }
 
-    const std::string blockName = std::format("Warrior{}", warriorId);
+    // Read, then set: what was read before a failure is set, as the original set each value as it read it.
+    const MCBrainParametersRead read = MCReadBrainParameters(brainFile, warriorId);
 
-    if (const int32_t result = brainFile.SeekBlock(blockName); result != 0)
+    if (!read.Parameters.has_value())
     {
-        return result;
+        return read.Result;
     }
 
-    MCFitReader read(brainFile);
-    int32_t numCells = 0;
-    int32_t numStaticVars = 0;
-    read.Value("NumCells", numCells);
-    read.Value("NumStaticVars", numStaticVars);
-
-    if (read.Failed())
+    for (const MCBrainCell& cell : read.Parameters->Cells)
     {
-        return std::to_underlying(read.Error());
-    }
-
-    for (int32_t i = 0; i < numCells; i++)
-    {
-        if (const int32_t result = brainFile.SeekBlock(std::format("{}Cell{}", blockName, i)); result != 0)
+        if (const int32_t* integer = std::get_if<int32_t>(&cell.Value))
         {
-            return result;
-        }
-
-        int32_t cell = 0;
-        int32_t memType = 0;
-        read.Value("Cell", cell);
-        read.Value("MemType", memType);
-
-        if (read.Failed())
-        {
-            return std::to_underlying(read.Error());
-        }
-
-        if (memType == 0)
-        {
-            int32_t value = 0;
-            read.Value("Value", value);
-
-            if (read.Failed())
-            {
-                return std::to_underlying(read.Error());
-            }
-
-            Memory[cell].Integer = value;
-        }
-        else if (memType == 1)
-        {
-            float value = 0.0f;
-            read.Value("Value", value);
-
-            if (read.Failed())
-            {
-                return std::to_underlying(read.Error());
-            }
-
-            Memory[cell].Real = value;
+            Memory[cell.Cell].Integer = *integer;
         }
         else
         {
-            return 0x29a;
+            Memory[cell.Cell].Real = std::get<float>(cell.Value);
         }
     }
 
-    for (int32_t i = 0; i < numStaticVars; i++)
+    for (const MCBrainStatic& variable : read.Parameters->Statics)
     {
-        if (const int32_t result = brainFile.SeekBlock(std::format("{}Static{}", blockName, i)); result != 0)
+        if (const auto* integer = std::get_if<int32_t>(&variable.Value))
         {
-            return result;
+            Brain->SetStaticInteger(variable.Name, *integer);
         }
-
-        int32_t type = 0;
-        std::string varName;
-        read.Value("type", type);
-        read.Value("Name", varName);
-
-        if (read.Failed())
+        else if (const auto* real = std::get_if<float>(&variable.Value))
         {
-            return std::to_underlying(read.Error());
+            Brain->SetStaticReal(variable.Name, *real);
         }
-
-        switch (type)
+        else if (const auto* integers = std::get_if<std::vector<int32_t>>(&variable.Value))
         {
-            case 0:
-            {
-                int32_t value = 0;
-                read.Value("Value", value);
-
-                if (read.Failed())
-                {
-                    return std::to_underlying(read.Error());
-                }
-
-                Brain->SetStaticInteger(varName, value);
-                break;
-            }
-
-            case 1:
-            {
-                float value = 0.0f;
-                read.Value("Value", value);
-
-                if (read.Failed())
-                {
-                    return std::to_underlying(read.Error());
-                }
-
-                Brain->SetStaticReal(varName, value);
-                break;
-            }
-
-            case 2:
-            {
-                int32_t numValues = 0;
-                read.Value("NumValues", numValues);
-
-                if (read.Failed())
-                {
-                    return std::to_underlying(read.Error());
-                }
-
-                std::vector<int32_t> values(static_cast<size_t>(std::max(numValues, 0)));
-
-                if (const MCFitResult<uint32_t> result = brainFile.ReadArray<int32_t>("Values", values);
-                    !result.has_value())
-                {
-                    return std::to_underlying(result.error());
-                }
-
-                Brain->SetStaticIntegerArray(varName, values);
-                break;
-            }
-
-            case 3:
-            {
-                int32_t numValues = 0;
-                read.Value("NumValues", numValues);
-
-                if (read.Failed())
-                {
-                    return std::to_underlying(read.Error());
-                }
-
-                std::vector<float> values(static_cast<size_t>(std::max(numValues, 0)));
-
-                if (const MCFitResult<uint32_t> result = brainFile.ReadArray<float>("Values", values);
-                    !result.has_value())
-                {
-                    return std::to_underlying(result.error());
-                }
-
-                Brain->SetStaticRealArray(varName, values);
-                break;
-            }
-
-            default:
-                return 0x29b;
+            Brain->SetStaticIntegerArray(variable.Name, *integers);
+        }
+        else
+        {
+            Brain->SetStaticRealArray(variable.Name, std::get<std::vector<float>>(variable.Value));
         }
     }
 
-    return 0;
+    return read.Result;
 }

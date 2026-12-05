@@ -72,7 +72,7 @@
 #endif
 
 #define AppName "MechCommander Redux HD"
-#define ProjectUrl "https://github.com/mazzarin/MechCommanderRedux"
+#define ProjectUrl "https://github.com/mazzarin/MechCommanderReduxHD"
 ; Where a downloaded game goes by default, on the system drive: games' own place, visible and short, made without an
 ; administrator's rights on a standard Windows (an account may make folders at the drive's root). Where the account
 ; can't, the player's own programs folder ({autopf}, %LOCALAPPDATA%\Programs).

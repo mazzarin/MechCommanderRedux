@@ -2,6 +2,7 @@
 #include "camera/MCMainWindow.h"
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
+#include "camera/MCViewWindow.h"
 #include "engine/MCFont.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
@@ -178,7 +179,7 @@ auto MCMainWindow::ZoomActivePane() -> void
 
     // Port: between the closest and the furthest zoom, not paused or asked; the camera stays at scale 100 (the
     // original flipped it between 100 and 1, and to 1 while paused or asked).
-    if (GamePaused == 0 && GameAsked == 0 && view->View() != nullptr)
+    if (MCViewZooms() && view->View() != nullptr)
     {
         view->View()->ToggleZoom();
     }

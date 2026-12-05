@@ -48,7 +48,7 @@
                                     <div class="split">
                                         <div>
                                             <div class="row bottom section objectives-head" data-label="" data-if="objectives.size > 0 || timeLimit != ''"><div class="eyebrow grow"><span data-if="objectives.size > 0">Objectives</span></div><div class="data grey caps time-limit" id="time-limit" data-if="timeLimit != ''">Time limit <span class="cream">{{timeLimit}}</span></div></div>
-                                            <div class="objective row top" data-for="line : objectives"><div class="num">{{line.num}}</div><div class="grow">{{line.text}}</div><div class="data grey caps time-limit" data-if="line.limit != ''">Time limit <span class="cream">{{line.limit}}</span></div></div>
+                                            <div class="objective row top" data-for="line : objectives"><div class="num">{{line.num}}</div><div class="grow">{{line.text}}</div><div class="data grey caps tag" data-if="line.tag != ''">{{line.tag}}</div><div class="data grey caps time-limit" data-if="line.limit != ''">Time limit <span class="cream">{{line.limit}}</span></div></div>
                                             <div class="row top section fire-row" data-if="fire.size > 0">
                                                 <div class="eyebrow fire-label">Fire support</div>
                                                 <div class="fire-lines"><div class="data grey caps" data-for="line : fire">{{line.text}}</div></div>

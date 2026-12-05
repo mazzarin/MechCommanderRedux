@@ -176,6 +176,12 @@ public:
     virtual bool TakesKeys() const { return false; }
     /// <summary>A key pressed or let go while the screen <see cref="TakesKeys"/>; whether it used it (else RmlUi has it).</summary>
     virtual bool OnRawKey(const SDL_KeyboardEvent& /*key*/) { return false; }
+    /// <summary>
+    /// Port-only: a key pressed (or repeated) on the screen while no text box has the focus, before RmlUi and the kit;
+    /// whether the screen took it as typed, so that it presses nothing: the campaign screen's 1998 cheat codes, whose
+    /// letters are its keys too (E's tab). None here.
+    /// </summary>
+    virtual bool OnTyped(const SDL_KeyboardEvent& /*key*/) { return false; }
 
 protected:
     /// <summary>The screen's models, made in its layer's context before its document is read (RmlUi binds them then).</summary>

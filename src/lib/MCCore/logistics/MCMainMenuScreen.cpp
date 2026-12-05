@@ -7,6 +7,7 @@
 #include "logistics/MCQuestionWindow.h"
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCUpdateScreen.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
 #include "network/MCInternetLobby.h"
 #include "ui/MCRmlDialog.h"
@@ -259,6 +260,13 @@ void MCMainMenuScreen::OnLoaded(Rml::ElementDocument& /*document*/)
 
 void MCMainMenuScreen::OnShow()
 {
+    // Port-only (SPEC-campaigns.md): MULTIPLAYER and SOLO MISSIONS play the release's own data, changed in place as they
+    // show (no fade: the painting holds no game picture); the main menu the campaign held's, changed back.
+    if (MCFanCampaign::Change(_Panel == MCMainPanel::Main ? MCFanCampaign::Held() : std::nullopt))
+    {
+        MCFanCampaign::Shown();
+    }
+
     if (_Panel == MCMainPanel::Multiplayer)
     {
         MCMainMenuModel::EnterMultiplayer();
@@ -390,6 +398,7 @@ void MCMainMenuScreen::RefreshMain()
     _Saves = choices.Saves;
     _Continues = !choices.Latest.empty();
     _Latest = std::move(choices.Latest);
+    _LatestPackage = std::move(choices.LatestPackage);
     _ContinueLine = std::move(choices.ContinueLine);
     _Solo = choices.Solo;
 }
@@ -530,7 +539,7 @@ void MCMainMenuScreen::Continue()
 {
     if (!_Latest.empty())
     {
-        MCMainMenuScreens::Play(*this, _Latest, true, "continue");
+        MCMainMenuScreens::Play(*this, _Latest, true, "continue", _LatestPackage);
     }
 }
 
@@ -573,7 +582,7 @@ void MCMainMenuScreen::PlaySolo()
         return;
     }
 
-    MCMainMenuScreens::Play(*this, _SoloNames[picked], false, "solo mission");
+    MCMainMenuScreens::Play(*this, _SoloNames[picked], false, "solo mission", std::nullopt);
 }
 
 // ---- MCMainMenuScreens ----
@@ -607,7 +616,15 @@ MCScreenFlow::MCScreenKind MCMainMenuScreens::Kind(MCMainPanel panel)
         kind.Prepare = [made = std::move(kind.Prepare)]
         {
             std::vector<MCScreenChange::MCPiece> pieces = made();
-            pieces.push_back({.Part = "solo.rows", .Run = [] { MCSaves::Game().KeptSolos(); }});
+            // Not in a fan campaign: SOLO MISSIONS lists the release's own, its data changed back as it shows.
+            pieces.push_back({.Part = "solo.rows",
+                              .Run = []
+                              {
+                                  if (!MCFanCampaign::InPlay().has_value())
+                                  {
+                                      MCSaves::Game().KeptSolos();
+                                  }
+                              }});
             return pieces;
         };
     }
@@ -639,13 +656,17 @@ MCOptionalRef<MCMainMenuScreen> MCMainMenuScreens::Screen(MCMainPanel panel)
     return made != nullptr ? MCOptionalRef<MCMainMenuScreen>(*made) : std::nullopt;
 }
 
-void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign, std::string change)
+void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign, std::string change,
+                             std::optional<std::string> package)
 {
     const std::weak_ptr<MCRmlScreen> self = from.weak_from_this();
     // The save loaded live from the press, a step a frame (after the briefing's document); the briefing set up once dark.
+    // Port-only (SPEC-campaigns.md): first the game's data changed to its campaign's.
     MCSavedGameLoad load = MCMainMenuModel::Play(name, campaign);
-    std::vector<MCScreenChange::MCPiece> job = MCCampaignMenu::Ahead();
-    std::ranges::move(load.Job, std::back_inserter(job));
+    // Refused, the load's result stays "not loaded": the screen again, saying so.
+    std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
+    std::ranges::move(load.Job, std::back_inserter(then));
+    std::vector<MCScreenChange::MCPiece> job{MCFanCampaign::ChangePiece(std::move(package), std::move(then), [] {})};
     MCScreenFlow::Change(
         std::move(change),
         [self, name = std::move(name), result = std::move(load.Result)]

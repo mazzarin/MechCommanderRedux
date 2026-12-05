@@ -41,7 +41,7 @@ void MCLoadingScreen::MakeModels(Rml::Context& context)
     model.Value("title", _Title);
     model.Value("timeLimit", _TimeLimit);
     model.List("objectives", _Objectives, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
-               std::pair{"limit", &MCLine::Limit});
+               std::pair{"limit", &MCLine::Limit}, std::pair{"tag", &MCLine::Tag});
     model.List("orders", _Orders, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
                std::pair{"limit", &MCLine::Limit});
     model.Value("map", _Map);
@@ -70,9 +70,11 @@ void MCLoadingScreen::SetUp()
 
     for (size_t at = 0; at < mission.Briefing.Objectives.size(); ++at)
     {
-        _Objectives.push_back(MCLine{.Text = mission.Briefing.Objectives[at].Text,
-                                     .Number = static_cast<int>(at + 1),
-                                     .Limit = mission.Briefing.Objectives[at].TimeLimit});
+        _Objectives.push_back(
+            MCLine{.Text = mission.Briefing.Objectives[at].Text,
+                   .Number = static_cast<int>(at + 1),
+                   .Limit = mission.Briefing.Objectives[at].TimeLimit,
+                   .Tag = std::string(mission.Briefing.Objectives[at].Secondary ? MCCampaignMenu::SecondaryTag : "")});
     }
 
     _TimeLimit = mission.Briefing.TimeLimit;

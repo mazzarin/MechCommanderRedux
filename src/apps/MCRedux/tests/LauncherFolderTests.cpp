@@ -2,6 +2,7 @@
 #include "../MCGameFolder.h"
 #include "MCContentFixture.h"
 #include "MCFastFileFixture.h"
+#include "MCGameFilesFixture.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "TestGame.h"
@@ -26,6 +27,7 @@ namespace
 {
     using namespace MCContentFixture;
     using namespace MCFastFileFixture;
+    using namespace MCGameFilesFixture;
 
     constexpr std::string_view Group = "mc_launcher_folder_tests";
 
@@ -50,20 +52,6 @@ namespace
     std::vector<uint8_t> Bytes(std::string_view text)
     {
         return {text.begin(), text.end()};
-    }
-
-    /// <summary>An archive at <paramref name="path"/> of <paramref name="entries"/> (game path, text).</summary>
-    void WriteArchive(const std::filesystem::path& path,
-                      std::initializer_list<std::pair<std::string_view, std::string_view>> entries)
-    {
-        std::vector<FastEntry> built;
-
-        for (const auto& [name, text] : entries)
-        {
-            built.push_back({.Name = std::string(name), .Data = Bytes(text)});
-        }
-
-        Write(path, Text(BuildFastFile(built)));
     }
 
     /// <summary>
@@ -179,31 +167,6 @@ namespace
         std::unique_ptr<MCUpdateLock> _Lock;
         MCTestContextScope _Scope;
     };
-
-    /// <summary>
-    /// Whether <paramref name="path"/> is the file at <paramref name="file"/> (on a disk that ignores case, the game takes
-    /// a path as spelled when it's there).
-    /// </summary>
-    bool IsFile(const std::filesystem::path& path, const std::filesystem::path& file)
-    {
-        std::error_code error;
-        return std::filesystem::equivalent(path, file, error);
-    }
-
-    /// <summary>The bytes the game reads for <paramref name="gamePath"/> (MCFile: loose, else the archives), or none.</summary>
-    std::optional<std::string> GameFile(std::string_view gamePath)
-    {
-        MCFile file;
-
-        if (file.Open(gamePath) != NO_ERR)
-        {
-            return std::nullopt;
-        }
-
-        std::vector<uint8_t> bytes(file.GetLength());
-        file.Read(bytes);
-        return std::string(bytes.begin(), bytes.end());
-    }
 
     /// <summary>The settings packet of mission file <paramref name="gamePath"/> as the game reads it, or none.</summary>
     std::optional<std::string> MissionSettings(std::string_view gamePath)

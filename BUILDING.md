@@ -56,7 +56,7 @@ a higher build).
 ## Releases
 
 Each release's Mac package and Windows setup are on
-[the Releases page](https://github.com/mazzarin/MechCommanderRedux/releases), and its game files on Redux HD's
+[the Releases page](https://github.com/mazzarin/MechCommanderReduxHD/releases), and its game files on Redux HD's
 downloads host. The game updates itself from there: on Windows by running the new setup or putting the new program in
 place, on the Mac through [Sparkle](https://sparkle-project.org). Updates are signed with keys kept off the repository.
 A branch's commits are checked on Windows by running `.github/workflows/windows.yml` on it by hand, or by pushing them

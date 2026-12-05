@@ -31,7 +31,7 @@ struct MCMissionCommanderScore
     int32_t CommanderId = 0;
     /// <summary>The kills of the commander's pilots; -1 when the commander has no pilots.</summary>
     int32_t Score = -1;
-    /// <summary>Port-only (Redux HD): the Renegades' units lost (their line's); 0 for a player's.</summary>
+    /// <summary>Port-only (Redux HD): the map's third side's units lost (its line's); 0 for a player's.</summary>
     int32_t Losses = 0;
 };
 
@@ -74,6 +74,11 @@ struct MCMissionResults
 
     /// <summary>Multiplayer: every commander's score, best first.</summary>
     std::array<MCMissionCommanderScore, MaxCommanders> Commanders{};
+    /// <summary>
+    /// Port-only (Redux HD): the name of a match map's third side (MCThirdSide::Name), whose line is its commander's
+    /// (MCForces::RenegadesCommander); empty in a match without one.
+    /// </summary>
+    std::string ThirdSideName;
     /// <summary>Single player: the points of the objectives that succeeded.</summary>
     int32_t ResourcePointsEarned = 0;
 };

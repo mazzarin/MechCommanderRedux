@@ -220,15 +220,17 @@ auto MCMatchOptionsWindow::RowNow(int32_t row) const -> MCRowNow
     // The choices the room plays (the 1998 list's: those it doesn't are skipped), and the value's word.
     for (const MCOptionChoice& choice : option.Choices)
     {
+        const std::string name = MCRmlDialogs::AsSentence(MCChoiceName(choice));
+
         if (choice.Value == value)
         {
-            now.Value = MCRmlDialogs::AsSentence(choice.Name);
+            now.Value = name;
         }
 
         if (choice.Offered == nullptr || choice.Offered())
         {
             now.Offered.push_back(choice.Value);
-            now.Words.push_back(MCRmlDialogs::AsSentence(choice.Name));
+            now.Words.push_back(name);
         }
     }
 
@@ -399,9 +401,9 @@ void MCMatchOptionsWindow::Refresh()
         now.push_back(RowNow(row));
     }
 
-    // Built again when the layout changed (the choices the room plays, who holds what, the host's or a guest's), else
-    // only the values that changed set.
-    const auto layout = [](const MCRowNow& row) { return std::tie(row.Offered, row.HeldBy, row.Stepper); };
+    // Built again when the layout changed (the choices the room plays and their words, MISSION'S naming another map's
+    // own; who holds what, the host's or a guest's), else only the values that changed set.
+    const auto layout = [](const MCRowNow& row) { return std::tie(row.Offered, row.Words, row.HeldBy, row.Stepper); };
     const bool same = Hosting() == _BuiltHosting && now.size() == _Built.size() &&
                       std::ranges::equal(now, _Built, {}, layout, layout);
 

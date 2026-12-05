@@ -26,6 +26,7 @@
 #include "main/MCMPPlayerLights.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
+#include "platform/MCInput.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
@@ -74,6 +75,22 @@ namespace
     constexpr int ShortcutModifiers = Rml::Input::KM_CTRL | Rml::Input::KM_ALT | Rml::Input::KM_META;
     /// <summary>The keys' focus ring (the kit's pseudo-class): it shows while the keys are in use, not the mouse.</summary>
     constexpr const char* FocusVisible = "focus-visible";
+    /// <summary>
+    /// What the cheat codes' matcher is given for a key that isn't typed (a shortcut: Ctrl, Alt or Command held, or a key
+    /// of the keyboard's extended set): no code's key, so it ends what was typed, as any other key does.
+    /// </summary>
+    constexpr int16_t NotTyped = 0;
+    /// <summary>1998's BRIEFING's Ctrl+Alt+= cheat: the resource points it gives.</summary>
+    constexpr int32_t BriefingCheatPoints = 1000;
+    /// <summary>The modifiers that make a key a shortcut, not typed.</summary>
+    constexpr auto ShortcutKeymods = static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI);
+
+    /// <summary>Whether <paramref name="scancode"/> is a modifier alone (Shift, Caps Lock): no key of a code.</summary>
+    bool IsModifierKey(SDL_Scancode scancode)
+    {
+        return (scancode >= SDL_SCANCODE_LCTRL && scancode <= SDL_SCANCODE_RGUI) || scancode == SDL_SCANCODE_CAPSLOCK;
+    }
+
     /// <summary>BRIEFING's whole (the carried card's place is from its corner).</summary>
     constexpr const char* DropId = "bf";
     constexpr std::string_view ReadyPrefix = "ready";
@@ -407,7 +424,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("weightTons", _WeightTons);
     model.Value("chatOpen", _ChatOpen);
     model.List("objectives", _Objectives, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
-               std::pair{"limit", &MCLine::Limit});
+               std::pair{"limit", &MCLine::Limit}, std::pair{"tag", &MCLine::Tag});
     model.List("fire", _Fire, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
                std::pair{"limit", &MCLine::Limit});
     model.List("orders", _Orders, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
@@ -622,9 +639,11 @@ void MCCampaignScreen::ReadBriefing()
 
     for (size_t at = 0; at < read.Objectives.size(); ++at)
     {
-        _Objectives.push_back(MCLine{.Text = read.Objectives[at].Text,
-                                     .Number = static_cast<int>(at + 1),
-                                     .Limit = read.Objectives[at].TimeLimit});
+        _Objectives.push_back(
+            MCLine{.Text = read.Objectives[at].Text,
+                   .Number = static_cast<int>(at + 1),
+                   .Limit = read.Objectives[at].TimeLimit,
+                   .Tag = std::string(read.Objectives[at].Secondary ? MCCampaignMenu::SecondaryTag : "")});
     }
 
     _TimeLimit = read.TimeLimit;
@@ -2107,6 +2126,50 @@ bool MCCampaignScreen::OnKey(int key, int modifiers)
     }
 }
 
+bool MCCampaignScreen::OnTyped(const SDL_KeyboardEvent& key)
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr || !MCLogistics::CheatCodesOn())
+    {
+        _CodeKey.reset();
+        return false;
+    }
+
+    // A key held down counts once (1998 read each key as it was let go): its repeats go where its press went.
+    if (key.repeat)
+    {
+        return _CodeKey == key.scancode;
+    }
+
+    // Shift and Caps Lock alone end nothing: a code may be typed in capitals (a code's key held through them).
+    if (IsModifierKey(key.scancode))
+    {
+        return false;
+    }
+
+    _CodeKey.reset();
+
+    // 1998's BRIEFING screen: Ctrl+Alt+= a thousand resource points (its PURCHASING and 'MECH BAY's never fired: OB-077).
+    if (Tab() == MCTab::Briefing && (key.mod & SDL_KMOD_CTRL) != 0 && (key.mod & SDL_KMOD_ALT) != 0 &&
+        (key.key == SDLK_EQUALS || key.key == SDLK_PLUS))
+    {
+        ResourcePoints += BriefingCheatPoints;
+        MCDeploy::Changed();
+    }
+
+    const MCInput::MCScanCode scan = MCInput::Win32ScanCode(key.scancode);
+    const bool typed = (key.mod & ShortcutKeymods) == 0 && !scan.Extended;
+
+    if (!logistics->ProcessCheatCode(typed ? static_cast<int16_t>(scan.Code) : NotTyped))
+    {
+        return false;
+    }
+
+    _CodeKey = key.scancode;
+    return true;
+}
+
 void MCCampaignScreen::OnFrame()
 {
     if (!Shown() || GlobalLog() == nullptr)
@@ -2412,6 +2475,16 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     // one rule (the WIP 15 review): its first heading, else its single mission's file's name.
     MCMissionRead read{.Title = MCMissionNames::Title(briefingFile, text, Solo ? MCSaves::SoloOf(MissionName) : ""),
                        .Briefing = MCBriefingText::Read(text)};
+    const bool multiplayer = MultiPlayer() != nullptr;
+
+    // Port-only (Redux HD's fan campaigns, 4 Dec, the user's call): a mission's objectives, time limit and fire support
+    // as its battle has them (MCBriefingText::UseBattle); a match's are its rules' and its sides'.
+    if (const std::optional<MCBriefingText::MCBattle> battle =
+            multiplayer || scenario.empty() ? std::nullopt : MCLogistics::BattleOf(scenario);
+        battle.has_value())
+    {
+        MCBriefingText::UseBattle(read.Briefing, *battle);
+    }
 
     // A few objectives' 1998 words as the menus put them ("Destroy 12 of 12": "Destroy all 12"), as the battle's do.
     for (size_t at = 0; at < read.Briefing.Objectives.size(); ++at)
@@ -2419,8 +2492,6 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
         std::string& words = read.Briefing.Objectives[at].Text;
         words = MCMissionNames::Objective(briefingFile, static_cast<int32_t>(at + 1), words);
     }
-
-    const bool multiplayer = MultiPlayer() != nullptr;
 
     // A match's side briefing: its starred title in sentence case (the app's names are the campaigns').
     if (multiplayer)

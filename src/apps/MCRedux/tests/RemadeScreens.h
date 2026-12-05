@@ -7,8 +7,11 @@
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLogisticsTabs.h"
+#include "logistics/MCMechBay.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPrefsScreen.h"
+#include "main/MCLogWarrior.h"
+#include "main/MCLogistics.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
@@ -19,10 +22,13 @@
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/StringUtilities.h>
 
+#include <format>
+#include <iostream>
+
 /// <summary>
 /// Port-only (SPEC-menus.md): what the game tests share of the remade screens: the screen on top of a layer of the
 /// game's menus' RmlUi, its elements and their words, a press of one, a key on one, the dialog's words and its answer,
-/// Preferences opened as the main menu opens it, and the campaign's screen on a tab.
+/// Preferences opened as the main menu opens it, the campaign's screen on a tab, and a force carried into its drop.
 /// </summary>
 namespace MCRemadeTest
 {
@@ -277,5 +283,150 @@ namespace MCRemadeTest
         }
 
         REQUIRE_EQ(MCDeploy::ReadyUnits().size(), mechs);
+    }
+
+    /// <summary>READY AREA's card of <paramref name="part"/>; none when it's in the drop.</summary>
+    inline std::optional<size_t> ReadyCardOf(const MCLogPart& part)
+    {
+        const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+        const auto found = std::ranges::find_if(ready, [&part](const auto& unit) { return unit.get() == &part; });
+        return found != ready.end() ? std::optional(static_cast<size_t>(found - ready.begin())) : std::nullopt;
+    }
+
+    /// <summary>BRIEFING's left drag of <paramref name="part"/>'s card from READY AREA onto drop slot <paramref name="slot"/>.</summary>
+    inline void CarryInto(MCCampaignScreen& screen, const MCLogPart& part, size_t slot)
+    {
+        const std::optional<size_t> card = ReadyCardOf(part);
+        REQUIRE(card.has_value());
+        screen.PickUpReady(*card, false);
+        REQUIRE(screen.Carried().get() == &part);
+        screen.HoldOver(slot);
+        screen.PutDown();
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    /// <summary>
+    /// On BRIEFING, READY AREA's units carried into the open drop slots in turn while they fit, the drop's limit raised
+    /// for the first that may drop when none fits (a fan campaign's force may outweigh a mission's limit).
+    /// </summary>
+    /// <returns>How many went in.</returns>
+    inline size_t DeployReady(MCCampaignScreen& screen)
+    {
+        size_t placed = 0;
+
+        for (size_t slot = 0; slot < MCDeploy::Slots; ++slot)
+        {
+            if (!MCDeploy::Open(slot) || MCDeploy::SlotUnit(slot) != nullptr)
+            {
+                continue;
+            }
+
+            const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+            const auto fits = std::ranges::find_if(
+                ready, [](const std::shared_ptr<MCLogPart>& unit)
+                { return MCDeploy::CantDrop(*unit) == MCDeploy::MCRefusal::None && MCDeploy::Fits(*unit); });
+
+            if (fits == ready.end())
+            {
+                const auto droppable =
+                    std::ranges::find_if(ready, [](const std::shared_ptr<MCLogPart>& unit)
+                                         { return MCDeploy::CantDrop(*unit) == MCDeploy::MCRefusal::None; });
+
+                if (placed > 0 || droppable == ready.end())
+                {
+                    break;
+                }
+
+                MaxDeployTonnage = CurDeployTonnage + static_cast<int32_t>((*droppable)->CurTonnage);
+                CarryInto(screen, **droppable, slot);
+            }
+            else
+            {
+                CarryInto(screen, **fits, slot);
+            }
+
+            placed += MCDeploy::SlotUnit(slot) != nullptr ? 1 : 0;
+        }
+
+        return placed;
+    }
+
+    /// <summary>
+    /// The 'MECH BAY as a player crews a force with nothing in READY AREA (a fan campaign may start its 'Mechs and
+    /// MechWarriors as spares, none aboard: Turncoat's three Shadow Cats): the spare 'Mechs into the force while it
+    /// takes them, then a spare MechWarrior fit to fight aboard each force 'Mech without one.
+    /// </summary>
+    /// <returns>How many MechWarriors went aboard.</returns>
+    inline size_t CrewForce(MCCampaignScreen& screen)
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+        MCTestGame::RunFrame(FrameSeconds);
+
+        // Copies of the lists: a 'Mech joining leaves the spares, a MechWarrior boarding leaves them too.
+        for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics->MechList->Mechs))
+        {
+            if (!MCMechBay::JoinForce(*mech))
+            {
+                break;
+            }
+        }
+
+        logistics->NumberMechs();
+
+        size_t boarded = 0;
+
+        for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics->ForceMechList->Mechs))
+        {
+            if (mech->PilotIndex >= 0 || !MCMechBay::CanBoard(*mech))
+            {
+                continue;
+            }
+
+            const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics->WarriorList->Warriors;
+            const auto fit = std::ranges::find_if(
+                spares, [](const std::shared_ptr<MCLogWarrior>& warrior)
+                { return warrior->WarriorStatus != MCLogWarrior::StatusKilled && warrior->Health > 0; });
+
+            if (fit == spares.end())
+            {
+                break;
+            }
+
+            // The 'MECH BAY's boarding (MCLogisticsTabs::BoardPilot): assigned, then aboard.
+            const std::shared_ptr<MCLogWarrior> warrior = *fit;
+            MCMechBay::Assign(*warrior);
+            MCMechBay::Board(*warrior, *mech, mech->SlotIndex);
+            logistics->NumberPilots();
+            boarded += mech->PilotIndex >= 0 ? 1 : 0;
+        }
+
+        MCTestGame::RunFrame(FrameSeconds);
+        return boarded;
+    }
+
+    /// <summary>
+    /// READY AREA's units into the drop (<see cref="DeployReady"/>); with none ready, the force crewed in the 'MECH BAY
+    /// first (<see cref="CrewForce"/>), and a line labelled <paramref name="label"/> says so (the campaign walk's,
+    /// a fan campaign's HD audit's).
+    /// </summary>
+    /// <returns>How many went in.</returns>
+    inline size_t CrewAndDeploy(const std::string& label)
+    {
+        if (const size_t deployed = DeployReady(CampaignScreen(MCCampaignScreen::MCTab::Briefing)); deployed > 0)
+        {
+            return deployed;
+        }
+
+        const size_t boarded = CrewForce(CampaignScreen(MCCampaignScreen::MCTab::Briefing));
+
+        if (boarded == 0)
+        {
+            return 0;
+        }
+
+        std::cout << std::format(
+            "  {}: nothing in READY AREA, {} MechWarriors put aboard spare 'Mechs in the 'MECH BAY\n", label, boarded);
+        return DeployReady(CampaignScreen(MCCampaignScreen::MCTab::Briefing));
     }
 }

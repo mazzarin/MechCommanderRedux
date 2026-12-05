@@ -378,10 +378,16 @@ namespace
         return tags;
     }
 
-    /// <summary>The screen's BRIEFING showing the campaign's briefing <paramref name="file"/> (a file in the game's missions).</summary>
-    void ShowBriefing(MCCampaignScreen& screen, std::string_view file)
+    /// <summary>
+    /// The screen's BRIEFING showing the campaign's briefing <paramref name="file"/> (a file in the game's missions) for
+    /// its <paramref name="mission"/>.
+    /// </summary>
+    void ShowBriefing(MCCampaignScreen& screen, std::string_view file, std::string_view mission)
     {
         GlobalLog()->BriefingTextPath = GamePath(MissionPath, file);
+        // Its own mission the campaign's current, as in play: the BRIEFING shows that battle's objectives, time limit
+        // and fire support (MCBriefingText::UseBattle).
+        Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario)) = mission;
         screen.SetUp(MCCampaignScreen::MCTab::Briefing);
         MCTestGame::RunFrame(FlowFrame);
     }
@@ -458,18 +464,30 @@ TEST_CASE_ISOLATED("game: Linchpin 2's and Gorgon 2's objectives say all 12 and 
         std::string_view FirstNamed;
     };
 
+    const std::shared_ptr<MCMission> mission = Mission();
+    REQUIRE(mission != nullptr);
+    const std::vector<std::string> scenarios = mission->Scenarios;
+    const int32_t current = mission->CurrentScenario;
+
     for (const MCAllOf& one :
          {MCAllOf{"mis0402", "brf0402.txt", 2, "Destroy all 12 Ordnance Trucks for additional Resource Points",
                   "Destroy all 12 Ordnance Trucks", "Destroy 7 of 12 Ordnance Trucks"},
-          MCAllOf{"mcx0202", "xbrf0202.txt", 3, "Capture all 7 Salvage Rigs (secondary)", "Capture all 7 Salvage Rigs",
+          MCAllOf{"mcx0202", "xbrf0202.txt", 3, "Capture all 7 Salvage Rigs", "Capture all 7 Salvage Rigs",
                   "Capture 4 of 7 Salvage Rigs"}})
     {
         const MCTest::Scope scope{std::string(one.Mission)};
         const auto at = static_cast<size_t>(one.Number - 1);
         GlobalLog()->BriefingTextPath = GamePath(MissionPath, one.Briefing);
+        // The BRIEFING's objectives line up with its battle's (MCBriefingText::UseBattle): its own words, the battle's
+        // secondary (its "(secondary)" left to the tag). Its mission the campaign's current.
+        mission->Scenarios = {std::string(one.Mission)};
+        mission->CurrentScenario = 0;
         const MCCampaignMenu::MCMissionRead read = MCCampaignMenu::ReadMission();
+        mission->Scenarios = scenarios;
+        mission->CurrentScenario = current;
         REQUIRE(read.Briefing.Objectives.size() > at);
         CHECK_EQ(read.Briefing.Objectives[at].Text, std::string(one.Briefed));
+        CHECK(read.Briefing.Objectives[at].Secondary);
         CHECK_EQ(read.Briefing.Objectives[0].Text, std::string(one.FirstNamed));
 
         MCFitIniFile file;
@@ -484,6 +502,63 @@ TEST_CASE_ISOLATED("game: Linchpin 2's and Gorgon 2's objectives say all 12 and 
         CHECK_EQ(objectives[one.Number - 1].Name, std::string(one.Named));
         CHECK_EQ(objectives[0].Name, std::string(one.FirstNamed));
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD's fan campaigns, 4 Dec, the user's call): the remade BRIEFING shows its battle's objectives, time
+/// limit and fire support in place of its text's (45 fan missions' briefings listed other objectives than their battles,
+/// 56 timers went unmentioned); the fire support when the text has its lines or the battle gives any.
+/// </summary>
+TEST_CASE("logistics: a briefing shows its battle's objectives, time limit and fire support in place of its text's")
+{
+    using MCBriefingText::MCObjective;
+    constexpr std::string_view Raid = "%fc6%c***Raid***%n%fc21-Raid the depot%n%n%fc5%c-----%n%fc4Go.%n";
+    MCBriefingText::MCRead read = MCBriefingText::Read(Raid);
+    const MCBriefingText::MCBattle battle{
+        .Objectives = {{.Text = "Destroy Depot"}, {.Text = "Capture Crates", .TimeLimit = "4:00", .Secondary = true}},
+        .TimeLimit = "25:00",
+        .FireSupport = {.SensorProbes = 1}};
+    MCBriefingText::UseBattle(read, battle);
+    CHECK((read.Objectives == battle.Objectives));
+    CHECK_EQ(read.TimeLimit, std::string("25:00"));
+    REQUIRE(read.FireSupport.has_value());
+    CHECK((*read.FireSupport == MCBriefingText::MCFireSupport{.SensorProbes = 1}));
+    CHECK_EQ(read.Orders, std::vector<std::string>{"Go."});
+
+    // A list that lines up with the battle's keeps its words: the battle's time limit and secondary, the note dropped.
+    MCBriefingText::MCRead noted =
+        MCBriefingText::Read("%fc6%c***Raid***%n%fc21-Capture the crates (secondary)%n%n%fc5%c-----%n%fc4Go.%n");
+    MCBriefingText::UseBattle(noted, MCBriefingText::MCBattle{.Objectives = {battle.Objectives[1]}});
+    CHECK((noted.Objectives ==
+           std::vector<MCObjective>{{.Text = "Capture the crates", .TimeLimit = "4:00", .Secondary = true}}));
+
+    MCBriefingText::MCRead plain = MCBriefingText::Read(Raid);
+    MCBriefingText::UseBattle(plain, MCBriefingText::MCBattle{});
+    CHECK(plain.Objectives.empty());
+    CHECK(!plain.FireSupport.has_value());
+    CHECK_EQ(MCBriefingText::Clock(90), std::string("1:30"));
+}
+
+/// <summary>
+/// Port-only (Redux HD, 4 Dec): a mission's battle as its file sets it (MCLogistics::BattleOf): Skyhook 4's one
+/// objective, its 15-minute limit and its fire support, as its 1998 briefing gives them.
+/// </summary>
+TEST_CASE_ISOLATED("game: Skyhook 4's battle has the objective, time limit and fire support its briefing gives")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // Booted first: the missions' files lie in the game's archives.
+    REQUIRE(MCTestGame::StartLogistics());
+    const std::optional<MCBriefingText::MCBattle> battle = MCLogistics::BattleOf("mis0204");
+    REQUIRE(battle.has_value());
+    REQUIRE_EQ(battle->Objectives.size(), size_t{1});
+    CHECK(!battle->Objectives[0].Secondary);
+    CHECK_EQ(battle->TimeLimit, std::string("15:00"));
+    CHECK((battle->FireSupport == MCBriefingText::MCFireSupport{.SmallArtillery = 2, .SensorProbes = 1}));
+    CHECK(!MCLogistics::BattleOf("no such mission").has_value());
 }
 
 TEST_CASE("logistics: a briefing's text is read into its objectives, fire support, orders and warnings")
@@ -591,6 +666,137 @@ TEST_CASE("logistics: a briefing's time limits read apart from its objectives, a
                     Fire, Orders));
     CHECK_EQ(starred.TimeLimit, std::string("25:00"));
     CHECK_EQ(starred.Orders, std::vector<std::string>{"Destroy them before the time limit expires."});
+}
+
+/// <summary>
+/// Port-only (Redux HD's fan campaigns, 4 Dec): a fan campaign's briefing reads into the same parts in its own layout
+/// (the five campaigns' 400 briefings surveyed): its objectives numbered "1.", "1.)", "1)" or the next number alone,
+/// after a blank line or a heading of their own; rules of five dashes or more; a heading between stars after the orders
+/// another section of them, or the objectives'; its dispatch ended by its own arrows. The remade BRIEFING showed 199 of
+/// them with no objectives and 150 headings as warnings. 1998's briefings read as before (the tests above).
+/// </summary>
+TEST_CASE("logistics: a fan campaign's briefing reads its objectives, orders and warnings in its own layout")
+{
+    using MCBriefingText::MCObjective;
+    const MCBriefingText::MCRead read = MCBriefingText::Read(
+        "%fm%fc1%c****CLASSIFIED****%n%fs%fc4%cOP7COM:X-RAY/02PRDN16%n%fc5%c---------------%n"
+        "%fc6%c***HOLD THE PASS***%n%n%fc6MISSION OBJECTIVES:%n%fc21. Destroy the bridge%n%n2.) Hold the pass%n"
+        "%t9until dawn%n3) Get to the Extraction Point%n%n"
+        "%fc6FIRE SUPPORT:%n%fc2%t12ARTILLERY: 1 Small  0 Large%n%n"
+        "%fc5%c-------%n%fc4Hold them off.%n%n%fc5%c----------%fs%fc6%c**OPS7 CONFIDENTIAL ORDERS**%n%fc4Trust no "
+        "one.%n%n"
+        "%fc6**TACTICAL WARNING**%n*Turrets reported.%n** Mines reported.%n* %n%n%fc6****INCOMING****%n"
+        "%fc4The convoy is early.%n%n"
+        "%fc6<<END DISPATCH>>%nNot read");
+    CHECK((read.Objectives == std::vector<MCObjective>{{.Text = "Destroy the bridge"},
+                                                       {.Text = "Hold the pass until dawn"},
+                                                       {.Text = "Get to the Extraction Point"}}));
+    REQUIRE(read.FireSupport.has_value());
+    CHECK_EQ(read.FireSupport->SmallArtillery, 1);
+    CHECK_EQ(read.Orders, (std::vector<std::string>{"Hold them off.", "OPS7 CONFIDENTIAL ORDERS", "Trust no one.",
+                                                    "INCOMING", "The convoy is early."}));
+    CHECK_EQ(read.WarningsHead, std::string("TACTICAL WARNING"));
+    CHECK_EQ(read.Warnings, (std::vector<std::string>{"Turrets reported.", "Mines reported."}));
+
+    // The number alone only when it is the next objective's: a count under the title stays out of them. The objectives
+    // as a heading of their own after the orders; the dispatch ended by arrows alone.
+    const MCBriefingText::MCRead plain = MCBriefingText::Read(
+        "%fc6%c***RAID THE DEPOT***%n%n%fc412 tanks guard it.%n1 Destroy the depot%n2 Escape%n%n"
+        "%fc5%c----------%n%fc4Strike at night.%n%n%fc6%c***MISSION OBJECTIVES***%n%fc23- Spare the town%n%n"
+        "%fc6<<<%nNot read");
+    CHECK((plain.Objectives ==
+           std::vector<MCObjective>{{.Text = "Destroy the depot"}, {.Text = "Escape"}, {.Text = "Spare the town"}}));
+    CHECK_EQ(plain.Orders, std::vector<std::string>{"Strike at night."});
+
+    // A starred banner over the head isn't the title; headings among the objectives aren't their words.
+    const MCBriefingText::MCRead bannered =
+        MCBriefingText::Read("%fm%fc1%c***OPS7 OPERATIONS***%n%fs%fc4%cOP7COM:X-RAY/02PRDN09%n%fs%fc5%c----------%n"
+                             "%fc6%c***Smash and Grab***%n%fc2Primary:%n1-Capture the depot%n2-Get out within 25 min.%n"
+                             "Secondary:%n1-Capture any crates.%n%n%fc5%c----------%n%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((bannered.Objectives == std::vector<MCObjective>{{.Text = "Capture the depot"},
+                                                           {.Text = "Get out within 25 min."},
+                                                           {.Text = "Capture any crates."}}));
+    CHECK_EQ(bannered.Orders, std::vector<std::string>{"Go."});
+
+    // A rule between the title and its numbered objectives; a lone objective unnumbered.
+    const MCBriefingText::MCRead ruled = MCBriefingText::Read(
+        "%fc6%c***Midnight***%n%fs%fc5%c----------%n%n%n%fc21. Primary: Defend the HQ%n2. Secondary: Capture the "
+        "depot%n%n%fc5%c----------%n%fc4Hold.%n<<<<END DISPATCH%n");
+    CHECK((ruled.Objectives ==
+           std::vector<MCObjective>{{.Text = "Primary: Defend the HQ"}, {.Text = "Secondary: Capture the depot"}}));
+    CHECK_EQ(ruled.Orders, std::vector<std::string>{"Hold."});
+    const MCBriefingText::MCRead lone =
+        MCBriefingText::Read("%fc6%c***Contract***%n%fc2Primary--Destroy the enemy "
+                             "Binary.%n%n%fc5%c----------%n%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((lone.Objectives == std::vector<MCObjective>{{.Text = "Primary--Destroy the enemy Binary."}}));
+    const MCBriefingText::MCRead unnumbered = MCBriefingText::Read(
+        "%fc6%c***Hit and Fade***%n%fc2Destroy Hangars%nDestroy Fuel Tanks%n%t9and Pumps%n%n%fc5%c----------%n"
+        "%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((unnumbered.Objectives ==
+           std::vector<MCObjective>{{.Text = "Destroy Hangars"}, {.Text = "Destroy Fuel Tanks and Pumps"}}));
+    const MCBriefingText::MCRead introduced = MCBriefingText::Read(
+        "%fc6%c***Blindsided***%n%fc2Hurt their fuel production!%n1. Capture the office%n%n%fc2PRIMARY%n2 Escape%n%n"
+        "%fc5%c----------%n%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((introduced.Objectives == std::vector<MCObjective>{{.Text = "Capture the office"}, {.Text = "Escape"}}));
+    const MCBriefingText::MCRead headed = MCBriefingText::Read(
+        "%fc1%c***CLANCOM:ELISSA IX/01PRDN30***%n%n%fc6MISSION OBJECTIVES:%n%fc2(Primary) - Defend the base%n%n"
+        "%fc5%c----------%n%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((headed.Objectives == std::vector<MCObjective>{{.Text = "(Primary) - Defend the base"}}));
+
+    // Numbers in brackets, as 1998's own match maps write them. In the orders a short heading, a label and a bullet
+    // each start a paragraph, as the pane showed them on lines of their own; a line carried on with a tab still joins.
+    const MCBriefingText::MCRead lesson = MCBriefingText::Read(
+        "%fc6%c***Assault***%n%fc2(1) Destroy the base%n(2) Escape%n%n%fc5%c----------%n%fc4Waypoints%nClick to set "
+        "one.%nSpeed: 3 m/s%n*Mines reported.%n- Turrets%n- Tanks%nHold the%n%t9ridge.%n<<<<END DISPATCH%n");
+    CHECK((lesson.Objectives == std::vector<MCObjective>{{.Text = "Destroy the base"}, {.Text = "Escape"}}));
+    const std::vector<std::string> paragraphs{"Waypoints", "Click to set one.", "Speed: 3 m/s",   "*Mines reported.",
+                                              "- Turrets", "- Tanks",           "Hold the ridge."};
+    CHECK_EQ(lesson.Orders, paragraphs);
+
+    // A bullet under the objectives is a note, read as an order (1998's brf0102.txt); a time limit's name on a line of
+    // its own takes its time from the next (DH 4.2's Strange Bedfellows).
+    const MCBriefingText::MCRead noted = MCBriefingText::Read(
+        "%fc6%c***Rescue***%n%fc21-Free the pilots%n2-Escort the APC to%n%t9pickup%n*Capture the HQ vehicle to "
+        "reveal%n%t9the prison%n3. Capture the HQ%n%fs%fc1%c**Objective Time Limit**%n%fm%c4 Minutes%n%n"
+        "%fc5%c----------%n%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((noted.Objectives == std::vector<MCObjective>{{.Text = "Free the pilots"},
+                                                        {.Text = "Escort the APC to pickup"},
+                                                        {.Text = "Capture the HQ", .TimeLimit = "4:00"}}));
+    const std::vector<std::string> notedOrders{"*Capture the HQ vehicle to reveal the prison", "Go."};
+    CHECK_EQ(noted.Orders, notedOrders);
+
+    // Other ends of the dispatch: ">>>>END DATA", "<<<<< END DISPATCH". A time is never an objective's number.
+    for (const std::string_view end : {">>>>END DATA", "<<<<< END DISPATCH"})
+    {
+        const MCBriefingText::MCRead ended = MCBriefingText::Read(
+            std::format("%fc6%c***HOLD***%n%fc21. Hold%n12:00 Dawn%n%n%fc5%c-----%n%fc4Hold.%n%n{}%nNot read", end));
+        CHECK((ended.Objectives == std::vector<MCObjective>{{.Text = "Hold 12:00 Dawn"}}));
+        CHECK_EQ(ended.Orders, std::vector<std::string>{"Hold."});
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD, 4 Dec): a briefing whose title is between two stars, none between three (1998's brf0105.txt,
+/// "**DEFEND FARMS FROM ATTACK**", and DH 4.2's copy), reads its objectives under it; the remade BRIEFING showed none,
+/// and its head as its orders. One with a title between three stars keeps the two-star lines out of it.
+/// </summary>
+TEST_CASE("logistics: a briefing titled between two stars reads its objectives under it, as 1998's brf0105 writes it")
+{
+    using MCBriefingText::MCObjective;
+    const MCBriefingText::MCRead farms = MCBriefingText::Read(
+        "%fm%fc1%c****CLASSIFIED****%n%fs%fc4%cFEDCOM:BEACHHEAD/01PRDN05%n%fc5%c----------%n"
+        "%fc6%c**DEFEND FARMS FROM ATTACK**%n%fc21-Defend both farms%n%n%fc5%c----------%n%fc4Hold them off.%n"
+        "%fc5%c----------%n%fm%fc6%c**TACTICAL NOTICE**%n%fs%fc2*Mines delay the enemy.%n<<<<END DISPATCH%n");
+    CHECK((farms.Objectives == std::vector<MCObjective>{{.Text = "Defend both farms"}}));
+    CHECK_EQ(farms.Orders, std::vector<std::string>{"Hold them off."});
+    CHECK_EQ(farms.WarningsHead, std::string("TACTICAL NOTICE"));
+    CHECK_EQ(farms.Warnings, std::vector<std::string>{"Mines delay the enemy."});
+
+    const MCBriefingText::MCRead banner = MCBriefingText::Read(
+        "%fc1%c**Section 7 OPERATIONS**%n%fc5%c----------%n%fc6%c***HOLD***%n%fc21-Hold%n%n%fc5%c----------%n"
+        "%fc4Hold.%n<<<<END DISPATCH%n");
+    CHECK((banner.Objectives == std::vector<MCObjective>{{.Text = "Hold"}}));
+    CHECK_EQ(banner.Orders, std::vector<std::string>{"Hold."});
 }
 
 /// <summary>
@@ -799,7 +1005,7 @@ TEST_CASE_ISOLATED("game: BRIEFING shows the drop's limit under its map, the tim
 
     // With the mission's time limit: beside OBJECTIVES; the drop's limit under the map still.
     MaxDeployTonnage = TimedMissionTons;
-    ShowBriefing(screen, "brf0204.txt");
+    ShowBriefing(screen, "brf0204.txt", "mis0204");
     REQUIRE_EQ(screen.TimeLimit(), std::string("15:00"));
     CHECK_EQ(screen.DropWeight(), std::string("400 tons"));
     menus.Frame();
@@ -1053,7 +1259,7 @@ TEST_CASE_ISOLATED("game: BRIEFING lays out and reads at every window the player
 
     const auto checkEach = [&menus](std::string_view what) { CheckLaidOut(menus, what); };
 
-    ShowBriefing(screen, "xbrf0302.txt");
+    ShowBriefing(screen, "xbrf0302.txt", "MCX0302");
     REQUIRE_EQ(screen.Objectives().size(), size_t{6});
     // The fire support a line each, so no line breaks inside one.
     const std::vector<std::string> fire = [&screen]
@@ -1071,16 +1277,16 @@ TEST_CASE_ISOLATED("game: BRIEFING lays out and reads at every window the player
                                              "2 camera drones"};
     CHECK_EQ(fire, fireLines);
     checkEach("briefing xbrf0302");
-    ShowBriefing(screen, "xbrf0103.txt");
+    ShowBriefing(screen, "xbrf0103.txt", "MCX0103");
     CHECK_EQ(screen.Warnings().size(), size_t{6});
     checkEach("briefing xbrf0103");
 
     // The time limits: the mission's (brf0204's 15 minutes) and an objective's (brf0206's first, 6 minutes).
-    ShowBriefing(screen, "brf0204.txt");
+    ShowBriefing(screen, "brf0204.txt", "mis0204");
     CHECK_EQ(screen.TimeLimit(), std::string("15:00"));
     CheckTimeLimitsOneLine(menus, screen, "briefing brf0204", 1);
     checkEach("briefing brf0204");
-    ShowBriefing(screen, "brf0206.txt");
+    ShowBriefing(screen, "brf0206.txt", "mis0206");
     REQUIRE(!screen.Objectives().empty());
     CHECK_EQ(screen.Objectives()[0].Limit, std::string("6:00"));
     CheckTimeLimitsOneLine(menus, screen, "briefing brf0206", 1);

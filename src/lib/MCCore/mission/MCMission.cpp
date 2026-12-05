@@ -44,6 +44,7 @@
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCPreviewMap.h"
 #include "main/MCGameStrings.h"
 #include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
@@ -290,8 +291,9 @@ auto PlayScenario() -> void
     {
         ScenarioResult = static_cast<uint32_t>(Scenario()->Run());
 
-        // Port-only (Redux HD): a benchmark's battle plays on past the mission's end (main/MCBenchmark.h).
-        if (MCBenchmark::Running())
+        // Port-only (Redux HD): a benchmark's battle plays on past the mission's end (main/MCBenchmark.h), and so does a
+        // map's preview (main/MCPreviewMap.h), whose player has no units to lose.
+        if (MCBenchmark::Running() || MCPreviewMap::Running())
         {
             ScenarioResult = 0;
         }
@@ -480,6 +482,15 @@ auto LoadComponentListIfSwitched() -> void
     const int32_t loadResult =
         InitMasterComponentListExcel(componentName.data(), 0xff, maxVisualRange / maxWeaponRange, baseSensorRange);
     Assert(loadResult == 0, static_cast<uint32_t>(loadResult), " Could not load compBas.csv ");
+}
+
+auto MCMission::LoadPreview(std::string_view missionName) -> void
+{
+    KeepLists(MCMissionLists{.WaitTime = DefaultWaitTime, .Scenarios = {std::string(missionName)}});
+    CurrentMovie = -1;
+    CurrentScenario = 0;
+    State = MCMissionState::StartScenario;
+    NextState = MCMissionState::Quit;
 }
 
 auto MCMission::Load(std::string_view missionName) -> int32_t
@@ -852,6 +863,14 @@ auto MCMission::Run() -> int32_t
             {
                 // Port-only (SPEC-menus.md, "A pause menu"): a pause still up as the mission ends goes first.
                 MCPauseScreen::MissionEnding();
+
+                // Port-only (Redux HD): a map's preview ends with the game, no results (main/MCPreviewMap.h).
+                if (MCPreviewMap::Running())
+                {
+                    State = MCMissionState::Quit;
+                    break;
+                }
+
                 Scenario()->SetupBonus();
                 ShowResults();
                 State = MCMissionState::Results;
@@ -1188,8 +1207,12 @@ auto MCMission::LoadScenario(std::string_view name) -> void
         MCHdArt::LetGoHold();
     }
 
-    // Port (personal): the reports measure the load, then the play (main/MCTelemetry.h).
-    MCTelemetry::PlayLoading(scenarioName, MultiPlayer() != nullptr);
+    // Port (personal): the reports measure the load, then the play (main/MCTelemetry.h). Port-only (Redux HD): a map's
+    // preview is no play.
+    if (!MCPreviewMap::Running())
+    {
+        MCTelemetry::PlayLoading(scenarioName, MultiPlayer() != nullptr);
+    }
 
     SoundSystem()->PlayBettySample(0x13);
     EndScenarioRequested = 0;
@@ -1879,6 +1902,21 @@ auto MCMission::StartLogistics() -> MCLogistics&
     return *Logistics;
 }
 
+auto MCMission::ResultsName(std::span<const std::string> scenarios, int32_t current, std::string_view script)
+    -> std::string
+{
+    // OB-273 (fixed): the original named the save by the scenario's script and the campaign read it by its own name for
+    // the mission. Every mission of the two campaigns has its script's name, but a fan campaign's copy of a mission may
+    // keep the script of the one it copied (X-Ray Remastered's PARedux runs the expansion's MCXS0404): its results went
+    // unread, and the load that should have carried the force on to the next mission found none.
+    if (current >= 0 && static_cast<size_t>(current) < scenarios.size())
+    {
+        return scenarios[static_cast<size_t>(current)];
+    }
+
+    return std::string(script);
+}
+
 auto MCMission::EndScenario() -> void
 {
     const std::function<void()> wayBack = EndScenarioLeavingWayBack();
@@ -1899,7 +1937,7 @@ auto MCMission::EndScenarioLeavingWayBack() -> std::function<void()>
 
     if (GlobalGameSegment == 0 && MultiPlayer() == nullptr)
     {
-        std::string bridgeName = Scenario()->ScenarioScript;
+        std::string bridgeName = ResultsName(Scenarios, CurrentScenario, Scenario()->ScenarioScript);
 
         if (const int32_t result = MCMissionLogisticsBridge::MissionResultsStartingFitWriter(bridgeName.data());
             result != 0)

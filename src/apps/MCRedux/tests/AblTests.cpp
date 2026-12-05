@@ -302,6 +302,27 @@ TEST_CASE("abl compiler: a syntax error reports its file, line and type")
     CHECK_EQ(AblPreProcess("data\\missions\\nothere.abl"), -3);
 }
 
+/// <summary>
+/// An included file whose last line has no line end compiles as one that has it: its last token ends with the file (the
+/// fan campaigns' X-Ray mission sw4 includes its variables so, and read its last ';' twice, a syntax error).
+/// </summary>
+TEST_CASE("abl compiler: an include whose last line has no line end compiles")
+{
+    MCAblScope abl;
+    abl.Add("data\\missions\\vars.abi", "    static integer first;\r\n    static integer last;");
+    abl.Add("data\\missions\\sets.abi", "    first = 2;\r\n    last = 3;");
+    CHECK_EQ(abl.Run("module included : integer;\r\n"
+                     "var\r\n"
+                     "    #include_ \"vars.abi\"\r\n"
+                     "    static integer after;\r\n"
+                     "code\r\n"
+                     "    #include_ \"sets.abi\"\r\n"
+                     "    after = first + last;\r\n"
+                     "    return(after);\r\n"
+                     "endmodule.\r\n"),
+             5);
+}
+
 TEST_CASE("abl compiler: syntax errors by kind")
 {
     MCAblScope abl;

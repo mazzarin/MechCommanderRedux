@@ -7,10 +7,12 @@
 // along the foot, each in its place: BACK at the left, the main action at the right (CONTINUE, or NEW CAMPAIGN for one not
 // started), LOAD and NEW CAMPAIGN before it. The flow's "campaigns" kind (logistics/MCMenuScreens): opened from the main
 // menu's CAMPAIGNS; its LOAD opens LOAD GAME on the campaign's saves, which goes back to it; BACK and Escape to the main
-// menu.
+// menu. Port-only (SPEC-campaigns.md): a fan campaign's package got, downloaded or taken out from it: the main action
+// GET, STOP, RESUME, RETRY or RESTART by where its package is, REMOVE beside its size (and on Delete), asking first.
 
 #include "gui/MCScreenFlow.h"
 #include "logistics/MCMainMenuModel.h"
+#include "logistics/MCSavesMenu.h"
 #include "ui/MCRmlPictureSlot.h"
 #include "ui/MCRmlScreen.h"
 
@@ -26,6 +28,8 @@ public:
         std::string Group;
         bool Heads = false;
         std::string Name;
+        /// <summary>Its line: its credit (port-only: on its page alone in a narrow window), then the rest of it.</summary>
+        std::string Credit;
         std::string Line;
     };
 
@@ -45,8 +49,17 @@ public:
 
     /// <summary>Whether the picked campaign is started: CONTINUE its main action, LOAD and NEW CAMPAIGN before it.</summary>
     bool Started() const { return _Started; }
-    /// <summary>The main action's word: "Continue", or "New campaign".</summary>
+    /// <summary>
+    /// The main action's word: "Continue", or "New campaign"; port-only (SPEC-campaigns.md), by the picked fan
+    /// campaign's package: "Get", "Stop" (drawn plain, as UPDATE's), "Resume", "Retry", "Restart"; empty for none (its
+    /// change goes in at the next start, or it's being taken out).
+    /// </summary>
     const std::string& MainWord() const { return _MainWord; }
+
+    /// <summary>Port-only: whether REMOVE shows beside the picked campaign's size (its package got, the updater's).</summary>
+    bool Removable() const { return _Removable; }
+    /// <summary>Port-only: the page's sentence (a download's, its error, or why it waits); empty for none.</summary>
+    const std::string& PageSay() const { return _PageSay; }
 
     /// <summary>The picture its page wants (its source; empty with none), and the one drawn: none while it's read.</summary>
     const std::string& PictureSource() const { return _Picture.Wanted(); }
@@ -62,7 +75,17 @@ public:
     void PressMain();
     void PressLoad();
     void PressNew();
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): REMOVE: asks first, naming the package ("Remove Darkest Hours?", "Its saves
+    /// stay."), then takes it out (MCMainMenuModel::RemovePackage), its campaigns together.
+    /// </summary>
+    void PressRemove();
 
+    /// <summary>Port-only: REMOVE's question's window (made on first use).</summary>
+    MCGuiHandle<MCSavesDialog> Dialog() const { return _Dialog; }
+
+    /// <summary>Delete: REMOVE.</summary>
+    bool OnKey(int key, int modifiers) override;
     void OnFrame() override;
     void OnDestroy() override;
 
@@ -85,6 +108,10 @@ private:
     std::vector<MCMainMenuModel::MCCampaignEntry> _Campaigns;
     /// <summary>The saves list's revision the list shows (MCSaves::Revision).</summary>
     uint64_t _Revision = 0;
+    /// <summary>Port-only: the updater's the list shows (MCUpdater::Revision: a package's download moved on).</summary>
+    uint64_t _UpdaterRevision = 0;
+    /// <summary>Port-only: REMOVE's question (LOAD GAME's window: its sheet is this screen's too).</summary>
+    MCGuiHandle<MCSavesDialog> _Dialog;
     /// <summary>
     /// The picked campaign's picture over its page (you, 5 Dec: the briefing map of the mission CONTINUE plays, its first
     /// mission's when it isn't started; a package's own art later), read on the menus' readers, drawn once made.
@@ -100,8 +127,18 @@ private:
     std::string _PageAuthors;
     std::string _PagePlayed;
     std::string _PageMissions;
+    /// <summary>Port-only (SPEC-campaigns.md): a fan campaign's package's size on its page ("79 MB"); empty for the release's.</summary>
+    std::string _PageSize;
     bool _Started = false;
     std::string _MainWord;
+    /// <summary>Port-only: the main action drawn as the main one (STOP is plain), REMOVE shown.</summary>
+    bool _MainIsMain = true;
+    bool _Removable = false;
+    /// <summary>Port-only: the page's sentence, an error's red, the download's meter's fill ("40%"; empty: none), and a merge's summary.</summary>
+    std::string _PageSay;
+    bool _SayFailed = false;
+    std::string _Meter;
+    std::string _PageSummary;
 };
 
 namespace MCCampaignsMenu
@@ -119,4 +156,13 @@ namespace MCCampaignsMenu
     inline constexpr std::string_view Place = "Campaigns";
     inline constexpr std::string_view ContinueWord = "Continue";
     inline constexpr std::string_view NewCampaignWord = "New campaign";
+    /// <summary>Port-only (SPEC-campaigns.md): a fan campaign's package's actions, and REMOVE's question.</summary>
+    inline constexpr std::string_view GetWord = "Get";
+    inline constexpr std::string_view StopWord = "Stop";
+    inline constexpr std::string_view ResumeWord = "Resume";
+    inline constexpr std::string_view RetryWord = "Retry";
+    inline constexpr std::string_view RestartWord = "Restart";
+    inline constexpr std::string_view RemoveWord = "Remove";
+    inline constexpr std::string_view RemoveQuestionFormat = "Remove {}?";
+    inline constexpr std::string_view SavesStayText = "Its saves stay.";
 }

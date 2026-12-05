@@ -61,6 +61,14 @@ class MCShape;
 /// DEFLATE-packed or stored), the nearest of the folder's own and its parents'. An update writes a changed archive anew
 /// (its patch applied in full, lib/MCFilePatch.h), so each is one file. At most 128 archives' files are kept open; the
 /// others keep their directories and open again when read.</para>
+/// <para>Port-only (SPEC-campaigns.md's "HD"): while a fan campaign is in play (MCFileSystem::CampaignRoot), the packs
+/// are searched in order: its package's <c>HD</c> folder (a pack laid out as this one, of the art the package changed or
+/// added), then the pack in use. A numbered folder (a mech packet's, an appearance's, a crater's, an icon file's, a shape
+/// file's) is the campaign's HD's when it has it; else, when the package's <c>hd-unmade.txt</c> lists it or a folder
+/// above it (art the package changed: the import compares its sprite files' packets, icons and movies with the game's),
+/// it has no frames and the original's pixels draw, never the pack's of the art it replaced; else the pack's. A picture
+/// is looked for in the campaign's HD, then the pack; one the package changed has other pixels, so a hash the pack
+/// lacks. The ground's tiles, overlays and relief maps are the pack's alone.</para>
 /// <para>Frames are read when first drawn and kept while there is room (<see cref="CacheBudget"/>). Port-only: once a
 /// numbered folder's frame in an archive is drawn the first time (an animation's), a thread of its own reads the frames
 /// drawn after it (the rest of its in-betweens or turn middle's, then the next frame's), so that the game's thread
@@ -671,6 +679,14 @@ namespace MCHdArt
                                       int32_t step = 0);
 
     /// <summary>
+    /// Port-only: <see cref="Find"/>'s frame (HD art on), or none when the shape table starting at
+    /// <paramref name="table"/> isn't attached (or its owner is gone, the table then left attached for Attach's sweep,
+    /// unlike Find): one look in the attached tables a draw.
+    /// </summary>
+    std::optional<std::shared_ptr<const Frame>> FindAttached(std::span<const uint8_t> table, int32_t frame,
+                                                             int32_t width, int32_t height, int32_t step = 0);
+
+    /// <summary>
     /// Port-only (SPEC-memory.md's one copy of a frame's colours): <paramref name="frame"/>'s colours: its own when it
     /// holds them (a movie's, a tool's), else the cache's, read again when the cache let go of them (as a first draw reads
     /// a frame, on this thread). Empty when the pack no longer gives them. Valid until the cache next changes.
@@ -880,8 +896,8 @@ namespace MCHdArt
     /// Port-only (SPEC-menus.md: a screen fades in once its pictures are in): whether the readers have yet to read the
     /// HD copy of the picture whose pixels hash to <paramref name="hash"/> (<see cref="PictureHash"/>) that
     /// <see cref="ReadPicturesAhead"/> asked for: asked and not read, being read, or a batch of asks not yet looked at.
-    /// Once not, FindPicture finds it without a read (<see cref="KeepReadAhead"/> keeps it), or the pack lacks it. The
-    /// game's thread's.
+    /// Once not, FindPicture finds it without a read (<see cref="KeepReadAhead"/> keeps it), or the pack lacks it. A
+    /// map's own HD copy being read (<see cref="NoteMapPicture"/>) is too. The game's thread's.
     /// </summary>
     bool PictureBeingRead(uint64_t hash);
 
@@ -943,6 +959,18 @@ namespace MCHdArt
     /// lettered from the briefing's tabs), which no pack has. FindPicture finds it until the pack changes.
     /// </summary>
     void KeepPicture(std::span<const uint8_t> pixels, int32_t width, int32_t height, Frame&& frame);
+
+    /// <summary>
+    /// Port-only (the workspace's SPEC-editor.md: the new-style briefing map and minimap): notes that the map picture
+    /// at game path <paramref name="path"/> (a map's <c>NAME.log.tga</c> or <c>NAME.tga</c>), with
+    /// <paramref name="pixels"/>, may have the map's own HD copy beside it, which the map editor draws at each save
+    /// (terrain/MCMapPictures.h: <c>NAME.log.hd</c>, <c>NAME.tga.hd</c>, loose or in the map's archive). Where the pack
+    /// has no HD copy of the picture, FindPicture finds the map's own: the pack's win. With HD art on it is read from
+    /// now off the game's thread (a load's or a screen's set-up; <see cref="PictureBeingRead"/> says so meanwhile), so
+    /// its first draw reads nothing (waiting for the read's end if it comes first); a pack changed reads it again at
+    /// its draw. The game's thread's.
+    /// </summary>
+    void NoteMapPicture(std::string_view path, std::span<const uint8_t> pixels, int32_t width, int32_t height);
 
     /// <summary>
     /// Port-only (SPEC-memory.md's cache budget): keeps the HD copies of <paramref name="pictures"/> in the cache, its
@@ -1165,7 +1193,8 @@ namespace MCHdArt
 
     /// <summary>
     /// The pack's HD frames for the Smacker movie <paramref name="movie"/> (its game path or name; folders, extension and
-    /// case don't matter), when HD art is on and the pack has them.
+    /// case don't matter), when HD art is on and the pack has them. Port-only: a fan campaign's HD's first, and none for
+    /// a movie its package changed that its HD hasn't made (the unmade list, MCHdArt.h's remarks).
     /// </summary>
     std::optional<std::filesystem::path> FindMovie(std::string_view movie);
 
@@ -1239,10 +1268,10 @@ namespace MCHdArt
     ReaderSettings GetReaderSettings();
 
     /// <summary>
-    /// Port-only: stops the readers for good and waits for them to end, each once the read in its hands is done; none
-    /// start after, so what's asked for ahead is left to the game's thread. The quit's, before the process's statics go:
-    /// the readers would otherwise run on until the art's own state goes, among the last, and use what went before it
-    /// (the archives' held streams).
+    /// Port-only: stops the readers (and the maps' own pictures' reads) for good and waits for them to end, each once
+    /// the read in its hands is done; none start after, so what's asked for ahead is left to the game's thread. The
+    /// quit's, before the process's statics go: the readers would otherwise run on until the art's own state goes,
+    /// among the last, and use what went before it (the archives' held streams).
     /// </summary>
     void StopReaders();
 
@@ -1506,7 +1535,9 @@ namespace MCHdArt
     /// Port-only (SPEC-memory.md's "From the briefing" and "The mission's manifest"): the pack's folders
     /// <paramref name="mission"/>'s load hands the hold, but those of the player's lance: the list its last load learned
     /// (<see cref="KeepHoldList"/>, in the user folder), else the program's (sprite/MCHoldLists.h, worked out from
-    /// <see cref="LoadFolders"/>); none for a mission with neither (a mod's first play), which fills at its load.
+    /// <see cref="LoadFolders"/>); none for a mission with neither (a mod's first play), which fills at its load. In a fan
+    /// campaign, its own learned list only (kept in its writes' folder, MCFileSystem::CampaignWriteRoot): its missions may
+    /// share a name with the game's.
     /// </summary>
     std::vector<std::filesystem::path> BriefingFolders(std::string_view mission);
 
@@ -1547,7 +1578,8 @@ namespace MCHdArt
 
     /// <summary>
     /// Port-only (SPEC-memory.md's "The mission's manifest"): keeps <paramref name="folders"/> (MCScenario::HoldList) as
-    /// the hold list <paramref name="mission"/>'s load learned, in the user folder, for its next briefing
+    /// the hold list <paramref name="mission"/>'s load learned, in the user folder (a fan campaign's in its writes'
+    /// folder, <c>Campaigns\&lt;id&gt;\hold-lists</c>), for its next briefing
     /// (<see cref="BriefingFolders"/>). Each load writes its own, so a list follows the mission's files and settings.
     /// </summary>
     void KeepHoldList(std::string_view mission, std::span<const std::string> folders);

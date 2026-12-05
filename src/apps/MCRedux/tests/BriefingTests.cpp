@@ -5,16 +5,22 @@
 #include "MCTestArchive.h"
 #include "RemadeScreens.h"
 #include "lib/MCPacketFile.h"
+#include "ai/MCTacticalOrder.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "gui/MCGuiSmackerWindow.h"
+#include "gui/MCScreenChange.h"
 #include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCMainMenuScreen.h"
+#include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCBriefingText.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCLogisticsTabs.h"
+#include "logistics/MCMechBay.h"
+#include "logistics/MCMissionNames.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSavesMenu.h"
@@ -24,10 +30,13 @@
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCArtModes.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogMechList.h"
+#include "main/MCLogWarrior.h"
+#include "main/MCLogWarriorList.h"
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "main/MCMissionGlobals.h"
@@ -37,7 +46,11 @@
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCGameDataHash.h"
 #include "object/MCBattleMech.h"
+#include "object/MCForces.h"
+#include "object/MCMover.h"
+#include "object/MCTeam.h"
 #include "object/MCObjectType.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
@@ -51,6 +64,8 @@
 #include "platform/MCRenderer.h"
 #include "platform/MCInput.h"
 #include "platform/MCDisplay.h"
+
+#include <nlohmann/json.hpp>
 
 // The menus, the briefing screen and the mission/logistics bridge (P3-log-3): the registry version, the starting
 // fit's components, a pilot's profile, the temp folder's clean-up, the menus' screens and states, the drop slots'
@@ -206,26 +221,6 @@ namespace
         return MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
     }
 
-    /// <summary>READY AREA's card of <paramref name="part"/>; none when it's in the drop.</summary>
-    std::optional<size_t> ReadyCardOf(const MCLogPart& part)
-    {
-        const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
-        const auto found = std::ranges::find_if(ready, [&part](const auto& unit) { return unit.get() == &part; });
-        return found != ready.end() ? std::optional(static_cast<size_t>(found - ready.begin())) : std::nullopt;
-    }
-
-    /// <summary>BRIEFING's left drag of <paramref name="part"/>'s card from READY AREA onto drop slot <paramref name="slot"/>.</summary>
-    void CarryInto(MCCampaignScreen& screen, const MCLogPart& part, size_t slot)
-    {
-        const std::optional<size_t> card = ReadyCardOf(part);
-        REQUIRE(card.has_value());
-        screen.PickUpReady(*card, false);
-        REQUIRE(screen.Carried().get() == &part);
-        screen.HoldOver(slot);
-        screen.PutDown();
-        MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
-    }
-
     /// <summary>BRIEFING's left drag of drop slot <paramref name="slot"/>'s card back onto READY AREA.</summary>
     void CarryOut(MCCampaignScreen& screen, size_t slot)
     {
@@ -246,7 +241,7 @@ namespace
         REQUIRE_EQ(ready.front()->PartType, MechPartType);
         const std::shared_ptr<MCLogMech> mech = std::static_pointer_cast<MCLogMech>(ready.front());
         MaxDeployTonnage = CurDeployTonnage + static_cast<int32_t>(mech->CurTonnage);
-        CarryInto(screen, *mech, 0);
+        MCRemadeTest::CarryInto(screen, *mech, 0);
         REQUIRE(MCDeploy::SlotUnit(0) == mech);
         return mech;
     }
@@ -393,9 +388,9 @@ TEST_CASE_ISOLATED("game: a mech put in the lance at the briefing is held from t
     // out), then the second taken out.
     MCHdArt::HoldReads(true);
     MaxDeployTonnage = CurDeployTonnage + static_cast<int32_t>(first->CurTonnage + second->CurTonnage);
-    CarryInto(screen, *first, 0);
+    MCRemadeTest::CarryInto(screen, *first, 0);
     REQUIRE(first->Deployed != 0);
-    CarryInto(screen, *second, 0);
+    MCRemadeTest::CarryInto(screen, *second, 0);
     REQUIRE(second->Deployed != 0);
     REQUIRE(first->Deployed == 0);
     CarryOut(screen, 0);
@@ -1690,4 +1685,880 @@ TEST_CASE_ISOLATED("game: the mission's start file puts the deployed mech and it
     CHECK_EQ((*mates)[0], static_cast<int32_t>(part));
     CHECK_EQ((*mates)[1], 0);
     CHECK_EQ(start.SeekBlock("Commander0Group:1"), BLOCK_NOT_FOUND);
+}
+
+/// <summary>
+/// OB-275: a won mission's gifted pilot whom the player has already (on the roster, or given by an earlier gift of the
+/// same mission) stays out of its results, and the gifted mech comes back without a pilot. The results match their
+/// pilots to the roster by callsign, so the original's second copy overwrote the player's own, and the next briefing's
+/// load found a mech whose pilot slot pointed past the list (Prometheus's 64th mission, BURNOUT given again).
+/// </summary>
+TEST_CASE("logistics: a mission's gifted pilot the player has already isn't given again (OB-275)")
+{
+    const std::vector<std::string> roster = {"HAWK", "BURNOUT", "ROOSTER"};
+    // BURNOUT is the player's; LANCER is new, then given again; ISIS is new.
+    const std::vector<std::string> gifts = {"BURNOUT", "LANCER", "LANCER", "ISIS"};
+    const std::vector<bool> withRoster = {true, false, true, false};
+    const std::vector<bool> withoutRoster = {false, false, true, false};
+    CHECK_EQ(MCMissionLogisticsBridge::GiftsHadAlready(roster, gifts), withRoster);
+    CHECK(MCMissionLogisticsBridge::GiftsHadAlready(roster, {}).empty());
+    CHECK_EQ(MCMissionLogisticsBridge::GiftsHadAlready({}, gifts), withoutRoster);
+}
+
+/// <summary>
+/// OB-273: a mission's results save takes the campaign's name for the mission, which the next mission's load reads,
+/// not its script's: X-Ray Remastered's PARedux runs the expansion's MCXS0404, and its results went where the campaign
+/// never looked. Outside the campaign's list (none playing), the script's name, as the original's.
+/// </summary>
+TEST_CASE("mission: a mission's results save is named as its campaign names the mission (OB-273)")
+{
+    const std::vector<std::string> scenarios = {"MCXS0403", "PARedux", "471b94a0_547e_11d5_bd33_00a0cc360eca"};
+    CHECK_EQ(MCMission::ResultsName(scenarios, 1, "MCXS0404"), "PARedux");
+    CHECK_EQ(MCMission::ResultsName(scenarios, 0, "MCXS0403"), "MCXS0403");
+    CHECK_EQ(MCMission::ResultsName(scenarios, -1, "MCXS0404"), "MCXS0404");
+    CHECK_EQ(MCMission::ResultsName(scenarios, 3, "MCXS0404"), "MCXS0404");
+    CHECK_EQ(MCMission::ResultsName({}, 0, "MCXS0404"), "MCXS0404");
+}
+
+namespace
+{
+    /// <summary>The tools' frame, the original's 15 a second.</summary>
+    constexpr float ToolFrameSeconds = 1.0f / 15.0f;
+    /// <summary>The tools' frames a second.</summary>
+    constexpr int32_t ToolFramesPerSecond = 15;
+    /// <summary>The seconds a tool plays a mission by default: a minute.</summary>
+    constexpr int32_t DefaultPlaySeconds = 60;
+    /// <summary>The seconds between a tool's lines while a mission plays.</summary>
+    constexpr int32_t ProgressSeconds = 10;
+    /// <summary>The result a won mission ends with (above 3 a win).</summary>
+    constexpr uint32_t WonResult = 4;
+    /// <summary>The most frames a mission's load (its screen change and start-up) takes before a tool gives up.</summary>
+    constexpr int32_t MostFramesToLoad = 3000;
+    /// <summary>The most frames the next briefing takes to come up after a won mission's results close.</summary>
+    constexpr int32_t MostFramesToBriefing = 600;
+    /// <summary>The frames a tool keeps the results screen up for: two seconds drawn.</summary>
+    constexpr int32_t ResultsFrames = 30;
+
+    /// <summary>Option <paramref name="name"/> as a whole number, else <paramref name="fallback"/>.</summary>
+    int32_t NumberOption(std::string_view name, int32_t fallback)
+    {
+        const std::optional<std::string_view> given = MCTest::Option(name);
+        int32_t number = fallback;
+
+        if (given.has_value())
+        {
+            REQUIRE(std::from_chars(given->data(), given->data() + given->size(), number).ec == std::errc());
+        }
+
+        return number;
+    }
+
+    /// <summary>How many of <paramref name="team"/>'s units are in play (not disabled).</summary>
+    int32_t UnitsInPlay(const std::shared_ptr<MCTeam>& team)
+    {
+        if (team == nullptr)
+        {
+            return 0;
+        }
+
+        int32_t count = 0;
+
+        for (const std::shared_ptr<MCMover>& mover : team->GetRoster())
+        {
+            count += mover != nullptr && mover->IsDisabled() == 0 ? 1 : 0;
+        }
+
+        return count;
+    }
+
+    /// <summary>The team the player fights: the clan's for an Inner Sphere player, else the Inner Sphere's.</summary>
+    std::shared_ptr<MCTeam> EnemyTeam()
+    {
+        return HomeTeam() == InnerSphereTeam() ? ClanTeam() : InnerSphereTeam();
+    }
+
+    /// <summary>
+    /// Each of the player's units in play ordered to attack the enemy's unit in play nearest it and pursue it, as a
+    /// player sends a lance into a fight.
+    /// </summary>
+    void OrderAttackNearest()
+    {
+        const std::shared_ptr<MCTeam> home = HomeTeam();
+        const std::shared_ptr<MCTeam> enemy = EnemyTeam();
+
+        if (home == nullptr || enemy == nullptr)
+        {
+            return;
+        }
+
+        std::vector<std::shared_ptr<MCMover>> targets;
+
+        for (const std::shared_ptr<MCMover>& mover : enemy->GetRoster())
+        {
+            if (mover != nullptr && mover->IsDisabled() == 0)
+            {
+                targets.push_back(mover);
+            }
+        }
+
+        for (const std::shared_ptr<MCMover>& mover : home->GetRoster())
+        {
+            if (mover == nullptr || mover->IsDisabled() != 0 || targets.empty())
+            {
+                continue;
+            }
+
+            const MCVector3D from = mover->GetPosition();
+            const auto distance = [&from](const std::shared_ptr<MCMover>& target)
+            {
+                const MCVector3D at = target->GetPosition();
+                return (at.X - from.X) * (at.X - from.X) + (at.Y - from.Y) * (at.Y - from.Y);
+            };
+
+            const auto nearest = std::ranges::min_element(targets, {}, distance);
+            MCTacticalOrder order;
+            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+            order.Target = *nearest;
+            order.AttackParams.Type = 1;
+            order.AttackParams.Method = 0;
+            order.AttackParams.Range = -1;
+            order.AttackParams.Pursue = -1;
+            mover->HandleTacticalOrder(order, 1, 0);
+        }
+    }
+
+    /// <summary>A stock as the store shows it: a count, "sold out" at none, "unlimited" below none.</summary>
+    std::string StockText(int32_t stock)
+    {
+        return stock < 0 ? std::string("unlimited") : stock == 0 ? std::string("sold out") : std::to_string(stock);
+    }
+
+    /// <summary>
+    /// A line naming what the briefing's store sells (a fan campaign's store that sells nothing it means to: a forum
+    /// report, 4 Dec, of Prometheus's vehicles): how many 'Mechs are on sale of those listed, and each vehicle's stock.
+    /// </summary>
+    void PrintStore(std::string_view label)
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        int32_t mechsOnSale = 0;
+
+        for (const std::shared_ptr<MCPurMech>& mech : logistics.PurMechList->Mechs)
+        {
+            mechsOnSale += std::ranges::any_of(mech->Variants, [](const std::unique_ptr<MCPurMechData>& variant)
+                                               { return variant != nullptr && variant->NumAvailable != 0; })
+                               ? 1
+                               : 0;
+        }
+
+        std::string vehicles;
+
+        for (const std::shared_ptr<MCPurVehicle>& vehicle : logistics.PurVehicleList->Vehicles)
+        {
+            vehicles += std::format("{}{} {}", vehicles.empty() ? "" : ", ", vehicle->Data->Name,
+                                    StockText(vehicle->Data->NumAvailable));
+        }
+
+        std::cout << std::format("  {}: store: {} of {} 'Mechs on sale; {} vehicles: {}\n", label, mechsOnSale,
+                                 logistics.PurMechList->Mechs.size(), logistics.PurVehicleList->Vehicles.size(),
+                                 vehicles.empty() ? std::string("none") : vehicles);
+    }
+
+    /// <summary>
+    /// A line counting the player's MechWarriors, alive and not sold back, naming any callsign held twice (OB-275: a
+    /// mission's gift of a pilot the player had), and the 'Mechs that joined the 'Mech bay since <paramref name="bay"/>,
+    /// which then holds the bay's 'Mechs.
+    /// </summary>
+    void PrintRoster(std::string_view label, std::vector<std::string>& bay)
+    {
+        const MCLogistics& logistics = *GlobalLog();
+        std::map<std::string, int32_t> callsigns;
+        int32_t pilots = 0;
+
+        auto countList = [&callsigns, &pilots](const MCLogWarriorList& list)
+        {
+            for (const std::shared_ptr<MCLogWarrior>& warrior : list.Warriors)
+            {
+                if (!warrior->Sold && 0.0f < warrior->Health)
+                {
+                    ++callsigns[warrior->Callsign];
+                    ++pilots;
+                }
+            }
+        };
+
+        countList(*logistics.WarriorList);
+        countList(*logistics.AssignedWarriorList);
+        std::string twice;
+
+        for (const auto& [callsign, count] : callsigns)
+        {
+            if (1 < count)
+            {
+                twice += std::format("{}{} x{}", twice.empty() ? "" : ", ", callsign, count);
+            }
+        }
+
+        std::vector<std::string> now;
+
+        for (const std::shared_ptr<MCLogMech>& mech : logistics.MechList->Mechs)
+        {
+            now.push_back(mech->MechName);
+        }
+
+        std::ranges::sort(now);
+        std::vector<std::string> joined;
+        std::ranges::set_difference(now, bay, std::back_inserter(joined));
+        std::string joinedText;
+
+        for (const std::string& name : joined)
+        {
+            joinedText += std::format("{}{}", joinedText.empty() ? "" : ", ", name);
+        }
+
+        std::cout << std::format("  {}: roster: {} MechWarriors, {}; 'Mech bay: {}, joined: {}\n", label, pilots,
+                                 twice.empty() ? std::string("none twice") : "twice: " + twice, now.size(),
+                                 joinedText.empty() ? std::string("none") : joinedText);
+        bay = std::move(now);
+    }
+
+    /// <summary>A line naming the scenario playing, its objectives and both sides' units in play.</summary>
+    void PrintScenario(std::string_view label)
+    {
+        const MCObjectiveList& objectives = Scenario()->Objectives;
+        std::cout << std::format("  {}: {} objectives, the player's {} units and the enemy's {} in play\n", label,
+                                 objectives.Count(), UnitsInPlay(HomeTeam()), UnitsInPlay(EnemyTeam()));
+
+        for (int32_t at = 0; at < objectives.Count(); ++at)
+        {
+            std::cout << std::format("    objective {}: \"{}\" (type {})\n", at + 1, objectives[at].Name,
+                                     objectives.Type(at));
+        }
+    }
+
+    /// <summary>
+    /// The scenario playing played for <paramref name="seconds"/> of game time, the player's units sent at the nearest
+    /// enemy every ten seconds, a line each time; it may end itself first (its script's win or loss).
+    /// </summary>
+    /// <returns>Whether it was still playing at the end.</returns>
+    bool PlayFor(int32_t seconds, std::string_view label)
+    {
+        for (int32_t frame = 0; frame < seconds * ToolFramesPerSecond; ++frame)
+        {
+            if (Scenario() == nullptr || Mission()->State != MCMissionState::Scenario)
+            {
+                std::cout << std::format("  {}: the mission ended itself after {} s, {}\n", label,
+                                         frame / ToolFramesPerSecond, ScenarioResult >= WonResult ? "won" : "lost");
+                return false;
+            }
+
+            if (frame % (ProgressSeconds * ToolFramesPerSecond) == 0)
+            {
+                OrderAttackNearest();
+            }
+
+            MCTestGame::RunFrame(ToolFrameSeconds);
+
+            if ((frame + 1) % (ProgressSeconds * ToolFramesPerSecond) == 0 && Scenario() != nullptr)
+            {
+                std::cout << std::format("  {}: {} s, the player's {} units and the enemy's {} in play\n", label,
+                                         (frame + 1) / ToolFramesPerSecond, UnitsInPlay(HomeTeam()),
+                                         UnitsInPlay(EnemyTeam()));
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The mission playing (or just ended by its script) ended as won, and frames until its results are up.</summary>
+    /// <returns>Whether the results came up.</returns>
+    bool WinToResults()
+    {
+        if (Mission()->State == MCMissionState::Scenario)
+        {
+            ScenarioResult = WonResult;
+            Mission()->EndScenarioRequested = -1;
+        }
+
+        for (int32_t frame = 0; frame < MostFramesToResults && Mission()->State != MCMissionState::Results; frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        if (Mission()->State != MCMissionState::Results)
+        {
+            return false;
+        }
+
+        for (int32_t frame = 0; frame < ResultsFrames; frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The HD pack <c>--campaign-hd &lt;pack&gt;</c> names, on for the boot as a player's is, when given; else the game's
+    /// own art.
+    /// </summary>
+    void BootWithHdOption()
+    {
+        const std::optional<std::string_view> pack = MCTest::Option("campaign-hd");
+
+        if (!pack.has_value())
+        {
+            return;
+        }
+
+        MCTestGame::BootOptions.Started = [folder = MCFileSystem::FromUtf8(*pack)]
+        {
+            GHdArt = 1;
+            MCHdArt::ReaderSettings settings = MCHdArt::GetReaderSettings();
+            settings.Hold = true;
+            MCHdArt::SetReaderSettings(settings);
+            MCHdArt::SetPackFolder(folder);
+        };
+    }
+
+    /// <summary>The save holding the walk's campaign as NEW CAMPAIGN starts it: its starting force.</summary>
+    constexpr std::string_view WalkStartSave = "campaign-walk-start";
+
+    /// <summary>
+    /// CAMPAIGNS opened from the main menu, package <paramref name="package"/>'s campaign in <paramref name="campaign"/>'s
+    /// slot picked and its NEW CAMPAIGN pressed, as a player starts one (SPEC-campaigns.md: the data changed in place).
+    /// </summary>
+    void NewFromCampaigns(std::string_view package, MCSaves::MCCampaign campaign)
+    {
+        MCCampaignsMenu::Open();
+        Settle();
+        const MCOptionalRef<MCCampaignsScreen> screen = MCCampaignsMenu::Screen();
+        REQUIRE(screen.has_value());
+        const std::vector<MCMainMenuModel::MCCampaignEntry>& campaigns = screen->get().Campaigns();
+        const auto found = std::ranges::find_if(campaigns, [&](const MCMainMenuModel::MCCampaignEntry& entry)
+                                                { return entry.Package == package && entry.Campaign == campaign; });
+        REQUIRE(found != campaigns.end());
+        screen->get().Pick(static_cast<int>(found - campaigns.begin()));
+        std::cout << std::format("  CAMPAIGNS: {} picked ({})\n", found->Name, found->Line());
+        screen->get().PressNew();
+        Settle();
+    }
+
+    /// <summary>
+    /// LOAD GAME opened as the main menu opens it (ALL: every campaign's saves), the first save named
+    /// <paramref name="name"/> picked and LOAD pressed, as a player loads one: a save of another campaign's changes the
+    /// data to it first (SPEC-campaigns.md).
+    /// </summary>
+    void LoadFromAll(std::string_view name)
+    {
+        MCSavesMenu::OpenLoad(std::nullopt);
+        Settle();
+        const MCOptionalRef<MCSavesScreen> screen = MCSavesMenu::Screen();
+        REQUIRE(screen.has_value());
+        REQUIRE(!screen->get().Campaign().has_value());
+        const std::vector<std::string>& names = screen->get().Saves();
+        const auto found = std::ranges::find(names, name);
+        REQUIRE(found != names.end());
+        screen->get().Pick(static_cast<int>(found - names.begin()));
+        std::cout << std::format("  LOAD GAME (all {} saves): {} picked, of {}\n", names.size(), name,
+                                 screen->get().PickedPackage().value_or("the release's own data"));
+        screen->get().PressMain();
+        Settle();
+    }
+
+    /// <summary>The data's name: the package in play's id, or the release's own.</summary>
+    std::string DataInPlay()
+    {
+        return MCFanCampaign::InPlayId().value_or("the release's own");
+    }
+
+    /// <summary>
+    /// The campaign at mission <paramref name="mission"/> with its starting force (<see cref="WalkStartSave"/>): saved
+    /// there and loaded back (MCSaves' LoadSavedGameAhead and ShowSavedGame, at once), on its briefing.
+    /// </summary>
+    void JumpWithStartingForce(int32_t mission)
+    {
+        constexpr std::string_view JumpSave = "campaign-walk";
+        REQUIRE(GlobalLog() != nullptr);
+        LastLogisticsMissionState = 0;
+        REQUIRE_EQ(GlobalLog()->LoadCampaign(WalkStartSave, ".sav", false, true), 0);
+        GlobalLog()->CurrentMission = mission;
+        REQUIRE_EQ(GlobalLog()->SaveCampaign(JumpSave), 0);
+        LastLogisticsMissionState = 0;
+        REQUIRE_EQ(GlobalLog()->LoadCampaign(JumpSave, ".sav", false, true), 0);
+        GlobalLog()->SetUpBriefingScreen();
+        Settle();
+        REQUIRE_EQ(GlobalLog()->CurrentMission, mission);
+    }
+}
+
+/// <summary>
+/// Tool (Redux HD's fan campaigns' text pass, tools/fan-maps/campaign_files.py): <c>--briefing-parts &lt;list&gt;</c> reads
+/// each briefing file the list names (a path a line) as the remade BRIEFING does (MCBriefingText::Read) and prints a line
+/// each: its objectives and their time limits, the mission's time limit, the fire support, how many orders' paragraphs
+/// and its warnings. A corrected briefing's line is compared with its original's: the words may change, the parts not.
+/// </summary>
+TEST_CASE("tool: --briefing-parts prints the parts the remade BRIEFING reads from each briefing file listed")
+{
+    const std::optional<std::string_view> list = MCTest::Option("briefing-parts");
+
+    if (!list.has_value())
+    {
+        return;
+    }
+
+    std::ifstream paths{std::filesystem::path(*list)};
+    REQUIRE(paths.good());
+
+    for (std::string path; std::getline(paths, path);)
+    {
+        if (path.empty())
+        {
+            continue;
+        }
+
+        std::ifstream file{std::filesystem::path(path), std::ios::binary};
+        REQUIRE(file.good());
+        const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+        const MCBriefingText::MCRead read = MCBriefingText::Read(text);
+        std::string limits;
+
+        for (const MCBriefingText::MCObjective& objective : read.Objectives)
+        {
+            limits += std::format("[{}]", objective.TimeLimit);
+        }
+
+        const MCBriefingText::MCFireSupport support = read.FireSupport.value_or(MCBriefingText::MCFireSupport{});
+        std::cout << std::format(
+            "parts\t{}\tobjectives {} {}\ttime [{}]\tsupport {} {} {} {} {}\torders {}\twarnings [{}] {}\n", path,
+            read.Objectives.size(), limits, read.TimeLimit, read.FireSupport.has_value(), support.SmallArtillery,
+            support.LargeArtillery, support.SensorProbes, support.CameraDrones, read.Orders.size(), read.WarningsHead,
+            read.Warnings.size());
+    }
+}
+
+/// <summary>
+/// Tool (Redux HD's fan campaigns' checks, tools/fan-maps/campaign_lint.py): <c>--briefing-json &lt;list&gt;</c> prints a
+/// JSON line for each briefing file the list names (a path a line): what the remade BRIEFING shows of it (its title and
+/// operation by the menus' names, each objective as the menus word it, the parts MCBriefingText::Read finds) and the
+/// lines they're read from, the file's Latin-1 as UTF-8.
+/// </summary>
+TEST_CASE("tool: --briefing-json prints what the remade BRIEFING shows of each briefing file listed")
+{
+    const std::optional<std::string_view> list = MCTest::Option("briefing-json");
+
+    if (!list.has_value())
+    {
+        return;
+    }
+
+    const auto utf8 = [](std::string_view latin1)
+    {
+        std::string out;
+
+        for (const char c : latin1)
+        {
+            const auto byte = static_cast<unsigned char>(c);
+
+            if (byte < 0x80)
+            {
+                out += c;
+            }
+            else
+            {
+                out += static_cast<char>(0xc0 | (byte >> 6));
+                out += static_cast<char>(0x80 | (byte & 0x3f));
+            }
+        }
+
+        return out;
+    };
+
+    const auto utf8All = [&utf8](const std::vector<std::string>& texts)
+    {
+        nlohmann::json all = nlohmann::json::array();
+
+        for (const std::string& text : texts)
+        {
+            all.push_back(utf8(text));
+        }
+
+        return all;
+    };
+
+    std::ifstream paths{std::filesystem::path(*list)};
+    REQUIRE(paths.good());
+
+    for (std::string path; std::getline(paths, path);)
+    {
+        if (path.empty())
+        {
+            continue;
+        }
+
+        std::ifstream file{std::filesystem::path(path), std::ios::binary};
+        REQUIRE(file.good());
+        const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+        const std::string name = std::filesystem::path(path).filename().string();
+        const MCBriefingText::MCRead read = MCBriefingText::Read(text);
+        const MCMissionNames::MCWritten written = MCMissionNames::FromBriefing(text);
+        nlohmann::json out;
+        out["path"] = utf8(path);
+        out["title"] = utf8(MCMissionNames::Title(name, text, ""));
+        out["operation"] = utf8(MCMissionNames::Operation(written.Operation));
+        out["written"] = {{"operation", utf8(written.Operation)}, {"mission", utf8(written.Mission)}};
+        out["objectives"] = nlohmann::json::array();
+
+        for (size_t i = 0; i < read.Objectives.size(); ++i)
+        {
+            const MCBriefingText::MCObjective& objective = read.Objectives[i];
+            out["objectives"].push_back(
+                {{"text", utf8(objective.Text)},
+                 {"shown", utf8(MCMissionNames::Objective(name, static_cast<int32_t>(i + 1), objective.Text))},
+                 {"time", objective.TimeLimit}});
+        }
+
+        out["time"] = read.TimeLimit;
+        out["support"] = nullptr;
+
+        if (read.FireSupport.has_value())
+        {
+            out["support"] = {{"small", read.FireSupport->SmallArtillery},
+                              {"large", read.FireSupport->LargeArtillery},
+                              {"probes", read.FireSupport->SensorProbes},
+                              {"drones", read.FireSupport->CameraDrones}};
+        }
+
+        out["orders"] = utf8All(read.Orders);
+        out["warnings_head"] = utf8(read.WarningsHead);
+        out["warnings"] = utf8All(read.Warnings);
+        out["lines"] = nlohmann::json::array();
+
+        for (const MCBriefingText::MCLine& line : MCBriefingText::Lines(text))
+        {
+            out["lines"].push_back({{"text", utf8(line.Text)}, {"centred", line.Centred}, {"tabbed", line.Tabbed}});
+        }
+
+        std::cout << "json\t" << out.dump() << '\n';
+    }
+}
+
+/// <summary>
+/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-walk original|expansion</c> starts that slot's
+/// NEW CAMPAIGN from the main menu and plays its missions in turn, as a player does: each briefing's READY AREA units
+/// into the drop, BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the mission ended won, its
+/// results closed, the next briefing; to the campaign's end. A line a mission, for the campaign's whole way through
+/// logistics, its start file and each mission's force, roster and store. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
+/// <c>--campaign-from &lt;n&gt;</c> it starts at mission n with the campaign's starting force (saved at mission n and
+/// loaded back, as LOAD GAME loads a save), and with <c>--campaign-to &lt;n&gt;</c> it stops after mission n: one mission
+/// alone, or the rest of a walk a mission stopped; with <c>--campaign-save &lt;name&gt;</c> too, the next mission's
+/// briefing is saved as SAVE GAME saves it. With <c>--campaign &lt;id&gt;</c>, a fan campaign's package plays
+/// (main/MCFanCampaign.h). A briefing whose force is all lost (the walk's minute of attacks
+/// against a mission's whole garrison) gets the campaign's starting force back the same way, and says so. With
+/// <c>--shots &lt;folder&gt;</c>, each briefing's picture is saved there.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
+{
+    const std::optional<std::string_view> slot = MCTest::Option("campaign-walk");
+
+    if (!slot.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE((*slot == "original" || *slot == "expansion"));
+    const int32_t seconds = NumberOption("campaign-seconds", DefaultPlaySeconds);
+    BootWithHdOption();
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    const MCSaves::MCCampaign campaign =
+        *slot == "original" ? MCSaves::MCCampaign::Original : MCSaves::MCCampaign::Expansion;
+
+    // With --campaign-pick <id>, the game starts in its own data and package <id>'s campaign is picked from CAMPAIGNS:
+    // its NEW CAMPAIGN changes the data in place.
+    if (const std::optional<std::string_view> pick = MCTest::Option("campaign-pick"); pick.has_value())
+    {
+        REQUIRE(!MCFanCampaign::InPlay().has_value());
+        NewFromCampaigns(*pick, campaign);
+        REQUIRE(MCFanCampaign::InPlayId() == std::string(*pick));
+        std::cout << std::format("  the data changed in place to {}'s\n", *pick);
+    }
+    else
+    {
+        MCMainMenuModel::NewCampaign(campaign);
+    }
+
+    Settle();
+    const int32_t from = NumberOption("campaign-from", 0);
+    const int32_t to = NumberOption("campaign-to", std::numeric_limits<int32_t>::max());
+    const std::optional<std::string_view> saveAs = MCTest::Option("campaign-save");
+    REQUIRE(GlobalLog() != nullptr);
+    REQUIRE_EQ(GlobalLog()->SaveCampaign(WalkStartSave), 0);
+
+    if (from > 0)
+    {
+        JumpWithStartingForce(from);
+    }
+
+    std::vector<std::string> bay;
+
+    for (;;)
+    {
+        REQUIRE(GlobalLog() != nullptr);
+        REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+        const int32_t index = GlobalLog()->CurrentMission;
+        const std::string mission = Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario));
+        const std::string label = std::format("mission {} ({})", index, mission);
+
+        // With --shots, each briefing's picture as it first shows (the cleanup's review of what the remade BRIEFING
+        // reads from each fan briefing).
+        if (MCTest::Option("shots").has_value())
+        {
+            Settle();
+            SaveWindowShot(std::format("walk {} {:02} {}", *slot, index, mission));
+        }
+
+        PrintStore(label);
+        PrintRoster(label, bay);
+        size_t deployed = MCRemadeTest::CrewAndDeploy(label);
+
+        if (deployed == 0)
+        {
+            std::cout << std::format("  {}: no units left to deploy, the campaign's starting force given back\n",
+                                     label);
+            JumpWithStartingForce(index);
+            deployed = MCRemadeTest::CrewAndDeploy(label);
+        }
+
+        std::cout << std::format("  {}: briefing up, {} units deployed, {} tons of {}\n", label, deployed,
+                                 CurDeployTonnage, MaxDeployTonnage);
+        REQUIRE(deployed > 0);
+        REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+
+        for (int32_t frame = 0;
+             frame < MostFramesToLoad &&
+             !(Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && !Scenario()->StartingUp);
+             frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        REQUIRE(Scenario() != nullptr);
+        REQUIRE(Mission()->State == MCMissionState::Scenario);
+        PrintScenario(label);
+        const bool last = Mission()->CurrentScenario >= static_cast<int32_t>(Mission()->LastScenario);
+        const bool played = PlayFor(seconds, label);
+        REQUIRE(WinToResults());
+        std::cout << std::format("  {}: {}, won\n", label,
+                                 played ? std::format("played {} s", seconds) : std::string("ended by its script"));
+        // Won, whatever its script said, so the campaign moves on to the next mission.
+        ScenarioResult = WonResult;
+        Mission()->CloseResultsScreen();
+
+        if (index >= to && !saveAs.has_value())
+        {
+            Settle();
+            std::cout << std::format("  the walk stopped after mission {}, as asked\n", index);
+            break;
+        }
+
+        if (last)
+        {
+            Settle();
+            std::cout << std::format("  the campaign's last mission won (mission state {})\n",
+                                     std::to_underlying(Mission()->State));
+            break;
+        }
+
+        for (int32_t frame = 0;
+             frame < MostFramesToBriefing &&
+             !(GlobalLog() != nullptr && GlobalLog()->CurrentMission == index + 1 &&
+               MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing) && !MCScreenChange::Running());
+             frame++)
+        {
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+
+        // With --campaign-save, the next briefing saved as SAVE GAME saves it, for a later start to load.
+        if (index >= to)
+        {
+            Settle();
+            REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+            REQUIRE(MCSaves::Game().Write(*saveAs) == MCSaves::MCWritten::Saved);
+            std::cout << std::format(
+                "  the walk stopped after mission {}, as asked; mission {}'s briefing ({}) saved as "
+                "{} in {}\n",
+                index, GlobalLog()->CurrentMission,
+                Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario)), *saveAs,
+                MCFileSystem::ToUtf8(MCFileSystem::Resolve(GamePath(SavePath, *saveAs, ".sav"))));
+            break;
+        }
+    }
+}
+
+namespace
+{
+    /// <summary>The 'Mech and MechWarrior a solo mission's force gets when it has none to deploy (Gold's own files).</summary>
+    constexpr std::string_view SoloStandInMech = "PM206100";
+    constexpr std::string_view SoloStandInPilot = "PMW00074";
+    /// <summary>The most frames a change of screen (and one queued behind it) takes before a tool goes on.</summary>
+    constexpr int32_t MostChangeFrames = 600;
+
+    /// <summary>Frames until the change of screen running (and one queued behind it) is done.</summary>
+    void RunWhileChanging()
+    {
+        for (int32_t pass = 0; pass < 2; pass++)
+        {
+            for (int32_t frame = 0; frame < MostChangeFrames && MCScreenChange::Running(); frame++)
+            {
+                MCTestGame::RunFrame(ToolFrameSeconds);
+            }
+
+            MCTestGame::RunFrame(ToolFrameSeconds);
+        }
+    }
+}
+
+/// <summary>
+/// Tool (Redux HD's fan campaigns' solo missions, tools/fan-maps/solo_test.py): <c>--solo-walk &lt;name&gt;</c> plays the
+/// single mission whose .sol is <c>&lt;name&gt;</c> as a player starts it: SOLO MISSIONS, its row picked, PLAY, its
+/// briefing's READY AREA units into the drop (spare 'Mechs crewed in the 'MECH BAY first when none is ready; a force with
+/// none at all gets one of Gold's 'Mechs and MechWarriors, and the line says so), BEGIN MISSION,
+/// <c>--campaign-seconds</c> of play (a minute by default), the mission ended won and its results closed. With
+/// <c>--campaign &lt;id&gt;</c>, from a fan campaign's package (main/MCFanCampaign.h); with <c>--campaign-hd
+/// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' PLAY, its force in the drop, ended won")
+{
+    const std::optional<std::string_view> name = MCTest::Option("solo-walk");
+
+    if (!name.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const int32_t seconds = NumberOption("campaign-seconds", DefaultPlaySeconds);
+    BootWithHdOption();
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    const MCMainMenuModel::MCSoloList solos = MCMainMenuModel::SoloMissions();
+    const auto found = std::ranges::find_if(solos.Files, [&name](const std::string& file)
+                                            { return MCPort::StrICmp(file, *name) == 0; });
+    REQUIRE(found != solos.Files.end());
+    const auto row = static_cast<size_t>(found - solos.Files.begin());
+    const std::string label = std::format("solo {} ({})", *found, solos.Rows[row].Title);
+    std::cout << std::format("  {}: listed {} of {}, \"{}\"\n", label, row + 1, solos.Files.size(),
+                             solos.Rows[row].Line);
+
+    if (!solos.Refusals[row].empty())
+    {
+        std::cout << std::format("  {}: SOLO MISSIONS refuses it: {}\n", label, solos.Refusals[row]);
+    }
+
+    REQUIRE(solos.Refusals[row].empty());
+    MCTestGuest::ClickOn(MCMainPanel::Main, "solo");
+    RunWhileChanging();
+    MCTestGuest::Panel(MCMainPanel::Solo).Pick(static_cast<int>(row));
+    MCTestGuest::ClickOn(MCMainPanel::Solo, "main");
+    RunWhileChanging();
+    REQUIRE(GlobalLog() != nullptr);
+    REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    REQUIRE(Solo);
+    const std::string mission = Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario));
+    std::cout << std::format("  {}: briefing of mission {}, {} RP\n", label, mission, ResourcePoints);
+    std::vector<std::string> bay;
+    PrintStore(label);
+    PrintRoster(label, bay);
+    size_t deployed = MCRemadeTest::CrewAndDeploy(label);
+
+    if (deployed == 0)
+    {
+        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+        REQUIRE(logistics->MechList->AddMech(SoloStandInMech, false, false, true) != nullptr);
+        REQUIRE(logistics->WarriorList->AddWarrior(SoloStandInPilot, false) >= 0);
+        std::cout << std::format("  {}: no units to deploy, {} and {} given as a player would buy them\n", label,
+                                 SoloStandInMech, SoloStandInPilot);
+        deployed = MCRemadeTest::CrewAndDeploy(label);
+    }
+
+    std::cout << std::format("  {}: {} units deployed, {} tons of {}\n", label, deployed, CurDeployTonnage,
+                             MaxDeployTonnage);
+    REQUIRE(deployed > 0);
+    REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
+
+    for (int32_t frame = 0;
+         frame < MostFramesToLoad &&
+         !(Scenario() != nullptr && Mission()->State == MCMissionState::Scenario && !Scenario()->StartingUp);
+         frame++)
+    {
+        MCTestGame::RunFrame(ToolFrameSeconds);
+    }
+
+    REQUIRE(Scenario() != nullptr);
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
+    PrintScenario(label);
+    const bool played = PlayFor(seconds, label);
+    REQUIRE(WinToResults());
+    std::cout << std::format("  {}: {}, won\n", label,
+                             played ? std::format("played {} s", seconds) : std::string("ended by its script"));
+    ScenarioResult = WonResult;
+    Mission()->CloseResultsScreen();
+    RunWhileChanging();
+    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Solo));
+    std::cout << std::format("  {}: back to SOLO MISSIONS: {}\n", label,
+                             MCMainMenuScreens::Shown(MCMainPanel::Solo) ? "yes" : "no");
+}
+
+/// <summary>
+/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-load &lt;save&gt;</c> lists the saves as LOAD GAME's
+/// ALL does (every campaign's), then picks that one there and presses LOAD, and prints the briefing it opens on and the
+/// data in play: a fan campaign's save, made by the walk's <c>--campaign-save</c> in another run, loaded after a start
+/// again, the data changed in place to its campaign's. With <c>--campaign-multiplayer yes</c>, the main menu and
+/// MULTIPLAYER opened after: the match data's hash there is the one the game started with.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --campaign-load lists the saves and loads one as LOAD GAME does, on its briefing")
+{
+    const std::optional<std::string_view> name = MCTest::Option("campaign-load");
+
+    if (!name.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    BootWithHdOption();
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    const std::string started = DataInPlay();
+    const uint64_t startHash = MCSharedDataHash();
+    std::cout << std::format("  started in {} data, match data hash {:016x}\n", started, startHash);
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+
+    for (const MCSaves::MCSave& save : saves.All())
+    {
+        std::cout << std::format("  listed: {} ({} of {}, opens on operation {} mission {}, {} RP{})\n", save.Name,
+                                 MCSaves::CampaignShortName(save.Campaign),
+                                 save.Package.value_or("the release's own data"), save.OpensOperation,
+                                 save.OpensMission, save.ResourcePoints, save.Removed ? ", removed" : "");
+    }
+
+    LoadFromAll(*name);
+    REQUIRE(GlobalLog() != nullptr);
+    REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    std::cout << std::format(
+        "  {} loaded: mission {}'s briefing ({}), {} RP, {} data in play\n", *name, GlobalLog()->CurrentMission,
+        Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario)), ResourcePoints, DataInPlay());
+
+    if (MCTest::Option("campaign-multiplayer").has_value())
+    {
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Main()));
+        Settle();
+        std::cout << std::format("  main menu: {} data in play\n", DataInPlay());
+        REQUIRE(MCScreenFlow::Open(MCMenuScreens::Multiplayer()));
+        Settle();
+        const uint64_t multiplayerHash = MCSharedDataHash();
+        std::cout << std::format("  MULTIPLAYER: {} data in play, match data hash {:016x} ({} the start's)\n",
+                                 DataInPlay(), multiplayerHash, multiplayerHash == startHash ? "the same as" : "NOT");
+        CHECK(!MCFanCampaign::InPlay().has_value());
+        CHECK_EQ(multiplayerHash, startHash);
+    }
 }

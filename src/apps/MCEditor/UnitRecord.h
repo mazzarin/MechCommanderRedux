@@ -55,6 +55,12 @@ public:
     CString m_Building;
     /// <summary>The Captureable column.</summary>
     BOOL m_Captureable;
+    /// <summary>
+    /// Port-only (Redux HD): the EntryTime column (FITABL_PORT_COLUMNS): when a unit that isn't in play from the start
+    /// (Exists false) comes in, in seconds into the mission; 0 when it is, -1 when the map maker's own script brings it
+    /// in (MCUnitEntry).
+    /// </summary>
+    long m_EntryTime;
 
     /// <summary>The class wizard's database path (unused: the editor gives every recordset its database).</summary>
     CString GetDefaultDBName() override;

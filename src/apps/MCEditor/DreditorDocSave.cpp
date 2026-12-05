@@ -2,6 +2,7 @@
 #include "DreditorDoc.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EditorHdPictures.h"
 #include "EditorPalette.h"
 #include "FitAbl.h"
 #include "MissionRecordSet.h"
@@ -56,6 +57,12 @@ namespace
     inline constexpr UINT PATH_MAP_OPEN_FLAGS = CFile::modeCreate | CFile::modeWrite;
     /// <summary>The archive buffer the save uses.</summary>
     inline constexpr int ARCHIVE_BUFFER = 0x1000;
+    /// <summary>Port-only (Redux HD): the editor's tile table under Teditor, and what the status bar and a message
+    /// say of the save's Redux HD pictures.</summary>
+    const char* const TILES_TABLE = "\\Tiles.csv";
+    const char* const HD_PICTURES_DRAWING = "Drawing the Redux HD briefing map and minimap...";
+    const char* const HD_PICTURES_FAILED =
+        "The Redux HD briefing map and minimap weren't drawn: %s. Redux HD shows the 1998 pictures for this map.";
 
     /// <summary><paramref name="path"/> without a 3-letter extension.</summary>
     CString withoutExtension(const CString& path)
@@ -171,9 +178,17 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission)
         fclose(fit);
     }
 
-    if (withMission && !map->saveMission(database, name))
+    if (withMission)
     {
-        return false;
+        // Port: the mission's rows in one transaction (DaoTransaction).
+        DaoTransaction rows(database);
+
+        if (!map->saveMission(database, name))
+        {
+            return false;
+        }
+
+        rows.Commit();
     }
 
     // Original behaviour: a save to the working files leaves the document unmodified too.
@@ -302,6 +317,9 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         }
 
         map->scenarioMap->write(&datFile);
+        // Port: closed here, not at the end of the block, so the map's own Redux HD pictures (writeHdPictures, below)
+        // can read it: the file is opened unshared.
+        datFile.Close();
 
         if (map->globalMap != nullptr)
         {
@@ -331,6 +349,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         map->writePreload(preFile);
         map->writeTacticalImages(reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors), tgaName,
                                  nullptr, logisticName);
+        writeHdPictures(base);
 
         if (withMission)
         {
@@ -374,6 +393,30 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     return true;
 }
 
+void DreditorDoc::writeHdPictures(const CString& base)
+{
+    // Port-only (Redux HD): drawn from the files just written; a map they can't be drawn for still saves.
+    if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+    {
+        frame->SetMessageText(HD_PICTURES_DRAWING);
+    }
+
+    const std::string problem = writeOwnPictures(base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE,
+                                                 tileSetStringOffset == GTILES_OFFSET);
+
+    if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+    {
+        frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
+    }
+
+    if (!problem.empty())
+    {
+        CString message;
+        message.Format(HD_PICTURES_FAILED, problem.c_str());
+        AfxMessageBox(message, MB_OK | MB_ICONWARNING, 0);
+    }
+}
+
 void DreditorDoc::warnStuckMovers()
 {
     for (const EditorObject* mover : map->movers)
@@ -399,11 +442,28 @@ void DreditorDoc::warnStuckMovers()
     }
 }
 
+void DreditorDoc::nameDocument(const CString& path)
+{
+    SetPathName(path, FALSE);
+
+    if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES)
+    {
+        AfxGetApp()->AddToRecentFileList(path);
+    }
+}
+
 BOOL DreditorDoc::OnSaveDocument(LPCTSTR lpszPathName)
 {
     const CString path = lpszPathName;
-    SetPathName(path, TRUE);
-    return saveAll(path, true) ? TRUE : FALSE;
+    nameDocument(path);
+
+    if (!saveAll(path, true))
+    {
+        return FALSE;
+    }
+
+    nameDocument(path);
+    return TRUE;
 }
 
 BOOL DreditorDoc::DoSave(LPCTSTR lpszPathName, BOOL bReplace)
@@ -440,7 +500,7 @@ BOOL DreditorDoc::DoSave(LPCTSTR lpszPathName, BOOL bReplace)
             return FALSE;
         }
 
-        SetPathName(dialog.mapPath, TRUE);
+        nameDocument(dialog.mapPath);
         newName = dialog.mapPath;
     }
 
@@ -466,7 +526,7 @@ BOOL DreditorDoc::DoSave(LPCTSTR lpszPathName, BOOL bReplace)
 
     if (bReplace)
     {
-        SetPathName(newName, TRUE);
+        nameDocument(newName);
     }
 
     return TRUE;
@@ -486,39 +546,49 @@ void DreditorDoc::OnQuickSave()
         }
 
         path = dialog.mapPath;
-        SetPathName(path, TRUE);
+        nameDocument(path);
     }
 
-    saveMap(path, true);
+    if (saveMap(path, true))
+    {
+        nameDocument(path);
+    }
+
     undoActions.reset();
 }
 
-void DreditorDoc::OnFileSave()
+bool DreditorDoc::saveChecked()
 {
     if (!map->checkMission(database, CString()))
     {
-        return;
+        return false;
     }
 
     if (!m_strPathName.IsEmpty())
     {
-        OnSaveDocument(m_strPathName);
-        return;
+        return OnSaveDocument(m_strPathName) != FALSE;
     }
 
     // Original behaviour: the mission is checked a second time.
     if (!map->checkMission(database, CString()))
     {
-        return;
+        return false;
     }
 
     SaveDialog dialog(&database, true);
 
-    if (dialog.DoModal() == IDOK)
+    if (dialog.DoModal() != IDOK)
     {
-        SetPathName(dialog.mapPath, TRUE);
-        OnSaveDocument(dialog.mapPath);
+        return false;
     }
+
+    nameDocument(dialog.mapPath);
+    return OnSaveDocument(dialog.mapPath) != FALSE;
+}
+
+void DreditorDoc::OnFileSave()
+{
+    saveChecked();
 }
 
 void DreditorDoc::OnFileSaveAs()
@@ -532,7 +602,7 @@ void DreditorDoc::OnFileSaveAs()
 
     if (dialog.DoModal() == IDOK)
     {
-        SetPathName(dialog.mapPath, TRUE);
+        nameDocument(dialog.mapPath);
         OnSaveDocument(dialog.mapPath);
     }
 }
@@ -548,10 +618,14 @@ void DreditorDoc::OnFileSaveMapOnly()
             return;
         }
 
-        SetPathName(dialog.mapPath, TRUE);
+        nameDocument(dialog.mapPath);
     }
 
-    if (!saveAll(m_strPathName, false))
+    if (saveAll(m_strPathName, false))
+    {
+        nameDocument(m_strPathName);
+    }
+    else
     {
         CString message;
         message.LoadString(AFX_IDP_FAILED_TO_SAVE_DOC);

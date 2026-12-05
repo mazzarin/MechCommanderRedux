@@ -60,10 +60,27 @@ void HandleAppPlayerArtillery(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Gives each rostered mover its move and status chunks and order id (drops out-of-order updates).</summary>
 void HandleAppMoverUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>
-/// Port-only (Redux HD): a client gives each mover a wide mover update names (MCMPWideMoverUpdateMessage) its move and
-/// status chunks and order id, as 1998's update; older ones, short ones and ones past the roster are dropped.
+/// Port-only (Redux HD): a client gives each mover a wide mover update names (MCMPWideMoverUpdateMessage; a MoreUnits
+/// match's, MCMPMoreUnitsMoverUpdateMessage) its move and status chunks and order id, as 1998's update; older ones, short
+/// ones and ones past the roster are dropped.
 /// </summary>
 void HandleAppWideMoverUpdate(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD): a client gives each mover a MoreUnits match's weapon fire names (MCMPMessageType::MoreUnitsMoverFire)
+/// its chunks; a mover past the roster gets none, and a message shorter than its entries is dropped.
+/// </summary>
+void HandleAppMoreUnitsMoverFire(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD): a client gives each mover a MoreUnits match's critical hits name
+/// (MCMPMessageType::MoreUnitsCriticalHits) its critical hit and radio bytes; a mover past the roster, or with more
+/// than its queues hold, gets none, and a message shorter than its entries is dropped.
+/// </summary>
+void HandleAppMoreUnitsCriticalHits(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD): a client aims each turret a MoreUnits match's turret update names
+/// (MCMPMessageType::MoreUnitsTurretUpdate) at the mover it names; older updates are dropped.
+/// </summary>
+void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Sets each rostered turret's target from the server's turret update (drops out-of-order updates).</summary>
 void HandleAppTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Hands each mover its weapon-fire chunks from the server's update.</summary>
@@ -78,7 +95,8 @@ void HandleAppWideTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 
 /// <summary>
 /// Port-only (Redux HD): a client queues each turret's weapon fire a wide turret weapon fire names
-/// (MCMPWideTurretFireMessage); one shorter than its entries is dropped.
+/// (MCMPWideTurretFireMessage; a MoreUnits match's, MCMPMessageType::MoreUnitsTurretFire, its chunks wider); one shorter
+/// than its entries is dropped.
 /// </summary>
 void HandleAppWideTurretFire(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppMoverCriticalHitUpdate(uint32_t fromID, std::span<const uint8_t> msg);

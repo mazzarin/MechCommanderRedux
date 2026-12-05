@@ -107,6 +107,10 @@ namespace
             }
         }
 
+        // Port: the pixels gathered and written at once, where the original made a call to the system a pixel.
+        std::vector<uint8_t> pixels;
+        pixels.reserve(static_cast<size_t>((std::max)(cropWidth, 0)) * (std::max)(cropHeight, 0) *
+                       (palette != nullptr ? 1 : 3));
         const uint8_t* pixel = image;
 
         for (int32_t y = 0; y < height; y++)
@@ -120,16 +124,16 @@ namespace
 
                 if (palette != nullptr)
                 {
-                    const uint8_t index = findNearestColor(palette, pixel);
-                    file.Write(&index, 1);
+                    pixels.push_back(findNearestColor(palette, pixel));
                 }
                 else
                 {
-                    file.Write(pixel, 3);
+                    pixels.insert(pixels.end(), pixel, pixel + 3);
                 }
             }
         }
 
+        file.Write(pixels.data(), static_cast<UINT>(pixels.size()));
         file.Close();
         ColorCacheReady = false;
     }

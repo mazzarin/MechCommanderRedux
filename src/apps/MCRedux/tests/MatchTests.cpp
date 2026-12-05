@@ -435,11 +435,12 @@ namespace
     constexpr int32_t GuestSide = -1;
     /// <summary>
     /// The brains (their MechWarriors' "Brain") of the Renegades' groups the hold is about: the pad's garrison, the
-    /// patrols at the teams' landings (four groups, their brains' names so begun), the three groups the alarm sends to
-    /// the pad, and the two waves.
+    /// patrols at the teams' landings (four groups, their brains' names so begun: the map's own copies of m0506's, as all
+    /// its Renegades' brains focusing their fire, SPEC-unit-ai.md 2c), the three groups the alarm sends to the pad, and
+    /// the two waves.
     /// </summary>
     constexpr std::string_view GarrisonBrain = "sbpad";
-    constexpr std::string_view PatrolBrain = "m0506patrol";
+    constexpr std::string_view PatrolBrain = "sbpat";
     constexpr std::array<std::string_view, 3> AlarmBrains = {"sbveh", "sbgate", "sbnorth"};
     constexpr std::string_view WaveBrain = "sbwave";
     /// <summary>The 'Mechs in each of the two waves.</summary>

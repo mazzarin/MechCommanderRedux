@@ -276,7 +276,8 @@ public:
     /// <summary>Packs and queues a weapon fire chunk (Fatal past <see cref="MaxWeaponFireChunks"/>).</summary>
     int32_t AddWeaponFireChunk(int32_t which, MCWeaponFireChunk& chunk);
     int32_t AddWeaponFireChunks(int32_t which, std::span<const uint64_t> packedChunks);
-    /// <summary>Takes up to <paramref name="packedChunks"/>'s size queued chunks into it.</summary>
+    /// <summary>Takes up to <paramref name="packedChunks"/>'s size queued chunks into it, the first queued first; the
+    /// rest stay queued in order (OB-277).</summary>
     /// <returns>How many.</returns>
     int32_t GrabWeaponFireChunks(int32_t which, std::span<uint64_t> packedChunks);
     int32_t ClearCriticalHitChunks(int32_t which);

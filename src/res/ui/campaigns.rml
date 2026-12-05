@@ -1,0 +1,68 @@
+<rml>
+<head>
+    <title>Campaigns</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="saves.rcss"/>
+    <link type="text/rcss" href="campaigns.rcss"/>
+</head>
+<!-- Port-only (SPEC-menus.md, "Main menu"; SPEC-campaigns.md, "What the player sees"; the style frames' campaigns.rml):
+     CAMPAIGNS, a screen of its own (logistics/MCCampaignsMenu), a panel over the painting in LOAD GAME's place: the
+     campaigns in a list, each group named over its rows; the picked one's page beside it; its actions along the foot,
+     each in its place: BACK at the left, the main action at the right (CONTINUE, or NEW CAMPAIGN for one not started),
+     LOAD and NEW CAMPAIGN before it. -->
+<body class="stone painting" data-model="campaigns">
+    <div class="stage16">
+        <div id="frame" class="content">
+            <div id="campaigns" class="panel glass">
+                <div class="titlebar row bottom">
+                    <div class="grow">
+                        <div class="eyebrow">Main menu</div>
+                        <div class="title caps">Campaigns</div>
+                    </div>
+                    <div class="data grey caps nowrap" id="count">{{count}}</div>
+                </div>
+                <div class="row gap12 grow" id="body">
+                    <div id="list">
+                        <div class="scroll-box grow" id="list-box">
+                            <div class="scroller" id="rows">
+                                <div data-for="row, i : rows">
+                                    <div class="eyebrow group" data-if="row.heads">{{row.group}}</div>
+                                    <div class="list-row camp-row" data-class-picked="i == picked"
+                                         data-event-click="pick(i)" data-event-focus="pick(i)">
+                                        <div class="camp-name">{{row.name}}</div>
+                                        <div class="camp-line">{{row.line}}</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="fade"></div>
+                        </div>
+                    </div>
+                    <div id="page">
+                        <div id="picture"></div>
+                        <div data-if="shown" class="column">
+                            <div class="heading caps" id="page-name">{{pageName}}</div>
+                            <div class="by data grey caps nowrap" id="page-authors">{{pageAuthors}}</div>
+                            <div class="fact"><div class="label">Played</div><div class="grow">{{pagePlayed}}</div></div>
+                            <div class="fact" data-if="pageMissions != ''"><div class="label">Missions</div><div class="grow">{{pageMissions}}</div></div>
+                        </div>
+                    </div>
+                </div>
+                <div id="foot" class="row gap8">
+                    <div class="button" id="back" data-hint="Back">Back</div>
+                    <div class="grow"></div>
+                    <div class="button" id="load-saves" data-if="started" data-hint="Load">Load</div>
+                    <div class="button" id="new" data-if="started" data-hint="New campaign">New campaign</div>
+                    <div class="button main" id="main" data-attr-data-hint="mainWord">{{mainWord}}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="hintbar" class="bar glass">
+        <div class="stage16">
+            <div class="content">
+                <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

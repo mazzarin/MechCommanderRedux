@@ -186,6 +186,7 @@
     <ClCompile Include="linkup\MCSessionManagerSend.cpp" />
     <ClCompile Include="logistics\MCBriefingText.cpp" />
     <ClCompile Include="logistics\MCCampaignMenu.cpp" />
+    <ClCompile Include="logistics\MCCampaignsMenu.cpp" />
     <ClCompile Include="logistics\MCChatView.cpp" />
     <ClCompile Include="logistics\MCChooseMapWindow.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
@@ -576,6 +577,7 @@
     <ClCompile Include="ui\MCRmlKit.cpp" />
     <ClCompile Include="ui\MCRmlLayer.cpp" />
     <ClCompile Include="ui\MCRmlMenus.cpp" />
+    <ClCompile Include="ui\MCRmlPictureSlot.cpp" />
     <ClCompile Include="ui\MCRmlProbe.cpp" />
     <ClCompile Include="ui\MCRmlRecorder.cpp" />
     <ClCompile Include="ui\MCRmlScreen.cpp" />
@@ -764,6 +766,7 @@
     <ClInclude Include="linkup\MCSessionManager.h" />
     <ClInclude Include="logistics\MCBriefingText.h" />
     <ClInclude Include="logistics\MCCampaignMenu.h" />
+    <ClInclude Include="logistics\MCCampaignsMenu.h" />
     <ClInclude Include="logistics\MCChatView.h" />
     <ClInclude Include="logistics\MCChooseMapWindow.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
@@ -1108,6 +1111,7 @@
     <ClInclude Include="ui\MCRmlLayer.h" />
     <ClInclude Include="ui\MCRmlMenus.h" />
     <ClInclude Include="ui\MCRmlModel.h" />
+    <ClInclude Include="ui\MCRmlPictureSlot.h" />
     <ClInclude Include="ui\MCRmlProbe.h" />
     <ClInclude Include="ui\MCRmlRecorder.h" />
     <ClInclude Include="ui\MCRmlScreen.h" />

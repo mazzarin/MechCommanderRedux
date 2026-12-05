@@ -8,14 +8,10 @@
 
 #include "gui/MCScreenFlow.h"
 #include "logistics/MCSaves.h"
+#include "ui/MCRmlPictureSlot.h"
 #include "ui/MCRmlScreen.h"
 
 class MCRmlModel;
-
-namespace MCRmlArt
-{
-    class MCPicturesAhead;
-}
 
 /// <summary>The saves dialog: a question with CANCEL and its answer, or a message with OK.</summary>
 class MCSavesDialog final : public MCRmlScreen
@@ -115,10 +111,10 @@ public:
     const std::string& Name() const { return _Name; }
 
     /// <summary>The picked save's map (its picture's source; empty with none).</summary>
-    const std::string& MapSource() const { return _MapSource; }
+    const std::string& MapSource() const { return _Map.Wanted(); }
 
     /// <summary>The map drawn beside the list (its source): the picked save's once it's made, none while it's read.</summary>
-    const std::string& MapShown() const { return _MapShown; }
+    const std::string& MapShown() const { return _Map.Drawn(); }
 
     /// <summary>The screen's window (made on first use).</summary>
     MCGuiHandle<MCSavesDialog> Dialog() const { return _Dialog; }
@@ -152,8 +148,6 @@ private:
     void Fill(std::optional<std::string> keep);
     /// <summary>The picked save's facts (or SAVE GAME's "This save") and its map shown beside the list.</summary>
     void ShowPick();
-    /// <summary>The map beside the list drawn from <paramref name="source"/> (none for an empty one).</summary>
-    void ShowMap(const std::string& source);
     /// <summary>The switch, its words and the buttons set as the list and mode say.</summary>
     void SetControls();
     void Changed();
@@ -175,17 +169,11 @@ private:
     int _Picked = -1;
     uint64_t _Revision = 0;
     std::string _Name;
-    std::string _MapSource;
-    std::string _MapShown;
     /// <summary>
-    /// Port-only (Redux HD): the picked save's map read on the menus' readers, drawn once made (OnFrame), kept
-    /// <see cref="_MapHeld"/> frames more for its draw to take what it made; dropped when the pick moves on or the
-    /// screen hides.
+    /// Port-only (Redux HD): the picked save's map beside the list, read on the menus' readers and drawn once made;
+    /// dropped when the screen hides.
     /// </summary>
-    std::shared_ptr<MCRmlArt::MCPicturesAhead> _MapAhead;
-    /// <summary>The map <see cref="_MapAhead"/> reads.</summary>
-    std::string _MapReading;
-    int32_t _MapHeld = 0;
+    MCRmlPictureSlot _Map{"map", "contain left top"};
     MCGuiHandle<MCSavesDialog> _Dialog;
     /// <summary>
     /// Port-only (Redux HD): the save SAVE writes, while its disk's work runs off the game's thread
@@ -221,6 +209,15 @@ namespace MCSavesMenu
 
     /// <summary>The screen, while the game's menus have it (made by the first kind's Prepare).</summary>
     MCOptionalRef<MCSavesScreen> Screen();
+
+    /// <summary>
+    /// Port-only (Redux HD): a screen's preparation <paramref name="pieces"/> for a screen that shows the saves (LOAD
+    /// GAME, CAMPAIGNS): the saves looked at again off the game's thread from the change's start, and
+    /// <paramref name="fill"/> (its piece named <paramref name="part"/>, a name that lasts: the frame log keeps it) once
+    /// the document is read and the look is in; none when the screen can't be made.
+    /// </summary>
+    std::vector<MCScreenChange::MCPiece> FillAfterLook(std::vector<MCScreenChange::MCPiece> pieces,
+                                                       std::string_view part, std::function<void()> fill);
 
     /// <summary>
     /// Port-only (stage 7): LOAD GAME opened through the flow on <paramref name="campaign"/>'s saves (a campaign's LOAD

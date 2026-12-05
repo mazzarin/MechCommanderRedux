@@ -200,6 +200,52 @@ TEST_CASE("team contacts: getContacts keeps the enemies and sorts every contact 
 }
 
 /// <summary>
+/// getContacts gives a script's array no more contacts than it holds, the nearest first, and leaves what lies past it
+/// alone. The original wrote every contact found into it, past its end once the team's contacts outnumbered it (a long
+/// match on the Starbase against the orders' 255-entry list) (OB-276).
+/// </summary>
+TEST_CASE("team contacts: getContacts fills a script's array no further than it holds, the nearest first")
+{
+    ContactWorld world;
+    std::shared_ptr<MCTeam> team = InnerSphereTeam();
+    constexpr int32_t count = 300;
+    constexpr size_t held = 255;
+    constexpr int32_t guard = -7;
+
+    // Found farthest first, all enemies.
+    for (int32_t i = 0; i < count; i++)
+    {
+        team->AddLosContact(*world.AddObject(0x200 + i, static_cast<float>(count - i) * 10.0f, -1));
+    }
+
+    // The array is backed by room for every contact and more, so the original's overrun stays in the test's memory and
+    // fails the guards' checks rather than corrupting the heap.
+    const auto looker = std::make_shared<MCGameObject>();
+    std::vector<int32_t> array(static_cast<size_t>(count) + 8, guard);
+    const std::span<int32_t> script = std::span(array).first(held);
+
+    // Sorted by distance: the 255 nearest, nearest first.
+    REQUIRE_EQ(team->GetContacts(*looker, script, 1, 2), static_cast<int32_t>(held));
+
+    for (size_t i = 0; i < held; i++)
+    {
+        MCTest::Scope at("place " + std::to_string(i));
+        CHECK_EQ(array[i], 0x200 + count - 1 - static_cast<int32_t>(i));
+    }
+
+    // Unsorted: the first 255 in the list's order.
+    REQUIRE_EQ(team->GetContacts(*looker, script, 1, 0), static_cast<int32_t>(held));
+    CHECK_EQ(array[0], 0x200);
+    CHECK_EQ(array[held - 1], 0x200 + static_cast<int32_t>(held) - 1);
+
+    for (size_t i = held; i < array.size(); i++)
+    {
+        MCTest::Scope at("past the array, " + std::to_string(i));
+        CHECK_EQ(array[i], guard);
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): the Renegades' side (MCRenegadesAlignment) is an enemy contact of both teams; no side's (0)
 /// of neither, as before.
 /// </summary>

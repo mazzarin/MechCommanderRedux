@@ -2,7 +2,9 @@
 
 #include "logistics/MCSaves.h"
 #include "main/MCFanCampaign.h"
+#include "main/MCUpdater.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -67,6 +69,22 @@ namespace MCMainMenuModel
     };
 
     /// <summary>
+    /// Port-only (SPEC-campaigns.md): where a fan campaign's package is, as CAMPAIGNS shows it (main/MCUpdater.h's
+    /// MCCampaignPackage): got (it plays), not got (GET), downloading (STOP), stopped (RESUME), failed (RETRY), its change
+    /// in at the next start (RESTART), or being taken out (a moment's work).
+    /// </summary>
+    enum class MCPackageStage : uint8_t
+    {
+        Got,
+        NotGot,
+        Downloading,
+        Stopped,
+        Failed,
+        NextStart,
+        Removing,
+    };
+
+    /// <summary>
     /// Port-only (SPEC-campaigns.md, "What the player sees"): a campaign CAMPAIGNS lists, with what its row and page
     /// show and what its actions play: the release's two now (MechCommander Gold's), a fan package's campaigns later,
     /// each from its campaign.json (its group, name, authors, missions and picture).
@@ -103,6 +121,25 @@ namespace MCMainMenuModel
         /// <summary>Its package's name as the menus give it ("Darkest Hours": REMOVE names it), and its files' bytes.</summary>
         std::string PackageTitle;
         uint64_t Bytes = 0;
+        /// <summary>
+        /// Port-only (SPEC-campaigns.md): its package's stage (the release's own: got); what its row says in place of
+        /// where the player is when it isn't got ("128 MB to download", "Downloading: 52 of 128 MB"); its page's sentence
+        /// (the download's, its error, or why it waits), an error's in red; and its meter (the share in; none below 0).
+        /// </summary>
+        MCPackageStage Stage = MCPackageStage::Got;
+        std::string Status;
+        std::string Say;
+        bool SayFailed = false;
+        double Meter = -1;
+        /// <summary>What a merge holds, its page's line ("MechCommander's campaign with X-Ray, Xenocide and Exodus, in one.").</summary>
+        std::string Summary;
+        /// <summary>
+        /// Its page's SIZE: its package's, naming the package's other campaigns, which come with it ("132 MB, with
+        /// X-Ray"); empty for the release's own.
+        /// </summary>
+        std::string Size;
+        /// <summary>Whether REMOVE takes its package out: got, and the updater's to take out (none of its change under way).</summary>
+        bool Removable = false;
 
         /// <summary>Its row's line: "FASA Interactive · 30 missions · Operation 2, Mission 3".</summary>
         std::string Line() const;
@@ -118,8 +155,18 @@ namespace MCMainMenuModel
         int Opens = 0;
     };
 
-    /// <summary>CAMPAIGNS as the saves known now tell it (MCSaves::Look reads them again).</summary>
+    /// <summary>
+    /// CAMPAIGNS as the saves known now tell it (MCSaves::Look reads them again), its fan campaigns as the updater has
+    /// their packages (MCUpdater::CampaignPackages: the release's, got or not), then any other package in the game folder.
+    /// </summary>
     MCCampaignList Campaigns();
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): REMOVE on package <paramref name="id"/>: when its data plays or its campaign is held,
+    /// the game's own data changed back to first (over the painting, as MULTIPLAYER's), the campaign it holds let go;
+    /// then taken out (MCUpdater::RemoveCampaign). Its saves stay.
+    /// </summary>
+    void RemovePackage(const std::string& id);
 
     /// <summary>
     /// SOLO MISSIONS: a row a single mission the game ships, by its briefing's name with what it starts with under it
@@ -187,6 +234,12 @@ namespace MCMainMenuModel
 
     /// <summary>For the tests: whether MULTIPLAYER finds a network (none: it looks).</summary>
     void SetNetworkForTests(std::optional<bool> network);
+
+    /// <summary>
+    /// For the tests (port-only, SPEC-campaigns.md): the fan campaigns' packages as the updater would have them, in
+    /// place of MCUpdater::CampaignPackages (none: the updater's).
+    /// </summary>
+    void SetPackagesForTests(std::optional<std::vector<MCUpdater::MCCampaignPackage>> packages);
 
     /// <summary>
     /// The load of save <paramref name="name"/> into its briefing (CONTINUE, a campaign's CONTINUE, PLAY) begun, for its

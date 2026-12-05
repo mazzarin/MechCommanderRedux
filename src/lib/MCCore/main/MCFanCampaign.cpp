@@ -28,10 +28,6 @@ namespace
     /// </summary>
     constexpr std::uintmax_t MostManifestBytes = 4 << 20;
 
-    /// <summary>The slots a campaign fills, as <c>campaign.json</c> names them.</summary>
-    constexpr std::string_view OriginalSlot = "original";
-    constexpr std::string_view ExpansionSlot = "expansion";
-
     /// <summary>How a list of authors is joined: "magicX, Salgoth and WolfCross".</summary>
     constexpr std::string_view ListComma = ", ";
     constexpr std::string_view ListAnd = " and ";
@@ -39,8 +35,12 @@ namespace
     /// <summary>The change of screen's piece the change of data is (the frame log's part).</summary>
     constexpr std::string_view ChangePart = "campaign.data";
 
-    /// <summary><c>campaign.json</c>'s members the game reads past the import's own: a campaign's short name and page credit, a record's title.</summary>
+    /// <summary>
+    /// <c>campaign.json</c>'s members the game reads past the import's own: a campaign's short name, page credit and
+    /// summary, a record's title.
+    /// </summary>
     constexpr std::string_view ShortMember = "short";
+    constexpr std::string_view SummaryMember = "summary";
     constexpr std::string_view CreditPageMember = "credit_page";
     constexpr std::string_view TitleMember = "title";
 
@@ -81,18 +81,6 @@ namespace
                                                                     : std::nullopt;
     }
 
-    /// <summary>The package's name as the menus give it: its version left off its end ("Darkest Hours 4.2": "Darkest Hours").</summary>
-    std::string TitleOf(const std::string& name, const std::optional<std::string>& version)
-    {
-        if (version.has_value() && !version->empty() && name.size() > version->size() + 1 && name.ends_with(*version) &&
-            name[name.size() - version->size() - 1] == ' ')
-        {
-            return name.substr(0, name.size() - version->size() - 1);
-        }
-
-        return name;
-    }
-
     /// <summary>A campaign of a package's <c>campaign.json</c>; none when it isn't one (no slot or name).</summary>
     std::optional<MCFanCampaign::MCCampaign> CampaignIn(const nlohmann::json& entry)
     {
@@ -104,8 +92,8 @@ namespace
         const std::optional<std::string> slot = StringIn(entry, "slot");
         const std::optional<std::string> name = StringIn(entry, "name");
 
-        if (!slot.has_value() || (*slot != OriginalSlot && *slot != ExpansionSlot) || !name.has_value() ||
-            name->empty())
+        if (!slot.has_value() || (*slot != MCFanCampaign::OriginalSlot && *slot != MCFanCampaign::ExpansionSlot) ||
+            !name.has_value() || name->empty())
         {
             return std::nullopt;
         }
@@ -123,12 +111,13 @@ namespace
             }
         }
 
-        MCFanCampaign::MCCampaign campaign{.Expansion = *slot == ExpansionSlot,
+        MCFanCampaign::MCCampaign campaign{.Expansion = *slot == MCFanCampaign::ExpansionSlot,
                                            .Name = *name,
                                            .Credit =
                                                StringIn(entry, "credit").value_or(MCFanCampaign::CreditOf(authors)),
                                            .Short = StringIn(entry, ShortMember).value_or(*name),
-                                           .Missions = static_cast<size_t>(CountIn(entry, "missions").value_or(0))};
+                                           .Missions = static_cast<size_t>(CountIn(entry, "missions").value_or(0)),
+                                           .Summary = StringIn(entry, SummaryMember).value_or(std::string())};
         campaign.PageCredit = StringIn(entry, CreditPageMember).value_or(campaign.Credit);
         return campaign;
     }
@@ -181,7 +170,8 @@ namespace
                                          .Folder = folder,
                                          .Bytes = CountIn(manifest, "bytes").value_or(0)};
         // A package's record in the user folder (WriteRecord's) gives its title as the package's gave it.
-        package.Title = StringIn(manifest, TitleMember).value_or(TitleOf(package.Name, StringIn(manifest, "version")));
+        package.Title = StringIn(manifest, TitleMember)
+                            .value_or(MCFanCampaign::TitleOf(package.Name, StringIn(manifest, "version")));
 
         if (const auto campaigns = manifest.find("campaigns"); campaigns != manifest.end() && campaigns->is_array())
         {
@@ -321,12 +311,13 @@ namespace
 
         for (const MCFanCampaign::MCCampaign& campaign : package->Campaigns)
         {
-            campaigns.push_back({{"slot", std::string(campaign.Expansion ? ExpansionSlot : OriginalSlot)},
-                                 {"name", campaign.Name},
-                                 {std::string(ShortMember), campaign.Short},
-                                 {"credit", campaign.Credit},
-                                 {std::string(CreditPageMember), campaign.PageCredit},
-                                 {"missions", campaign.Missions}});
+            campaigns.push_back(
+                {{"slot", std::string(campaign.Expansion ? MCFanCampaign::ExpansionSlot : MCFanCampaign::OriginalSlot)},
+                 {"name", campaign.Name},
+                 {std::string(ShortMember), campaign.Short},
+                 {"credit", campaign.Credit},
+                 {std::string(CreditPageMember), campaign.PageCredit},
+                 {"missions", campaign.Missions}});
         }
 
         const std::string text = nlohmann::json{
@@ -556,6 +547,17 @@ auto MCFanCampaign::MCPackage::CampaignIn(bool expansion) const -> const MCCampa
     const auto found =
         std::ranges::find_if(Campaigns, [&](const MCCampaign& campaign) { return campaign.Expansion == expansion; });
     return found != Campaigns.end() ? &*found : nullptr;
+}
+
+std::string MCFanCampaign::TitleOf(const std::string& name, const std::optional<std::string>& version)
+{
+    if (version.has_value() && !version->empty() && name.size() > version->size() + 1 && name.ends_with(*version) &&
+        name[name.size() - version->size() - 1] == ' ')
+    {
+        return name.substr(0, name.size() - version->size() - 1);
+    }
+
+    return name;
 }
 
 std::string MCFanCampaign::CreditOf(const std::vector<std::string>& authors)

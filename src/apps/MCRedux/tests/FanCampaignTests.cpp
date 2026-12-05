@@ -8,10 +8,12 @@
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFile.h"
 #include "lib/MCReleaseData.h"
+#include "logistics/MCMainMenuModel.h"
 #include "logistics/MCSaves.h"
 #include "main/MCGamePaths.h"
 #include "platform/MCServices.h"
 #include "ui/MCRmlArt.h"
+#include "update/MCUpdateWork.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCSystemConfig.h"
@@ -639,4 +641,147 @@ TEST_CASE("fan campaign: a campaign's data is read without playing it")
     REQUIRE(MCFanCampaign::Change(std::string(Id)));
     CHECK_EQ(MCRmlArt::MapSource("mis0101", std::string(Id)), std::string("map:mis0101"));
     CHECK_EQ(MCRmlArt::MapSource("mis0101", std::nullopt), std::string("map:mis0101@"));
+}
+
+namespace
+{
+    /// <summary>The tests' stand-in for the updater's packages (MCMainMenuModel::SetPackagesForTests), for the scope's length.</summary>
+    class MCPackagesStandIn
+    {
+    public:
+        MCPackagesStandIn() = default;
+        ~MCPackagesStandIn() { MCMainMenuModel::SetPackagesForTests(std::nullopt); }
+
+        MCPackagesStandIn(const MCPackagesStandIn&) = delete;
+        MCPackagesStandIn& operator=(const MCPackagesStandIn&) = delete;
+
+        void Set(std::vector<MCUpdater::MCCampaignPackage> packages)
+        {
+            MCMainMenuModel::SetPackagesForTests(std::move(packages));
+        }
+    };
+
+    /// <summary>CAMPAIGNS' campaign named <paramref name="name"/> (REQUIREs it listed).</summary>
+    MCMainMenuModel::MCCampaignEntry ListedCampaign(std::string_view name)
+    {
+        for (const MCMainMenuModel::MCCampaignEntry& entry : MCMainMenuModel::Campaigns().Campaigns)
+        {
+            if (entry.Name == name)
+            {
+                return entry;
+            }
+        }
+
+        FAIL("the campaign isn't listed");
+        return {};
+    }
+}
+
+/// <summary>
+/// CAMPAIGNS' fan rows as the updater has the release's packages (SPEC-campaigns.md): one not got by its size, nothing of
+/// its data read, its download's progress, stop, failure and wait in its row's and page's words; one got with its size
+/// naming its other campaign, its summary and REMOVE, which changes the data back to the game's own first when it plays,
+/// the campaign held let go.
+/// </summary>
+TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each at its stage; REMOVE changes the data "
+          "back first")
+{
+    using MCStage = MCUpdater::MCStage;
+    using MCPackageStage = MCMainMenuModel::MCPackageStage;
+    const MCCampaignFolders folders("rows");
+    WriteManifest(folders.Install.Path(), Id, R"j({"id": "fan-pack", "name": "Fan Pack 2", "version": "2",
+        "campaigns": [{"slot": "original", "name": "The Fan's Own", "credit": "A fan", "missions": 3,
+                       "summary": "Two campaigns in one."},
+                      {"slot": "expansion", "name": "Raid", "credit": "Another fan", "missions": 2}]})j");
+    const MCCampaignFiles files(folders, false);
+    MCSaves::Game().Refresh();
+    MCPackagesStandIn standIn;
+    constexpr uint64_t GotBytes = 132'400'000;
+    constexpr uint64_t OtherBytes = 128'000'000;
+    const MCUpdater::MCCampaignPackage got{.Id = std::string(Id),
+                                           .Version = "2",
+                                           .Name = "Fan Pack 2",
+                                           .Installed = true,
+                                           .Chosen = true,
+                                           .Bytes = GotBytes};
+    MCUpdater::MCCampaignPackage other{
+        .Id = "other-pack",
+        .Version = "1.0",
+        .Name = "Other Pack 1.0",
+        .Campaigns = {{.Slot = "original", .Name = "Elsewhere", .Authors = {"Someone (maps)"}, .Missions = 19}},
+        .Bytes = OtherBytes};
+    standIn.Set({other, got});
+
+    // In the release's list's order, after MechCommander Gold's two.
+    const std::vector<MCMainMenuModel::MCCampaignEntry> listed = MCMainMenuModel::Campaigns().Campaigns;
+    REQUIRE_EQ(listed.size(), size_t{5});
+    CHECK_EQ(listed[2].Name, std::string("Elsewhere"));
+    CHECK_EQ(listed[3].Name, std::string("The Fan's Own"));
+    CHECK_EQ(listed[4].Name, std::string("Raid"));
+
+    // Not got: its size to download, GET; none of its data read.
+    const std::string otherSize = MCUpdateWork::SizeText(OtherBytes);
+    MCMainMenuModel::MCCampaignEntry elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::NotGot);
+    CHECK_EQ(elsewhere.Line(), std::format("Someone · 19 missions · {} to download", otherSize));
+    CHECK_EQ(elsewhere.Size, otherSize);
+    CHECK_EQ(elsewhere.PackageTitle, std::string("Other Pack"));
+    CHECK(elsewhere.Say.empty());
+    CHECK(elsewhere.Picture.empty());
+    CHECK(!elsewhere.Removable);
+
+    // Got: its size naming its other campaign, its summary, REMOVE.
+    const std::string gotSize = MCUpdateWork::SizeText(GotBytes);
+    const MCMainMenuModel::MCCampaignEntry own = ListedCampaign("The Fan's Own");
+    CHECK(own.Stage == MCPackageStage::Got);
+    CHECK_EQ(own.Line(), std::string("A fan · 3 missions · Not started"));
+    CHECK_EQ(own.Size, std::format("{}, with Raid", gotSize));
+    CHECK_EQ(own.Summary, std::string("Two campaigns in one."));
+    CHECK(own.Removable);
+    CHECK_EQ(ListedCampaign("Raid").Size, std::format("{}, with The Fan's Own", gotSize));
+
+    // Downloading, stopped, failed for space, waiting for an update.
+    other.Chosen = true;
+    other.Stage = MCStage::Downloading;
+    other.Received = 52'000'000;
+    other.Expected = OtherBytes;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::Downloading);
+    CHECK_EQ(elsewhere.Rest(), std::string("19 missions · Downloading: 52.0 of 128.0 MB"));
+    CHECK_EQ(elsewhere.Say, std::string("Downloading: 52.0 of 128.0 MB."));
+    CHECK(elsewhere.Meter > 0.4);
+    CHECK(elsewhere.Meter < 0.41);
+
+    other.Stopped = true;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::Stopped);
+    CHECK_EQ(elsewhere.Rest(), std::string("19 missions · Stopped at 52.0 of 128.0 MB"));
+    CHECK_EQ(elsewhere.Say, std::string("The download stopped at 52.0 of 128.0 MB."));
+
+    other.Stage = MCStage::Failed;
+    other.Failure = MCUpdateWork::MCFailureKind::DiskFull;
+    other.NeededBytes = OtherBytes;
+    other.FreeBytes = 40'000'000;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::Failed);
+    CHECK_EQ(elsewhere.Say, std::string("Not enough space: 128.0 MB needed, 40.0 MB free."));
+    CHECK(elsewhere.SayFailed);
+    CHECK_EQ(elsewhere.Meter, -1.0);
+
+    other.Stage = MCStage::None;
+    other.Hold = MCUpdater::MCHdHold::UpdateDownloading;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::NotGot);
+    CHECK_EQ(elsewhere.Say, std::string("Waiting for the update to download."));
+
+    // REMOVE on the package in play, its campaign held: the game's own data first, none held.
+    REQUIRE(MCFanCampaign::Change(std::string(Id)));
+    MCFanCampaign::Hold();
+    MCMainMenuModel::RemovePackage(std::string(Id));
+    CHECK(!MCFanCampaign::InPlay().has_value());
+    CHECK(!MCFanCampaign::Held().has_value());
 }

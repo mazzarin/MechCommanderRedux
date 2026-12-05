@@ -30,9 +30,11 @@
 #include "main/MCLogistics.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCUpdater.h"
+#include "update/MCUpdateWork.h"
 #include "mission/MCMission.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
+#include "main/MCFanCampaign.h"
 #include "platform/MCInput.h"
 #include "platform/MCRegistry.h"
 #include "ui/MCRmlChecks.h"
@@ -688,6 +690,53 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(!MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:MCX0101");
     CheckFrames(*display, "campaigns_new", {0x91227747, 0x397bdeb3, 0x3e49403c});
+
+    // Port-only (SPEC-campaigns.md): a fan campaign's package as the updater has it, after the release's two: not got (its
+    // size and GET), downloading (its sentence and meter, STOP plain, as UPDATE's), failed for want of space (RETRY).
+    MCUpdater::MCCampaignPackage xenocide{.Id = "xenocide-bengal",
+                                          .Version = "1.0",
+                                          .Name = "Xenocide 1.0",
+                                          .Campaigns = {{.Slot = "original",
+                                                         .Name = "Xenocide",
+                                                         .Missions = 19,
+                                                         .Credit = "Shadowcat, remade by RizZen and magicX"},
+                                                        {.Slot = "expansion",
+                                                         .Name = "Bengal Lancers",
+                                                         .Missions = 12,
+                                                         .Credit = "Akula, remade by RizZen and magicX"}},
+                                          .Bytes = 127'900'000};
+    MCMainMenuModel::SetPackagesForTests(std::vector{xenocide});
+    screen.SetUp(false);
+    screen.Pick(2);
+    SettleWindow();
+    CHECK_EQ(MCRemadeTest::Words(screen, "count"), "4 campaigns");
+    CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Xenocide");
+    CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Get");
+    CHECK(!MCRemadeTest::Visible(screen, "remove"));
+    CheckFrames(*display, "campaigns_get", {0x9dd443dd, 0x1f629cd8, 0x332d768e});
+    xenocide.Chosen = true;
+    xenocide.Stage = MCUpdater::MCStage::Downloading;
+    xenocide.Received = 52'000'000;
+    xenocide.Expected = 127'900'000;
+    MCMainMenuModel::SetPackagesForTests(std::vector{xenocide});
+    screen.SetUp(false);
+    SettleWindow();
+    CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Stop");
+    CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Downloading: 52.0 of 127.9 MB.");
+    CheckFrames(*display, "campaigns_downloading", {0xcea13b61, 0x89d6594e, 0xf71d7a12});
+    xenocide.Stage = MCUpdater::MCStage::Failed;
+    xenocide.Failure = MCUpdateWork::MCFailureKind::DiskFull;
+    xenocide.NeededBytes = 127'900'000;
+    xenocide.FreeBytes = 40'000'000;
+    MCMainMenuModel::SetPackagesForTests(std::vector{xenocide});
+    screen.SetUp(false);
+    SettleWindow();
+    CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Retry");
+    CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Not enough space: 127.9 MB needed, 40.0 MB free.");
+    CheckFrames(*display, "campaigns_no_space", {0xe4b12cc2, 0x39cd0fb7, 0xd48a125b});
+    MCMainMenuModel::SetPackagesForTests(std::nullopt);
+    screen.SetUp(false);
+    SettleWindow();
     // BACK: the main menu again.
     ClickCampaigns("back");
     REQUIRE(OnMainMenu());
@@ -746,6 +795,71 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
 /// window, no two siblings overlapping, no text spilling or cut (MCRmlChecks::BoxProblems); every text at least 8
 /// units high, at its contrast (MCRmlChecks::Illegible).
 /// </summary>
+/// <summary>
+/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaigns-shots yes</c>, with <c>--shots &lt;folder&gt;</c> and
+/// <c>--game</c> an install with packages: CAMPAIGNS with each campaign picked in turn, the packages in the game folder as
+/// the updater has them got (REMOVE beside their size), then REMOVE's question over the first fan campaign, each saved
+/// for the frames' comparison and its picture's hash printed.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign picked and REMOVE's question")
+{
+    if (!MCTest::Option("campaigns-shots").has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+    // The frames' window (the style frames are drawn at 1280x720).
+    constexpr int ShotWidth = 1280;
+    constexpr int ShotHeight = 720;
+    REQUIRE(MCMenusPictures::SetWindowPixels(*display, ShotWidth, ShotHeight));
+    RunWhileChanging();
+    SettleWindow();
+    REQUIRE(OnMainMenu());
+    std::vector<MCUpdater::MCCampaignPackage> got;
+
+    for (const MCFanCampaign::MCPackage& package : MCFanCampaign::Installed(MCFileSystem::GameRoot()))
+    {
+        got.push_back(MCUpdater::MCCampaignPackage{
+            .Id = package.Id, .Name = package.Name, .Installed = true, .Chosen = true, .Bytes = package.Bytes});
+    }
+
+    MCMainMenuModel::SetPackagesForTests(got);
+    Click(MCMainPanel::Main, "campaigns");
+    REQUIRE(OnCampaigns());
+    MCCampaignsScreen& screen = CampaignsScreen();
+    std::optional<int> firstFan;
+
+    for (size_t row = 0; row < screen.Campaigns().size(); row++)
+    {
+        const MCMainMenuModel::MCCampaignEntry& campaign = screen.Campaigns()[row];
+
+        if (!firstFan.has_value() && campaign.Package.has_value())
+        {
+            firstFan = static_cast<int>(row);
+        }
+
+        screen.Pick(static_cast<int>(row));
+        SettleWindow();
+        std::cout << std::format("  {} ({}): {}\n", campaign.Name, campaign.Line(),
+                                 MCMenusPictures::WindowNow(*display, std::format("campaigns_row{:02}", row)));
+    }
+
+    REQUIRE(firstFan.has_value());
+    screen.Pick(*firstFan);
+    SettleWindow();
+    screen.PressRemove();
+    SettleWindow();
+    REQUIRE(screen.Dialog());
+    std::cout << std::format("  REMOVE: {} {}: {}\n", screen.Dialog()->Saying().Question,
+                             screen.Dialog()->Saying().First, MCMenusPictures::WindowNow(*display, "campaigns_remove"));
+    MCMainMenuModel::SetPackagesForTests(std::nullopt);
+}
+
 TEST_CASE_ISOLATED("game: the main menu and its submenus lay out and read at every window the players' reports name")
 {
     if (!MCTestGame::Available())

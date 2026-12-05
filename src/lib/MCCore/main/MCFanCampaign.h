@@ -33,6 +33,10 @@ namespace MCFanCampaign
     /// <summary>The command line's word naming the campaign a start plays.</summary>
     inline constexpr std::string_view Option = "--campaign";
 
+    /// <summary>The slots a campaign fills, as <c>campaign.json</c> names them: MechCommander's and Desperate Measures'.</summary>
+    inline constexpr std::string_view OriginalSlot = "original";
+    inline constexpr std::string_view ExpansionSlot = "expansion";
+
     /// <summary>
     /// Whether <paramref name="id"/> can name a package: 1 to 32 of the ASCII letters a-z, digits and '-', not starting
     /// with '-'. It names folders, so nothing else is taken.
@@ -129,6 +133,11 @@ namespace MCFanCampaign
         std::string Short;
         /// <summary>Its missions; 0 when it doesn't say.</summary>
         size_t Missions = 0;
+        /// <summary>
+        /// What a merge holds, a sentence for its CAMPAIGNS page ("MechCommander's campaign with X-Ray, Xenocide and
+        /// Exodus, in one."); empty for a campaign of its own.
+        /// </summary>
+        std::string Summary;
     };
 
     /// <summary>A package in the game folder: its id, its names, its folder, its size and its campaigns.</summary>
@@ -206,6 +215,12 @@ namespace MCFanCampaign
         std::optional<std::string> _Id;
         std::unique_ptr<MCParts> _Parts;
     };
+
+    /// <summary>
+    /// A package's name as the menus give it, its version <paramref name="version"/> left off its end ("Darkest Hours
+    /// 4.2": "Darkest Hours").
+    /// </summary>
+    std::string TitleOf(const std::string& name, const std::optional<std::string>& version);
 
     /// <summary>
     /// The credit a campaign's <c>campaign.json</c> gives for one without its own: its authors, each without the note in

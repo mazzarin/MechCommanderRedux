@@ -19,6 +19,7 @@
 
 #include "shaders/channels.hlsli"
 #include "sprite/MCBc7.h"
+#include "../../../apps/MCEditor/EditorTimes.h"
 #include "sprite/MCHdfFile.h"
 #include "zstd.h"
 
@@ -642,11 +643,29 @@ namespace MCMapPictures
             return MCDrawnFile{.File = std::move(*file), .Notes = std::move(drawn->Notes)};
         };
 
-        std::future<std::expected<MCDrawnFile, std::string>> minimapDrawing =
-            std::async(std::launch::async,
-                       [&] { return drawnAndPacked(DrawMinimap(map, tiles, tacticalColours), *tactical, "minimap"); });
-        std::expected<MCDrawnFile, std::string> briefingFile = drawnAndPacked(
-            DrawBriefingMap(map, tiles, ColoursOf(*briefing), tacticalColours), *briefing, "briefing map");
+        std::future<std::expected<MCDrawnFile, std::string>> minimapDrawing = std::async(
+            std::launch::async,
+            [&]
+            {
+                const auto start = std::chrono::steady_clock::now();
+                std::expected<MCDrawn, std::string> drawn = DrawMinimap(map, tiles, tacticalColours);
+                const double drawMs = EditorTimes::MsSince(start);
+                const auto packStart = std::chrono::steady_clock::now();
+                std::expected<MCDrawnFile, std::string> file = drawnAndPacked(std::move(drawn), *tactical, "minimap");
+                EditorTimes::Note(std::format("minimap {}x{}: draw {:.0f} ms, pack {:.0f} ms", tactical->Width * Scale,
+                                              tactical->Height * Scale, drawMs, EditorTimes::MsSince(packStart)));
+                return file;
+            });
+        const auto briefingStart = std::chrono::steady_clock::now();
+        std::expected<MCDrawn, std::string> briefingDrawn =
+            DrawBriefingMap(map, tiles, ColoursOf(*briefing), tacticalColours);
+        const double briefingDrawMs = EditorTimes::MsSince(briefingStart);
+        const auto briefingPackStart = std::chrono::steady_clock::now();
+        std::expected<MCDrawnFile, std::string> briefingFile =
+            drawnAndPacked(std::move(briefingDrawn), *briefing, "briefing map");
+        EditorTimes::Note(std::format("briefing map {}x{}: draw {:.0f} ms, pack {:.0f} ms", briefing->Width * Scale,
+                                      briefing->Height * Scale, briefingDrawMs,
+                                      EditorTimes::MsSince(briefingPackStart)));
         std::expected<MCDrawnFile, std::string> minimapFile = minimapDrawing.get();
 
         if (!briefingFile)

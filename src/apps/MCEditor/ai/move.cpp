@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../EditorTimes.h"
+#include <format>
 #include "ai/move.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
@@ -1695,12 +1697,25 @@ int32_t GlobalMap::init(ScenarioMap* scenarioMap, int32_t newHeight, int32_t new
     }
 
     init(newHeight, newWidth); // as the original: the map's height goes to init's width slot (maps are square)
-    calcAreas(scenarioMap);
-    calcBridges(scenarioMap);
-    calcGlobalDoors(scenarioMap);
+    {
+        EDITOR_TIME("areas");
+        calcAreas(scenarioMap);
+    }
+    {
+        EDITOR_TIME("bridges");
+        calcBridges(scenarioMap);
+    }
+    {
+        EDITOR_TIME("doors");
+        calcGlobalDoors(scenarioMap);
+    }
     // The original runs two empty loops here, counting down numAreas and numDoors.
     calcAreaDoors();
-    calcDoorLinks();
+    {
+        EDITOR_TIME("door links");
+        calcDoorLinks();
+    }
+    EditorTimes::Note(std::format("{} areas, {} doors", numAreas, numDoors));
 
     if (numAreas < SMALL_AREA_MAP_LIMIT)
     {
@@ -1777,7 +1792,10 @@ int32_t GlobalMap::write(CFile* mapFile)
     }
 
     mapFile->Write(records.data(), static_cast<UINT>(records.size()));
-    calcPathCostTable();
+    {
+        EDITOR_TIME("path cost table");
+        calcPathCostTable();
+    }
     mapFile->Write(pathCostTable, static_cast<UINT>(numAreas * numAreas));
     return 0;
 }

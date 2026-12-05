@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <string>
 
 struct sqlite3;
@@ -73,6 +74,24 @@ namespace EditorTimes
         Statements& statements = Sql()[word];
         statements.Count++;
         statements.Ms += static_cast<double>(ns) / 1e6;
+    }
+
+    /// <summary>A line of its own, from any thread.</summary>
+    inline void Note(const std::string& line)
+    {
+        static std::mutex mutex;
+        const std::scoped_lock lock(mutex);
+
+        if (FILE* file = Log(); file != nullptr)
+        {
+            std::fprintf(file, "      %s\n", line.c_str());
+            std::fflush(file);
+        }
+    }
+
+    inline double MsSince(std::chrono::steady_clock::time_point start)
+    {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     }
 
     class Step

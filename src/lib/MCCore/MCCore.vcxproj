@@ -294,6 +294,10 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="network\MCMapSettings.cpp" />
+    <ClCompile Include="network\MCMapUnits.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="network\MCMatchFeatures.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -856,6 +860,7 @@
     <ClInclude Include="network\MCMapNeeds.h" />
     <ClInclude Include="network\MCMapPacket.h" />
     <ClInclude Include="network\MCMapSettings.h" />
+    <ClInclude Include="network\MCMapUnits.h" />
     <ClInclude Include="network\MCMatchFeatures.h" />
     <ClInclude Include="network\MCMcoApi.h" />
     <ClInclude Include="network\MCMcoBridge.h" />

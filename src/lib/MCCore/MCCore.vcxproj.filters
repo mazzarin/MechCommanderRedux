@@ -793,6 +793,9 @@
     <ClCompile Include="network\MCMapSettings.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMapUnits.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMatchFeatures.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -2314,6 +2317,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMapSettings.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMapUnits.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMatchFeatures.h">

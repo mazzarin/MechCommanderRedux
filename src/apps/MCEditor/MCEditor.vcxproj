@@ -523,6 +523,14 @@
     <ClInclude Include="$(MCLibDir)MCCore\sprite\MCBc7.h" />
     <ClInclude Include="$(MCLibDir)MCCore\sprite\MCHdfFile.h" />
   </ItemGroup>
+  <!-- A map's units (network/MCMapUnits.h: their sides, force groups, numbers in play and a match map's mission
+       blocks), shared from MCCore, which the editor doesn't link. Plain C++, without the precompiled header. -->
+  <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCMapUnits.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCMapUnits.h" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
 </Project>

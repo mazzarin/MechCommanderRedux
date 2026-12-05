@@ -14,6 +14,7 @@
 #include "platform/MCServices.h"
 #include "platform/MCUtf8Path.h"
 #include "sound/MCMusicAhead.h"
+#include "sprite/MCHdArt.h"
 #include "ui/MCRmlArt.h"
 
 #include <nlohmann/json.hpp>
@@ -514,6 +515,10 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
 
     Play(std::move(played));
     OpenGameFastFiles();
+
+    // HD art's packs found again for the new data now (the campaign's own HD and its unmade list), as its next frame
+    // would: what this change's later pieces read ahead for the briefing is read from the right ones.
+    MCHdArt::SetPackFolder(MCHdArt::PackFolder());
 
     // What's kept across missions read again at its next use, and the menus' game pictures as they're next read ahead.
     MCReleaseData::Changed();

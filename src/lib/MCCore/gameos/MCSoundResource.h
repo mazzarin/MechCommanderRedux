@@ -53,6 +53,18 @@ public:
     /// </summary>
     static std::shared_ptr<MCSoundResource> OpenAhead(std::string_view fileName,
                                                       const std::optional<std::filesystem::path>& hdMusic);
+    /// <summary>
+    /// Port-only (Redux HD's fan campaigns, SPEC-campaigns.md): the loose FLAC a stream <paramref name="fileName"/> (a
+    /// <c>.wav</c>) plays from in its place, where the game's files have one of its name (<c>.flac</c>): a fan
+    /// campaign's package carries its music so. It plays first, as the package lies over the install, and HD's music
+    /// never stands in for it (music a campaign changed). None: the WAV.
+    /// </summary>
+    static std::optional<std::filesystem::path> FlacInPlaceOf(std::string_view fileName);
+    /// <summary>
+    /// Whether the stream <paramref name="fileName"/> can play: its WAV or its FLAC (<see cref="FlacInPlaceOf"/>) is
+    /// there.
+    /// </summary>
+    static bool MusicExists(std::string_view fileName);
     /// <summary>Closes the stream.</summary>
     ~MCSoundResource();
 
@@ -119,10 +131,15 @@ private:
 
     /// <summary>
     /// Opens the file as a stream: checks RIFF/WAVE and PCM, reads the format, finds the data chunk, and works out
-    /// the duration.
+    /// the duration. Port-only: its FLAC in its place when there's one that plays (<see cref="FlacInPlaceOf"/>).
     /// </summary>
     /// <returns>Its samples' frames, or why it can't be played (the original stopped the game there).</returns>
     std::expected<uint64_t, MCOpenError> OpenStream();
+    /// <summary>
+    /// Plays the FLAC at <paramref name="path"/> in place of the stream's WAV (<see cref="FlacInPlaceOf"/>): its
+    /// format and length. Its frames, or none (logged) when it won't play: cut short, or not FLAC.
+    /// </summary>
+    std::optional<uint64_t> OpenFlacInPlace(const std::filesystem::path& path);
     /// <summary>
     /// Plays the HD audio pack's replacement for the wave <paramref name="image"/> (of <paramref name="id"/>, when
     /// known), when there is one (<see cref="MCHdAudio::Sample"/>).
@@ -134,7 +151,7 @@ private:
     /// <paramref name="sourceFrames"/> and not cut short; the original's file is closed then.
     /// </summary>
     void TryHdStream(uint64_t sourceFrames);
-    /// <summary>Plays <paramref name="flac"/>, the HD music, in place of the stream's file, which is closed.</summary>
+    /// <summary>Plays <paramref name="flac"/>, the HD music, in place of the stream's file (closed) or FLAC.</summary>
     void UseHdStream(std::unique_ptr<MCFlac> flac);
     /// <summary>Read for the HD music: as the wave's, silence past the end unless it loops.</summary>
     void ReadFlac(std::span<uint8_t> buffer, bool loop);

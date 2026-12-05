@@ -22,20 +22,33 @@
 
 namespace
 {
-    // libFLAC 1.4.3: 960 stereo frames at 48000 Hz, signed PCM16 (1000 left, -2000 right).
-    std::vector<uint8_t> Flac()
+    /// <summary>The bytes the hex digits <paramref name="hex"/> spell.</summary>
+    std::vector<uint8_t> BytesOf(std::string_view hex)
     {
-        const std::string hex =
-            "664c614300000022100010000000100000100bb802f0000003c09bf6bd9cc5a10655125d927e2b6ff8f68400002820000000726566"
-            "6572656e6365206c6962464c414320312e342e3320323032333036323300000000fff87a180003bfab01207d011f838b4a";
         std::vector<uint8_t> bytes;
 
         for (size_t i = 0; i < hex.size(); i += 2)
         {
-            bytes.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i, 2), nullptr, 16)));
+            bytes.push_back(static_cast<uint8_t>(std::stoul(std::string(hex.substr(i, 2)), nullptr, 16)));
         }
 
         return bytes;
+    }
+
+    // libFLAC 1.4.3: 960 stereo frames at 48000 Hz, signed PCM16 (1000 left, -2000 right).
+    std::vector<uint8_t> Flac()
+    {
+        return BytesOf(
+            "664c614300000022100010000000100000100bb802f0000003c09bf6bd9cc5a10655125d927e2b6ff8f68400002820000000726566"
+            "6572656e6365206c6962464c414320312e342e3320323032333036323300000000fff87a180003bfab01207d011f838b4a");
+    }
+
+    // libFLAC 1.5.0: Flac()'s format and length, silent.
+    std::vector<uint8_t> SilentFlac()
+    {
+        return BytesOf(
+            "664c614300000022100010000000100000100bb802f0000003c0f2588652aee084985b858efac30352b98400002820000000726566"
+            "6572656e6365206c6962464c414320312e352e3020323032353032313100000000fff87a180003bfab0000000000001943");
     }
 
     std::vector<uint8_t> Original(uint32_t frames = 441)
@@ -387,6 +400,72 @@ TEST_CASE("HD audio: corrupt and wrong-duration music fall back before playback"
     MCSoundResource wrongLength(MCSoundResourceType::Stream, source.string());
     CHECK_EQ(wrongLength.Format.nSamplesPerSec, uint32_t{22050});
     CHECK_EQ(wrongLength.DurationMs, uint32_t{40});
+}
+
+/// <summary>
+/// Port-only (Redux HD's fan campaigns, SPEC-campaigns.md): a music track's loose FLAC of its name plays in place of
+/// its WAV, as a fan campaign's package carries its music: alone, over a WAV (the package's over the install's), and
+/// opened ahead; one that won't play leaves the WAV; HD's music never stands in for it, as it does for the WAV.
+/// </summary>
+TEST_CASE("music: a track's loose FLAC plays in place of its WAV, as a fan campaign's package carries it")
+{
+    Fixture fixture;
+    const std::string wave = (fixture.Root / "MUSIC48.WAV").string();
+    const std::filesystem::path flac = fixture.Root / "MUSIC48.flac";
+    constexpr uint32_t FlacRate = 48000;
+    constexpr uint32_t WaveRate = 22050;
+    constexpr uint8_t FlacFirst = 0xe8;
+    constexpr size_t FlacBytes = 3840;
+    const auto first = [](MCSoundResource& stream)
+    {
+        std::vector<uint8_t> block(FlacBytes);
+        stream.Read(block, false);
+        return block[0];
+    };
+
+    CHECK(!MCSoundResource::MusicExists(wave));
+    Write(flac, Flac());
+    CHECK(MCSoundResource::MusicExists(wave));
+    CHECK(!MCSoundResource::FlacInPlaceOf((fixture.Root / "MUSIC48.PAK").string()).has_value());
+    {
+        MCSoundResource stream(MCSoundResourceType::Stream, wave);
+        CHECK_EQ(stream.Format.nSamplesPerSec, FlacRate);
+        CHECK_EQ(stream.DurationMs, uint32_t{20});
+        std::vector<uint8_t> block(FlacBytes);
+        CHECK_EQ(stream.Read(block, false), uint32_t{FlacBytes});
+        CHECK_EQ(block[0], FlacFirst);
+        CHECK_EQ(block[2], uint8_t{0x30});
+    }
+
+    Write(fixture.Root / "MUSIC48.WAV", Original());
+    CHECK_EQ(MCSoundResource(MCSoundResourceType::Stream, wave).Format.nSamplesPerSec, FlacRate);
+    const std::shared_ptr<MCSoundResource> ahead = MCSoundResource::OpenAhead(wave, std::nullopt);
+    REQUIRE(ahead != nullptr);
+    CHECK_EQ(ahead->Format.nSamplesPerSec, FlacRate);
+    CHECK_EQ(ahead->DurationMs, uint32_t{20});
+
+    auto broken = Flac();
+    broken.resize(broken.size() - 3);
+    Write(flac, broken);
+    const MCSoundResource fallback(MCSoundResourceType::Stream, wave);
+    CHECK_EQ(fallback.Format.nSamplesPerSec, WaveRate);
+    CHECK_EQ(fallback.DurationMs, uint32_t{20});
+
+    // HD's music of its name and length stands in for the WAV, never for the track's own FLAC (music a campaign
+    // changed), opened or ahead.
+    Write(flac, Flac());
+    Write(fixture.Root / "audio/music/stereo/MUSIC48.flac", SilentFlac());
+    MCHdAudio::Forget();
+    REQUIRE(MCHdAudio::Music(wave).has_value());
+    MCSoundResource own(MCSoundResourceType::Stream, wave);
+    CHECK_EQ(first(own), FlacFirst);
+    const std::shared_ptr<MCSoundResource> ownAhead = MCSoundResource::OpenAhead(wave, MCHdAudio::Music(wave));
+    REQUIRE(ownAhead != nullptr);
+    CHECK_EQ(first(*ownAhead), FlacFirst);
+    std::filesystem::remove(flac);
+    MCSoundResource hd(MCSoundResourceType::Stream, wave);
+    CHECK_EQ(hd.Format.nSamplesPerSec, FlacRate);
+    CHECK_EQ(first(hd), uint8_t{0});
 }
 
 TEST_CASE("HD audio: a music track's end is checked once a file, ahead as the sounds are prepared")

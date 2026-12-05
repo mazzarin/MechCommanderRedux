@@ -4,6 +4,7 @@
 #include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "TestGame.h"
+#include "gameos/MCSoundResource.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFile.h"
 #include "main/MCFanCampaign.h"
@@ -34,6 +35,9 @@ namespace
     constexpr std::string_view Briefing = "data\\missions\\brf0101.txt";
     constexpr std::string_view GameSystem = "data\\missions\\gamesys.fit";
     constexpr std::string_view LooseFile = "data\\missions\\loose.fit";
+    /// <summary>A music track: the install's WAV, the package's FLAC (as the import writes a package's music).</summary>
+    constexpr std::string_view Music = "data\\sound\\music48.wav";
+    constexpr std::string_view PackagedMusic = "MUSIC48.flac";
 
     /// <summary>A save of the game's own campaigns in the user folder, one the install ships, and one of the campaign's.</summary>
     constexpr std::string_view OwnSave = "data\\savegame\\mine.sav";
@@ -56,6 +60,7 @@ namespace
         Write(folder / "data" / "savegame" / "START0.PKK", "the install's start");
         Write(folder / "data" / "missions" / "loose.fit", "the install's loose");
         Write(folder / "data" / "savegame" / "shipped.sav", "a save the install ships");
+        Write(folder / "data" / "sound" / "MUSIC48.WAV", "the install's music");
     }
 
     /// <summary>The package's folder in <paramref name="install"/>.</summary>
@@ -67,8 +72,8 @@ namespace
     /// <summary>
     /// A package as the import makes it, in <paramref name="install"/>'s Campaigns\: its campaign.json; its SYSTEM.CFG,
     /// campaign and start files loose; 00_FAN.FST, named before the original's archives; its own ART.FST in place of
-    /// the install's; ZFAN.FST, named after them; and a save and a player's own file (keys.cfg), which a package never
-    /// carries.
+    /// the install's; ZFAN.FST, named after them; a music track's FLAC; and a save and a player's own file (keys.cfg),
+    /// which a package never carries.
     /// </summary>
     void WritePackage(const std::filesystem::path& install)
     {
@@ -85,6 +90,7 @@ namespace
         Write(package / "data" / "missions" / "mechcmdr1.fit", "the package's campaign");
         Write(package / "data" / "savegame" / "start0.pkk", "the package's start");
         Write(package / "data" / "savegame" / "packaged.sav", "a save in the package");
+        Write(package / "data" / "sound" / PackagedMusic, "the package's music");
         Write(package / PackagedKeys, "the package's controls");
     }
 
@@ -137,8 +143,8 @@ namespace
 /// <summary>
 /// A fan campaign plays as if its files were copied over the game folder: a file is read from the package's loose
 /// files, then the install's, then the archives of both in name order (00_FAN.FST before the install's, ZFAN.FST after
-/// them, and the package's ART.FST in place of the install's, its files alone); a file the game wrote for the campaign
-/// comes first.
+/// them, and the package's ART.FST in place of the install's, its files alone); a music track's FLAC in the package
+/// plays in place of the install's WAV; a file the game wrote for the campaign comes first.
 /// </summary>
 TEST_CASE("fan campaign: its files play over the install's, loose first, then every archive in name order")
 {
@@ -164,6 +170,11 @@ TEST_CASE("fan campaign: its files play over the install's, loose first, then ev
     CHECK(GameFile(Briefing) == "the install's briefing");
     CHECK(GameFile("data\\art\\z.tga") == "the package's new art");
 
+    // A music track's FLAC in the package plays in place of the install's WAV (gameos/MCSoundResource.h).
+    const std::optional<std::filesystem::path> music = MCSoundResource::FlacInPlaceOf(Music);
+    REQUIRE(music.has_value());
+    CHECK(IsFile(*music, PackageIn(folders.Install.Path()) / "data" / "sound" / PackagedMusic));
+
     // A file the game wrote for the campaign comes first.
     Write(folders.Writes() / "data" / "missions" / "mechcmdr1.fit", "the campaign's own write");
     CHECK(GameFile(CampaignMaster) == "the campaign's own write");
@@ -184,6 +195,7 @@ TEST_CASE("fan campaign: the game's own campaigns never read a package")
     CHECK(GameFile(CampaignMaster) == "the install's campaign");
     CHECK(GameFile(StartFile) == "the install's start");
     CHECK(GameFile("data\\art\\a.tga") == "the install's art");
+    CHECK(!MCSoundResource::FlacInPlaceOf(Music).has_value());
     CHECK((MCFileSystem::FindFiles("data\\savegame\\*.sav") == std::vector<std::string>{"mine.sav", "shipped.sav"}));
 }
 

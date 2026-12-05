@@ -115,6 +115,13 @@ public:
     /// </summary>
     bool TakeKey(int key, int modifiers);
 
+    /// <summary>
+    /// Port-only: a key pressed <paramref name="key"/> to the top screen as typed (MCRmlScreen::OnTyped), and on to the
+    /// screen under it while it passes keys (MCRmlScreen::PassesKeys), unless a text box has the focus; whether one
+    /// took it.
+    /// </summary>
+    bool GiveTyped(const SDL_KeyboardEvent& key);
+
     /// <summary>Whether a text box has the focus (its letters are typed, not keys).</summary>
     bool Typing() const;
 
@@ -126,6 +133,8 @@ public:
     static bool Held(SDL_Keycode key);
 
 private:
+    /// <summary>The screens shown, the top first, each pinned while the caller holds them.</summary>
+    std::vector<std::shared_ptr<MCRmlScreen>> ShownTopFirst() const;
     /// <summary>TakeKey's for one screen.</summary>
     bool TakeKeyOn(MCRmlScreen& screen, int key, int modifiers);
 

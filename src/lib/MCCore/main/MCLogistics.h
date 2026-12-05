@@ -505,8 +505,18 @@ public:
     /// <summary>Writes the multiplayer start file <paramref name="startFile"/> (every player's drop slots) and the profiles.</summary>
     int32_t PrepareMultiplayerScenario(std::string_view scenarioName, std::string_view startFile);
 
-    /// <summary>Feeds a typed key (a scan code) to the cheat code matcher.</summary>
-    void ProcessCheatCode(int16_t key);
+    /// <summary>
+    /// Whether the 1998 logistics codes can be typed: the cheats on (the cheats' file), in single player, outside the
+    /// demo (a match's screens never take them, as in 1998).
+    /// </summary>
+    static bool CheatCodesOn();
+
+    /// <summary>
+    /// Feeds a typed key (a scan code) to the cheat code matcher. Port-only: whether the key carried on a code typed
+    /// (its second key or later, its last included), which a remade screen's key then leaves pressing nothing: the
+    /// campaign screen's letters (MCCampaignScreen::OnTyped).
+    /// </summary>
+    bool ProcessCheatCode(int16_t key);
 
 protected:
     /// <summary>Marks which of the 12 drop slots are the local player's.</summary>

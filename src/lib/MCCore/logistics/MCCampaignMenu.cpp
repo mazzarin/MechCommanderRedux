@@ -26,6 +26,7 @@
 #include "main/MCMPPlayerLights.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
+#include "platform/MCInput.h"
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
@@ -74,6 +75,22 @@ namespace
     constexpr int ShortcutModifiers = Rml::Input::KM_CTRL | Rml::Input::KM_ALT | Rml::Input::KM_META;
     /// <summary>The keys' focus ring (the kit's pseudo-class): it shows while the keys are in use, not the mouse.</summary>
     constexpr const char* FocusVisible = "focus-visible";
+    /// <summary>
+    /// What the cheat codes' matcher is given for a key that isn't typed (a shortcut: Ctrl, Alt or Command held, or a key
+    /// of the keyboard's extended set): no code's key, so it ends what was typed, as any other key does.
+    /// </summary>
+    constexpr int16_t NotTyped = 0;
+    /// <summary>1998's BRIEFING's Ctrl+Alt+= cheat: the resource points it gives.</summary>
+    constexpr int32_t BriefingCheatPoints = 1000;
+    /// <summary>The modifiers that make a key a shortcut, not typed.</summary>
+    constexpr auto ShortcutKeymods = static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI);
+
+    /// <summary>Whether <paramref name="scancode"/> is a modifier alone (Shift, Caps Lock): no key of a code.</summary>
+    bool IsModifierKey(SDL_Scancode scancode)
+    {
+        return (scancode >= SDL_SCANCODE_LCTRL && scancode <= SDL_SCANCODE_RGUI) || scancode == SDL_SCANCODE_CAPSLOCK;
+    }
+
     /// <summary>BRIEFING's whole (the carried card's place is from its corner).</summary>
     constexpr const char* DropId = "bf";
     constexpr std::string_view ReadyPrefix = "ready";
@@ -2107,6 +2124,50 @@ bool MCCampaignScreen::OnKey(int key, int modifiers)
         default:
             return false;
     }
+}
+
+bool MCCampaignScreen::OnTyped(const SDL_KeyboardEvent& key)
+{
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+
+    if (logistics == nullptr || !MCLogistics::CheatCodesOn())
+    {
+        _CodeKey.reset();
+        return false;
+    }
+
+    // A key held down counts once (1998 read each key as it was let go): its repeats go where its press went.
+    if (key.repeat)
+    {
+        return _CodeKey == key.scancode;
+    }
+
+    // Shift and Caps Lock alone end nothing: a code may be typed in capitals (a code's key held through them).
+    if (IsModifierKey(key.scancode))
+    {
+        return false;
+    }
+
+    _CodeKey.reset();
+
+    // 1998's BRIEFING screen: Ctrl+Alt+= a thousand resource points (its PURCHASING and 'MECH BAY's never fired: OB-077).
+    if (Tab() == MCTab::Briefing && (key.mod & SDL_KMOD_CTRL) != 0 && (key.mod & SDL_KMOD_ALT) != 0 &&
+        (key.key == SDLK_EQUALS || key.key == SDLK_PLUS))
+    {
+        ResourcePoints += BriefingCheatPoints;
+        MCDeploy::Changed();
+    }
+
+    const MCInput::MCScanCode scan = MCInput::Win32ScanCode(key.scancode);
+    const bool typed = (key.mod & ShortcutKeymods) == 0 && !scan.Extended;
+
+    if (!logistics->ProcessCheatCode(typed ? static_cast<int16_t>(scan.Code) : NotTyped))
+    {
+        return false;
+    }
+
+    _CodeKey = key.scancode;
+    return true;
 }
 
 void MCCampaignScreen::OnFrame()

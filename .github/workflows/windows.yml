@@ -247,6 +247,10 @@ jobs:
       # 15 of release 13's first run's 32 minutes.
       # The 64-bit compiler and linker (PreferredToolArchitecture): the 32-bit-hosted ones ran out of memory there
       # linking mc_tests with whole-program optimization (C1002).
+      # A work build whose link refuses MCCore.lib as "corrupt or invalid COFF symbol table" (LNK1235) builds again: in
+      # the MSBuild run that wrote the library, from a cached build, the programs' links can refuse it, though nothing in
+      # it is wrong; the same link in a new MSBuild run takes it (5 Dec: reproduced from HD's build of 22e7f75e, which
+      # then linked in 6 s; Defender is off on the runner). The run again only links.
       - name: Build
         shell: pwsh
         run: |
@@ -258,7 +262,12 @@ jobs:
             msbuild src\apps\MCEditor\MCEditor.vcxproj @common $solution "-flp:logfile=msbuild-editor.log;verbosity=normal"
             if ($LASTEXITCODE -ne 0) { throw "MSBuild (MCEditor) failed with exit code $LASTEXITCODE." }
           } else {
-            msbuild src\MCRedux.slnx @common -p:WholeProgramOptimization=false "-flp:logfile=msbuild.log;verbosity=normal"
+            $work = @('src\MCRedux.slnx') + $common + @('-p:WholeProgramOptimization=false')
+            msbuild @work "-flp:logfile=msbuild.log;verbosity=normal"
+            if ($LASTEXITCODE -ne 0 -and (Select-String -LiteralPath msbuild.log -SimpleMatch 'LNK1235' -Quiet)) {
+              Write-Output "::warning::A link refused MCCore.lib (LNK1235): building again, which only links."
+              msbuild @work "-flp:logfile=msbuild-again.log;verbosity=normal"
+            }
             if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
           }
 
@@ -357,4 +366,5 @@ jobs:
             dist/MechCommander-Redux-Setup.exe
             dist/setup-sizes.txt
             msbuild.log
+            msbuild-again.log
             msbuild-editor.log

@@ -3005,6 +3005,9 @@
     <ClInclude Include="update\MCContentList.h">
       <Filter>update</Filter>
     </ClInclude>
+    <ClInclude Include="update\MCContentListJson.h">
+      <Filter>update</Filter>
+    </ClInclude>
     <ClInclude Include="update\MCContentPlan.h">
       <Filter>update</Filter>
     </ClInclude>

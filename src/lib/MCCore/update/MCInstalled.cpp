@@ -4,6 +4,7 @@
 #include "update/MCInstalledJson.h"
 #include "update/MCReleaseFile.h"
 #include "update/MCContentList.h"
+#include "update/MCContentListJson.h"
 #include "update/MCContentUpdater.h"
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateJson.h"
@@ -57,6 +58,9 @@ namespace
                 record.SetBytes.insert_or_assign(set, Count(setBytes, set));
             }
         }
+
+        // Recorded since the fan campaigns' packages: an earlier record has none.
+        record.Packages = MCContentList::ReadPackages(json);
 
         for (const MCJson& entry : Array(json, FilesKey))
         {
@@ -121,9 +125,12 @@ MCUpdateJson::MCJson MCInstalled::ToJson(const MCRecord& record)
         setBytes[set] = bytes;
     }
 
-    return MCJson{{FormatKey, RecordFormat}, {ReleaseKey, record.Release}, {ListKey, MCSha256::Hex(record.List)},
-                  {EpochKey, record.Epoch},  {SetsKey, record.Sets},       {SetBytesKey, std::move(setBytes)},
-                  {SwapKey, record.Swap},    {FilesKey, std::move(files)}};
+    MCJson json{{FormatKey, RecordFormat}, {ReleaseKey, record.Release}, {ListKey, MCSha256::Hex(record.List)},
+                {EpochKey, record.Epoch},  {SetsKey, record.Sets},       {SetBytesKey, std::move(setBytes)},
+                {SwapKey, record.Swap},    {FilesKey, std::move(files)}};
+
+    MCContentList::WritePackages(json, record.Packages);
+    return json;
 }
 
 std::string MCInstalled::Text(const MCRecord& record)

@@ -34,9 +34,6 @@ namespace
     /// <summary>A file made and deleted in a folder to see whether this account can write there.</summary>
     constexpr std::string_view WriteProbe = ".redux-write-test";
 
-    /// <summary>The HD pack's folder in the game folder: its being there means the copy has HD.</summary>
-    constexpr std::string_view HdFolder = "HD";
-
     /// <summary>The chosen sets' file: its format, and its sets.</summary>
     constexpr std::string_view FormatKey = "format";
     constexpr std::string_view SetsKey = "sets";
@@ -914,7 +911,8 @@ std::expected<void, std::string> MCContentUpdater::Skip(const MCSetup& setup, MC
 MCContentUpdater::MCSets MCContentUpdater::SetsFound(const std::filesystem::path& gameFolder)
 {
     MCSets sets = {std::string(MCContentList::GameSet)};
-    const std::filesystem::path hd = gameFolder / MCFileSystem::FromUtf8(HdFolder);
+    // The HD pack's folder there means the copy has HD.
+    const std::filesystem::path hd = gameFolder / MCFileSystem::FromUtf8(MCContentList::HdFolder);
     std::error_code error;
 
     if (std::filesystem::is_directory(hd, error) && !std::filesystem::is_symlink(hd, error))
@@ -995,45 +993,99 @@ bool MCContentUpdater::Takes2x(const MCMachine& machine)
            (machine.CardBytes && *machine.CardBytes < FullArtCard) || !machine.SamplesBc7;
 }
 
+namespace
+{
+    /// <summary>
+    /// The fan campaigns' sets in <paramref name="sets"/>, settled for <paramref name="purpose"/>: each package's HD goes
+    /// with HD; and a download (an update, a first install, a repair) keeps only the packages the copy has,
+    /// <paramref name="installed"/> recording them, and drops those the player took out: a package got comes by its own
+    /// change of sets, never with an update (SPEC-campaigns.md's GET: it downloads at once, an update shown offered
+    /// again once it's in).
+    /// </summary>
+    void SettleCampaigns(MCSets& sets, const MCInstalled::MCRecord& installed, MCFor purpose)
+    {
+        std::erase_if(sets,
+                      [&](const std::string& set)
+                      {
+                          // Each package's HD is made again below, from the packages kept.
+                          if (MCContentList::IsCampaignHdSet(set))
+                          {
+                              return true;
+                          }
+
+                          return MCContentList::CampaignOf(set).has_value() && purpose == MCFor::Downloading &&
+                                 !installed.Sets.contains(set);
+                      });
+
+        if (!sets.contains(MCContentList::HdSet))
+        {
+            return;
+        }
+
+        std::vector<std::string> hd;
+
+        for (const std::string& set : sets)
+        {
+            if (const std::optional<std::string_view> id = MCContentList::CampaignOf(set))
+            {
+                hd.push_back(MCContentList::CampaignHdSet(*id));
+            }
+        }
+
+        sets.insert(hd.begin(), hd.end());
+    }
+
+    /// <summary>
+    /// The sets <see cref="MCContentUpdater::Wanted"/> gives, but for the fan campaigns' (<see cref="SettleCampaigns"/>):
+    /// the HD pack's and its art's size.
+    /// </summary>
+    MCSets HdWanted(const MCSetup& setup, MCUpdateDisk& disk, const MCInstalled::MCRecord& installed, MCFor purpose)
+    {
+        MCChoice choice =
+            Choice(disk, setup.GameFolder)
+                .value_or(MCChoice{.Sets = installed.Sets.empty() ? SetsFound(setup.GameFolder) : installed.Sets});
+        MCSets& sets = choice.Sets;
+        sets.emplace(MCContentList::GameSet);
+
+        if (sets.contains(MCContentList::Hd2xSet))
+        {
+            sets.emplace(MCContentList::HdSet);
+        }
+
+        if (!sets.contains(MCContentList::HdSet))
+        {
+            sets.erase(std::string(MCContentList::Hd2xSet));
+            return sets;
+        }
+
+        if (choice.Picked == MCPicked::Player)
+        {
+            return sets;
+        }
+
+        // The machine's size: a download of HD takes the machine's default; a copy keeping its sets keeps the size it has.
+        const bool hasHd = installed.Sets.contains(MCContentList::HdSet);
+        const bool twoX = purpose == MCFor::Downloading || !hasHd ? Takes2x(setup.Machine)
+                                                                  : installed.Sets.contains(MCContentList::Hd2xSet);
+
+        if (twoX)
+        {
+            sets.emplace(MCContentList::Hd2xSet);
+        }
+        else
+        {
+            sets.erase(std::string(MCContentList::Hd2xSet));
+        }
+
+        return sets;
+    }
+}
+
 MCContentUpdater::MCSets MCContentUpdater::Wanted(const MCSetup& setup, MCUpdateDisk& disk,
                                                   const MCInstalled::MCRecord& installed, MCFor purpose)
 {
-    MCChoice choice =
-        Choice(disk, setup.GameFolder)
-            .value_or(MCChoice{.Sets = installed.Sets.empty() ? SetsFound(setup.GameFolder) : installed.Sets});
-    MCSets& sets = choice.Sets;
-    sets.emplace(MCContentList::GameSet);
-
-    if (sets.contains(MCContentList::Hd2xSet))
-    {
-        sets.emplace(MCContentList::HdSet);
-    }
-
-    if (!sets.contains(MCContentList::HdSet))
-    {
-        sets.erase(std::string(MCContentList::Hd2xSet));
-        return sets;
-    }
-
-    if (choice.Picked == MCPicked::Player)
-    {
-        return sets;
-    }
-
-    // The machine's size: a download of HD takes the machine's default; a copy keeping its sets keeps the size it has.
-    const bool hasHd = installed.Sets.contains(MCContentList::HdSet);
-    const bool twoX = purpose == MCFor::Downloading || !hasHd ? Takes2x(setup.Machine)
-                                                              : installed.Sets.contains(MCContentList::Hd2xSet);
-
-    if (twoX)
-    {
-        sets.emplace(MCContentList::Hd2xSet);
-    }
-    else
-    {
-        sets.erase(std::string(MCContentList::Hd2xSet));
-    }
-
+    MCSets sets = HdWanted(setup, disk, installed, purpose);
+    SettleCampaigns(sets, installed, purpose);
     return sets;
 }
 

@@ -41,6 +41,17 @@
 #include "object/MCTurret.h"
 #include "object/MCTurretType.h"
 #include "object/MCWeaponShotInfo.h"
+#include "platform/MCDisplay.h"
+#include "platform/MCFrameLog.h"
+#include "platform/MCInput.h"
+#include <ctime>
+#include <csignal>
+#if defined(__APPLE__)
+#include <execinfo.h>
+#include <fcntl.h>
+#include <mach-o/dyld.h>
+#include <unistd.h>
+#endif
 #include "platform/MCFileSystem.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
@@ -731,6 +742,268 @@ namespace
     };
 
     MCComputerWatch Watch;
+}
+
+// SCRATCH probe (units past 64, from perf-2c's): the match's pace and each game's cost files.
+extern std::array<uint64_t, 0x400> MCProbeSentBytes;
+extern std::array<uint64_t, 0x400> MCProbeBuiltBytes;
+extern std::array<uint64_t, 0x400> MCProbeSentMessages;
+extern std::array<uint64_t, 0x400> MCProbeLargest;
+extern std::array<uint64_t, 0x400> MCProbeCut;
+namespace MCFrameLog
+{
+    std::map<std::string, double, std::less<>> ProbeTakeFrameMs();
+}
+extern int64_t MCProbeBrainRuns;
+
+namespace
+{
+    /// <summary>SCRATCH: MC_PROBE_SPEED, the match's seconds in one of the clock's (the test's own otherwise).</summary>
+    std::optional<float> ProbeSpeed()
+    {
+        static const std::optional<float> speed = []() -> std::optional<float>
+        {
+            const char* given = std::getenv("MC_PROBE_SPEED");
+            return given != nullptr ? std::optional<float>(std::strtof(given, nullptr)) : std::nullopt;
+        }();
+        return speed;
+    }
+
+    /// <summary>SCRATCH: MC_PROBE_LEASTFRAME_US, the least a frame takes (the test's own otherwise).</summary>
+    std::chrono::microseconds ProbeLeastFrame()
+    {
+        static const std::chrono::microseconds least = []
+        {
+            const char* given = std::getenv("MC_PROBE_LEASTFRAME_US");
+            return given != nullptr ? std::chrono::microseconds(std::strtol(given, nullptr, 10))
+                                    : std::chrono::duration_cast<std::chrono::microseconds>(LeastFrame);
+        }();
+        return least;
+    }
+
+    /// <summary>SCRATCH: the parts a frame's line carries, by the frame log's scope names (a prefix sums).</summary>
+    constexpr std::array<std::string_view, 8> ProbeParts = {"logic.objects", "probe.brains", "logic.collisions",
+                                                            "logic.paths",   "logic.sensors", "logic.network",
+                                                            "logic.script",  "draw"};
+
+    /// <summary>SCRATCH: each game's cost of the battle's frames (MC_PROBE_MATCHCOST=<file>).</summary>
+    struct MCCostProbe
+    {
+        struct Frame
+        {
+            float Second;
+            double WorkMs;
+            double CpuMs;
+            int32_t Shots;
+            int64_t Brains;
+            std::array<double, ProbeParts.size()> Parts;
+        };
+
+        bool On = false;
+        std::vector<Frame> Frames;
+        std::array<uint64_t, 0x400> Bytes{};
+        std::array<uint64_t, 0x400> Built{};
+        std::array<uint64_t, 0x400> Messages{};
+        std::array<uint64_t, 0x400> Cut{};
+        float StartTime = 0.0f;
+        std::string File;
+
+        static double ThreadCpuMs()
+        {
+#if defined(_WIN32)
+            return 0.0; // SCRATCH: the Mac's probe only
+#else
+            timespec t{};
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+            return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
+#endif
+        }
+
+        void Begin()
+        {
+            const char* file = std::getenv("MC_PROBE_MATCHCOST");
+
+            if (file == nullptr || MultiPlayer() == nullptr)
+            {
+                return;
+            }
+
+            On = true;
+            File = std::string(file) + (MultiPlayer()->IsServer ? ".host" : ".guest");
+            Frames.clear();
+            Bytes = MCProbeSentBytes;
+            Built = MCProbeBuiltBytes;
+            Messages = MCProbeSentMessages;
+            Cut = MCProbeCut;
+            MCProbeLargest.fill(0);
+            StartTime = Scenario()->RunningTime;
+            MCFrameLog::Open(std::filesystem::path(File + ".framelog"));
+            static_cast<void>(MCFrameLog::ProbeTakeFrameMs());
+            MCProbeBrainRuns = 0;
+
+            // MC_PROBE_NOVSYNC: the test window's presents never wait for the screen, so a frame takes its work alone.
+            if (std::getenv("MC_PROBE_NOVSYNC") != nullptr && MCInput::Display() != nullptr)
+            {
+                MCInput::Display()->SetVSync(false);
+            }
+        }
+
+        void Take(float second, double workMs, double cpuMs, int32_t shots)
+        {
+            Frame frame{second, workMs, cpuMs, shots, MCProbeBrainRuns, {}};
+
+            // Each part by its own name (a parent's time, draw's, holds its children's).
+            const std::map<std::string, double, std::less<>> parts = MCFrameLog::ProbeTakeFrameMs();
+
+            for (size_t i = 0; i < ProbeParts.size(); ++i)
+            {
+                if (const auto part = parts.find(ProbeParts[i]); part != parts.end())
+                {
+                    frame.Parts[i] = part->second;
+                }
+            }
+
+            MCProbeBrainRuns = 0;
+            Frames.push_back(frame);
+        }
+
+        void End(const std::set<int32_t>& moved, const std::set<int32_t>& fired, size_t watched, bool over)
+        {
+            if (!On)
+            {
+                return;
+            }
+
+            On = false;
+            MCFrameLog::Close();
+            {
+                std::ofstream frames(File + ".frames");
+
+                for (const Frame& frame : Frames)
+                {
+                    frames << std::format("{:.3f} {:.3f} {:.3f} {} {}", frame.Second, frame.WorkMs, frame.CpuMs,
+                                          frame.Shots, frame.Brains);
+
+                    for (const double ms : frame.Parts)
+                    {
+                        frames << std::format(" {:.3f}", ms);
+                    }
+
+                    frames << "\n";
+                }
+            }
+
+            std::ofstream out(File);
+            const double seconds = Scenario()->RunningTime - StartTime;
+            int32_t inPlay = 0;
+            int32_t computer = 0;
+
+            for (int32_t i = 0; i < MultiPlayer()->NumMovers; ++i)
+            {
+                if (const std::shared_ptr<MCMover> mover = MultiPlayer()->RosterMover(i))
+                {
+                    inPlay += mover->GetExists() != 0 ? 1 : 0;
+                    computer += IsComputerUnit(*mover) ? 1 : 0;
+                }
+            }
+
+            // The copies added to the Starbase (roster 40 on, before its two waves' 8, which the variants put last): how
+            // many moved and fired.
+            constexpr int32_t FirstAdded = 40;
+            constexpr int32_t Waves = 8;
+            const int32_t endAdded = MultiPlayer()->NumMovers - Waves;
+            const auto past = [endAdded](const std::set<int32_t>& units)
+            {
+                return std::ranges::count_if(units, [endAdded](int32_t index)
+                                             { return index >= FirstAdded && index < endAdded; });
+            };
+            out << std::format("units {} computer {} in_play {} watched {} moved {} fired {} added_moved {} added_fired {} "
+                               "frames {} match_seconds {:.1f} speed {} least_us {} over {}\n",
+                               MultiPlayer()->NumMovers, computer, inPlay, watched, moved.size(), fired.size(),
+                               past(moved), past(fired), Frames.size(), seconds, ProbeSpeed().value_or(MatchSpeed),
+                               ProbeLeastFrame().count(), over ? 1 : 0);
+            uint64_t allBytes = 0;
+            uint64_t allMessages = 0;
+
+            for (size_t type = 0; type < Bytes.size(); ++type)
+            {
+                const uint64_t bytes = MCProbeSentBytes[type] - Bytes[type];
+                const uint64_t built = MCProbeBuiltBytes[type] - Built[type];
+                const uint64_t messages = MCProbeSentMessages[type] - Messages[type];
+                const uint64_t cut = MCProbeCut[type] - Cut[type];
+                allBytes += bytes;
+                allMessages += messages;
+
+                if (messages != 0)
+                {
+                    out << std::format("type {} messages {} bytes {} built {} largest {} cut {} per_match_second {:.0f}\n",
+                                       type, messages, bytes, built, MCProbeLargest[type], cut,
+                                       static_cast<double>(bytes) / seconds);
+                }
+            }
+
+            out << std::format("all messages {} bytes {} per_match_second {:.0f}\n", allMessages, allBytes,
+                               static_cast<double>(allBytes) / seconds);
+        }
+    };
+
+    MCCostProbe Probe;
+
+#if defined(__APPLE__)
+    /// <summary>SCRATCH: where a crash's report also goes (the cost file's path, ".crash.", the pid), made at start.</summary>
+    std::array<char, 1024> ProbeCrashPath{};
+
+    /// <summary>
+    /// SCRATCH: a crash's faulting address, pc and lr (the frame the backtrace skips) and its frames, with the image's slide
+    /// for atos; to stderr (the guest's reaches the host's log only when the host's test ends) and to ProbeCrashPath.
+    /// </summary>
+    void ProbeCrash(int signal, siginfo_t* info, void* context)
+    {
+        const auto* machine = static_cast<ucontext_t*>(context)->uc_mcontext;
+        std::array<char, 320> line{};
+        const int length = std::snprintf(
+            line.data(), line.size(), "PROBE CRASH signal %d addr %p pc 0x%llx lr 0x%llx fp 0x%llx slide 0x%lx\n", signal,
+            info->si_addr, static_cast<unsigned long long>(arm_thread_state64_get_pc(machine->__ss)),
+            static_cast<unsigned long long>(arm_thread_state64_get_lr(machine->__ss)),
+            static_cast<unsigned long long>(arm_thread_state64_get_fp(machine->__ss)),
+            static_cast<long>(_dyld_get_image_vmaddr_slide(0)));
+        std::array<void*, 64> frames{};
+        const int count = backtrace(frames.data(), static_cast<int>(frames.size()));
+        const int file = ProbeCrashPath[0] != 0 ? open(ProbeCrashPath.data(), O_WRONLY | O_CREAT | O_TRUNC, 0644) : -1;
+
+        for (const int fd : {2, file})
+        {
+            if (fd >= 0)
+            {
+                static_cast<void>(write(fd, line.data(), static_cast<size_t>(length)));
+                backtrace_symbols_fd(frames.data(), count, fd);
+            }
+        }
+
+        _exit(128 + signal);
+    }
+
+    const bool ProbeCrashInstalled = []
+    {
+        if (const char* cost = std::getenv("MC_PROBE_MATCHCOST"); cost != nullptr)
+        {
+            std::snprintf(ProbeCrashPath.data(), ProbeCrashPath.size(), "%s.crash.%d", cost, static_cast<int>(getpid()));
+        }
+
+        // Its own stack, so an overflow's crash is reported too.
+        static std::array<char, 1 << 16> stack{};
+        stack_t alternate{};
+        alternate.ss_sp = stack.data();
+        alternate.ss_size = stack.size();
+        sigaltstack(&alternate, nullptr);
+        struct sigaction action{};
+        action.sa_sigaction = ProbeCrash;
+        action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        sigaction(SIGSEGV, &action, nullptr);
+        sigaction(SIGBUS, &action, nullptr);
+        return true;
+    }();
+#endif
 
     /// <summary>
     /// Runs a frame as long as the clock's time since the last (at <see cref="MatchSpeed"/>), so that both games' matches
@@ -739,16 +1012,37 @@ namespace
     void PlayFrame()
     {
         static std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
-        std::this_thread::sleep_until(last + LeastFrame);
+        std::this_thread::sleep_until(last + ProbeLeastFrame());
         const auto now = std::chrono::steady_clock::now();
-        const float seconds = std::chrono::duration<float>(now - last).count() * MatchSpeed;
+        const float seconds = std::chrono::duration<float>(now - last).count() * ProbeSpeed().value_or(MatchSpeed);
         last = now;
+        const double cpuBefore = MCCostProbe::ThreadCpuMs();
+        const auto wallBefore = std::chrono::steady_clock::now();
         MCTestGame::RunFrame(std::min(seconds, MCScenario::MaxFrameLength));
+        const double workMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wallBefore).count();
+        const double cpuMs = MCCostProbe::ThreadCpuMs() - cpuBefore;
 
         if (Watch.Watching && MultiPlayer() != nullptr && MultiPlayer()->InMission && Scenario() != nullptr)
         {
             Watch.Look(true);
             RenegadesWatch.Look(true);
+        }
+
+        if (const std::shared_ptr<MCScenario> scenario = Scenario(); Probe.On && scenario != nullptr)
+        {
+            int32_t shots = Watch.Shots;
+
+            for (const auto& row : RenegadesWatch.TurretShots)
+            {
+                for (const int32_t count : row)
+                {
+                    shots += count;
+                }
+            }
+
+            Probe.Take(scenario->RunningTime, workMs, cpuMs, shots);
+            MCFrameLog::NextFrame();
         }
     }
 
@@ -761,7 +1055,8 @@ namespace
     /// </summary>
     bool PlayUntil(const std::function<bool()>& done)
     {
-        const auto deadline = std::chrono::steady_clock::now() + PeerWait;
+        const auto deadline = std::chrono::steady_clock::now() +
+                              PeerWait * static_cast<int>(std::ceil(MatchSpeed / ProbeSpeed().value_or(MatchSpeed)));
 
         while (!done())
         {
@@ -1349,6 +1644,7 @@ namespace
                                  ComputerUnits().size());
         Watch.Begin();
         RenegadesWatch.Begin();
+        Probe.Begin();
         // Port-only (Redux HD): their base walked at and its controls captured only where the third side is both teams'
         // enemy: alongside a team its turrets and controls are that team's.
         RenegadesMatch = RenegadesTeam() != nullptr;
@@ -1402,6 +1698,8 @@ namespace
             OrderMine(stop);
             PlayToSecond(BattleSeconds + StandingSeconds);
         }
+
+        Probe.End(Watch.Moved, Watch.Fired, Watch.Start.size(), Over());
 
         if (RenegadesWatch.Watching)
         {

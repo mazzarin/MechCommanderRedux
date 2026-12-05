@@ -22,12 +22,15 @@
 #include "logistics/MCSettingsModel.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
+#include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
 #include "main/MCUpdater.h"
 #include "network/MCIntroNote.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRejoinNote.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCFileSystem.h"
+#include "platform/MCServices.h"
 #include "platform/MCInput.h"
 #include "platform/MCSocket.h"
 #include "update/MCContentRemoval.h"
@@ -38,6 +41,7 @@
 #include "update/MCSetupBackend.h"
 #include "update/MCSyncedFolder.h"
 #include "update/MCUpdatePlace.h"
+#include "update/MCUpdateWork.h"
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateLock.h"
 #include "ui/MCRmlChecks.h"
@@ -4996,6 +5000,96 @@ TEST_CASE("updater: a package's change waits for the next start (RESTART) while 
     CHECK_EQ(Read(game / "Campaigns" / "prom" / "missions" / "m01.fit"), std::string("prom mission one, v1"));
     const MCContentUpdater::MCSets withProm = {"campaign:prom", "campaign:prom:hd", "game", "hd"};
     CHECK(InstalledSets(release) == withProm);
+}
+
+namespace
+{
+    /// <summary>The game's file roots set to <paramref name="game"/>'s and <paramref name="user"/>'s for the scope's length.</summary>
+    class MCRootsScope
+    {
+    public:
+        MCRootsScope(const std::filesystem::path& game, const std::filesystem::path& user)
+            : _Game(MCFileSystem::GameRoot()), _User(MCFileSystem::UserRoot())
+        {
+            MCFileSystem::SetGameRoot(game);
+            MCFileSystem::SetUserRoot(user);
+        }
+
+        ~MCRootsScope()
+        {
+            MCFileSystem::SetGameRoot(_Game);
+            MCFileSystem::SetUserRoot(_User);
+        }
+
+        MCRootsScope(const MCRootsScope&) = delete;
+        MCRootsScope& operator=(const MCRootsScope&) = delete;
+
+    private:
+        std::filesystem::path _Game;
+        std::filesystem::path _User;
+    };
+
+    /// <summary>CAMPAIGNS' row of the package <paramref name="id"/>'s first campaign (REQUIREs it listed).</summary>
+    MCMainMenuModel::MCCampaignEntry CampaignRow(std::string_view id)
+    {
+        for (const MCMainMenuModel::MCCampaignEntry& entry : MCMainMenuModel::Campaigns().Campaigns)
+        {
+            if (entry.Package == id)
+            {
+                return entry;
+            }
+        }
+
+        FAIL("the package's campaign isn't listed");
+        return {};
+    }
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md's CAMPAIGNS): a package's row as the updater takes it through GET, STOP, RESUME and
+/// REMOVE, which CAMPAIGNS' actions call: not got by its size, downloading, stopped, got (its campaign.json naming its
+/// campaign, as a real package's does) with REMOVE, then gone again.
+/// </summary>
+TEST_CASE("updater: CAMPAIGNS shows a package through GET, STOP, RESUME and REMOVE, its row at each stage")
+{
+    using MCPackageStage = MCMainMenuModel::MCPackageStage;
+    MCHostedRelease release("campaign-rows");
+    const std::filesystem::path& game = release.Game.Path();
+    ToReleaseWithPackages(release);
+    const auto gate = std::make_shared<MCGate>();
+    MCUpdaterScope scope(release, false,
+                         [host = release.Host.Path(), gate] { return std::make_unique<MCHeldSource>(host, gate); });
+    MCTestContextScope context;
+    context.Context().SetFiles(std::make_unique<MCDiskFileSource>());
+    const MCRootsScope roots(game, release.User.Path());
+
+    CHECK(CampaignRow(Dh42).Stage == MCPackageStage::NotGot);
+    CHECK_EQ(CampaignRow(Dh42).Name, std::string("Campaign dh42"));
+    CHECK_EQ(CampaignRow(Dh42).Status,
+             std::format("{} to download", MCUpdateWork::SizeText(PackageBytes(release, Dh42))));
+
+    MCUpdater::GetCampaign(Dh42);
+    REQUIRE(FramesUntil([&] { return gate->Reached.load(); }));
+    MCUpdater::Frame();
+    CHECK(CampaignRow(Dh42).Stage == MCPackageStage::Downloading);
+    MCUpdater::StopCampaign(Dh42);
+    CHECK(CampaignRow(Dh42).Stage == MCPackageStage::Stopped);
+    gate->Open = true;
+    MCUpdater::ResumeCampaign(Dh42);
+    REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+    REQUIRE(FramesUntilIdle());
+
+    // Got: a real package's campaign.json names its campaign (this one's names none, so the game would leave it out).
+    Write(game / "Campaigns" / "dh42" / "campaign.json", R"({"id": "dh42", "version": "v1", "name": "Package dh42 v1",
+        "campaigns": [{"slot": "original", "name": "Campaign dh42", "missions": 1}]})");
+    CHECK(CampaignRow(Dh42).Stage == MCPackageStage::Got);
+    CHECK(CampaignRow(Dh42).Removable);
+
+    MCMainMenuModel::RemovePackage(std::string(Dh42));
+    REQUIRE(FramesUntil([] { return !Row(Dh42).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    CHECK(CampaignRow(Dh42).Stage == MCPackageStage::NotGot);
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "dh42" / "campaign.json"));
 }
 
 TEST_CASE("updater: STOP holds a package's download where it is until RESUME; REMOVE while one downloads calls its GET "

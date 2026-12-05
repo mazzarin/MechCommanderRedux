@@ -3,10 +3,15 @@
 #include "terrain/MCMapPictureRaster.h"
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
+#include <exception>
 #include <limits>
+#include <mutex>
 #include <numbers>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 // numpy and Pillow round each step: no fused multiply-adds, so the drawing matches theirs on every compiler.
@@ -22,6 +27,8 @@ namespace MCMapPictureRaster
     {
         /// <summary>map_lines.blurred's reach: this many sigmas, and a pixel.</summary>
         constexpr double BlurSigmas = 3.0;
+        /// <summary>The rows ForRows gives a thread at a time: few enough that the threads end together.</summary>
+        constexpr int32_t RowsARun = 8;
         /// <summary>A white pixel of a layer, and a byte's most.</summary>
         constexpr uint8_t Filled = 255;
         constexpr int32_t ByteMost = 255;
@@ -428,6 +435,60 @@ namespace MCMapPictureRaster
         return Smoothstep(Half - width, Half + width, soft);
     }
 
+    void ForRows(int32_t rows, const std::function<void(int32_t from, int32_t to)>& draw)
+    {
+        const int32_t runs = (std::max(rows, 0) + RowsARun - 1) / RowsARun;
+        std::atomic<int32_t> next = 0;
+        std::mutex failing;
+        std::exception_ptr failed;
+        const auto work = [&]
+        {
+            try
+            {
+                for (int32_t run = next++; run < runs; run = next++)
+                {
+                    draw(run * RowsARun, std::min(rows, (run + 1) * RowsARun));
+                }
+            }
+            catch (...)
+            {
+                const std::scoped_lock lock(failing);
+
+                if (!failed)
+                {
+                    failed = std::current_exception();
+                }
+
+                next = runs;
+            }
+        };
+
+        {
+            const auto cores = static_cast<int32_t>(std::max(std::thread::hardware_concurrency(), 1u));
+            std::vector<std::jthread> helpers;
+
+            for (int32_t helper = 1; helper < std::min(cores, runs); ++helper)
+            {
+                try
+                {
+                    helpers.emplace_back(work);
+                }
+                catch (const std::system_error&)
+                {
+                    // No more threads: the ones started and this one take every run.
+                    break;
+                }
+            }
+
+            work();
+        }
+
+        if (failed)
+        {
+            std::rethrow_exception(failed);
+        }
+    }
+
     MCPlane Blurred(const MCPlane& plane, double sigma)
     {
         const int32_t radius = static_cast<int32_t>(BlurSigmas * sigma) + 1;
@@ -448,45 +509,60 @@ namespace MCMapPictureRaster
 
         const int32_t width = plane.Width;
         const int32_t height = plane.Height;
+        const auto row = [](MCPlane& grid, int32_t y) { return grid.Values.data() + grid.Index(0, y); };
         MCPlane across(width, height);
-        std::vector<double> line(static_cast<size_t>(std::max(width, height)));
 
-        for (int32_t y = 0; y < height; ++y)
-        {
-            for (int32_t x = 0; x < width; ++x)
-            {
-                double sum = 0.0;
-
-                for (int32_t k = -radius; k <= radius; ++k)
+        // Port: each pass adds a whole row's taps, a tap at a time, where the original added each pixel's taps in turn:
+        // the same sums, in the same order (each pixel's taps from the kernel's start), read along rows, and the rows
+        // on threads (ForRows).
+        ForRows(height,
+                [&](int32_t from, int32_t to)
                 {
-                    sum += kernel[static_cast<size_t>(k + radius)] * plane.At(std::clamp(x + k, 0, width - 1), y);
-                }
+                    // A row with its end pixels held past its edges, as each pixel's tap reads them.
+                    std::vector<double> held(static_cast<size_t>(width + 2 * radius));
 
-                line[static_cast<size_t>(x)] = sum;
-            }
+                    for (int32_t y = from; y < to; ++y)
+                    {
+                        for (int32_t i = 0; i < width + 2 * radius; ++i)
+                        {
+                            held[static_cast<size_t>(i)] = plane.At(std::clamp(i - radius, 0, width - 1), y);
+                        }
 
-            for (int32_t x = 0; x < width; ++x)
-            {
-                across.At(x, y) = line[static_cast<size_t>(x)];
-            }
-        }
+                        double* const sums = row(across, y);
+
+                        for (size_t tap = 0; tap < kernel.size(); ++tap)
+                        {
+                            const double weight = kernel[tap];
+                            const double* const reads = held.data() + tap;
+
+                            for (int32_t x = 0; x < width; ++x)
+                            {
+                                sums[x] += weight * reads[x];
+                            }
+                        }
+                    }
+                });
 
         MCPlane out(width, height);
-
-        for (int32_t y = 0; y < height; ++y)
-        {
-            for (int32_t x = 0; x < width; ++x)
-            {
-                double sum = 0.0;
-
-                for (int32_t k = -radius; k <= radius; ++k)
+        ForRows(height,
+                [&](int32_t from, int32_t to)
                 {
-                    sum += kernel[static_cast<size_t>(k + radius)] * across.At(x, std::clamp(y + k, 0, height - 1));
-                }
+                    for (int32_t y = from; y < to; ++y)
+                    {
+                        double* const sums = row(out, y);
 
-                out.At(x, y) = sum;
-            }
-        }
+                        for (int32_t k = -radius; k <= radius; ++k)
+                        {
+                            const double weight = kernel[static_cast<size_t>(k + radius)];
+                            const double* const reads = row(across, std::clamp(y + k, 0, height - 1));
+
+                            for (int32_t x = 0; x < width; ++x)
+                            {
+                                sums[x] += weight * reads[x];
+                            }
+                        }
+                    }
+                });
 
         return out;
     }
@@ -497,31 +573,36 @@ namespace MCMapPictureRaster
         const int32_t height = plane.Height;
         MCGradient out{MCPlane(width, height), MCPlane(width, height)};
 
-        for (int32_t y = 0; y < height; ++y)
-        {
-            for (int32_t x = 0; x < width; ++x)
-            {
-                double down = 0.0;
-                double across = 0.0;
-
-                if (height > 1)
+        // Port: the rows on threads.
+        ForRows(height,
+                [&](int32_t from, int32_t to)
                 {
-                    down = y == 0            ? plane.At(x, 1) - plane.At(x, 0)
-                           : y == height - 1 ? plane.At(x, y) - plane.At(x, y - 1)
-                                             : (plane.At(x, y + 1) - plane.At(x, y - 1)) / 2.0;
-                }
+                    for (int32_t y = from; y < to; ++y)
+                    {
+                        for (int32_t x = 0; x < width; ++x)
+                        {
+                            double down = 0.0;
+                            double across = 0.0;
 
-                if (width > 1)
-                {
-                    across = x == 0           ? plane.At(1, y) - plane.At(0, y)
-                             : x == width - 1 ? plane.At(x, y) - plane.At(x - 1, y)
-                                              : (plane.At(x + 1, y) - plane.At(x - 1, y)) / 2.0;
-                }
+                            if (height > 1)
+                            {
+                                down = y == 0            ? plane.At(x, 1) - plane.At(x, 0)
+                                       : y == height - 1 ? plane.At(x, y) - plane.At(x, y - 1)
+                                                         : (plane.At(x, y + 1) - plane.At(x, y - 1)) / 2.0;
+                            }
 
-                out.Down.At(x, y) = down;
-                out.Across.At(x, y) = across;
-            }
-        }
+                            if (width > 1)
+                            {
+                                across = x == 0           ? plane.At(1, y) - plane.At(0, y)
+                                         : x == width - 1 ? plane.At(x, y) - plane.At(x - 1, y)
+                                                          : (plane.At(x + 1, y) - plane.At(x - 1, y)) / 2.0;
+                            }
+
+                            out.Down.At(x, y) = down;
+                            out.Across.At(x, y) = across;
+                        }
+                    }
+                });
 
         return out;
     }
@@ -974,8 +1055,16 @@ namespace MCMapPictureRaster
         }
     };
 
-    MCLayer::MCLayer(int32_t width, int32_t height) : _Pixels(width, height)
+    MCLayer::MCLayer(int32_t width, int32_t height)
+        : _Pixels(width, height), _Drawn(static_cast<size_t>(std::max(height, 0)), {width, -1})
     {
+    }
+
+    void MCLayer::Drew(int32_t x0, int32_t y, int32_t x1)
+    {
+        auto& [first, last] = _Drawn[static_cast<size_t>(y)];
+        first = std::min(first, x0);
+        last = std::max(last, x1);
     }
 
     void MCLayer::HorizontalLine(int32_t x0, int32_t y, int32_t x1)
@@ -989,9 +1078,10 @@ namespace MCMapPictureRaster
         x0 = std::max(x0, 0);
         x1 = std::min(x1, _Pixels.Width - 1);
 
-        for (int32_t x = x0; x <= x1; ++x)
+        if (x0 <= x1)
         {
-            _Pixels.At(x, y) = Filled;
+            std::fill_n(_Pixels.Values.begin() + static_cast<ptrdiff_t>(_Pixels.Index(x0, y)), x1 - x0 + 1, Filled);
+            Drew(x0, y, x1);
         }
     }
 
@@ -1000,6 +1090,7 @@ namespace MCMapPictureRaster
         if (_Pixels.Inside(x, y))
         {
             _Pixels.At(x, y) = Filled;
+            Drew(x, y, x);
         }
     }
 
@@ -1441,41 +1532,70 @@ namespace MCMapPictureRaster
         const int64_t half = int64_t{1} << (ResampleBits - 1);
         const auto pass = [&](int64_t sum)
         { return std::clamp<int64_t>((half + sum * weight) >> ResampleBits, 0, ByteMost); };
-        // Across first, then down, each rounded to a byte (ImagingResampleInner).
+        // Across first, then down, each rounded to a byte (ImagingResampleInner). Port: the rows on threads, and each
+        // row only from its first set pixel's column to its last's (_Drawn): an empty stretch sums to 0, which rounds
+        // to 0, the value the grids start with.
         MCGrid<int32_t> across(width, _Pixels.Height);
-
-        for (int32_t y = 0; y < _Pixels.Height; ++y)
-        {
-            for (int32_t x = 0; x < width; ++x)
-            {
-                int64_t sum = 0;
-
-                for (int32_t k = 0; k < factor; ++k)
+        std::vector<std::pair<int32_t, int32_t>> drawn(static_cast<size_t>(_Pixels.Height), {width, 0});
+        ForRows(_Pixels.Height,
+                [&](int32_t from, int32_t to)
                 {
-                    sum += _Pixels.At(x * factor + k, y);
-                }
+                    for (int32_t y = from; y < to; ++y)
+                    {
+                        const auto [first, last] = _Drawn[static_cast<size_t>(y)];
 
-                across.At(x, y) = static_cast<int32_t>(pass(sum));
-            }
-        }
+                        if (first > last || first >= width * factor)
+                        {
+                            continue;
+                        }
+
+                        auto& [left, right] = drawn[static_cast<size_t>(y)];
+                        left = first / factor;
+                        right = std::min(width, last / factor + 1);
+
+                        for (int32_t x = left; x < right; ++x)
+                        {
+                            int64_t sum = 0;
+
+                            for (int32_t k = 0; k < factor; ++k)
+                            {
+                                sum += _Pixels.At(x * factor + k, y);
+                            }
+
+                            across.At(x, y) = static_cast<int32_t>(pass(sum));
+                        }
+                    }
+                });
 
         MCPlane out(width, height);
-
-        for (int32_t y = 0; y < height; ++y)
-        {
-            for (int32_t x = 0; x < width; ++x)
-            {
-                int64_t sum = 0;
-
-                for (int32_t k = 0; k < factor; ++k)
+        ForRows(height,
+                [&](int32_t from, int32_t to)
                 {
-                    sum += across.At(x, y * factor + k);
-                }
+                    for (int32_t y = from; y < to; ++y)
+                    {
+                        int32_t left = width;
+                        int32_t right = 0;
 
-                // As numpy reads the shrunk layer: float32 shares.
-                out.At(x, y) = static_cast<float>(pass(sum)) / static_cast<float>(ByteMost);
-            }
-        }
+                        for (int32_t k = 0; k < factor; ++k)
+                        {
+                            left = std::min(left, drawn[static_cast<size_t>(y * factor + k)].first);
+                            right = std::max(right, drawn[static_cast<size_t>(y * factor + k)].second);
+                        }
+
+                        for (int32_t x = left; x < right; ++x)
+                        {
+                            int64_t sum = 0;
+
+                            for (int32_t k = 0; k < factor; ++k)
+                            {
+                                sum += across.At(x, y * factor + k);
+                            }
+
+                            // As numpy reads the shrunk layer: float32 shares.
+                            out.At(x, y) = static_cast<float>(pass(sum)) / static_cast<float>(ByteMost);
+                        }
+                    }
+                });
 
         return out;
     }

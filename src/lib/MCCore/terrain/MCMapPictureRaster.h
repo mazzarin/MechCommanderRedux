@@ -7,7 +7,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace MCMapPictureRaster
@@ -87,6 +89,14 @@ namespace MCMapPictureRaster
 
     /// <summary>A soft area with a smooth edge at its half (render.edge_at_half).</summary>
     double EdgeAtHalf(double soft, double width);
+
+    /// <summary>
+    /// Port-only: <paramref name="draw"/> over rows 0 to <paramref name="rows"/>, a run of rows at a time, on as many
+    /// threads as the machine has, for a pass in which each row's pixels are worked out from what earlier passes made
+    /// and written by that row's run alone: the picture is the same on any machine. A run's exception is thrown again
+    /// here, once every thread has stopped.
+    /// </summary>
+    void ForRows(int32_t rows, const std::function<void(int32_t from, int32_t to)>& draw);
 
     /// <summary>
     /// A plane blurred by a Gaussian of <paramref name="sigma"/> pixels, its edges held (map_lines.blurred: 3 sigmas and
@@ -209,8 +219,15 @@ namespace MCMapPictureRaster
         void EllipseInts(int32_t x0, int32_t y0, int32_t x1, int32_t y1);
         /// <summary>A filled slice of the ellipse in a box, from one angle to another (ImageDraw.pieslice).</summary>
         void PieSlice(double x0, double y0, double x1, double y1, double start, double end);
+        /// <summary>Notes pixels <paramref name="x0"/> to <paramref name="x1"/> of row <paramref name="y"/> set.</summary>
+        void Drew(int32_t x0, int32_t y, int32_t x1);
 
         MCMask _Pixels;
+        /// <summary>
+        /// Port-only: each row's first and last set pixel (an empty row's first past its last), so that
+        /// <see cref="Shrunk"/> reads only the part of a row drawn on.
+        /// </summary>
+        std::vector<std::pair<int32_t, int32_t>> _Drawn;
     };
 
     /// <summary>Shape distances (tools/upscale/distance_shapes.py), negative inside, in any units.</summary>

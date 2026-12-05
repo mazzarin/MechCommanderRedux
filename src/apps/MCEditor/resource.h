@@ -479,6 +479,17 @@
 #define IDS_THIS_S_IS_TARGETED_BY_A                                57394
 #define IDS_FILE_NAME_MUST_START_WITH_LETTER                       57610
 
+// Port-only (Redux HD): a match map's computer units, its third side and when a unit comes into play.
+#define IDS_SIDE_THIRD       2200
+#define IDC_THIRD_SIDE       2201
+#define IDC_IN_PLAY          2202
+#define IDC_COMES_IN         2203
+#define IDC_OUT_OF_PLAY      2204
+#define IDC_ENTRY_TIME       2205
+#define IDC_UNIT_NUMBER      2206
+#define IDS_ENTRY_TIME_WRONG 2207
+#define ID_THIRD_SIDE        32950
+
 // Next default values for new objects
 //
 #ifdef APSTUDIO_INVOKED

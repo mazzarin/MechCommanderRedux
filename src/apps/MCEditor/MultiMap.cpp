@@ -9,6 +9,7 @@
 #include "EditorFiles.h"
 #include "EditorThirdSide.h"
 #include "MissionWeather.h"
+#include "network/MCMapUnits.h"
 
 #include <algorithm>
 #include <fstream>
@@ -30,8 +31,6 @@ namespace
     inline constexpr int32_t TEAM1_SIDE = 2;
     /// <summary>The side of the second objective a new map gets.</summary>
     inline constexpr int32_t TEAM2_SIDE = 1;
-    /// <summary>Port-only (Redux HD): the side of the third side's units, structures and turrets.</summary>
-    inline constexpr int32_t THIRD_SIDE_OBJECTS = 3;
     /// <summary>Port-only (Redux HD): what goes between the lines of a message naming several problems.</summary>
     const char* const MESSAGE_LINE_BREAK = "\n";
     /// <summary>The tile set string offset of the GTiles set (whose missions are on Garotte).</summary>
@@ -193,7 +192,7 @@ bool MultiMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unus
 
 MCMapContents MultiMap::contents() const
 {
-    const auto onThirdSide = [](const EditorObject* object) { return object->side == THIRD_SIDE_OBJECTS; };
+    const auto onThirdSide = [](const EditorObject* object) { return object->side == MCMapSide::Third; };
     MCMapContents map;
     map.Turrets = turretCount;
     map.ThirdSideBuildings = static_cast<int32_t>(std::ranges::count_if(objects, onThirdSide));

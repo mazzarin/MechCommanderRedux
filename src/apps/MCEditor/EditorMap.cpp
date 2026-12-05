@@ -144,6 +144,11 @@ namespace
     /// <summary>The colours of the boxes around objects on a side: side 2's, the others'.</summary>
     inline constexpr COLORREF SIDE_2_BOX_COLOR = RGB(0, 0xff, 0);
     inline constexpr COLORREF OTHER_SIDE_BOX_COLOR = RGB(0xff, 0, 0);
+    /// <summary>
+    /// Port-only (Redux HD): the box of a match map's third side, the deep orange the game's map draws it in against
+    /// the player (MCTacticalMap::ThirdSideEnemyColor).
+    /// </summary>
+    inline constexpr COLORREF THIRD_SIDE_BOX_COLOR = RGB(244, 116, 0);
     /// <summary>A side's box: arm length and margin.</summary>
     inline constexpr int32_t SIDE_BOX_SIZE = 8;
     inline constexpr int32_t SIDE_BOX_MARGIN = 4;
@@ -919,7 +924,9 @@ bool EditorMap::drawMarks(const POINT& origin, HDC dc, int32_t width, int32_t he
     {
         if (object.side != 0)
         {
-            const COLORREF color = object.side == 2 ? SIDE_2_BOX_COLOR : OTHER_SIDE_BOX_COLOR;
+            const COLORREF color = object.side == MCMapSide::Team1   ? SIDE_2_BOX_COLOR
+                                   : object.side == MCMapSide::Third ? THIRD_SIDE_BOX_COLOR
+                                                                     : OTHER_SIDE_BOX_COLOR;
             drawObjectBox(origin, dc, object, zoom, color, SIDE_BOX_SIZE, SIDE_BOX_MARGIN);
         }
 
@@ -1773,7 +1780,8 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             int32_t col;
             int32_t row;
             unitCell(&col, &row);
-            const int32_t side = unit.m_Alignment == "Clan" ? 1 : 2;
+            // Port-only (Redux HD): "Third" is a match map's third side.
+            const int32_t side = MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment));
             MoverObject* mover;
 
             if (!unit.IsFieldNull(&unit.m_MechID))
@@ -1808,6 +1816,10 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
 
             mover->forceGroup = static_cast<int32_t>(unit.m_ForceGroup - 1.0);
             mover->role = static_cast<int32_t>(unit.m_Role);
+            // EB-135 fixed: the original read no unit's Exists and saved every unit in play, so a unit a 1998 mission
+            // brought in by its script was in play from the start once the editor saved it. Port-only (Redux HD): with
+            // the time it comes in at, if the editor's script brings it in.
+            mover->entryTime = MCUnitEntryOf(unit.m_Exists != FALSE, unit.m_EntryTime);
             mover->setPilot(database, static_cast<long>(unit.m_MWID));
 
             // Original behaviour (EB-072: the port deletes it): a unit that can't be placed stays allocated.

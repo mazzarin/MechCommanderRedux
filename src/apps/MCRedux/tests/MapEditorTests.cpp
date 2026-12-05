@@ -12,14 +12,20 @@
 #include "network/MCMapNeeds.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMapSettings.h"
+#include "network/MCMapUnits.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCCommander.h"
 #include "object/MCForces.h"
+#include "object/MCMover.h"
+#include "object/MCMoverGroup.h"
 #include "platform/MCFileSystem.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <functional>
 
 // Port-only (Redux HD; the workspace's SPEC-editor.md): the map editor's plain C++ (network/MCMapNeeds.h,
 // network/MCMapPacket.h's MCRoomPacketWithKeys), which the editor builds on Windows, tested here on every platform: what
@@ -377,4 +383,251 @@ TEST_CASE("map editor: the third side's name and ally read back from the mission
     const MCThirdSide renegadesWithTeam2{.Ally = MCForces::ClanId};
     CHECK((roundTrip(renegadesWithTeam2) == renegadesWithTeam2));
     CHECK((roundTrip(MCThirdSide{.Name = "Clan Wolf"}) == MCThirdSide{.Name = "Clan Wolf"}));
+}
+
+// Port-only (Redux HD; SPEC-editor.md's "What the map maker sees" 2): a map's units (network/MCMapUnits.h) group as the
+// game holds them.
+static_assert(MCUnitGroupSize == MCMoverGroup::MaxMovers);
+static_assert(MCUnitGroupsMatch == MCCommander::MaxGroups);
+static_assert(MCFirstUnitPartId == MCMover::FirstPartId);
+static_assert(MCUnitPartId(MCForces::RenegadesCommander, MCUnitGroupsMatch - 1, MCUnitGroupSize - 1) <
+              MCMover::EndPartId);
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-editor.md's "What the map maker sees" 2): a unit's side as its row names it, the order the
+/// editor writes each side's units in (the rows' Alignment descending, as it and the mission's writer read them back,
+/// so the warriors' orders keep their numbers), and its team and commander in a match: the game's.
+/// </summary>
+TEST_CASE("map editor: a unit's side, its row's word and the order the sides are written in")
+{
+    for (const int32_t side : {MCMapSide::Team1, MCMapSide::Team2, MCMapSide::Third})
+    {
+        CHECK_EQ(MCUnitSideOf(MCUnitAlignmentOf(side)), side);
+    }
+
+    // A unit on no side is written as Team 1's, as 1998's "Other"; the database compares words in any case.
+    CHECK_EQ(MCUnitAlignmentOf(MCMapSide::Neutral), MCUnitAlignment::Other);
+    CHECK_EQ(MCUnitSideOf("CLAN"), MCMapSide::Team2);
+    CHECK_EQ(MCUnitSideOf("third"), MCMapSide::Third);
+    CHECK_EQ(MCUnitSideOf("Inner Sphere"), MCMapSide::Team1);
+
+    std::vector<std::string> words;
+
+    for (const int32_t side : MCUnitSidePasses)
+    {
+        std::string word(MCUnitAlignmentOf(side));
+        std::ranges::transform(word, word.begin(), [](char c) { return static_cast<char>(std::tolower(c)); });
+        words.push_back(word);
+    }
+
+    CHECK(std::ranges::is_sorted(words, std::greater<>()));
+    CHECK(std::ranges::adjacent_find(words) == words.end());
+
+    CHECK_EQ(MCMatchUnitTeam(MCMapSide::Team1), MCForces::InnerSphereId);
+    CHECK_EQ(MCMatchUnitTeam(MCMapSide::Team2), MCForces::ClanId);
+    CHECK_EQ(MCMatchUnitTeam(MCMapSide::Third), MCForces::RenegadesId);
+
+    for (const int32_t side : MCUnitSidePasses)
+    {
+        CHECK_EQ(MCMatchUnitCommander(side), MCForces::ComputerCommander(MCMatchUnitTeam(side)));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the force groups the editor gives units at save, as 1998's editor gave them: an objective's
+/// units share its group, the others fill the free groups twelve at a time; a unit two objectives name is in the
+/// second's group and counts in both; past the groups, none.
+/// </summary>
+TEST_CASE("map editor: units go in force groups as 1998's editor put them")
+{
+    const std::vector<MCUnitToGroup> units = {
+        {.Side = MCMapSide::Team2, .Objectives = {0}},    {.Side = MCMapSide::Team2},
+        {.Side = MCMapSide::Team2, .Objectives = {0}},    {.Side = MCMapSide::Team1},
+        {.Side = MCMapSide::Team2, .Objectives = {0, 1}}, {.Side = MCMapSide::Team2, .Objectives = {0}},
+    };
+
+    const std::vector<MCUnitPlace> expected = {{0, 0}, {1, 0}, {0, 1}, {0, 0}, {2, 0}, {0, 3}};
+    CHECK(MCGroupUnits(units, MCUnitGroupsSingle) == expected);
+
+    // Thirteen units no objective names: twelve in the first group, the last in the next.
+    const std::vector<MCUnitPlace> loose = MCGroupUnits(std::vector<MCUnitToGroup>(13), MCUnitGroupsMatch);
+    CHECK((loose[11] == MCUnitPlace{0, 11}));
+    CHECK((loose[12] == MCUnitPlace{1, 0}));
+
+    // One group: the first objective's takes it; the other objective's unit gets none.
+    const std::vector<MCUnitPlace> full = MCGroupUnits({{.Objectives = {0}}, {.Objectives = {1}}}, 1);
+    CHECK_EQ(full[1].Group, -1);
+}
+
+/// <summary>Port-only (Redux HD): the time a unit comes in at, as the map maker types it in Unit Settings.</summary>
+TEST_CASE("map editor: a unit's time to come in, as typed")
+{
+    CHECK(MCUnitEntryTimeOf("3:00") == std::optional<int32_t>(180));
+    CHECK(MCUnitEntryTimeOf(" 12:30\t") == std::optional<int32_t>(750));
+    CHECK(MCUnitEntryTimeOf("3") == std::optional<int32_t>(180));
+    CHECK(MCUnitEntryTimeOf("0:45") == std::optional<int32_t>(45));
+    CHECK(MCUnitEntryTimeOf("99:59") == std::optional<int32_t>(MCUnitEntry::Latest));
+
+    for (const std::string_view wrong :
+         {"", " ", "0:00", "0", "3:5", "3:60", "100:00", "1:00:00", "a:00", "-1:00", "3:00x", ":30", "3:"})
+    {
+        CHECK_EQ(MCUnitEntryTimeOf(wrong).value_or(0), 0);
+    }
+
+    CHECK_EQ(MCUnitEntryTimeText(180), std::string("3:00"));
+    CHECK_EQ(MCUnitEntryTimeText(45), std::string("0:45"));
+    CHECK_EQ(MCUnitEntryTimeText(MCUnitEntry::Latest), std::string("99:59"));
+
+    // A row's Exists and EntryTime: in play where it exists; 1998's missions' units not in play are out of play.
+    CHECK_EQ(MCUnitEntryOf(true, 180), MCUnitEntry::InPlay);
+    CHECK_EQ(MCUnitEntryOf(false, 0), MCUnitEntry::OutOfPlay);
+    CHECK_EQ(MCUnitEntryOf(false, 180), 180);
+    CHECK(MCUnitExistsAtStart(MCUnitEntry::InPlay));
+    CHECK(!MCUnitExistsAtStart(MCUnitEntry::OutOfPlay));
+    CHECK(!MCUnitExistsAtStart(180));
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-editor.md's "The map's files"): a match map's computer units as the editor writes them in
+/// its mission, after its [Campaign] block, read back by the game's reader (MCReadComputerUnits) on their sides, in play
+/// or not, with their pilots, brains and groups; then written into a match's start file (MCWriteComputerUnits) and
+/// numbered there as the scenario's load numbers them (MCScenario::LoadGroups): the numbers the editor shows.
+/// </summary>
+TEST_CASE("map editor: a match map's computer units read back and numbered as the game reads them")
+{
+    const auto unit = [](int32_t side, int32_t group, int32_t role, uint32_t objectNumber, int32_t entry)
+    {
+        return MCMissionUnit{.Slot = {.Side = side, .Group = group, .Role = role},
+                             .ObjectNumber = objectNumber,
+                             .ControlDataType = 1,
+                             .ObjectProfile = std::format("PM{}", objectNumber),
+                             .TypeName = "Atlas",
+                             .Profile = std::format("PMW000{}", objectNumber % 100),
+                             .Brain = side == MCMapSide::Third ? "guardbrain" : "attackbrain",
+                             .X = 128.0 * objectNumber,
+                             .Y = -640.0,
+                             .Rotation = 135.0,
+                             .Entry = entry};
+    };
+
+    // In the mission's order: the third side's, Team 1's (its force groups 0 and 2), Team 2's (its group 5 only).
+    const std::vector<MCMissionUnit> units = {
+        unit(MCMapSide::Third, 0, 0, 31, MCUnitEntry::InPlay),    unit(MCMapSide::Third, 0, 1, 32, 180),
+        unit(MCMapSide::Team1, 0, 0, 41, MCUnitEntry::InPlay),    unit(MCMapSide::Team1, 0, 1, 42, MCUnitEntry::InPlay),
+        unit(MCMapSide::Team1, 2, 0, 43, MCUnitEntry::OutOfPlay), unit(MCMapSide::Team2, 5, 0, 51, MCUnitEntry::InPlay),
+    };
+
+    const MCMissionUnitsText written = MCMatchUnitsText(units, "zzeditParams");
+    REQUIRE(written.Error.empty());
+    REQUIRE_EQ(written.PartIds.size(), units.size());
+    std::vector<MCUnitSlot> slots;
+    std::ranges::transform(units, std::back_inserter(slots), &MCMissionUnit::Slot);
+    CHECK(MCUnitPartIds(slots, true) == written.PartIds);
+    // Team 1's second force group is the mission's group 1; Team 2's only one its group 0.
+    CHECK_EQ(written.PartIds[4], MCUnitPartId(MCForces::ComputerCommander(MCForces::InnerSphereId), 1, 0));
+    CHECK_EQ(written.PartIds[5], MCUnitPartId(MCForces::ComputerCommander(MCForces::ClanId), 0, 0));
+    CHECK_EQ(MCUnitNumberText(written.PartIds[1]), std::string("Unit 0xe01"));
+
+    // The mission as the editor writes it (its lines' ends CRLF), the units after [Campaign].
+    std::string text =
+        "FITini\n[Teams]\nb AlliedTeam = FALSE\n\n[Campaign]\nl NumDropZones = 6\n\n" + written.Text + "FITend\n";
+    std::string fit;
+
+    for (const char c : text)
+    {
+        fit += c == '\n' ? std::string("\r\n") : std::string(1, c);
+    }
+
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    files.AddFile("data\\missions\\zzunits.fit", fit);
+    MCFitIniFile mission;
+    REQUIRE_EQ(mission.Open("data\\missions\\zzunits.fit"), 0);
+    REQUIRE_EQ(mission.SeekBlock("Warriors"), 0);
+    CHECK_EQ(mission.Read<std::string>("BrainParameterFile").value_or(""), std::string("zzeditParams"));
+    const MCComputerUnits read = MCReadComputerUnits(mission);
+    REQUIRE_EQ(read.Units.size(), units.size());
+    constexpr std::array<int32_t, 3> GameSides = {2, 0, 1};
+
+    for (size_t index = 0; index < units.size(); index++)
+    {
+        const MCComputerUnit& got = read.Units[index];
+        const MCMissionUnit& made = units[index];
+        CHECK_EQ(got.Part.TeamId, MCMatchUnitTeam(made.Slot.Side));
+        CHECK_EQ(got.Side, GameSides[static_cast<size_t>(std::distance(
+                               MCUnitSidePasses.begin(), std::ranges::find(MCUnitSidePasses, made.Slot.Side)))]);
+        CHECK_EQ(got.Part.ObjNumber, made.ObjectNumber);
+        CHECK_EQ(got.Part.ProfileName, made.ObjectProfile);
+        CHECK_EQ(got.Part.Exists, made.Entry == MCUnitEntry::InPlay ? 1 : 0);
+        CHECK_EQ(got.Part.Active, 1);
+        CHECK_EQ(got.Part.Position[0], static_cast<float>(made.X));
+        CHECK_EQ(got.Part.Rotation, static_cast<float>(made.Rotation));
+        CHECK_EQ(got.Profile, made.Profile);
+        CHECK_EQ(got.Brain, made.Brain);
+    }
+
+    const std::vector<std::vector<size_t>> thirdGroups{{0, 1}};
+    const std::vector<std::vector<size_t>> team1Groups{{2, 3}, {4}};
+    const std::vector<std::vector<size_t>> team2Groups{{5}};
+    CHECK(read.Groups[2] == thirdGroups);
+    CHECK(read.Groups[0] == team1Groups);
+    CHECK(read.Groups[1] == team2Groups);
+
+    // In a match's start file after nine players' parts, each unit numbered as the load numbers its group's mates.
+    constexpr int32_t FirstPart = 10;
+    const MCComputerUnitsText start = MCWriteComputerUnits(read, FirstPart, FirstPart, 2);
+    files.AddFile("data\\missions\\zzstart.fit",
+                  "FITini\n" + start.Warriors + start.Parts + start.Groups + "\nFITend\n");
+    MCFitIniFile match;
+    REQUIRE_EQ(match.Open("data\\missions\\zzstart.fit"), 0);
+    std::vector<int32_t> numbered(units.size(), -1);
+
+    for (const int32_t team : MCComputerUnits::TeamIds)
+    {
+        const int32_t commander = MCForces::ComputerCommander(team);
+
+        for (int32_t group = 0; match.SeekBlock(std::format("Commander{}Group:{}", commander, group)) == 0; group++)
+        {
+            std::array<int32_t, MCUnitGroupSize> mates{};
+            REQUIRE(match.ReadArray<int32_t>("Mates", mates).has_value());
+
+            for (int32_t slot = 0; slot < MCUnitGroupSize; slot++)
+            {
+                if (mates[static_cast<size_t>(slot)] > 0)
+                {
+                    numbered[static_cast<size_t>(mates[static_cast<size_t>(slot)] - FirstPart)] =
+                        MCFirstUnitPartId + commander * MCUnitPartIdsPerCommander + group * MCMoverGroup::MaxMovers +
+                        slot;
+                }
+            }
+        }
+    }
+
+    CHECK(numbered == written.PartIds);
+
+    // A group past twelve, and a side past its groups, are refused.
+    std::vector<MCMissionUnit> crowded(13, unit(MCMapSide::Team2, 0, 0, 51, MCUnitEntry::InPlay));
+
+    for (size_t index = 0; index < crowded.size(); index++)
+    {
+        crowded[index].Slot.Role = static_cast<int32_t>(index);
+    }
+
+    CHECK(!MCMatchUnitsText(crowded, "").Error.empty());
+    CHECK(!MCMatchUnitsText({unit(MCMapSide::Team1, MCUnitGroupsMatch, 0, 41, 0)}, "").Error.empty());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a single-player mission's units numbered as its load numbers them: the enemy's under commander
+/// 1, the allies' under 2, each group the force group 1998's writer names it by.
+/// </summary>
+TEST_CASE("map editor: a single-player mission's units numbered as its load numbers them")
+{
+    const std::vector<MCUnitSlot> units = {{.Side = MCMapSide::Team1, .Group = 0, .Role = 0},
+                                           {.Side = MCMapSide::Team2, .Group = 1, .Role = 0},
+                                           {.Side = MCMapSide::Team1, .Group = 0, .Role = 1},
+                                           {.Side = MCMapSide::Team2, .Group = -1}};
+    const std::vector<int32_t> expected = {MCUnitPartId(2, 0, 0), MCUnitPartId(1, 1, 0), MCUnitPartId(2, 0, 1), -1};
+    CHECK(MCUnitPartIds(units, false) == expected);
+    CHECK_EQ(MCUnitNumberText(-1), std::string("Unit -"));
 }

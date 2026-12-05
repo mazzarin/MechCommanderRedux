@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <vector>
 
 #include "PaletteBar.h"
 
@@ -35,7 +36,10 @@ public:
         UNITS_PAGE = 4,
     };
 
-    /// <summary>A palette for a single-player map, or a multiplayer one (no Units tab, team names for the sides).</summary>
+    /// <summary>
+    /// A palette for a single-player map, or a multiplayer one (team names for the sides; the original had no Units tab,
+    /// the port's (Redux HD) a match map's computer units' and a third side for them and the buildings).
+    /// </summary>
     /// <remarks>0x00432560.</remarks>
     explicit MapFeaturesBar(bool multiplayer);
     /// <summary>Deletes the page's controls.</summary>
@@ -88,7 +92,10 @@ protected:
     afx_msg void OnOverlayKindChange();
     /// <summary>Handles ON_CBN_SELCHANGE(530): the buildings of the chosen category.</summary>
     afx_msg void OnObjectGroupChange();
-    /// <summary>Handles ON_COMMAND_RANGE(0x406, 0x408): the side (2, 1 or 0) for the checked building or unit.</summary>
+    /// <summary>
+    /// Handles ON_COMMAND_RANGE(0x406, 0x409): the side (2, 1, 0 or, Redux HD, a match map's 3) for the checked
+    /// building or unit.
+    /// </summary>
     afx_msg void OnSideRadio(UINT nID);
     /// <summary>Handles ON_COMMAND_RANGE(500, 503): the mech variant for the checked unit.</summary>
     afx_msg void OnVariantRadio(UINT nID);
@@ -122,6 +129,23 @@ private:
     /// </summary>
     /// <remarks>0x00434020.</remarks>
     void createSideButtons(const RECT& rect, CWnd** buttons, const std::list<CString>& labels);
+
+    /// <summary>Port-only (Redux HD): a side radio button's text and id.</summary>
+    struct SideButton
+    {
+        CString label;
+        UINT id = 0;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): creates a radio button per entry of <paramref name="sides"/> across
+    /// <paramref name="rect"/>, each as wide as its text, into <paramref name="buttons"/> (a match map's three sides
+    /// and Neutral don't fit in equal widths).
+    /// </summary>
+    void createMeasuredSideButtons(const RECT& rect, CWnd** buttons, const std::vector<SideButton>& sides);
+
+    /// <summary>A side radio button labelled <paramref name="label"/> of <paramref name="style"/> at <paramref name="rect"/>.</summary>
+    CButton* createSideButton(const CString& label, DWORD style, const RECT& rect, UINT id);
     /// <summary>
     /// Lays the buttons of commands <paramref name="firstId"/> to <paramref name="endId"/> - 1 out in the grid from
     /// <paramref name="index"/>, in rows of <see cref="columns"/>, filling the rows but the last
@@ -163,7 +187,7 @@ private:
     CTabCtrl tabs;
     /// <summary>The page's controls (+0x200, the count at +0x204); null where one wasn't made.</summary>
     std::vector<CWnd*> pageControls;
-    /// <summary>The side for the buildings and units: 2, 1 or 0 (+0x208).</summary>
+    /// <summary>The side for the buildings and units: 2, 1, 0 or, on a match map (Redux HD), 3 (+0x208).</summary>
     int32_t side = 0;
     /// <summary>Buttons per row (+0x210).</summary>
     int32_t columns = 4;

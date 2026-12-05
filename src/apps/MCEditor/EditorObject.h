@@ -47,7 +47,10 @@ public:
     int32_t cellCol = 0;
     /// <summary>The cell row the object stands on.</summary>
     int32_t cellRow = 0;
-    /// <summary>The side the object is on (0 none, 1 Clan, 2 the player's); 0 for an object read from a map.</summary>
+    /// <summary>
+    /// The side the object is on (0 none, 1 Clan, 2 the player's; Redux HD: 3 a match map's third side, MCMapSide); 0
+    /// for an object read from a map.
+    /// </summary>
     int32_t side = 0;
     /// <summary>The shape slot of <see cref="id"/> in the object library.</summary>
     ShapeSlot* shapeSlot = nullptr;

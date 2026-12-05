@@ -1213,17 +1213,17 @@ void MapFeaturesBar::createMeasuredSideButtons(const RECT& rect, CWnd** buttons,
 
     if (needed + count * gap > room)
     {
-        gap = std::max(MIN_RADIO_GAP, (room - needed) / count);
+        gap = (std::max)(MIN_RADIO_GAP, (room - needed) / count);
     }
 
-    const LONG forButtons = std::max(room - count * gap, LONG{0});
+    const LONG forButtons = (std::max)(room - count * gap, LONG{0});
     CRect button(rect.left + gap, rect.top, rect.left + gap, rect.bottom);
     DWORD style = FIRST_RADIO_STYLE;
 
     for (size_t i = 0; i < sides.size(); i++)
     {
         const LONG width = forButtons >= needed ? widths[i] + (forButtons - needed) / count
-                                                : MulDiv(widths[i], forButtons, std::max(needed, LONG{1}));
+                                                : MulDiv(widths[i], forButtons, (std::max)(needed, LONG{1}));
         button.right = button.left + width;
         buttons[i] = createSideButton(sides[i].label, style, button, sides[i].id);
         button.left = button.right + gap;

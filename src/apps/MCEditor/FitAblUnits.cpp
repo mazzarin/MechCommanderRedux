@@ -35,7 +35,7 @@ namespace
     const char* const SCRIPT_INNER_INDENT = "                  ";
 
     /// <summary>The text of <paramref name="value"/> as the .FIT writer prints a string.</summary>
-    std::string text(const COleVariant& value)
+    std::string textOf(const COleVariant& value)
     {
         return static_cast<LPCTSTR>(Vb::CStr(value));
     }
@@ -82,7 +82,7 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
 
     for (rows.FindFirst("[MissionID] = " + missionText); !rows.noMatch; rows.FindNext("[MissionID] = " + missionText))
     {
-        const std::string alignment = text(rows["Alignment"]);
+        const std::string alignment = textOf(rows["Alignment"]);
 
         if (alignment == TRAIN_ALIGNMENT)
         {
@@ -109,7 +109,7 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
 
         if (const COleVariant file = pilotTable["FITFileName"]; !isBlank(file))
         {
-            unit.Profile = text(file);
+            unit.Profile = textOf(file);
         }
         else
         {
@@ -119,7 +119,7 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
         }
 
         const COleVariant brain = rows["BrainFile"];
-        unit.Brain = isBlank(brain) ? DEFAULT_BRAIN : text(brain);
+        unit.Brain = isBlank(brain) ? DEFAULT_BRAIN : textOf(brain);
 
         // The mech or vehicle: its object number, control data, profile and name, as the single-player parts'.
         const COleVariant mechId = rows["MechID"];
@@ -138,8 +138,8 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
             unit.ObjectNumber = static_cast<uint32_t>(Vb::CLng(mechTable["ObjectNumber"]));
             unit.ControlDataType = MECH_CONTROL_DATA;
             const COleVariant file = mechTable["FITFileName"];
-            unit.ObjectProfile = isBlank(file) ? "PM" + text(mechTable["ID"]) : text(file);
-            unit.TypeName = text(mechTable["Name"]);
+            unit.ObjectProfile = isBlank(file) ? "PM" + textOf(mechTable["ID"]) : textOf(file);
+            unit.TypeName = textOf(mechTable["Name"]);
         }
         else if (!Vb::IsNull(vehicleId) && Vb::Ne(vehicleId, Vb::Integer(0)))
         {
@@ -156,8 +156,8 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
                                        ? ELEMENTAL_CONTROL_DATA
                                        : VEHICLE_CONTROL_DATA;
             const COleVariant file = vehicleTable["FITFileName"];
-            unit.ObjectProfile = isBlank(file) ? "PV" + text(vehicleTable["VehicleID"]) : text(file);
-            unit.TypeName = text(vehicleTable["Name"]);
+            unit.ObjectProfile = isBlank(file) ? "PV" + textOf(vehicleTable["VehicleID"]) : textOf(file);
+            unit.TypeName = textOf(vehicleTable["Name"]);
         }
         else
         {
@@ -193,7 +193,7 @@ bool FitAbl::writeMatchUnits(short missionId, const COleVariant& brainParameterF
     }
 
     const MCMissionUnitsText written =
-        MCMatchUnitsText(units, Vb::IsNull(brainParameterFile) ? std::string() : text(brainParameterFile));
+        MCMatchUnitsText(units, Vb::IsNull(brainParameterFile) ? std::string() : textOf(brainParameterFile));
 
     if (!written.Error.empty())
     {

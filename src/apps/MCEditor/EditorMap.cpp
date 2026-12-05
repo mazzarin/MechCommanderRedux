@@ -412,22 +412,41 @@ bool EditorMap::findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, in
     float best = static_cast<float>(*offsetX);
     bool found = false;
 
+    const bool cached = !vertexViews.empty();
+
     for (int32_t c = 0; c <= maxRow; c++)
     {
         for (int32_t r = 0; r <= maxCol; r++)
         {
-            int32_t x;
-            int32_t y;
-            int32_t z;
-
-            if (!getVertex(c, r, &x, &y, &z))
-            {
-                continue;
-            }
-
             int32_t vertexX;
             int32_t vertexY;
-            mapToView(x, y, z, &vertexX, &vertexY);
+
+            if (cached)
+            {
+                const VertexView& view = vertexViews[static_cast<size_t>(c) * (maxCol + 1) + r];
+
+                if (!view.valid)
+                {
+                    continue;
+                }
+
+                vertexX = view.x;
+                vertexY = view.y;
+            }
+            else
+            {
+                int32_t x;
+                int32_t y;
+                int32_t z;
+
+                if (!getVertex(c, r, &x, &y, &z))
+                {
+                    continue;
+                }
+
+                mapToView(x, y, z, &vertexX, &vertexY);
+            }
+
             const int32_t distance = (vertexY - viewY) * (vertexY - viewY) + (vertexX - viewX) * (vertexX - viewX);
 
             if (static_cast<double>(distance) < best)
@@ -1459,6 +1478,40 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
     const int32_t savedHeight = tileWorldHeight;
     tileWorldWidth = OBJECT_TILE_WIDTH;
     tileWorldHeight = OBJECT_TILE_WIDTH;
+
+    // Port: the vertices' view positions worked out once for every object's search (findNearestVertex), dropped
+    // however the reading ends.
+    struct VertexViews
+    {
+        EditorMap& map;
+
+        explicit VertexViews(EditorMap& owner) : map(owner)
+        {
+            map.vertexViews.resize(static_cast<size_t>(map.maxRow + 1) * (map.maxCol + 1));
+
+            for (int32_t c = 0; c <= map.maxRow; c++)
+            {
+                for (int32_t r = 0; r <= map.maxCol; r++)
+                {
+                    VertexView& view = map.vertexViews[static_cast<size_t>(c) * (map.maxCol + 1) + r];
+                    int32_t x;
+                    int32_t y;
+                    int32_t z;
+                    view.valid = map.getVertex(c, r, &x, &y, &z);
+
+                    if (view.valid)
+                    {
+                        map.mapToView(x, y, z, &view.x, &view.y);
+                    }
+                }
+            }
+        }
+
+        ~VertexViews() { map.vertexViews.clear(); }
+
+        VertexViews(const VertexViews&) = delete;
+        VertexViews& operator=(const VertexViews&) = delete;
+    } const vertexViewsWhileReading(*this);
     const X87Extended halfCell = X87Extended(OBJECT_TILE_WIDTH) / X87Extended(MAP_CELLS_PER_TILE * 2);
     const float cellSize = (halfCell + halfCell).toFloat();
     // Original behaviour: the result is only ever set false; it stays uninitialized otherwise.

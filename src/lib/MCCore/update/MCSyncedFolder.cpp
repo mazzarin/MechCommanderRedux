@@ -12,10 +12,49 @@
 #include <cfapi.h>
 #include <cwchar>
 
-#pragma comment(lib, "cldapi.lib")
+#include <SDL3/SDL_log.h>
 
 namespace
 {
+    /// <summary>
+    /// The Cloud Files API's library, found at run time rather than imported: Wine (Proton) has none, and a program
+    /// importing it doesn't start there (5 Dec, mazzarin/MechCommanderRedux issue 5). Without it, the sync roots it
+    /// would find go unseen, and OneDrive's variables below still are.
+    /// </summary>
+    constexpr const wchar_t* CloudFilesLibrary = L"cldapi.dll";
+    constexpr const char* SyncRootFunction = "CfGetSyncRootInfoByPath";
+
+    using SyncRootInfoFunction = decltype(&CfGetSyncRootInfoByPath);
+
+    /// <summary>CfGetSyncRootInfoByPath from System32's cldapi.dll, loaded once and kept; null where there is none.</summary>
+    SyncRootInfoFunction SyncRootInfo()
+    {
+        static const SyncRootInfoFunction found = []() -> SyncRootInfoFunction
+        {
+            const HMODULE library = LoadLibraryExW(CloudFilesLibrary, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+
+            if (library == nullptr)
+            {
+                SDL_Log("Updates: no %ls (error %lu): sync roots unchecked, OneDrive's folders still are",
+                        CloudFilesLibrary, GetLastError());
+                return nullptr;
+            }
+
+            const FARPROC function = GetProcAddress(library, SyncRootFunction);
+
+            if (function == nullptr)
+            {
+                SDL_Log("Updates: %ls has no %s (error %lu): sync roots unchecked, OneDrive's folders still are",
+                        CloudFilesLibrary, SyncRootFunction, GetLastError());
+                return nullptr;
+            }
+
+            return reinterpret_cast<SyncRootInfoFunction>(function);
+        }();
+
+        return found;
+    }
+
     /// <summary>
     /// The variables OneDrive sets to its folders (the player's own, a work or school one): a folder synced without
     /// Files On-Demand may have no sync root.
@@ -82,15 +121,19 @@ namespace
 std::optional<std::string> MCSyncedBy(const std::filesystem::path& folder)
 {
     const std::filesystem::path real = Resolved(folder);
-    CF_SYNC_ROOT_PROVIDER_INFO provider{};
-    DWORD length = 0;
-    const HRESULT result =
-        CfGetSyncRootInfoByPath(real.c_str(), CF_SYNC_ROOT_INFO_PROVIDER, &provider, sizeof(provider), &length);
 
-    if (SUCCEEDED(result) || result == HRESULT_FROM_WIN32(ERROR_MORE_DATA))
+    if (const SyncRootInfoFunction syncRootInfo = SyncRootInfo())
     {
-        const std::string name = Narrow(provider.ProviderName);
-        return name.empty() ? std::string(SomeClient) : name;
+        CF_SYNC_ROOT_PROVIDER_INFO provider{};
+        DWORD length = 0;
+        const HRESULT result =
+            syncRootInfo(real.c_str(), CF_SYNC_ROOT_INFO_PROVIDER, &provider, sizeof(provider), &length);
+
+        if (SUCCEEDED(result) || result == HRESULT_FROM_WIN32(ERROR_MORE_DATA))
+        {
+            const std::string name = Narrow(provider.ProviderName);
+            return name.empty() ? std::string(SomeClient) : name;
+        }
     }
 
     for (const wchar_t* variable : OneDriveVariables)

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cctype>
 #include <cstdlib>
+#include <share.h>
 #include <map>
 #include <mutex>
 #include <string>
@@ -25,7 +26,8 @@ namespace EditorTimes
 
             if (_dupenv_s(&path, &length, "MCEDITOR_TIMES") == 0 && path != nullptr)
             {
-                fopen_s(&opened, path, "a");
+                // Shared, so the log can be read while the editor runs (fopen_s's files aren't).
+                opened = _fsopen(path, "a", _SH_DENYNO);
                 std::free(path);
             }
 

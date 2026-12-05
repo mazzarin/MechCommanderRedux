@@ -1,6 +1,7 @@
 #pragma once
 
 #include "logistics/MCSaves.h"
+#include "main/MCFanCampaign.h"
 
 #include <optional>
 #include <string>
@@ -37,6 +38,27 @@ namespace MCMainMenuModel
     /// <summary>The choices as the saves known now tell them (MCSaves::Look reads them again).</summary>
     MCChoices Choices();
 
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): a campaign's names, by its slot and package (none: the release's own) among
+    /// <paramref name="known"/> (MCFanCampaign::Known's): its whole one, for CONTINUE's line, LOAD GAME's stepper and a
+    /// save's page ("Original campaign", "Darkest Hours: Original Campaign Merge"), and its short one, for LOAD GAME's
+    /// column ("Original", "DH Original"). A package the game doesn't know is named by its id.
+    /// </summary>
+    struct MCCampaignNames
+    {
+        std::string Whole;
+        std::string Short;
+    };
+
+    MCCampaignNames NamesOf(MCSaves::MCCampaign campaign, const std::optional<std::string>& package,
+                            const std::vector<MCFanCampaign::MCPackage>& known);
+
+    /// <summary>The packages the game knows now (MCFanCampaign::Known, in the game's and the user's folders).</summary>
+    std::vector<MCFanCampaign::MCPackage> KnownPackages();
+
+    /// <summary>Where a campaign stands, as its rows say it: "Operation 2, Mission 3".</summary>
+    std::string Stands(int32_t operation, int32_t mission);
+
     /// <summary>A row of CAMPAIGNS or SOLO MISSIONS: its name and the line under it.</summary>
     struct MCRow
     {
@@ -56,6 +78,8 @@ namespace MCMainMenuModel
         /// <summary>Its name ("MechCommander", "Desperate Measures") and its authors ("FASA Interactive").</summary>
         std::string Name;
         std::string Authors;
+        /// <summary>Port-only (SPEC-campaigns.md): its authors on its page, where they're longer than its row's.</summary>
+        std::string PageAuthors;
         /// <summary>Its missions (its master mission file's scenarios); 0 when its data can't be read.</summary>
         size_t Missions = 0;
         /// <summary>Where the player is: the mission its latest save opens on ("Operation 2, Mission 3"), or "Not started".</summary>
@@ -67,13 +91,24 @@ namespace MCMainMenuModel
         /// empty when its data can't be read.
         /// </summary>
         std::string Scenario;
+        /// <summary>
+        /// That briefing map's picture as the page names it (MCRmlArt::MapSource: from its own data, in play or not);
+        /// empty for none.
+        /// </summary>
+        std::string Picture;
         /// <summary>The game's campaign it plays: LOAD's saves, NEW CAMPAIGN's start.</summary>
         MCSaves::MCCampaign Campaign = MCSaves::MCCampaign::Original;
         /// <summary>The fan package it's in (MCFanCampaign), whose data its actions play; none: the release's own.</summary>
         std::optional<std::string> Package;
+        /// <summary>Its package's name as the menus give it ("Darkest Hours": REMOVE names it), and its files' bytes.</summary>
+        std::string PackageTitle;
+        uint64_t Bytes = 0;
 
         /// <summary>Its row's line: "FASA Interactive · 30 missions · Operation 2, Mission 3".</summary>
         std::string Line() const;
+        /// <summary>The line past its credit ("30 missions · Operation 2, Mission 3"), and its credit as the line starts.</summary>
+        std::string Rest() const;
+        std::string LineCredit() const;
     };
 
     /// <summary>CAMPAIGNS' list, in its groups' order, and the one picked as it opens (the latest save's, else the first).</summary>
@@ -194,6 +229,8 @@ namespace MCMainMenuModel
     inline constexpr std::string_view NotStarted = "Not started";
     /// <summary>The release's own campaigns' group and their authors, as CAMPAIGNS names them.</summary>
     inline constexpr std::string_view ReleaseGroup = "MechCommander Gold";
+    /// <summary>Port-only (SPEC-campaigns.md): the group the fan campaigns are listed under.</summary>
+    inline constexpr std::string_view FanGroup = "Fan campaigns";
     inline constexpr std::string_view ReleaseAuthors = "FASA Interactive";
 }
 

@@ -666,10 +666,12 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(campaigns[0].Group, "MechCommander Gold");
     CHECK(campaigns[0].Heads);
     CHECK_EQ(campaigns[0].Name, "MechCommander");
-    CHECK_EQ(campaigns[0].Line, "FASA Interactive · 30 missions · Operation 1, Mission 1");
+    CHECK_EQ(campaigns[0].Credit, "FASA Interactive · ");
+    CHECK_EQ(campaigns[0].Line, "30 missions · Operation 1, Mission 1");
     CHECK(!campaigns[1].Heads);
     CHECK_EQ(campaigns[1].Name, "Desperate Measures");
-    CHECK_EQ(campaigns[1].Line, "FASA Interactive · 12 missions · Not started");
+    CHECK_EQ(campaigns[1].Credit, "FASA Interactive · ");
+    CHECK_EQ(campaigns[1].Line, "12 missions · Not started");
     CHECK_EQ(MCRemadeTest::Words(screen, "count"), "2 campaigns");
     CHECK_EQ(screen.Picked(), 0);
     CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "MechCommander");
@@ -677,7 +679,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:mis0101");
-    CheckFrames(*display, "campaigns", {0xe317cde7, 0xe2dc188c, 0x270c8383});
+    CheckFrames(*display, "campaigns", {0x4be70b83, 0xe2dc188c, 0x2c11b5a0});
     screen.Pick(1);
     SettleWindow();
     CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Desperate Measures");
@@ -685,7 +687,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(!MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(!MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:MCX0101");
-    CheckFrames(*display, "campaigns_new", {0x77c296c3, 0x397bdeb3, 0x434d9bb1});
+    CheckFrames(*display, "campaigns_new", {0x91227747, 0x397bdeb3, 0x3e49403c});
     // BACK: the main menu again.
     ClickCampaigns("back");
     REQUIRE(OnMainMenu());

@@ -25,6 +25,11 @@
 .c-when { flex: 0 0 56dp; }
 .c-rp { flex: 0 0 52dp; }
 .c-saved { flex: 0 0 92dp; }
+/* Port-only (SPEC-campaigns.md): a removed campaign's save, REMOVED across its facts' columns. */
+.c-removed { flex: 0 0 200dp; }
+/* The stepper with fan campaigns got, as wide as a campaign's name. */
+#which-fan { margin-bottom: var(--s-8); }
+#which-fan .step-value { width: 248dp; }
 
 /* A row's mission in white, the rest grey; the picked row's all white. A mission or name too long for its column
    goes on to a second line, whole (a player's name of 31 letters, the longest missions at 4:3). */

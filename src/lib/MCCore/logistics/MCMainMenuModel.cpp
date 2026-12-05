@@ -26,6 +26,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCSocket.h"
 #include "sound/MCSoundSystem.h"
+#include "ui/MCRmlArt.h"
 
 namespace
 {
@@ -81,11 +82,40 @@ namespace
         return std::format(StandsFormat, operation, mission);
     }
 
-    /// <summary>Where a save opens, as CONTINUE names it: "Original campaign · Operation 2, Mission 3".</summary>
-    std::string OpensAt(const MCSaves::MCSave& save)
+    /// <summary>
+    /// Where a save opens, as CONTINUE names it: "Original campaign · Operation 2, Mission 3", a fan campaign's by its
+    /// name among <paramref name="known"/>.
+    /// </summary>
+    std::string OpensAt(const MCSaves::MCSave& save, const std::vector<MCFanCampaign::MCPackage>& known)
     {
-        return std::format(LineFormat, MCSaves::CampaignName(save.Campaign),
+        return std::format(LineFormat, MCMainMenuModel::NamesOf(save.Campaign, save.Package, known).Whole,
                            Stands(save.OpensOperation, save.OpensMission));
+    }
+
+    /// <summary>
+    /// <paramref name="entry"/>'s CONTINUE and page from its campaign's saves: its latest's mission and picture, else its
+    /// first mission's picture; when its latest was saved, none without one.
+    /// </summary>
+    std::optional<SDL_Time> FillFromSaves(MCMainMenuModel::MCCampaignEntry& entry, MCSaves& saves)
+    {
+        std::optional<SDL_Time> saved;
+
+        if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(entry.Campaign, entry.Package);
+            latest.has_value())
+        {
+            const MCSaves::MCSave& save = latest->get();
+            entry.Played = Stands(save.OpensOperation, save.OpensMission);
+            entry.Latest = save.Name;
+            entry.Scenario = save.OpensScenario;
+            saved = save.Saved;
+        }
+        else
+        {
+            entry.Scenario = saves.FirstScenarioOf(entry.Campaign, entry.Package);
+        }
+
+        entry.Picture = entry.Scenario.empty() ? std::string() : MCRmlArt::MapSource(entry.Scenario, entry.Package);
+        return saved;
     }
 }
 
@@ -109,11 +139,12 @@ auto MCMainMenuModel::Choices() -> MCChoices
                                                           Stands(playing.Operation, playing.Mission))
                                             : std::string(MCSaves::CampaignName(playing.Campaign));
     }
-    else if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(); latest.has_value())
+    else if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.LatestOfAll(); latest.has_value())
     {
+        // Port-only (SPEC-campaigns.md): the latest save of any campaign, its data changed to first.
         choices.Latest = latest->get().Name;
-        choices.LatestPackage = MCFanCampaign::InPlayId();
-        choices.ContinueLine = OpensAt(latest->get());
+        choices.LatestPackage = latest->get().Package;
+        choices.ContinueLine = OpensAt(latest->get(), KnownPackages());
     }
 
     choices.Solo = saves.HasSolos();
@@ -122,15 +153,20 @@ auto MCMainMenuModel::Choices() -> MCChoices
 
 std::string MCMainMenuModel::MCCampaignEntry::Line() const
 {
-    std::string line = Authors;
+    return LineCredit() + Rest();
+}
 
-    if (Missions > 0)
-    {
-        line = std::format(LineFormat, line,
-                           Missions == 1 ? std::string(OneMission) : std::format(MissionsFormat, Missions));
-    }
+std::string MCMainMenuModel::MCCampaignEntry::Rest() const
+{
+    return Missions > 0
+               ? std::format(LineFormat,
+                             Missions == 1 ? std::string(OneMission) : std::format(MissionsFormat, Missions), Played)
+               : Played;
+}
 
-    return std::format(LineFormat, line, Played);
+std::string MCMainMenuModel::MCCampaignEntry::LineCredit() const
+{
+    return Authors.empty() ? std::string() : std::format(LineFormat, Authors, std::string_view());
 }
 
 auto MCMainMenuModel::Campaigns() -> MCCampaignList
@@ -141,39 +177,88 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
     std::optional<size_t> newest;
     SDL_Time newestSaved = 0;
 
-    for (size_t index = 0; index < CampaignOrder.size(); index++)
+    // The one picked as it opens: the latest save's campaign.
+    const auto add = [&](MCCampaignEntry entry)
     {
-        const MCCampaign campaign = CampaignOrder[index];
-        MCCampaignEntry entry{.Group = std::string(ReleaseGroup),
-                              .Name = std::string(CampaignTitles[index]),
-                              .Authors = std::string(ReleaseAuthors),
-                              .Missions = saves.MissionsOf(campaign),
-                              .Played = std::string(NotStarted),
-                              .Campaign = campaign};
-
-        if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(campaign); latest.has_value())
+        if (const std::optional<SDL_Time> saved = FillFromSaves(entry, saves);
+            saved.has_value() && (!newest.has_value() || *saved > newestSaved))
         {
-            const MCSaves::MCSave& save = latest->get();
-            entry.Played = Stands(save.OpensOperation, save.OpensMission);
-            entry.Latest = save.Name;
-            entry.Scenario = save.OpensScenario;
-
-            if (!newest.has_value() || save.Saved > newestSaved)
-            {
-                newest = index;
-                newestSaved = save.Saved;
-            }
+            newest = list.Campaigns.size();
+            newestSaved = *saved;
         }
-        else
+
+        if (entry.PageAuthors.empty())
         {
-            entry.Scenario = saves.FirstScenarioOf(campaign);
+            entry.PageAuthors = entry.Authors;
         }
 
         list.Campaigns.push_back(std::move(entry));
+    };
+
+    for (size_t index = 0; index < CampaignOrder.size(); index++)
+    {
+        const MCCampaign campaign = CampaignOrder[index];
+        add(MCCampaignEntry{.Group = std::string(ReleaseGroup),
+                            .Name = std::string(CampaignTitles[index]),
+                            .Authors = std::string(ReleaseAuthors),
+                            .Missions = saves.MissionsOf(campaign, std::nullopt),
+                            .Played = std::string(NotStarted),
+                            .Campaign = campaign});
+    }
+
+    // Port-only (SPEC-campaigns.md): the fan campaigns got, a package's in its slots' order.
+    for (const MCFanCampaign::MCPackage& package : MCFanCampaign::Installed(MCFileSystem::GameRoot()))
+    {
+        for (const MCFanCampaign::MCCampaign& campaign : package.Campaigns)
+        {
+            add(MCCampaignEntry{.Group = std::string(FanGroup),
+                                .Name = campaign.Name,
+                                .Authors = campaign.Credit,
+                                .PageAuthors = campaign.PageCredit,
+                                .Missions = campaign.Missions,
+                                .Played = std::string(NotStarted),
+                                .Campaign = campaign.Expansion ? MCCampaign::Expansion : MCCampaign::Original,
+                                .Package = package.Id,
+                                .PackageTitle = package.Title,
+                                .Bytes = package.Bytes});
+        }
     }
 
     list.Opens = static_cast<int>(newest.value_or(0));
     return list;
+}
+
+auto MCMainMenuModel::NamesOf(MCCampaign campaign, const std::optional<std::string>& package,
+                              const std::vector<MCFanCampaign::MCPackage>& known) -> MCCampaignNames
+{
+    if (!package.has_value())
+    {
+        return {.Whole = std::string(MCSaves::CampaignName(campaign)),
+                .Short = std::string(MCSaves::CampaignShortName(campaign))};
+    }
+
+    const auto found =
+        std::ranges::find_if(known, [&](const MCFanCampaign::MCPackage& entry) { return entry.Id == *package; });
+
+    if (found == known.end())
+    {
+        return {.Whole = *package, .Short = *package};
+    }
+
+    // A slot its package doesn't fill (a save made in another version of it): the package's name.
+    const MCFanCampaign::MCCampaign* named = found->CampaignIn(campaign == MCCampaign::Expansion);
+    return named != nullptr ? MCCampaignNames{.Whole = named->Name, .Short = named->Short}
+                            : MCCampaignNames{.Whole = found->Title, .Short = found->Title};
+}
+
+auto MCMainMenuModel::KnownPackages() -> std::vector<MCFanCampaign::MCPackage>
+{
+    return MCFanCampaign::Known(MCFileSystem::GameRoot(), MCFileSystem::UserRoot());
+}
+
+std::string MCMainMenuModel::Stands(int32_t operation, int32_t mission)
+{
+    return ::Stands(operation, mission);
 }
 
 auto MCMainMenuModel::SoloMissions() -> MCSoloList

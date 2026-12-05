@@ -18,7 +18,12 @@
                     </div>
                     <div class="data grey caps nowrap" id="count">{{count}}</div>
                 </div>
-                <div class="switch small" id="which" data-tabs><div class="on">All</div><div>Original campaign</div><div>Expansion campaign</div></div>
+                <div class="switch small" id="which" data-tabs data-if="!fans"><div class="on">All</div><div>Original campaign</div><div>Expansion campaign</div></div>
+                <!-- Port-only (SPEC-campaigns.md): with fan campaigns got, a stepper in its place: ALL, then each campaign
+                     by its whole name (MCSavesMenu sets its words). -->
+                <div class="stepper" id="which-fan" data-if="fans" data-choices="All">
+                    <div class="arrow">&lt;</div><div class="step-value"></div><div class="arrow">&gt;</div>
+                </div>
                 <div class="row gap12 grow" id="body">
                     <div id="saves" class="column">
                         <div class="list-head row">
@@ -31,12 +36,13 @@
                         <div class="scroll-box grow" id="list-box" data-if="rows.size > 0">
                             <div class="scroller" id="list">
                                 <div class="list-row row" data-for="row, i : rows" data-class-picked="i == picked"
-                                     data-event-click="pick(i)" data-event-focus="pick(i)">
+                                     data-class-off="row.removed" data-event-click="pick(i)" data-event-focus="pick(i)">
                                     <div class="cell grow">{{row.mission}}</div>
                                     <div class="cell c-campaign" data-if="all">{{row.campaign}}</div>
-                                    <div class="cell c-when">{{row.when}}</div>
-                                    <div class="cell c-rp">{{row.points}}</div>
-                                    <div class="cell c-saved">{{row.date}}</div>
+                                    <div class="cell c-when" data-if="!row.removed">{{row.when}}</div>
+                                    <div class="cell c-rp" data-if="!row.removed">{{row.points}}</div>
+                                    <div class="cell c-saved" data-if="!row.removed">{{row.date}}</div>
+                                    <div class="cell c-removed" data-if="row.removed">Removed</div>
                                 </div>
                             </div>
                             <div class="fade"></div>
@@ -53,6 +59,7 @@
                             <div class="fact" data-if="pickSaved != ''"><div class="label">Saved</div><div>{{pickSaved}}</div></div>
                             <div class="fact" data-if="pickPoints != ''"><div class="label">RP</div><div class="cream">{{pickPoints}}</div></div>
                             <div class="fact" data-if="pickDate != ''"><div class="label">Date</div><div>{{pickDate}}</div></div>
+                            <div class="grey" data-if="pickRemoved != ''">{{pickRemoved}}</div>
                             <div class="savemap" id="map"></div>
                         </div>
                     </div>

@@ -30,7 +30,7 @@
                                     <div class="list-row camp-row" data-class-picked="i == picked"
                                          data-event-click="pick(i)" data-event-focus="pick(i)">
                                         <div class="camp-name">{{row.name}}</div>
-                                        <div class="camp-line">{{row.line}}</div>
+                                        <div class="camp-line"><span class="credit">{{row.credit}}</span>{{row.line}}</div>
                                     </div>
                                 </div>
                             </div>
@@ -41,9 +41,10 @@
                         <div id="picture"></div>
                         <div data-if="shown" class="column">
                             <div class="heading caps" id="page-name">{{pageName}}</div>
-                            <div class="by data grey caps nowrap" id="page-authors">{{pageAuthors}}</div>
+                            <div class="by data grey caps" id="page-authors">{{pageAuthors}}</div>
                             <div class="fact"><div class="label">Played</div><div class="grow">{{pagePlayed}}</div></div>
                             <div class="fact" data-if="pageMissions != ''"><div class="label">Missions</div><div class="grow">{{pageMissions}}</div></div>
+                            <div class="fact" data-if="pageSize != ''"><div class="label">Size</div><div class="grow">{{pageSize}}</div></div>
                         </div>
                     </div>
                 </div>

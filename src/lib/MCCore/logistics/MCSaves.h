@@ -15,6 +15,11 @@ namespace MCMissionLogisticsBridge
 {
     struct MCSaveParts;
 }
+
+namespace MCFanCampaign
+{
+    class MCReader;
+}
 #include "lib/MCOptionalRef.h"
 
 #include <SDL3/SDL_time.h>
@@ -97,6 +102,16 @@ public:
         SDL_Time Saved = 0;
         bool InUserFolder = false;
         bool InGameFolder = false;
+        /// <summary>
+        /// Port-only (SPEC-campaigns.md): the fan campaign's package it's a save of (in the user folder's
+        /// <c>Campaigns\&lt;id&gt;</c>, MCFanCampaign's writes); none: the release's own campaigns'.
+        /// </summary>
+        std::optional<std::string> Package;
+        /// <summary>
+        /// Port-only: whether its package was removed: listed by its numbers (its missions' names can't be read), never
+        /// loaded or continued.
+        /// </summary>
+        bool Removed = false;
     };
 
     /// <summary>How a save went (<see cref="Write"/>).</summary>
@@ -254,17 +269,40 @@ public:
     /// <summary>Whether the save folder holds a single mission (a .sol), as the last look found.</summary>
     bool HasSolos() const { return _Solos; }
 
-    /// <summary>Every save, newest first.</summary>
+    /// <summary>
+    /// Every save, newest first: port-only (SPEC-campaigns.md), every campaign's, the release's and each fan campaign's
+    /// (MCFanCampaign::Known's packages, a removed one's too).
+    /// </summary>
     const std::vector<MCSave>& All() const;
 
-    /// <summary>The saves of <paramref name="campaign"/> (every campaign's without one), newest first.</summary>
+    /// <summary>
+    /// The saves of <paramref name="campaign"/> (every campaign's without one), newest first, of the data in play
+    /// (MCFanCampaign::InPlayId's), or of <paramref name="package"/>'s (none: the release's own).
+    /// </summary>
     std::vector<std::reference_wrapper<const MCSave>> Of(std::optional<MCCampaign> campaign) const;
+    std::vector<std::reference_wrapper<const MCSave>> Of(std::optional<MCCampaign> campaign,
+                                                         const std::optional<std::string>& package) const;
 
-    /// <summary>The newest save that can be read, of <paramref name="campaign"/> or any; none without one.</summary>
+    /// <summary>
+    /// The newest save that can be read, of <paramref name="campaign"/> or any, of the data in play or of
+    /// <paramref name="package"/>'s; none without one.
+    /// </summary>
     MCOptionalRef<const MCSave> Latest(std::optional<MCCampaign> campaign = std::nullopt) const;
+    MCOptionalRef<const MCSave> Latest(std::optional<MCCampaign> campaign,
+                                       const std::optional<std::string>& package) const;
 
-    /// <summary>The save named <paramref name="name"/> (case ignored, as the file systems do); none if there's none.</summary>
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md: the main menu's CONTINUE): the newest save that can be loaded, of every campaign:
+    /// read, its package not removed; none without one.
+    /// </summary>
+    MCOptionalRef<const MCSave> LatestOfAll() const;
+
+    /// <summary>
+    /// The save named <paramref name="name"/> (case ignored, as the file systems do) of the data in play, or of
+    /// <paramref name="package"/>'s; none if there's none.
+    /// </summary>
     MCOptionalRef<const MCSave> Find(std::string_view name) const;
+    MCOptionalRef<const MCSave> Find(std::string_view name, const std::optional<std::string>& package) const;
 
     /// <summary>What saving as a name would write over: whether a save's file is there, and which listed save it is.</summary>
     struct MCWrittenOver
@@ -288,6 +326,8 @@ public:
     /// </summary>
     /// <returns>Whether it's gone.</returns>
     bool Delete(std::string_view name);
+    /// <summary>The same for a save of <paramref name="package"/>'s (none: the release's own).</summary>
+    bool Delete(std::string_view name, const std::optional<std::string>& package);
 
     /// <summary>
     /// The campaign saved now as <paramref name="name"/>, over a save of that name as the game writes its own, and the
@@ -342,6 +382,13 @@ public:
     /// </summary>
     size_t MissionsOf(MCCampaign campaign);
     std::string FirstScenarioOf(MCCampaign campaign);
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): the same of package <paramref name="package"/>'s campaign (none: the release's own),
+    /// its data read without playing it (MCFanCampaign::MCReader) unless it's in play; none for a package the game
+    /// folder hasn't.
+    /// </summary>
+    size_t MissionsOf(MCCampaign campaign, const std::optional<std::string>& package);
+    std::string FirstScenarioOf(MCCampaign campaign, const std::optional<std::string>& package);
 
     /// <summary>The campaign's name ("Original campaign") and its short one, for a list's column ("Original").</summary>
     static std::string_view CampaignName(MCCampaign campaign);
@@ -383,8 +430,8 @@ public:
 private:
     /// <summary>The campaigns (<see cref="MCCampaign"/>'s).</summary>
     static constexpr size_t Campaigns = 2;
-    /// <summary>The data folders the scenarios and names are read from: the game's, the launcher's, a fan campaign's.</summary>
-    static constexpr size_t DataRoots = 3;
+    /// <summary>The data folders the scenarios and names are read from: the game's and the launcher's.</summary>
+    static constexpr size_t DataRoots = 2;
 
     /// <summary>A campaign's master mission file's scenarios: each one's file and its operation and mission numbers.</summary>
     struct MCScenario
@@ -406,6 +453,30 @@ private:
         std::string Mission;
     };
 
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): a campaign's data a look reads saves of: the release's own or a fan campaign's
+    /// package (none: the release's), its name as its <c>campaign.json</c> gives it (its version in it: what's kept of its
+    /// data is read again once it changes), whether it was removed, and the reader of its data (none: the data in play,
+    /// read as the game reads its files).
+    /// </summary>
+    struct MCLookedCampaign
+    {
+        std::optional<std::string> Package;
+        std::string Name;
+        bool Removed = false;
+        std::shared_ptr<MCFanCampaign::MCReader> Reader;
+    };
+
+    /// <summary>A campaign's data's scenarios and names, as read once (<see cref="KeptFacts"/>).</summary>
+    struct MCFacts
+    {
+        /// <summary>The package's name they were read for (MCLookedCampaign's).</summary>
+        std::string Name;
+        /// <summary>Its campaigns' scenarios, by campaign, and their names by scenario (lower case).</summary>
+        std::array<std::optional<std::vector<MCScenario>>, Campaigns> Scenarios;
+        std::unordered_map<std::string, MCNamed> Named;
+    };
+
     /// <summary>A save's file as a look found it: its name, where it is, its size and time, and its settings as read.</summary>
     struct MCSeen
     {
@@ -419,18 +490,25 @@ private:
         SDL_Time Saved = 0;
         /// <summary>Its settings; none for a damaged save.</summary>
         std::optional<MCSettings> Settings;
+        /// <summary>Port-only: its campaign's package (none: the release's), and whether it was removed.</summary>
+        std::optional<std::string> Package;
+        bool Removed = false;
 
         /// <summary>Whether it's the same file as <paramref name="other"/>, unchanged.</summary>
         bool Same(const MCSeen& other) const;
     };
 
-    /// <summary>What a look found: the save folder it looked in, its saves (and how many it read), whether it has a .sol.</summary>
+    /// <summary>
+    /// What a look found: the save folder it looked in, its saves (and how many it read), whether it has a .sol; the
+    /// campaigns it looked at (their readers, their archives opened, name their saves' missions as it's taken in).
+    /// </summary>
     struct MCLooked
     {
         std::string Folder;
         std::vector<MCSeen> Saves;
         uint64_t Reads = 0;
         bool Solos = false;
+        std::vector<MCLookedCampaign> Campaigns;
     };
 
     /// <summary>
@@ -447,10 +525,27 @@ private:
     };
 
     /// <summary>
-    /// The saves in save folder <paramref name="folder"/>, each read unless <paramref name="known"/> has its file
-    /// unchanged. From any thread: it reads the save folder's files only, as the read-ahead's threads do.
+    /// The saves in save folder <paramref name="folder"/> of each of <paramref name="campaigns"/>, each read unless
+    /// <paramref name="known"/> has its file unchanged. From any thread: it reads the save folder's files only, as the
+    /// read-ahead's threads do, and opens the archives of a campaign not in play whose saves it read.
     /// </summary>
-    static MCLooked LookIn(const std::string& folder, const std::vector<MCSeen>& known);
+    static MCLooked LookIn(const std::string& folder, const std::vector<MCSeen>& known,
+                           std::vector<MCLookedCampaign> campaigns);
+
+    /// <summary>
+    /// The campaigns a look reads saves of (the game's thread's): the data in play's, then the release's own when a fan
+    /// campaign is in play, then every other package the game knows (MCFanCampaign::Known), each with a reader.
+    /// </summary>
+    static std::vector<MCLookedCampaign> CampaignsToLook();
+
+    /// <summary>The data in play's campaign, read as the game reads its files (no reader).</summary>
+    static MCLookedCampaign InPlayCampaign();
+
+    /// <summary>Whether <paramref name="package"/> is the one in play (none: the release's own).</summary>
+    static bool InPlay(const std::optional<std::string>& package);
+
+    /// <summary><paramref name="campaign"/>'s data's scenarios and names as kept, forgotten when its package's name changed.</summary>
+    MCFacts& KeptFacts(const MCLookedCampaign& campaign);
 
     /// <summary>A look taken in: the list made again from it when a save changed; none of it when the folder has since.</summary>
     void TakeIn(MCLooked looked);
@@ -458,8 +553,14 @@ private:
     /// <summary>The look running or done, waited for and taken in; nothing without one.</summary>
     void FinishLook();
 
-    /// <summary>Campaign <paramref name="campaign"/>'s scenarios (its master mission file's), read once.</summary>
+    /// <summary>
+    /// Campaign <paramref name="campaign"/>'s scenarios (its master mission file's), read once, of the data in play or of
+    /// <paramref name="data"/>'s.
+    /// </summary>
     const std::vector<MCScenario>& ScenariosOf(MCCampaign campaign);
+    const std::vector<MCScenario>& ScenariosOf(MCCampaign campaign, const MCLookedCampaign& data);
+    /// <summary>The same of package <paramref name="package"/>'s (none: the release's own); none for one not installed.</summary>
+    const std::vector<MCScenario>& ScenariosOf(MCCampaign campaign, const std::optional<std::string>& package);
     /// <summary>
     /// Whether the game's data folders changed since the scenarios and names were read (the tests' own installs, a fan
     /// campaign's data changed in place): they're forgotten then, to be read again.
@@ -494,15 +595,25 @@ private:
     /// <summary>
     /// The scenarios a campaign's master mission file lists, read as the load reads it (MCMission::ReadMissionLists);
     /// the error when it can't be read (MCFile's, FILE_NOT_FOUND for none; a block or entry the load needs missing;
-    /// MCMission::EmptyList for no scenario), the log told naming it.
+    /// MCMission::EmptyList for no scenario), the log told naming it. From the data in play, or through
+    /// <paramref name="reader"/>.
     /// </summary>
-    static std::expected<std::vector<MCScenario>, int32_t> OpenScenarios(std::string_view master);
+    static std::expected<std::vector<MCScenario>, int32_t> OpenScenarios(
+        std::string_view master, MCOptionalRef<MCFanCampaign::MCReader> reader = std::nullopt);
     /// <summary>The same, none when it can't be read.</summary>
-    static std::vector<MCScenario> ReadScenarios(std::string_view master);
-    /// <summary><paramref name="save"/>'s mission <paramref name="scenario"/>, named by its briefing (read once).</summary>
+    static std::vector<MCScenario> ReadScenarios(std::string_view master,
+                                                 MCOptionalRef<MCFanCampaign::MCReader> reader = std::nullopt);
+    /// <summary>
+    /// <paramref name="save"/>'s mission <paramref name="scenario"/>, named by its briefing (read once), of the data in
+    /// play or of <paramref name="data"/>'s.
+    /// </summary>
     void NameMission(MCSave& save, const MCScenario& scenario);
-    /// <summary><paramref name="save"/> told from its <paramref name="settings"/>: its campaign, mission and points.</summary>
-    void ReadSave(MCSave& save, const MCSettings& settings);
+    void NameMission(MCSave& save, const MCScenario& scenario, const MCLookedCampaign& data);
+    /// <summary>
+    /// <paramref name="save"/> told from its <paramref name="settings"/>: its campaign, mission and points, from
+    /// <paramref name="data"/>'s campaign; a removed package's by its name's numbers alone.
+    /// </summary>
+    void ReadSave(MCSave& save, const MCSettings& settings, const MCLookedCampaign& data);
     SDL_Time Now() const;
     /// <summary>Whether the saves' disk has room for a save.</summary>
     bool HasRoom() const;
@@ -521,11 +632,10 @@ private:
     /// <summary>How the write begun went, once its look is taken in, until <see cref="WriteEnded"/> tells it.</summary>
     std::optional<MCWritten> _Written;
     /// <summary>
-    /// The campaigns' scenarios, by campaign, and their names by scenario (lower case), read once from the game's data
-    /// folders (the game's, the launcher's).
+    /// The campaigns' scenarios and names, read once from the game's data folders (the game's, the launcher's): by
+    /// package (port-only, SPEC-campaigns.md: the release's own by an empty one).
     /// </summary>
-    std::array<std::optional<std::vector<MCScenario>>, Campaigns> _Scenarios;
-    std::unordered_map<std::string, MCNamed> _Named;
+    std::map<std::string, MCFacts> _Facts;
     std::array<std::filesystem::path, DataRoots> _DataRoots;
     std::function<SDL_Time()> _Clock;
     std::function<std::uintmax_t()> _Room;

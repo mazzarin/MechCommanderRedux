@@ -6,9 +6,12 @@
 #include "logistics/MCLogPort.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogVehicle.h"
+#include "lib/MCFitIniFile.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
+#include "main/MCLogisticsShared.h"
 #include "mission/MCMission.h"
 #include "platform/MCSdlHandle.h"
 #include "sprite/MCBc7.h"
@@ -96,10 +99,81 @@ namespace
         return files;
     }
 
-    /// <summary>The briefing map a mission's name stands for (its mission file's MapFile's <c>.log.tga</c>).</summary>
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): between a <c>map:</c> source's mission and the package whose data it's read from
+    /// (MCRmlArt::MapSource), and between that package and a game path read from its data.
+    /// </summary>
+    constexpr char CampaignMark = '@';
+    /// <summary>The longest map name a mission file gives (GetCurrentMission's, MCLogistics::BriefingMapFile's).</summary>
+    constexpr size_t MapFileChars = 0xff;
+
+    /// <summary>
+    /// The readers of the campaigns' data not in play the pictures are read from, by package ("" the release's own),
+    /// while a picture reads through one (the game's thread's).
+    /// </summary>
+    std::map<std::string, std::weak_ptr<MCFanCampaign::MCReader>, std::less<>>& CampaignReaders()
+    {
+        static std::map<std::string, std::weak_ptr<MCFanCampaign::MCReader>, std::less<>> readers;
+        return readers;
+    }
+
+    /// <summary>The reader of package <paramref name="package"/>'s data ("" the release's own), made if none reads now.</summary>
+    std::shared_ptr<MCFanCampaign::MCReader> CampaignReader(std::string_view package)
+    {
+        std::weak_ptr<MCFanCampaign::MCReader>& kept = CampaignReaders()[std::string(package)];
+
+        if (std::shared_ptr<MCFanCampaign::MCReader> reader = kept.lock(); reader != nullptr)
+        {
+            return reader;
+        }
+
+        auto reader = std::make_shared<MCFanCampaign::MCReader>(package.empty() ? std::nullopt
+                                                                                : std::optional(std::string(package)));
+        kept = reader;
+        return reader;
+    }
+
+    /// <summary>
+    /// A game path read from a campaign's data not in play (MapFile's): its package ("" the release's own) and the
+    /// path; none for one of the data in play.
+    /// </summary>
+    std::optional<std::pair<std::string_view, std::string_view>> InCampaign(std::string_view path)
+    {
+        const size_t mark = path.find(CampaignMark);
+        return mark != std::string_view::npos ? std::optional(std::pair{path.substr(0, mark), path.substr(mark + 1)})
+                                              : std::nullopt;
+    }
+
+    /// <summary>The map a mission file names (its Campaign block's MapFile), read through <paramref name="reader"/>.</summary>
+    std::optional<std::string> MapNameIn(MCFanCampaign::MCReader& reader, std::string_view scenario)
+    {
+        const std::string path = GamePath(MissionPath, scenario, ".fit");
+        std::optional<std::vector<uint8_t>> bytes = reader.Read(path);
+        MCFitIniFile file;
+        std::string map;
+
+        if (!bytes.has_value() || file.OpenImage(path, std::move(*bytes)) != 0 || file.SeekBlock("Campaign") != 0 ||
+            !ReadText(file, "MapFile", MapFileChars, map))
+        {
+            return std::nullopt;
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// The briefing map a mission's name stands for (its mission file's MapFile's <c>.log.tga</c>); port-only, a
+    /// campaign's not in play (<c>mis0101@dh42</c>, MCRmlArt::MapSource's) read through its reader, its path marked so.
+    /// </summary>
     std::expected<std::string, std::string> MapFile(std::string_view scenario)
     {
-        if (scenario.empty() || scenario.find_first_of(":/\\.") != std::string_view::npos)
+        const size_t mark = scenario.find(CampaignMark);
+        const std::string_view mission = scenario.substr(0, mark);
+        const std::optional<std::string_view> package =
+            mark != std::string_view::npos ? std::optional(scenario.substr(mark + 1)) : std::nullopt;
+
+        if (mission.empty() || mission.find_first_of(":/\\.") != std::string_view::npos ||
+            (package.has_value() && !package->empty() && !MCFanCampaign::IsId(*package)))
         {
             return std::unexpected(std::format("'{}' isn't the name of a mission", scenario));
         }
@@ -110,7 +184,18 @@ namespace
             return kept->second;
         }
 
-        if (std::optional<std::string> path = MCLogistics::BriefingMapFile(scenario); path.has_value())
+        std::optional<std::string> path;
+
+        if (!package.has_value())
+        {
+            path = MCLogistics::BriefingMapFile(mission);
+        }
+        else if (const std::optional<std::string> map = MapNameIn(*CampaignReader(*package), mission); map.has_value())
+        {
+            path = std::format("{}{}{}", *package, CampaignMark, GamePath(TerrainPath, *map, ".log.tga"));
+        }
+
+        if (path.has_value())
         {
             MapFiles().emplace(std::string(scenario), *path);
             return std::move(*path);
@@ -161,6 +246,14 @@ namespace
     /// </summary>
     std::expected<std::vector<uint8_t>, std::string> ReadGameBytes(const std::string& path)
     {
+        // Port-only (SPEC-campaigns.md): a campaign's not in play, through its reader.
+        if (const auto campaign = InCampaign(path); campaign.has_value())
+        {
+            std::optional<std::vector<uint8_t>> bytes = CampaignReader(campaign->first)->Read(campaign->second);
+            return bytes.has_value() ? std::expected<std::vector<uint8_t>, std::string>(std::move(*bytes))
+                                     : std::unexpected(NotInGameFiles(path));
+        }
+
         MCShapeFile file;
 
         if (file.Open(path) != 0)
@@ -1030,6 +1123,8 @@ struct MCRmlArt::MCPicturesAhead::MCPart
     std::optional<std::vector<uint8_t>> PackBytes;
     /// <summary>The game whose files it is read from (their archives, open while it lives).</summary>
     std::shared_ptr<MCGameContext> Context;
+    /// <summary>Port-only: the reader of a campaign's data not in play it's read from instead (InCampaign's paths).</summary>
+    std::shared_ptr<MCFanCampaign::MCReader> Reader;
     /// <summary>
     /// Whether HD art's guard is told of the game's file read (MCShapeFile notes its reads so), once read.
     /// </summary>
@@ -1295,6 +1390,18 @@ namespace
         {
             bytes = std::move(*part.PackBytes);
         }
+        else if (part.Reader != nullptr)
+        {
+            std::optional<std::vector<uint8_t>> read = part.Reader->Read(InCampaign(part.GamePath)->second);
+
+            if (!read.has_value())
+            {
+                Reached(part, MCPart::MCStep::Made, std::unexpected(NotInGameFiles(part.GamePath)));
+                return;
+            }
+
+            bytes = std::move(*read);
+        }
         else
         {
             std::optional<MCFilesAhead::MCAheadFile> read =
@@ -1402,6 +1509,14 @@ namespace
 
         part.GamePath = std::move(*path);
 
+        // Port-only (SPEC-campaigns.md): a campaign's not in play read through its reader, on a reader.
+        if (const auto campaign = InCampaign(part.GamePath); campaign.has_value())
+        {
+            part.Reader = CampaignReader(campaign->first);
+            part.Context = std::move(context);
+            return;
+        }
+
         if (MCHdArt::NumberedFolders())
         {
             if (const std::optional<uint32_t> size = FileSizeOf(part.GamePath); size.has_value())
@@ -1462,6 +1577,7 @@ namespace
         if (step != MCPart::MCStep::Reading)
         {
             part->Context.reset();
+            part->Reader.reset();
         }
 
         if (step == MCPart::MCStep::Made)
@@ -2090,8 +2206,19 @@ namespace MCRmlArt
         state.Reading.clear();
         state.OutlineColorsRead.reset();
         MapFiles().clear();
+        CampaignReaders().clear();
         const std::scoped_lock lock(OutlineColors().Lock);
         OutlineColors().Colors.reset();
+    }
+
+    std::string MapSource(std::string_view scenario, const std::optional<std::string>& package)
+    {
+        if (MCFanCampaign::InPlayId() == package)
+        {
+            return std::format("{}{}", MapScheme, scenario);
+        }
+
+        return std::format("{}{}{}{}", MapScheme, scenario, CampaignMark, package.value_or(std::string()));
     }
 
     std::expected<std::array<SDL_Color, 256>, std::string> Colors(std::string_view name)

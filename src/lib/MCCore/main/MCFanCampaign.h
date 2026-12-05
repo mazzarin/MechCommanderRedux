@@ -2,9 +2,12 @@
 
 #include "gui/MCScreenChange.h"
 
+struct MCFoundFile;
+
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -122,6 +125,8 @@ namespace MCFanCampaign
         /// </summary>
         std::string Credit;
         std::string PageCredit;
+        /// <summary>Its name for LOAD GAME's campaign column ("DH Original"): its name unless it gives a shorter one.</summary>
+        std::string Short;
         /// <summary>Its missions; 0 when it doesn't say.</summary>
         size_t Missions = 0;
     };
@@ -138,6 +143,14 @@ namespace MCFanCampaign
         uint64_t Bytes = 0;
         /// <summary>Its campaigns, MechCommander's slot first.</summary>
         std::vector<MCCampaign> Campaigns;
+        /// <summary>
+        /// Whether the game folder no longer has it (<see cref="Known"/>'s): known by what was kept of it as it was played,
+        /// its saves left in the user folder.
+        /// </summary>
+        bool Removed = false;
+
+        /// <summary>Its campaign in slot <paramref name="expansion"/>; none when it fills only the other.</summary>
+        const MCCampaign* CampaignIn(bool expansion) const;
     };
 
     /// <summary>
@@ -146,6 +159,53 @@ namespace MCFanCampaign
     /// <c>campaign.json</c> read once, and again once it changes (its size or time). The game's thread's.
     /// </summary>
     std::vector<MCPackage> Installed(const std::filesystem::path& gameFolder);
+
+    /// <summary>
+    /// The packages the game knows: those installed (<see cref="Installed"/>), then those removed whose saves the user
+    /// folder keeps (each played once: its <c>Campaigns\&lt;id&gt;\campaign.json</c> there, what <see cref="Play"/> kept of
+    /// its own), by id. The game's thread's.
+    /// </summary>
+    std::vector<MCPackage> Known(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder);
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md: LOAD GAME's ALL, the main menu's CONTINUE, CAMPAIGNS' pages): a campaign's data
+    /// read without playing it, as the game's files would be were it in play: the release's own (<paramref name="id"/>
+    /// none), or package <paramref name="id"/>'s over it, its writes (its saves) in the user folder, from the folders the
+    /// game's files are set to now (MCFileSystem's). Its archives are opened at its first read from them. Any thread's,
+    /// once made on the game's; one read at a time.
+    /// </summary>
+    class MCReader
+    {
+    public:
+        explicit MCReader(std::optional<std::string> id);
+        ~MCReader();
+        MCReader(const MCReader&) = delete;
+        MCReader& operator=(const MCReader&) = delete;
+
+        /// <summary>The package whose data it reads; none: the release's own.</summary>
+        const std::optional<std::string>& Id() const { return _Id; }
+
+        /// <summary>The files <paramref name="gamePattern"/> finds (MCFileSystem::FindFileSources's).</summary>
+        std::vector<MCFoundFile> FindFileSources(std::string_view gamePattern);
+
+        /// <summary>Where <paramref name="gamePath"/> leads on the disk (MCFileSystem::Resolve's).</summary>
+        std::filesystem::path Resolve(std::string_view gamePath);
+
+        /// <summary>A save <paramref name="gamePath"/> deleted (MCFileSystem::RemoveSave's): whether it's gone.</summary>
+        bool RemoveSave(std::string_view gamePath);
+
+        /// <summary>The bytes the game would read for <paramref name="gamePath"/>: its loose file, else the archives'.</summary>
+        std::optional<std::vector<uint8_t>> Read(std::string_view gamePath);
+
+        /// <summary>Its archives opened now (a look's, off the game's thread), if they aren't.</summary>
+        void OpenArchives();
+
+    private:
+        struct MCParts;
+
+        std::optional<std::string> _Id;
+        std::unique_ptr<MCParts> _Parts;
+    };
 
     /// <summary>
     /// The credit a campaign's <c>campaign.json</c> gives for one without its own: its authors, each without the note in

@@ -10,6 +10,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCSystemConfig.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCServices.h"
 #include "platform/MCUtf8Path.h"
 #include "sound/MCMusicAhead.h"
 #include "ui/MCRmlArt.h"
@@ -37,6 +38,14 @@ namespace
 
     /// <summary>The change of screen's piece the change of data is (the frame log's part).</summary>
     constexpr std::string_view ChangePart = "campaign.data";
+
+    /// <summary><c>campaign.json</c>'s members the game reads past the import's own: a campaign's short name and page credit, a record's title.</summary>
+    constexpr std::string_view ShortMember = "short";
+    constexpr std::string_view CreditPageMember = "credit_page";
+    constexpr std::string_view TitleMember = "title";
+
+    /// <summary>The archives' pattern (the game's FastFiles, MCSystemConfig's OpenGameFastFiles).</summary>
+    constexpr std::string_view ArchivePattern = "*.fst";
 
     /// <summary>Whether <paramref name="c"/> may be in an id: an ASCII lower-case letter, digit or '-'.</summary>
     bool IsIdCharacter(char c)
@@ -118,8 +127,9 @@ namespace
                                            .Name = *name,
                                            .Credit =
                                                StringIn(entry, "credit").value_or(MCFanCampaign::CreditOf(authors)),
+                                           .Short = StringIn(entry, ShortMember).value_or(*name),
                                            .Missions = static_cast<size_t>(CountIn(entry, "missions").value_or(0))};
-        campaign.PageCredit = StringIn(entry, "credit_page").value_or(campaign.Credit);
+        campaign.PageCredit = StringIn(entry, CreditPageMember).value_or(campaign.Credit);
         return campaign;
     }
 
@@ -170,7 +180,8 @@ namespace
                                          .Name = name.empty() ? std::string(id) : name,
                                          .Folder = folder,
                                          .Bytes = CountIn(manifest, "bytes").value_or(0)};
-        package.Title = TitleOf(package.Name, StringIn(manifest, "version"));
+        // A package's record in the user folder (WriteRecord's) gives its title as the package's gave it.
+        package.Title = StringIn(manifest, TitleMember).value_or(TitleOf(package.Name, StringIn(manifest, "version")));
 
         if (const auto campaigns = manifest.find("campaigns"); campaigns != manifest.end() && campaigns->is_array())
         {
@@ -204,6 +215,148 @@ namespace
     {
         static std::map<std::filesystem::path, MCKeptManifest> kept;
         return kept;
+    }
+
+    /// <summary>The records of packages played, in the user folder, as read (Known's).</summary>
+    std::map<std::filesystem::path, MCKeptManifest>& KeptRecords()
+    {
+        static std::map<std::filesystem::path, MCKeptManifest> kept;
+        return kept;
+    }
+
+    /// <summary>
+    /// The packages in <paramref name="folder"/> (a game folder's <c>Campaigns</c>, or a user folder's records), each a
+    /// folder holding a <c>campaign.json</c> naming it and a campaign, by id; each read once, and again once it changes
+    /// (its size or time), <paramref name="kept"/> keeping them.
+    /// </summary>
+    std::vector<MCFanCampaign::MCPackage> PackagesIn(const std::filesystem::path& folder,
+                                                     std::map<std::filesystem::path, MCKeptManifest>& kept)
+    {
+        std::vector<MCFanCampaign::MCPackage> packages;
+        std::map<std::filesystem::path, MCKeptManifest> seen;
+        std::error_code error;
+
+        for (std::filesystem::directory_iterator entries(folder, error), end; !error && entries != end;
+             entries.increment(error))
+        {
+            const std::string id = MCFileSystem::ToUtf8(entries->path().filename());
+            std::error_code entryError;
+
+            if (!MCFanCampaign::IsId(id) || !entries->is_directory(entryError))
+            {
+                continue;
+            }
+
+            const std::filesystem::path manifest = entries->path() / MCFileSystem::FromUtf8(MCFanCampaign::Manifest);
+            MCKeptManifest read;
+            read.Size = std::filesystem::file_size(manifest, entryError);
+            read.Written =
+                entryError ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(manifest, entryError);
+
+            if (const auto was = kept.find(manifest);
+                was != kept.end() && was->second.Size == read.Size && was->second.Written == read.Written)
+            {
+                read.Package = std::move(was->second.Package);
+            }
+            else
+            {
+                read.Package = ReadManifest(entries->path(), id);
+
+                if (read.Package.has_value() && read.Package->Campaigns.empty())
+                {
+                    read.Package = std::unexpected(std::format("its {} names no campaign", MCFanCampaign::Manifest));
+                }
+
+                if (!read.Package)
+                {
+                    SDL_Log("Campaign: the package in %s is left out: %s",
+                            MCFileSystem::ToUtf8(entries->path()).c_str(), read.Package.error().c_str());
+                }
+            }
+
+            if (read.Package.has_value())
+            {
+                packages.push_back(*read.Package);
+            }
+
+            seen.emplace(manifest, std::move(read));
+        }
+
+        kept = std::move(seen);
+        std::ranges::sort(packages, {}, &MCFanCampaign::MCPackage::Id);
+        return packages;
+    }
+
+    /// <summary>A file's bytes; none, the log told, when it can't be read whole.</summary>
+    std::optional<std::vector<uint8_t>> ReadWhole(const std::filesystem::path& path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+        if (!file.is_open() || file.bad())
+        {
+            SDL_Log("Campaign: %s can't be read", MCFileSystem::ToUtf8(path).c_str());
+            return std::nullopt;
+        }
+
+        return bytes;
+    }
+
+    /// <summary>
+    /// What's kept of package <paramref name="played"/> in its writes folder as it's played (its record, a
+    /// <c>campaign.json</c> of its id, names and campaigns), so its saves are named once the game folder no longer has it
+    /// (MCFanCampaign::Known). Written only when it differs; the log told when it can't be.
+    /// </summary>
+    void WriteRecord(const MCFanCampaign::MCPlayed& played)
+    {
+        const std::expected<MCFanCampaign::MCPackage, std::string> package = ReadManifest(played.Package, played.Id);
+
+        if (!package)
+        {
+            SDL_Log("Campaign: %s's record isn't kept: %s", played.Id.c_str(), package.error().c_str());
+            return;
+        }
+
+        nlohmann::json campaigns = nlohmann::json::array();
+
+        for (const MCFanCampaign::MCCampaign& campaign : package->Campaigns)
+        {
+            campaigns.push_back({{"slot", std::string(campaign.Expansion ? ExpansionSlot : OriginalSlot)},
+                                 {"name", campaign.Name},
+                                 {std::string(ShortMember), campaign.Short},
+                                 {"credit", campaign.Credit},
+                                 {std::string(CreditPageMember), campaign.PageCredit},
+                                 {"missions", campaign.Missions}});
+        }
+
+        const std::string text = nlohmann::json{
+            {"id", package->Id},
+            {"name", package->Name},
+            {std::string(TitleMember), package->Title},
+            {"campaigns",
+             std::move(campaigns)}}.dump(1);
+        const std::filesystem::path path = played.Writes / MCFileSystem::FromUtf8(MCFanCampaign::Manifest);
+        std::error_code error;
+
+        if (std::filesystem::exists(path, error))
+        {
+            if (const std::optional<std::vector<uint8_t>> was = ReadWhole(path);
+                was.has_value() &&
+                std::ranges::equal(*was, text, {}, {}, [](char c) { return static_cast<uint8_t>(c); }))
+            {
+                return;
+            }
+        }
+
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file << text;
+        file.close();
+
+        if (!file)
+        {
+            SDL_Log("Campaign: %s's record %s can't be written: its saves are named while it's installed",
+                    played.Id.c_str(), MCFileSystem::ToUtf8(path).c_str());
+        }
     }
 }
 
@@ -279,6 +432,7 @@ void MCFanCampaign::Play(std::optional<MCPlayed> played)
         return;
     }
 
+    WriteRecord(*played);
     MCFileSystem::SetCampaignRoots(played->Package, played->Writes);
     SDL_Log("Campaign: %s (%s), from %s; its saves in %s", played->Name.c_str(), played->Id.c_str(),
             MCFileSystem::ToUtf8(played->Package).c_str(), MCFileSystem::ToUtf8(played->Writes).c_str());
@@ -370,61 +524,38 @@ void MCFanCampaign::Hold()
 
 auto MCFanCampaign::Installed(const std::filesystem::path& gameFolder) -> std::vector<MCPackage>
 {
-    std::vector<MCPackage> packages;
-    std::map<std::filesystem::path, MCKeptManifest>& kept = KeptManifests();
-    std::map<std::filesystem::path, MCKeptManifest> seen;
-    const std::filesystem::path folder = gameFolder / MCFileSystem::FromUtf8(Folder);
-    std::error_code error;
+    // No game folder (a test's files in memory): none, rather than a Campaigns folder where the game runs.
+    return gameFolder.empty() ? std::vector<MCPackage>{}
+                              : PackagesIn(gameFolder / MCFileSystem::FromUtf8(Folder), KeptManifests());
+}
 
-    for (std::filesystem::directory_iterator entries(folder, error), end; !error && entries != end;
-         entries.increment(error))
+auto MCFanCampaign::Known(const std::filesystem::path& gameFolder, const std::filesystem::path& userFolder)
+    -> std::vector<MCPackage>
+{
+    std::vector<MCPackage> packages = Installed(gameFolder);
+
+    if (userFolder.empty())
     {
-        const std::string id = MCFileSystem::ToUtf8(entries->path().filename());
-        std::error_code entryError;
-
-        if (!IsId(id) || !entries->is_directory(entryError))
-        {
-            continue;
-        }
-
-        const std::filesystem::path manifest = entries->path() / MCFileSystem::FromUtf8(Manifest);
-        MCKeptManifest read;
-        read.Size = std::filesystem::file_size(manifest, entryError);
-        read.Written =
-            entryError ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(manifest, entryError);
-
-        if (const auto was = kept.find(manifest);
-            was != kept.end() && was->second.Size == read.Size && was->second.Written == read.Written)
-        {
-            read.Package = std::move(was->second.Package);
-        }
-        else
-        {
-            read.Package = ReadManifest(entries->path(), id);
-
-            if (read.Package.has_value() && read.Package->Campaigns.empty())
-            {
-                read.Package = std::unexpected(std::format("its {} names no campaign", Manifest));
-            }
-
-            if (!read.Package)
-            {
-                SDL_Log("Campaign: the package in %s is left out: %s", MCFileSystem::ToUtf8(entries->path()).c_str(),
-                        read.Package.error().c_str());
-            }
-        }
-
-        if (read.Package.has_value())
-        {
-            packages.push_back(*read.Package);
-        }
-
-        seen.emplace(manifest, std::move(read));
+        return packages;
     }
 
-    kept = std::move(seen);
-    std::ranges::sort(packages, {}, &MCPackage::Id);
+    for (MCPackage& removed : PackagesIn(userFolder / MCFileSystem::FromUtf8(Folder), KeptRecords()))
+    {
+        if (std::ranges::none_of(packages, [&](const MCPackage& installed) { return installed.Id == removed.Id; }))
+        {
+            removed.Removed = true;
+            packages.push_back(std::move(removed));
+        }
+    }
+
     return packages;
+}
+
+auto MCFanCampaign::MCPackage::CampaignIn(bool expansion) const -> const MCCampaign*
+{
+    const auto found =
+        std::ranges::find_if(Campaigns, [&](const MCCampaign& campaign) { return campaign.Expansion == expansion; });
+    return found != Campaigns.end() ? &*found : nullptr;
 }
 
 std::string MCFanCampaign::CreditOf(const std::vector<std::string>& authors)
@@ -456,4 +587,93 @@ std::string MCFanCampaign::CreditOf(const std::vector<std::string>& authors)
     }
 
     return credit;
+}
+
+// ---- MCFanCampaign::MCReader ----
+
+struct MCFanCampaign::MCReader::MCParts
+{
+    /// <summary>One read at a time: the archives are opened at the first, and read through one set.</summary>
+    std::mutex Lock;
+    MCDiskFileSource Files;
+    /// <summary>Its archives, once opened.</summary>
+    std::unique_ptr<MCFastFileSet> Archives;
+
+    /// <summary>The archives opened, if they aren't (Lock held).</summary>
+    void OpenArchives()
+    {
+        if (Archives != nullptr)
+        {
+            return;
+        }
+
+        Archives = std::make_unique<MCFastFileSet>();
+
+        for (const std::string& name : Files.FindFiles(ArchivePattern))
+        {
+            // Left out, as the game's own opening leaves one out (OpenGameFastFiles): the rest of the set reads.
+            if (const auto opened = Archives->OpenAt(Files.Resolve(name)); !opened)
+            {
+                SDL_Log("Campaign: the archive %s left out of a campaign read: %s", name.c_str(),
+                        opened.error().c_str());
+            }
+        }
+    }
+};
+
+MCFanCampaign::MCReader::MCReader(std::optional<std::string> id)
+    : _Id(std::move(id)), _Parts(std::make_unique<MCParts>())
+{
+    MCDiskFileSource& files = _Parts->Files;
+    files.SetGameRoot(MCFileSystem::GameRoot());
+    files.SetUserRoot(MCFileSystem::UserRoot());
+    files.SetLauncherRoot(MCFileSystem::LauncherRoot());
+
+    if (_Id.has_value())
+    {
+        const std::filesystem::path folder = MCFileSystem::FromUtf8(Folder) / MCFileSystem::FromUtf8(*_Id);
+        files.SetCampaignRoots(MCFileSystem::GameRoot() / folder, MCFileSystem::UserRoot() / folder);
+    }
+}
+
+MCFanCampaign::MCReader::~MCReader() = default;
+
+std::vector<MCFoundFile> MCFanCampaign::MCReader::FindFileSources(std::string_view gamePattern)
+{
+    const std::scoped_lock lock(_Parts->Lock);
+    return _Parts->Files.FindFileSources(gamePattern);
+}
+
+std::filesystem::path MCFanCampaign::MCReader::Resolve(std::string_view gamePath)
+{
+    const std::scoped_lock lock(_Parts->Lock);
+    return _Parts->Files.Resolve(gamePath);
+}
+
+bool MCFanCampaign::MCReader::RemoveSave(std::string_view gamePath)
+{
+    const std::scoped_lock lock(_Parts->Lock);
+    return _Parts->Files.RemoveSave(gamePath);
+}
+
+std::optional<std::vector<uint8_t>> MCFanCampaign::MCReader::Read(std::string_view gamePath)
+{
+    const std::scoped_lock lock(_Parts->Lock);
+    const std::filesystem::path path = _Parts->Files.Resolve(gamePath);
+    std::error_code error;
+
+    // A loose file before the archives', as the game's files read (MCFile::Open).
+    if (std::filesystem::is_regular_file(path, error))
+    {
+        return ReadWhole(path);
+    }
+
+    _Parts->OpenArchives();
+    return _Parts->Archives->Read(gamePath);
+}
+
+void MCFanCampaign::MCReader::OpenArchives()
+{
+    const std::scoped_lock lock(_Parts->Lock);
+    _Parts->OpenArchives();
 }

@@ -32,6 +32,14 @@ namespace MCRmlArt
     /// <c>art:</c>'s pictures are, with the pack's HD copy (found by its pixels, as the briefing finds it) on HD.
     /// </summary>
     inline constexpr std::string_view MapScheme = "map:";
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md, CAMPAIGNS' pages): the <c>map:</c> source of mission <paramref name="scenario"/>'s
+    /// briefing map in package <paramref name="package"/>'s data (none: the release's own): <c>map:mis0101</c> for the
+    /// data in play, else <c>map:mis0101@dh42</c> (<c>map:mis0101@</c> the release's), read without playing it
+    /// (MCFanCampaign::MCReader).
+    /// </summary>
+    std::string MapSource(std::string_view scenario, const std::optional<std::string>& package);
     /// <summary>
     /// Port-only (stage 8): a unit's outline as 1998's READY AREA tile draws it, each location coloured for its damage:
     /// <c>unit:mech/&lt;name index&gt;/&lt;states&gt;</c> or <c>unit:vehicle/...</c>, a state a location (0 to 3 its damage's

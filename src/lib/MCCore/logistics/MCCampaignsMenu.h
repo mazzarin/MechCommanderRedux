@@ -26,6 +26,8 @@ public:
         std::string Group;
         bool Heads = false;
         std::string Name;
+        /// <summary>Its line: its credit (port-only: on its page alone in a narrow window), then the rest of it.</summary>
+        std::string Credit;
         std::string Line;
     };
 
@@ -100,6 +102,8 @@ private:
     std::string _PageAuthors;
     std::string _PagePlayed;
     std::string _PageMissions;
+    /// <summary>Port-only (SPEC-campaigns.md): a fan campaign's package's size on its page ("79 MB"); empty for the release's.</summary>
+    std::string _PageSize;
     bool _Started = false;
     std::string _MainWord;
 };

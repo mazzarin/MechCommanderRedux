@@ -4,6 +4,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSavesMenu.h"
+#include "update/MCUpdateWork.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -80,10 +81,11 @@ void MCCampaignsScreen::MakeModels(Rml::Context& context)
     model.Value("pageAuthors", _PageAuthors);
     model.Value("pagePlayed", _PagePlayed);
     model.Value("pageMissions", _PageMissions);
+    model.Value("pageSize", _PageSize);
     model.Value("started", _Started);
     model.Value("mainWord", _MainWord);
     model.List("rows", _Rows, std::pair{"group", &MCRow::Group}, std::pair{"heads", &MCRow::Heads},
-               std::pair{"name", &MCRow::Name}, std::pair{"line", &MCRow::Line});
+               std::pair{"name", &MCRow::Name}, std::pair{"credit", &MCRow::Credit}, std::pair{"line", &MCRow::Line});
     model.Event("pick",
                 [this](const Rml::VariantList& arguments)
                 {
@@ -139,9 +141,12 @@ MCOptionalRef<Rml::Element> MCCampaignsScreen::FirstFocus(Rml::ElementDocument& 
 
 void MCCampaignsScreen::SetUp(bool fresh)
 {
-    // The campaign picked, kept by its campaign: the list may have changed under it (a save deleted in its LOAD GAME).
-    const std::optional<MCSaves::MCCampaign> kept =
-        !fresh && PickedCampaign().has_value() ? std::optional(PickedCampaign()->get().Campaign) : std::nullopt;
+    // The campaign picked, kept by its campaign and package: the list may have changed under it (a save deleted in its
+    // LOAD GAME, a package got or removed).
+    const std::optional<std::pair<MCSaves::MCCampaign, std::optional<std::string>>> kept =
+        !fresh && PickedCampaign().has_value()
+            ? std::optional(std::pair{PickedCampaign()->get().Campaign, PickedCampaign()->get().Package})
+            : std::nullopt;
     MCSaves& saves = MCSaves::Game();
     saves.Update();
     MCMainMenuModel::MCCampaignList list = MCMainMenuModel::Campaigns();
@@ -155,13 +160,16 @@ void MCCampaignsScreen::SetUp(bool fresh)
         _Rows.push_back(MCRow{.Group = campaign.Group,
                               .Heads = index == 0 || _Campaigns[index - 1].Group != campaign.Group,
                               .Name = campaign.Name,
-                              .Line = campaign.Line()});
+                              .Credit = campaign.LineCredit(),
+                              .Line = campaign.Rest()});
     }
 
     _Count = _Campaigns.size() == 1 ? std::string(OneCampaign) : std::format(CountFormat, _Campaigns.size());
-    const auto found = kept.has_value()
-                           ? std::ranges::find(_Campaigns, *kept, &MCMainMenuModel::MCCampaignEntry::Campaign)
-                           : _Campaigns.end();
+    const auto found =
+        kept.has_value()
+            ? std::ranges::find_if(_Campaigns, [&](const MCMainMenuModel::MCCampaignEntry& campaign)
+                                   { return campaign.Campaign == kept->first && campaign.Package == kept->second; })
+            : _Campaigns.end();
 
     if (found != _Campaigns.end())
     {
@@ -195,19 +203,20 @@ void MCCampaignsScreen::ShowPick()
     const MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> picked = PickedCampaign();
     _PageShown = picked.has_value();
     _PageName = picked.has_value() ? picked->get().Name : std::string();
-    _PageAuthors = picked.has_value() ? picked->get().Authors : std::string();
+    _PageAuthors = picked.has_value() ? picked->get().PageAuthors : std::string();
     _PagePlayed = picked.has_value() ? picked->get().Played : std::string();
     _PageMissions =
         picked.has_value() && picked->get().Missions > 0 ? std::to_string(picked->get().Missions) : std::string();
+    _PageSize = picked.has_value() && picked->get().Package.has_value() && picked->get().Bytes > 0
+                    ? MCUpdateWork::SizeText(picked->get().Bytes)
+                    : std::string();
     // A campaign with a save continues it (its LOAD and NEW CAMPAIGN before it); one not started starts.
     _Started = picked.has_value() && !picked->get().Latest.empty();
     _MainWord = std::string(_Started ? MCCampaignsMenu::ContinueWord : MCCampaignsMenu::NewCampaignWord);
     Keys = {{std::string(EnterKey), _MainWord}, {std::string(EscapeKey), std::string(BackWord)}};
     ShowKeys();
     // Port-only (SPEC-menus.md: no late read): its picture read ahead (MCRmlPictureSlot).
-    _Picture.Want(*this, picked.has_value() && !picked->get().Scenario.empty()
-                             ? std::string(MCRmlArt::MapScheme) + picked->get().Scenario
-                             : std::string());
+    _Picture.Want(*this, picked.has_value() ? picked->get().Picture : std::string());
 }
 
 void MCCampaignsScreen::Changed()
@@ -255,7 +264,7 @@ void MCCampaignsScreen::PressLoad()
     if (const MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> picked = PickedCampaign();
         picked.has_value() && !picked->get().Latest.empty())
     {
-        MCSavesMenu::OpenLoad(picked->get().Campaign);
+        MCSavesMenu::OpenLoad(picked->get().Campaign, picked->get().Package);
     }
 }
 

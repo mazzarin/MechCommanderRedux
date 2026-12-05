@@ -4,6 +4,7 @@
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "camera/MCCamera.h"
+#include "fakes/MCMemoryFileSource.h"
 #include "camera/MCViewWindow.h"
 #include "engine/MCByteFlag.h"
 #include "gui/MCGuiGlobals.h"
@@ -22,8 +23,11 @@
 #include "mission/MCScenarioPart.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMatchFeatures.h"
+#include "object/MCBrainParameters.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
+#include "object/MCMechWarrior.h"
+#include "object/MCMover.h"
 #include "object/MCPotentialContact.h"
 #include "object/MCTeam.h"
 #include "platform/MCFileSystem.h"
@@ -59,6 +63,21 @@ namespace
     constexpr std::string_view PilotBrain = "pbrain";
     /// <summary>The computer units' ControlType: the AI's.</summary>
     constexpr uint32_t ComputerControl = 2;
+    /// <summary>
+    /// The unit with orders (the third side's, its pilot's number), as the map editor saves a unit's: the editor's patrol
+    /// brain, and its section of the map's orders file, named after the map as the editor names it: the engage radius
+    /// and run in cells 2 and 9, a path from where it stands to a point <see cref="PatrolReach"/> east.
+    /// </summary>
+    constexpr int32_t OrderedUnit = 3;
+    constexpr std::string_view OrdersBrain = "DredPatrol01";
+    constexpr std::string_view OrdersFile = "ZZPREVUParams";
+    constexpr int32_t EngageRadiusCell = 2;
+    constexpr float PatrolEngageRadius = 300.0f;
+    constexpr int32_t RunCell = 9;
+    constexpr int32_t PatrolRun = 1;
+    constexpr float PatrolReach = 400.0f;
+    /// <summary>The orders file a preview of the map's mission names (MCPreviewMap::Arm's, after the mission).</summary>
+    constexpr std::string_view PreviewOrdersFile = "ZZPREVUPreviewParams";
 
     /// <summary>The map the made maps start from, and the map the test makes (a name of up to eight letters, as the editor's).</summary>
     constexpr std::string_view SourceMap = "ARENA";
@@ -68,8 +87,9 @@ namespace
     constexpr std::string_view ThirdSideName = "Pirates";
     /// <summary>A mission no game has, which an old copy of a map names.</summary>
     constexpr std::string_view MissingMission = "zzgone";
-    /// <summary>SavePath as SYSTEM.CFG sets it, read only at the boot: the made maps are written before it.</summary>
+    /// <summary>SavePath and WarriorPath as SYSTEM.CFG sets them, read only at the boot: the made maps are written before it.</summary>
     constexpr std::string_view SaveFolder = "data\\savegame\\";
+    constexpr std::string_view WarriorFolder = "data\\missions\\warriors\\";
     /// <summary>The FastFile the source map's mission is in.</summary>
     constexpr std::string_view MissionArchive = "mission.fst";
     /// <summary>A frame's time, and the most frames the game gets to quit in.</summary>
@@ -80,16 +100,23 @@ namespace
 
     /// <summary>
     /// The warriors' and parts' blocks of <see cref="TestUnits"/>, as the map editor writes them after a match mission's
-    /// [Campaign] block (in no group: each its own).
+    /// [Campaign] block (in no group: each its own); with <paramref name="orders"/>, the unit <see cref="OrderedUnit"/>
+    /// on patrol, its orders in <see cref="OrdersFile"/> (<see cref="OrdersText"/>).
     /// </summary>
-    std::string UnitBlocks()
+    std::string UnitBlocks(bool orders = false)
     {
         std::string text = std::format("[Warriors]\r\nul NumWarriors = {}\r\n", TestUnits.size());
 
+        if (orders)
+        {
+            text += std::format("st BrainParameterFile = \"{}\"\r\n", OrdersFile);
+        }
+
         for (size_t unit = 1; unit <= TestUnits.size(); unit++)
         {
+            const bool ordered = orders && std::cmp_equal(unit, OrderedUnit);
             text += std::format("[Warrior{}]\r\nst Profile = \"{}\"\r\nst Brain = \"{}\"\r\n", unit, PilotProfile,
-                                PilotBrain);
+                                ordered ? OrdersBrain : PilotBrain);
         }
 
         text += std::format("[Parts]\r\nul NumParts = {}\r\n", TestUnits.size());
@@ -107,6 +134,24 @@ namespace
         }
 
         return text;
+    }
+
+    /// <summary>The orders of unit <see cref="OrderedUnit"/> (<see cref="UnitBlocks"/>): a patrol east from where it stands.</summary>
+    MCBrainParameters PatrolOrders()
+    {
+        constexpr int32_t Points = 2;
+        const MCTestUnit& unit = TestUnits[static_cast<size_t>(OrderedUnit - 1)];
+        return {
+            .Cells = {{.Cell = EngageRadiusCell, .Value = PatrolEngageRadius}, {.Cell = RunCell, .Value = PatrolRun}},
+            .Statics = {{.Name = "Path1", .Value = std::vector<float>{unit.X, unit.Y, unit.X + PatrolReach, unit.Y}},
+                        {.Name = "NumPoints", .Value = Points},
+                        {.Name = "StartTime", .Value = 0}}};
+    }
+
+    /// <summary>The map's orders file, <see cref="OrdersFile"/>, as the map editor saves it (its pilot's number the map's).</summary>
+    std::string OrdersText()
+    {
+        return std::format("FITini\r\n{}FITend\r\n", MCBrainParametersText(PatrolOrders(), OrderedUnit));
     }
 
     /// <summary>A file a test makes in the user folder, gone with it (made or not).</summary>
@@ -156,7 +201,8 @@ namespace
     /// <summary>
     /// The map the preview test makes in the user folder from the Arena's, as the map editor would save one: its room
     /// packet naming its own mission and needing the map's units and its third side; its mission the Arena's, its third
-    /// side named in its [Teams] block, a unit on each side after its [Campaign] block. Gone when the test ends.
+    /// side named in its [Teams] block, a unit on each side after its [Campaign] block, the third side's on patrol (its
+    /// orders in the map's orders file). Gone when the test ends.
     /// </summary>
     class MCPreviewTestMap
     {
@@ -164,6 +210,7 @@ namespace
         MCPreviewTestMap()
             : _Room{GamePath(SaveFolder, PreviewMapName, MCMatchMapExtension)}
             , _Mission{GamePath(MissionPath, PreviewMapName, ".fit")}
+            , _Orders{GamePath(WarriorFolder, OrdersFile, ".fit")}
         {
             BeforeBoot(
                 [this]
@@ -186,11 +233,9 @@ namespace
                     fit.insert(afterTeams + 1, std::format("st {} = \"{}\"\r\n", MCThirdSideKey, ThirdSideName));
                     const size_t end = fit.rfind("FITend");
                     REQUIRE(end != std::string::npos);
-                    fit.insert(end, UnitBlocks());
-                    MCFile written;
-                    REQUIRE_EQ(written.Create(_Mission.Path), 0);
-                    REQUIRE_EQ(written.Write(std::span(reinterpret_cast<const uint8_t*>(fit.data()), fit.size())),
-                               static_cast<int32_t>(fit.size()));
+                    fit.insert(end, UnitBlocks(true));
+                    WriteText(_Mission.Path, fit);
+                    WriteText(_Orders.Path, OrdersText());
                 });
         }
 
@@ -198,8 +243,18 @@ namespace
         MCPreviewTestMap& operator=(const MCPreviewTestMap&) = delete;
 
     private:
+        /// <summary>Writes <paramref name="text"/> as the game's file <paramref name="path"/>.</summary>
+        static void WriteText(const std::string& path, std::string_view text)
+        {
+            MCFile written;
+            REQUIRE_EQ(written.Create(path), 0);
+            REQUIRE_EQ(written.Write(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())),
+                       static_cast<int32_t>(text.size()));
+        }
+
         MCMadeFile _Room;
         MCMadeFile _Mission;
+        MCMadeFile _Orders;
     };
 
     /// <summary>Runs frames until the game has asked to quit (or a few seconds passed); whether it has.</summary>
@@ -225,8 +280,12 @@ TEST_CASE("map preview: the mission reads as a match's start file with no player
     MCTestContextScope scope;
     const std::string mission = "FITini\r\n[Teams]\r\nb AlliedTeam = False\r\n[Campaign]\r\nl MaxTonnage = 990\r\n" +
                                 UnitBlocks() + "FITend\r\n";
-    const std::string text =
-        MCPreviewMap::MissionText(Path, mission, MCMatchFeature::ComputerUnits | MCMatchFeature::Renegades);
+    const MCPreviewMap::MCPreviewMission preview = MCPreviewMap::MissionText(
+        Path, mission, MCMatchFeature::ComputerUnits | MCMatchFeature::Renegades, PreviewOrdersFile);
+    const std::string& text = preview.Text;
+    // No unit has orders: no orders file.
+    CHECK(preview.Orders.empty());
+    CHECK(!text.contains("BrainParameterFile"));
 
     // The mission's own [Campaign] block (the map's picture's) after the units, without them.
     CHECK(text.starts_with("FITini\n[Teams]\nb AlliedTeam = False\n"));
@@ -251,9 +310,41 @@ TEST_CASE("map preview: the mission reads as a match's start file with no player
         CHECK_EQ(start.Read<std::string>("Brain").value_or(""), std::string(PilotBrain));
     }
 
-    const std::string plain = MCPreviewMap::MissionText(Path, mission, 0);
-    CHECK(!plain.contains("[Part1]"));
-    CHECK(plain.contains("[Parts]\nul NumParts = 0\n"));
+    const MCPreviewMap::MCPreviewMission plain = MCPreviewMap::MissionText(Path, mission, 0, PreviewOrdersFile);
+    CHECK(!plain.Text.contains("[Part1]"));
+    CHECK(plain.Text.contains("[Parts]\nul NumParts = 0\n"));
+    CHECK(plain.Orders.empty());
+}
+
+/// <summary>
+/// A unit's orders in the map's orders file reach the preview's: its [Warriors] block names a file of its own, which
+/// holds them under the unit's pilot's number in it, as a match's start file has them.
+/// </summary>
+TEST_CASE("map preview: a unit's orders go in an orders file of the preview's own, which its mission names")
+{
+    constexpr std::string_view Path = "data\\missions\\zzprevu.fit";
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    files.AddFile(GamePath(WarriorPath, OrdersFile, ".fit"), OrdersText());
+    const std::string mission = "FITini\r\n[Teams]\r\nb AlliedTeam = False\r\n[Campaign]\r\nl MaxTonnage = 990\r\n" +
+                                UnitBlocks(true) + "FITend\r\n";
+    const MCPreviewMap::MCPreviewMission preview = MCPreviewMap::MissionText(
+        Path, mission, MCMatchFeature::ComputerUnits | MCMatchFeature::Renegades, PreviewOrdersFile);
+
+    MCFitIniFile start;
+    REQUIRE_EQ(start.OpenImage(Path, std::vector<uint8_t>(preview.Text.begin(), preview.Text.end())), 0);
+    REQUIRE_EQ(start.SeekBlock("Warriors"), 0);
+    CHECK_EQ(start.Read<std::string>("BrainParameterFile").value_or(""), std::string(PreviewOrdersFile));
+    REQUIRE_EQ(start.SeekBlock(std::format("Warrior{}", OrderedUnit)), 0);
+    CHECK_EQ(start.Read<std::string>("Brain").value_or(""), std::string(OrdersBrain));
+
+    // The orders under the unit's pilot's number in the preview, which is its part's.
+    const MCPart part = ReadScenarioPart(start, OrderedUnit);
+    CHECK_EQ(preview.Orders, std::format("FITini\n{}FITend\n", MCBrainParametersText(PatrolOrders(), part.Pilot)));
+    MCFitIniFile orders;
+    REQUIRE_EQ(orders.OpenImage("zzorders.fit", std::vector<uint8_t>(preview.Orders.begin(), preview.Orders.end())), 0);
+    CHECK(MCReadBrainParameters(orders, static_cast<int32_t>(part.Pilot)).Parameters ==
+          std::optional<MCBrainParameters>(PatrolOrders()));
 }
 
 /// <summary>
@@ -313,6 +404,16 @@ TEST_CASE_ISOLATED("game: --preview-map shows a map paused and whole with every 
         const auto contact = static_cast<MCContactStatus>(InnerSphereTeam()->GetContactType(*unit));
         CHECK((teams[number - 1] == InnerSphereTeam() || contact == MCContactStatus::Visual));
     }
+
+    // The unit on patrol has its orders, from the map's orders file through the preview's own.
+    const auto patrol =
+        std::dynamic_pointer_cast<MCMover>(Scenario()->Parts[static_cast<size_t>(OrderedUnit)].Object.lock());
+    REQUIRE(patrol != nullptr);
+    const std::shared_ptr<MCMechWarrior> pilot = patrol->GetPilot();
+    REQUIRE(pilot != nullptr);
+    CHECK_EQ(pilot->BrainStr, std::string(OrdersBrain));
+    CHECK_EQ(pilot->Memory[EngageRadiusCell].Real, PatrolEngageRadius);
+    CHECK_EQ(pilot->Memory[RunCell].Integer, PatrolRun);
 
     // The camera on the map's middle, free; it zooms while paused.
     const std::shared_ptr<MCCamera> eye = Eye();

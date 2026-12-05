@@ -44,6 +44,17 @@ namespace
     /// <summary>The mission's block and key naming its map's terrain (data\terrain\NAME.*).</summary>
     constexpr std::string_view TerrainBlock = "TerrainSystem";
     constexpr std::string_view TerrainKey = "TerrainFileName";
+    /// <summary>
+    /// The mission's block and key naming its units' orders' file (data\missions\warriors\NAME.fit), as the map editor
+    /// writes them, and what the preview's own is named after the mission (as a match's after its start file).
+    /// </summary>
+    constexpr std::string_view WarriorsBlock = "Warriors";
+    constexpr std::string_view OrdersKey = "BrainParameterFile";
+    constexpr std::string_view PreviewOrdersSuffix = "PreviewParams";
+    /// <summary>A FIT file's first line.</summary>
+    constexpr std::string_view FitStart = "FITini";
+    /// <summary>The extension of a FIT file, a mission's or an orders file.</summary>
+    constexpr std::string_view FitExtension = ".fit";
     /// <summary>The DOS wildcard after a name for the files named from it: a mission's (.fit, .abl, _MP.abi), a terrain's.</summary>
     constexpr std::string_view NamedFrom = "*";
     /// <summary>The characters a name the preview builds paths and wildcards from may not have: wildcards, folders.</summary>
@@ -155,6 +166,13 @@ namespace
         }
     }
 
+    /// <summary>Has the game read <paramref name="gamePath"/> as <paramref name="text"/> from now on (MCFileSystem::PutImage).</summary>
+    void PutText(std::string_view gamePath, std::string_view text)
+    {
+        MCFileSystem::PutImage(gamePath, [bytes = std::vector<uint8_t>(text.begin(), text.end())]
+                               { return std::optional<std::vector<uint8_t>>(bytes); });
+    }
+
     /// <summary>What a map's room packet says of it: its mission, and what it needs of every game.</summary>
     struct MCMapFacts
     {
@@ -250,7 +268,8 @@ namespace
 
 namespace MCPreviewMap
 {
-    std::string MissionText(std::string_view path, std::string_view original, uint32_t features)
+    MCPreviewMission MissionText(std::string_view path, std::string_view original, uint32_t features,
+                                 std::string_view ordersFile)
     {
         std::string text;
         std::string campaign;
@@ -312,14 +331,24 @@ namespace MCPreviewMap
 
         text += unitsText.Warriors + unitsText.Parts;
         text += std::format("[Parts]\nul NumParts = {0}\nb AlliedTeam = False\n[Warriors]\nul NumWarriors = {0}\n"
-                            "uc CaptureChance = 0\n\n",
+                            "uc CaptureChance = 0\n",
                             units);
+        std::string orders;
+
+        // Port-only (Redux HD): the units' orders, in a file of the preview's own, as a match's start file has.
+        if (!unitsText.Orders.empty())
+        {
+            text += std::format("st {} = \"{}\"\n", OrdersKey, ordersFile);
+            orders = std::format("{}\n{}{}\n", FitStart, unitsText.Orders, FitEnd);
+        }
+
+        text += '\n';
         text += unitsText.Groups;
         // Port-only (Redux HD): and its [Campaign] block, where the pause finds the map's picture (its MapFile), as a
         // match's finds its mission's.
         text += campaign;
         text += std::format("\n{}\n\n", FitEnd);
-        return text;
+        return MCPreviewMission{.Text = std::move(text), .Orders = std::move(orders)};
     }
 
     void Arm(std::string_view name)
@@ -341,7 +370,7 @@ namespace MCPreviewMap
         }
 
         PreferGameFolder(MissionPath, facts.Mission + std::string(NamedFrom), passedOver);
-        const std::string missionPath = GamePath(MissionPath, facts.Mission, ".fit");
+        const std::string missionPath = GamePath(MissionPath, facts.Mission, FitExtension);
         const std::string original = ReadMission(name, missionPath);
         MCFitIniFile mission;
 
@@ -361,6 +390,15 @@ namespace MCPreviewMap
             }
         }
 
+        // And its units' orders' file, which the editor saves beside the game's pilots.
+        if (mission.SeekBlock(WarriorsBlock) == 0)
+        {
+            if (const std::string orders = mission.Read<std::string>(OrdersKey).value_or(""); IsPlainName(orders))
+            {
+                PreferGameFolder(WarriorPath, orders + std::string(FitExtension), passedOver);
+            }
+        }
+
         if (!passedOver.empty())
         {
             std::string files;
@@ -374,10 +412,16 @@ namespace MCPreviewMap
                     files.c_str());
         }
 
-        // The mission as a match's start file carries it, in place of its own.
-        const std::string text = MissionText(missionPath, original, features);
-        MCFileSystem::PutImage(missionPath, [bytes = std::vector<uint8_t>(text.begin(), text.end())]
-                               { return std::optional<std::vector<uint8_t>>(bytes); });
+        // The mission as a match's start file carries it, in place of its own, and its units' orders in a file of its own.
+        const std::string ordersFile = facts.Mission + std::string(PreviewOrdersSuffix);
+        const MCPreviewMission text = MissionText(missionPath, original, features, ordersFile);
+        PutText(missionPath, text.Text);
+
+        if (!text.Orders.empty())
+        {
+            PutText(GamePath(WarriorPath, ordersFile, FitExtension), text.Orders);
+        }
+
         GlobalGameSegment = PreviewSegment;
         SDL_Log("Preview of %s: its mission %s, needing %#x", std::string(name).c_str(), facts.Mission.c_str(),
                 features);

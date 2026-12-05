@@ -13,7 +13,6 @@ namespace
     constexpr unsigned char FirstPrinted = 0x20;
 
     /// <summary>The lines the parts are found by.</summary>
-    constexpr std::string_view Rule = "----------";
     constexpr std::string_view Stars = "***";
     constexpr std::string_view FireSupportLine = "FIRE SUPPORT:";
     constexpr std::string_view ArtilleryLine = "ARTILLERY:";
@@ -25,7 +24,30 @@ namespace
     constexpr std::string_view WarningMark = "**";
     constexpr std::string_view ItemMark = "*";
     constexpr std::string_view EndLine = "<<<<END DISPATCH";
-    constexpr char ObjectiveMark = '-';
+    /// <summary>
+    /// The fan campaigns' ends of a dispatch: a run of at least two arrows then END ("<<<<< END DISPATCH", "<<END
+    /// DISPATCH>>", ">>>>END DATA"), or three or more arrows alone ("<<<").
+    /// </summary>
+    constexpr std::string_view EndMarks = "<>";
+    constexpr std::string_view EndWord = "END";
+    constexpr size_t LeastEndMarks = 2;
+    constexpr size_t LeastBareEndMarks = 3;
+    /// <summary>The least run of dashes a rule is: 1998's are ten, the fan campaigns' from five to twenty.</summary>
+    constexpr size_t LeastRule = 5;
+    constexpr char RuleMark = '-';
+    /// <summary>
+    /// The marks an objective's number may have after it: 1998's dash ("1-Destroy"), the fan campaigns' "1.", "1.)", "1)"
+    /// and "1:".
+    /// </summary>
+    constexpr std::string_view NumberMarks = "-.):";
+    /// <summary>The most words a heading over objectives has ("Primary:", "Secondary Objectives:").</summary>
+    constexpr size_t MostHeadingWords = 3;
+    constexpr char HeadingMark = ':';
+    /// <summary>The words a fan campaign heads its objectives with, alone on a line ("PRIMARY", "Secondary").</summary>
+    constexpr std::array<std::string_view, 5> ObjectivesHeadings = {"PRIMARY", "SECONDARY", "BONUS", "OPTIONAL",
+                                                                    "OBJECTIVES"};
+    /// <summary>ObjectiveOf's due number when an objective must have a mark after its number.</summary>
+    constexpr size_t NoObjectiveDue = 0;
     /// <summary>The fire support's one line when it gives nothing.</summary>
     constexpr std::string_view NoFireSupport = "None";
     /// <summary>
@@ -114,8 +136,12 @@ namespace
         return number;
     }
 
-    /// <summary>"1-Destroy the HQ": the objective's text after its number and dash; none for another line.</summary>
-    std::optional<std::string> ObjectiveOf(std::string_view line)
+    /// <summary>
+    /// An objective's line: its text after its number and mark ("1-Destroy the HQ", 1998's; "1. Destroy", "1.) Destroy",
+    /// "1) Destroy", the fan campaigns'), or after the number alone when it is <paramref name="due"/>, the next
+    /// objective's ("2 Destroy"; 0 for none); none for another line, or a time ("12:00").
+    /// </summary>
+    std::optional<std::string> ObjectiveOf(std::string_view line, size_t due)
     {
         size_t digits = 0;
 
@@ -124,14 +150,112 @@ namespace
             ++digits;
         }
 
-        const std::string rest = Trimmed(line.substr(digits));
+        const size_t marksAt = digits == 0 ? std::string_view::npos : line.find_first_not_of(' ', digits);
 
-        if (digits == 0 || rest.empty() || rest.front() != ObjectiveMark)
+        if (marksAt == std::string_view::npos)
         {
             return std::nullopt;
         }
 
-        return Trimmed(std::string_view(rest).substr(1));
+        const std::string_view rest = line.substr(marksAt);
+        const size_t wordsAt = rest.find_first_not_of(NumberMarks);
+        const std::string words = Trimmed(rest.substr(wordsAt == std::string_view::npos ? rest.size() : wordsAt));
+
+        if (words.empty() || std::isdigit(static_cast<unsigned char>(words.front())) != 0)
+        {
+            return std::nullopt;
+        }
+
+        if (wordsAt != 0)
+        {
+            return words;
+        }
+
+        // No mark: the number due alone, a space before its words.
+        size_t number = 0;
+        std::from_chars(line.data(), line.data() + digits, number);
+
+        if (marksAt == digits || number != due || std::isalpha(static_cast<unsigned char>(words.front())) == 0)
+        {
+            return std::nullopt;
+        }
+
+        return words;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="words"/> is a heading among a fan campaign's objectives ("Primary:", "Secondary:",
+    /// "MISSION OBJECTIVES:", "PRIMARY"): a few words and a colon, or a heading's word alone.
+    /// </summary>
+    bool IsObjectivesHeading(std::string_view words)
+    {
+        const bool alone = std::ranges::any_of(
+            ObjectivesHeadings,
+            [words](std::string_view heading)
+            {
+                return words.size() == heading.size() &&
+                       std::ranges::equal(words, heading, [](char a, char b)
+                                          { return std::toupper(static_cast<unsigned char>(a)) == b; });
+            });
+        return alone ||
+               (words.ends_with(HeadingMark) && static_cast<size_t>(std::ranges::count(words, ' ')) < MostHeadingWords);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="words"/> is a dispatch's sender line: its words, a colon, then a code with a slash
+    /// ("FEDCOM:BEACHHEAD/01PRDN01", a fan campaign's "OP7COM:X-RAY/02PRDN09").
+    /// </summary>
+    bool IsSenderLine(std::string_view words)
+    {
+        const size_t colon = words.find(HeadingMark);
+        return colon != std::string_view::npos && colon > 0 && words.find('/', colon) != std::string_view::npos;
+    }
+
+    /// <summary>Whether <paramref name="words"/> is a rule between a briefing's sections: dashes only, five or more.</summary>
+    bool IsRule(std::string_view words)
+    {
+        return words.size() >= LeastRule && words.find_first_not_of(RuleMark) == std::string_view::npos;
+    }
+
+    /// <summary>Whether <paramref name="words"/> ends the dispatch (1998's "<<<<END DISPATCH", the fan campaigns' others).</summary>
+    bool IsEnd(std::string_view words)
+    {
+        if (words.starts_with(EndLine))
+        {
+            return true;
+        }
+
+        const size_t marks = std::min(words.find_first_not_of(EndMarks), words.size());
+
+        if (marks < LeastEndMarks)
+        {
+            return false;
+        }
+
+        const std::string rest = Trimmed(words.substr(marks));
+        return (rest.empty() && marks >= LeastBareEndMarks) || rest.starts_with(EndWord);
+    }
+
+    /// <summary>
+    /// A fan campaign's heading among its orders, between stars ("**OPS7 CONFIDENTIAL ORDERS**", "****INCOMING****"): its
+    /// words; none for another line.
+    /// </summary>
+    std::optional<std::string> BannerOf(std::string_view words)
+    {
+        if (!words.starts_with(WarningMark) || !words.ends_with(WarningMark))
+        {
+            return std::nullopt;
+        }
+
+        const size_t first = words.find_first_not_of("* ");
+        const size_t last = words.find_last_not_of("* ");
+
+        if (first == std::string_view::npos || last < first)
+        {
+            return std::nullopt;
+        }
+
+        return std::string(words.substr(first, last - first + 1));
     }
 
     /// <summary>A time limit a line names: its time as m:ss ("15:00", "6:00"), and whether it's an objective's.</summary>
@@ -241,6 +365,16 @@ namespace
                line[Stars.size()] != Stars.front();
     }
 
+    /// <summary>
+    /// A title between two stars ("**DEFEND FARMS FROM ATTACK**", 1998's brf0105.txt and the fan campaigns' copies of
+    /// it): not the dispatch's head ("****CLASSIFIED****") nor its warnings' (<see cref="WarningLead"/>).
+    /// </summary>
+    bool TwoStarred(std::string_view line)
+    {
+        return line.size() > WarningMark.size() * 2 && line.starts_with(WarningMark) && line.ends_with(WarningMark) &&
+               line[WarningMark.size()] != WarningMark.front() && !line.starts_with(WarningLead);
+    }
+
     /// <summary>"<paramref name="count"/> <paramref name="one"/>", its plural with an s.</summary>
     std::string Counted(int32_t count, std::string_view one, bool plural)
     {
@@ -309,7 +443,13 @@ auto MCBriefingText::Lines(std::string_view text) -> std::vector<MCLine>
         }
         else if (code == ColorCode)
         {
-            // A centred line's %c is left out, the line marked centred.
+            // A centred line's %c is left out, the line marked centred. Past text on its line it starts the next, as
+            // MCSmuti's does (a fan campaign's rule, "%c----------", runs into the heading after it without a %n).
+            if (!lines.back().Text.empty())
+            {
+                lines.emplace_back();
+            }
+
             lines.back().Centred = true;
         }
         else
@@ -347,6 +487,8 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
     std::vector<std::string> unsorted;
     // A paragraph or an item being read (a line carried on joins it).
     bool open = false;
+    // Whether the objectives read are lines unnumbered (Port-only, Redux HD's fan campaigns).
+    bool lone = false;
 
     const auto add = [&open](std::vector<std::string>& to, std::string_view line)
     {
@@ -363,11 +505,20 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
         open = true;
     };
 
-    for (const MCLine& line : Lines(text))
+    const std::vector<MCLine> lines = Lines(text);
+    // Port-only (Redux HD, 4 Dec): a briefing with no title between three stars has its first between two (1998's
+    // brf0105.txt, "**DEFEND FARMS FROM ATTACK**", and DH 4.2's copy): the remade BRIEFING showed its objectives and
+    // head as its orders.
+    const bool twoStarTitle = std::ranges::none_of(lines, [](const MCLine& line) { return Starred(line.Text); });
+
+    for (const MCLine& line : lines)
     {
         const std::string_view words = line.Text;
+        // The number the next objective has: one with no mark after it reads as one only then (a line carried on,
+        // tabbed, never).
+        const size_t due = line.Tabbed ? NoObjectiveDue : read.Objectives.size() + 1;
 
-        if (words.starts_with(EndLine))
+        if (IsEnd(words))
         {
             break;
         }
@@ -384,7 +535,7 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
             continue;
         }
 
-        if (words == Rule)
+        if (IsRule(words))
         {
             open = false;
             // The orders follow the rule after the objectives (and the fire support).
@@ -408,7 +559,12 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
             continue;
         }
 
-        if (Starred(words))
+        const bool afterOrders = part == MCPart::Orders || part == MCPart::Warnings;
+        // Port-only (Redux HD's fan campaigns, 4 Dec): a starred banner over the dispatch's head ("***OPS7
+        // OPERATIONS***") has nothing under it: the next starred line, past the head's rule, is the title.
+        const bool readAny = !read.Objectives.empty() || read.FireSupport.has_value() || !read.Orders.empty();
+
+        if ((Starred(words) || (twoStarTitle && !titled && TwoStarred(words))) && !(afterOrders && titled && readAny))
         {
             titled = true;
             part = MCPart::Objectives;
@@ -426,6 +582,27 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
             continue;
         }
 
+        // Port-only (Redux HD's fan campaigns, 4 Dec): a heading between stars after the orders begins another section
+        // of them ("**OPS7 CONFIDENTIAL ORDERS**", "***INCOMING TRANSMISSION***"), its words their first paragraph, or
+        // the objectives' ("***MISSION OBJECTIVES***"); 1998's briefings have none, and these read as warnings.
+        if (const std::optional<std::string> banner = afterOrders ? BannerOf(words) : std::nullopt; banner.has_value())
+        {
+            open = false;
+
+            if (banner->find(ObjectiveWord) != std::string::npos)
+            {
+                part = MCPart::Objectives;
+                continue;
+            }
+
+            // The heading its own paragraph, the lines under it the next.
+
+            part = MCPart::Orders;
+            add(read.Orders, *banner);
+            open = false;
+            continue;
+        }
+
         if (words.starts_with(FireSupportLine))
         {
             read.FireSupport = MCFireSupport{};
@@ -438,14 +615,56 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
         {
             case MCPart::Head:
             {
+                // Port-only (Redux HD's fan campaigns, 4 Dec): under the title, the objectives may come after a blank
+                // line or a heading of their own ("MISSION OBJECTIVES:"), or a blank line apart.
+                if (std::optional<std::string> objective = titled ? ObjectiveOf(words, due) : std::nullopt;
+                    objective.has_value())
+                {
+                    read.Objectives.push_back(MCObjective{.Text = std::move(*objective)});
+                    part = MCPart::Objectives;
+                    open = false;
+                    break;
+                }
+
+                // Their heading opens them, an objective under it perhaps unnumbered (Prometheus's "(Primary) Defend
+                // the base").
+                if (titled && read.Objectives.empty() && !line.Tabbed && IsObjectivesHeading(words))
+                {
+                    part = MCPart::Objectives;
+                    open = false;
+                    break;
+                }
+
                 add(unsorted, words);
                 break;
             }
             case MCPart::Objectives:
             {
-                if (std::optional<std::string> objective = ObjectiveOf(words); objective.has_value())
+                if (!line.Tabbed && IsObjectivesHeading(words))
                 {
+                    break;
+                }
+
+                if (std::optional<std::string> objective = ObjectiveOf(words, lone ? 1 : due); objective.has_value())
+                {
+                    // An unnumbered line before numbered objectives was their introduction.
+                    if (lone)
+                    {
+                        read.Objectives.clear();
+                        lone = false;
+                    }
+
                     read.Objectives.push_back(MCObjective{.Text = std::move(*objective)});
+                }
+                else if ((read.Objectives.empty() || lone) && !line.Tabbed && !IsSenderLine(words) &&
+                         !words.starts_with(ItemMark))
+                {
+                    // Port-only (Redux HD's fan campaigns, 4 Dec): objectives right under the title unnumbered, one a
+                    // line ("Capture enemy supply base", "Primary--Destroy the enemy Binary."); not the dispatch's
+                    // head under a starred banner, nor a title's line starred amiss (1998's brf0401.txt, "****DESTROY
+                    // ORBITAL GUNS***").
+                    read.Objectives.push_back(MCObjective{.Text = std::string(words)});
+                    lone = true;
                 }
                 else if (!read.Objectives.empty())
                 {
@@ -477,16 +696,36 @@ auto MCBriefingText::Read(std::string_view text) -> MCRead
             }
             case MCPart::Orders:
             {
+                // Port-only (Redux HD's fan campaigns, 4 Dec): a rule between the title and its objectives ("1.
+                // Primary: Defend Star Captain Osis"): numbered with a mark, they are the objectives, not the orders.
+                if (std::optional<std::string> objective = readAny ? std::nullopt : ObjectiveOf(words, NoObjectiveDue);
+                    objective.has_value())
+                {
+                    read.Objectives.push_back(MCObjective{.Text = std::move(*objective)});
+                    part = MCPart::Objectives;
+                    open = false;
+                    break;
+                }
+
                 add(read.Orders, words);
                 break;
             }
             case MCPart::Warnings:
             {
-                // A star starts a warning; a line without one carries the last on.
+                // A star starts a warning; a line without one carries the last on. (Port-only, Redux HD's fan
+                // campaigns, 4 Dec: a star doubled, "** Automated turrets", is one; a star alone, an empty bullet left
+                // in a template, no warning.)
                 if (words.starts_with(ItemMark))
                 {
                     open = false;
-                    add(read.Warnings, Trimmed(words.substr(ItemMark.size())));
+
+                    const size_t itemAt = std::min(words.find_first_not_of(ItemMark.front()), words.size());
+                    const std::string item = Trimmed(words.substr(itemAt));
+
+                    if (!item.empty())
+                    {
+                        add(read.Warnings, item);
+                    }
                 }
                 else
                 {

@@ -31,6 +31,15 @@ namespace
     constexpr std::string_view ClassifiedHead = "CLASSIFIED";
     /// <summary>What a line of only a rule or stars is made of: no heading's words.</summary>
     constexpr std::string_view RuleMarks = "*- \t\r";
+    /// <summary>What may stand around a fan campaign's dispatch head (HeaderOf): stars, dashes and blanks.</summary>
+    constexpr std::string_view HeaderMarks = "*- \t\r";
+    /// <summary>A sender's word before its colon: capitals, digits and spaces ("OP7COM", "BONDSMAN").</summary>
+    constexpr std::string_view SenderLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
+    /// <summary>A head that numbers its operation and mission ("OP1 MIS16").</summary>
+    constexpr std::string_view NumberedOperation = "OP";
+    constexpr std::string_view NumberedMission = "MIS";
+    /// <summary>A Roman numeral's letters, kept capitals in an operation's name ("Elissa IX").</summary>
+    constexpr std::string_view RomanDigits = "IVXLC";
     /// <summary>The most a data file may hold (it is a few kilobytes): a larger one isn't read.</summary>
     constexpr std::uintmax_t MostFileBytes = 1 << 20;
 
@@ -96,6 +105,133 @@ namespace
         }
 
         return text.substr(first, text.find_last_not_of(Blanks) - first + 1);
+    }
+
+    /// <summary>A fan campaign's dispatch head (<see cref="HeaderOf"/>): its operation as written, and its mission's number.</summary>
+    struct MCHeader
+    {
+        std::string Operation;
+        std::optional<int32_t> Mission;
+    };
+
+    /// <summary>The run of digits at <paramref name="at"/> in <paramref name="text"/>: its end.</summary>
+    size_t DigitsEnd(std::string_view text, size_t at)
+    {
+        while (at < text.size() && std::isdigit(static_cast<unsigned char>(text[at])) != 0)
+        {
+            ++at;
+        }
+
+        return at;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD's fan campaigns, 4 Dec): a dispatch's head in the fan campaigns' layouts, stars around it or
+    /// not: a sender in capitals, a colon, the operation, a slash and a mission's code of digits, letters and digits
+    /// ("OP7COM:X-RAY/02PRDN16", "***CLANCOM:ELISSA IX/01PRDN07***", "BONDSMAN:GUERILLA/01OPMIS02"), or the operation
+    /// and mission by number ("OP1 MIS16", no operation's word); none for another line. 1998's FEDCOM line is one too.
+    /// </summary>
+    std::optional<MCHeader> HeaderOf(std::string_view visible)
+    {
+        std::string_view text = visible;
+        const size_t first = text.find_first_not_of(HeaderMarks);
+
+        if (first == std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        text = text.substr(first, text.find_last_not_of(HeaderMarks) - first + 1);
+
+        // "OP1 MIS16" (a sender "OP7COM:" read below).
+        if (text.starts_with(NumberedOperation))
+        {
+            const size_t operationEnd = DigitsEnd(text, NumberedOperation.size());
+            const size_t missionAt = text.find_first_not_of(' ', operationEnd);
+
+            if (operationEnd > NumberedOperation.size() && missionAt != std::string_view::npos &&
+                missionAt > operationEnd && text.substr(missionAt).starts_with(NumberedMission))
+            {
+                const size_t numberAt = missionAt + NumberedMission.size();
+                const size_t numberEnd = DigitsEnd(text, numberAt);
+                int32_t number = 0;
+
+                if (numberEnd > numberAt && numberEnd == text.size() &&
+                    std::from_chars(text.data() + numberAt, text.data() + numberEnd, number).ec == std::errc())
+                {
+                    return MCHeader{.Mission = number};
+                }
+            }
+        }
+
+        const size_t colon = text.find(':');
+        const size_t slash = colon == std::string_view::npos ? std::string_view::npos : text.find('/', colon);
+
+        if (colon == 0 || slash == std::string_view::npos ||
+            text.substr(0, colon).find_first_not_of(SenderLetters) != std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        // The code: digits, letters, digits ("01PRDN07"), the last its mission's number.
+        const std::string_view code = Trimmed(text.substr(slash + 1));
+        const size_t lettersAt = DigitsEnd(code, 0);
+        size_t numberAt = lettersAt;
+
+        while (numberAt < code.size() && std::isupper(static_cast<unsigned char>(code[numberAt])) != 0)
+        {
+            ++numberAt;
+        }
+
+        int32_t number = 0;
+
+        if (lettersAt == 0 || numberAt == lettersAt || DigitsEnd(code, numberAt) != code.size() ||
+            numberAt == code.size() ||
+            std::from_chars(code.data() + numberAt, code.data() + code.size(), number).ec != std::errc())
+        {
+            return std::nullopt;
+        }
+
+        return MCHeader{.Operation = std::string(Trimmed(text.substr(colon + 1, slash - colon - 1))),
+                        .Mission = number};
+    }
+
+    /// <summary>
+    /// <paramref name="operation"/> (a fan campaign's, in capitals: "ELISSA IX", "X-RAY") as a name: each word's first
+    /// letter a capital and the rest small, a Roman numeral kept ("Elissa IX", "X-Ray").
+    /// </summary>
+    std::string Named(std::string_view operation)
+    {
+        std::string named;
+        std::string word;
+
+        const auto flush = [&named, &word]
+        {
+            const bool numeral = !word.empty() && word.find_first_not_of(RomanDigits) == std::string::npos;
+
+            for (size_t i = 0; i < word.size(); ++i)
+            {
+                const auto c = static_cast<unsigned char>(word[i]);
+                named += static_cast<char>(numeral || i == 0 ? c : std::tolower(c));
+            }
+
+            word.clear();
+        };
+
+        for (const char c : operation)
+        {
+            if (std::isalnum(static_cast<unsigned char>(c)) != 0)
+            {
+                word += c;
+                continue;
+            }
+
+            flush();
+            named += c;
+        }
+
+        flush();
+        return named;
     }
 
     /// <summary>A title line's words, between its runs of stars ("***DESTROY CLAN***"); none for another line.</summary>
@@ -211,8 +347,9 @@ auto MCMissionNames::FromBriefing(std::string_view text) -> MCWritten
 {
     MCWritten written = FromBriefing(text, true);
 
-    // Port-only (stage 8): a match's side briefing has no dispatch head; its starred lines open it.
-    if (written.Operation.empty())
+    // Port-only (stage 8): a match's side briefing has no dispatch head; its starred lines open it. (A fan campaign's
+    // head may name no operation, "OP1 MIS16", its title read under it all the same.)
+    if (written.Operation.empty() && written.Mission.empty())
     {
         written = FromBriefing(text, false);
     }
@@ -225,6 +362,8 @@ auto MCMissionNames::FromBriefing(std::string_view text, bool marked) -> MCWritt
     MCWritten written;
     bool afterMark = !marked;
     std::vector<std::string> title;
+    // Port-only (Redux HD's fan campaigns, 4 Dec): the head's mission number, when a fan campaign's head marks it.
+    std::optional<MCHeader> header;
 
     // Port-only (the WIP 15 review): the lines as the briefing shows them (MCBriefingText's, to each %n), so a centred
     // title and the line after it in one of the file's lines are two; they were read at the file's own line ends.
@@ -240,7 +379,18 @@ auto MCMissionNames::FromBriefing(std::string_view text, bool marked) -> MCWritt
             continue;
         }
 
-        if (!afterMark)
+        // Its operation's word stays unread, as a match's sender line's ("COMMAND DESIGNATION:GAMBIT/7PRDN3"): the
+        // menus name no operation they don't know. Read from the start, a head is never the title ("***OP1 MIS18***").
+        std::optional<MCHeader> head = HeaderOf(visible);
+
+        if (head.has_value() && !afterMark)
+        {
+            header = std::move(head);
+            afterMark = true;
+            continue;
+        }
+
+        if (!afterMark || head.has_value())
         {
             continue;
         }
@@ -265,7 +415,8 @@ auto MCMissionNames::FromBriefing(std::string_view text, bool marked) -> MCWritt
             continue;
         }
 
-        if (!title.empty() || plain.find_first_not_of('-') != std::string_view::npos)
+        // (A fan campaign's empty starred lines, "******", or a longer rule, are rules too.)
+        if (!title.empty() || plain.find_first_not_of(RuleMarks) != std::string_view::npos)
         {
             break;
         }
@@ -274,6 +425,13 @@ auto MCMissionNames::FromBriefing(std::string_view text, bool marked) -> MCWritt
     for (const std::string& line : title)
     {
         written.Mission += (written.Mission.empty() ? "" : " ") + line;
+    }
+
+    // Port-only (Redux HD's fan campaigns, 4 Dec; you: "Operation and number"): a head with no title under it (the
+    // Prometheus campaign's Clan missions) names the mission by its operation and number ("Elissa IX, mission 7").
+    if (written.Mission.empty() && header.has_value() && !header->Operation.empty() && header->Mission.has_value())
+    {
+        written.Mission = std::format("{}, mission {}", Named(header->Operation), *header->Mission);
     }
 
     return written;
@@ -288,7 +446,7 @@ auto MCMissionNames::Heading(std::string_view text) -> std::string
 
         // Past the dispatch's head, the sender's line and the rules (or a line of stars).
         if (!line.Centred || plain.find_first_not_of(RuleMarks) == std::string_view::npos ||
-            AfterMark(plain).has_value() || IsSenderLine(plain))
+            AfterMark(plain).has_value() || IsSenderLine(plain) || HeaderOf(plain).has_value())
         {
             continue;
         }

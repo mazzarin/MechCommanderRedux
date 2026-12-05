@@ -238,6 +238,14 @@ public:
     /// </summary>
     bool KeepsHoldPastEnd() const;
 
+    /// <summary>
+    /// The name a mission's results save takes (<c>&lt;name&gt;.pkk</c>, which the campaign's next load reads:
+    /// MCLogistics' ReadCampaignMission): the campaign's own name for scenario <paramref name="current"/> of
+    /// <paramref name="scenarios"/>, else <paramref name="script"/>, the scenario's script, as the original named it. OB-273
+    /// (fixed).
+    /// </summary>
+    static std::string ResultsName(std::span<const std::string> scenarios, int32_t current, std::string_view script);
+
     /// <summary>Writes the interface window states (zoom, tac map, palette) to <c>windows.fit</c>.</summary>
     static void SaveWindowStatus();
 

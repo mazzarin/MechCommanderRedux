@@ -336,6 +336,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A save named tpak0, tpak1 and so on loads. The original made the save's campaign file under its name beside the
   MechWarriors' files, which have those names, so one of them replaced it and the save, said to be saved, didn't load
   (OB-270).
+- A campaign mission whose script is named differently from its mission file passes its results on to the next
+  mission. The original saved a mission's results under its script's name and the campaign looked for them under the
+  mission's, so a fan campaign's copy of a mission that kept the script of the one it copied (X-Ray Remastered's
+  PARedux) lost its salvage and losses, and in Redux the next mission's load found no results and the campaign stopped
+  (OB-273).
 - A save file far longer than any the game writes (damaged, or made up) is refused before it's read. The original copied
   the whole file into memory to check it, whatever its length (OB-201).
 - The settings are written beside prefs.cfg and replace it only once they are all on the disk, so a power cut or a full

@@ -1879,6 +1879,21 @@ auto MCMission::StartLogistics() -> MCLogistics&
     return *Logistics;
 }
 
+auto MCMission::ResultsName(std::span<const std::string> scenarios, int32_t current, std::string_view script)
+    -> std::string
+{
+    // OB-273 (fixed): the original named the save by the scenario's script and the campaign read it by its own name for
+    // the mission. Every mission of the two campaigns has its script's name, but a fan campaign's copy of a mission may
+    // keep the script of the one it copied (X-Ray Remastered's PARedux runs the expansion's MCXS0404): its results went
+    // unread, and the load that should have carried the force on to the next mission found none.
+    if (current >= 0 && static_cast<size_t>(current) < scenarios.size())
+    {
+        return scenarios[static_cast<size_t>(current)];
+    }
+
+    return std::string(script);
+}
+
 auto MCMission::EndScenario() -> void
 {
     const std::function<void()> wayBack = EndScenarioLeavingWayBack();
@@ -1899,7 +1914,7 @@ auto MCMission::EndScenarioLeavingWayBack() -> std::function<void()>
 
     if (GlobalGameSegment == 0 && MultiPlayer() == nullptr)
     {
-        std::string bridgeName = Scenario()->ScenarioScript;
+        std::string bridgeName = ResultsName(Scenarios, CurrentScenario, Scenario()->ScenarioScript);
 
         if (const int32_t result = MCMissionLogisticsBridge::MissionResultsStartingFitWriter(bridgeName.data());
             result != 0)

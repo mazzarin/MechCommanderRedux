@@ -594,6 +594,115 @@ TEST_CASE("logistics: a briefing's time limits read apart from its objectives, a
 }
 
 /// <summary>
+/// Port-only (Redux HD's fan campaigns, 4 Dec): a fan campaign's briefing reads into the same parts in its own layout
+/// (the five campaigns' 400 briefings surveyed): its objectives numbered "1.", "1.)", "1)" or the next number alone,
+/// after a blank line or a heading of their own; rules of five dashes or more; a heading between stars after the orders
+/// another section of them, or the objectives'; its dispatch ended by its own arrows. The remade BRIEFING showed 199 of
+/// them with no objectives and 150 headings as warnings. 1998's briefings read as before (the tests above).
+/// </summary>
+TEST_CASE("logistics: a fan campaign's briefing reads its objectives, orders and warnings in its own layout")
+{
+    using MCBriefingText::MCObjective;
+    const MCBriefingText::MCRead read = MCBriefingText::Read(
+        "%fm%fc1%c****CLASSIFIED****%n%fs%fc4%cOP7COM:X-RAY/02PRDN16%n%fc5%c---------------%n"
+        "%fc6%c***HOLD THE PASS***%n%n%fc6MISSION OBJECTIVES:%n%fc21. Destroy the bridge%n%n2.) Hold the pass%n"
+        "%t9until dawn%n3) Get to the Extraction Point%n%n"
+        "%fc6FIRE SUPPORT:%n%fc2%t12ARTILLERY: 1 Small  0 Large%n%n"
+        "%fc5%c-------%n%fc4Hold them off.%n%n%fc5%c----------%fs%fc6%c**OPS7 CONFIDENTIAL ORDERS**%n%fc4Trust no "
+        "one.%n%n"
+        "%fc6**TACTICAL WARNING**%n*Turrets reported.%n** Mines reported.%n* %n%n%fc6****INCOMING****%n"
+        "%fc4The convoy is early.%n%n"
+        "%fc6<<END DISPATCH>>%nNot read");
+    CHECK((read.Objectives == std::vector<MCObjective>{{.Text = "Destroy the bridge"},
+                                                       {.Text = "Hold the pass until dawn"},
+                                                       {.Text = "Get to the Extraction Point"}}));
+    REQUIRE(read.FireSupport.has_value());
+    CHECK_EQ(read.FireSupport->SmallArtillery, 1);
+    CHECK_EQ(read.Orders, (std::vector<std::string>{"Hold them off.", "OPS7 CONFIDENTIAL ORDERS", "Trust no one.",
+                                                    "INCOMING", "The convoy is early."}));
+    CHECK_EQ(read.WarningsHead, std::string("TACTICAL WARNING"));
+    CHECK_EQ(read.Warnings, (std::vector<std::string>{"Turrets reported.", "Mines reported."}));
+
+    // The number alone only when it is the next objective's: a count under the title stays out of them. The objectives
+    // as a heading of their own after the orders; the dispatch ended by arrows alone.
+    const MCBriefingText::MCRead plain = MCBriefingText::Read(
+        "%fc6%c***RAID THE DEPOT***%n%n%fc412 tanks guard it.%n1 Destroy the depot%n2 Escape%n%n"
+        "%fc5%c----------%n%fc4Strike at night.%n%n%fc6%c***MISSION OBJECTIVES***%n%fc23- Spare the town%n%n"
+        "%fc6<<<%nNot read");
+    CHECK((plain.Objectives ==
+           std::vector<MCObjective>{{.Text = "Destroy the depot"}, {.Text = "Escape"}, {.Text = "Spare the town"}}));
+    CHECK_EQ(plain.Orders, std::vector<std::string>{"Strike at night."});
+
+    // A starred banner over the head isn't the title; headings among the objectives aren't their words.
+    const MCBriefingText::MCRead bannered =
+        MCBriefingText::Read("%fm%fc1%c***OPS7 OPERATIONS***%n%fs%fc4%cOP7COM:X-RAY/02PRDN09%n%fs%fc5%c----------%n"
+                             "%fc6%c***Smash and Grab***%n%fc2Primary:%n1-Capture the depot%n2-Get out within 25 min.%n"
+                             "Secondary:%n1-Capture any crates.%n%n%fc5%c----------%n%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((bannered.Objectives == std::vector<MCObjective>{{.Text = "Capture the depot"},
+                                                           {.Text = "Get out within 25 min."},
+                                                           {.Text = "Capture any crates."}}));
+    CHECK_EQ(bannered.Orders, std::vector<std::string>{"Go."});
+
+    // A rule between the title and its numbered objectives; a lone objective unnumbered.
+    const MCBriefingText::MCRead ruled = MCBriefingText::Read(
+        "%fc6%c***Midnight***%n%fs%fc5%c----------%n%n%n%fc21. Primary: Defend the HQ%n2. Secondary: Capture the "
+        "depot%n%n%fc5%c----------%n%fc4Hold.%n<<<<END DISPATCH%n");
+    CHECK((ruled.Objectives ==
+           std::vector<MCObjective>{{.Text = "Primary: Defend the HQ"}, {.Text = "Secondary: Capture the depot"}}));
+    CHECK_EQ(ruled.Orders, std::vector<std::string>{"Hold."});
+    const MCBriefingText::MCRead lone =
+        MCBriefingText::Read("%fc6%c***Contract***%n%fc2Primary--Destroy the enemy "
+                             "Binary.%n%n%fc5%c----------%n%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((lone.Objectives == std::vector<MCObjective>{{.Text = "Primary--Destroy the enemy Binary."}}));
+    const MCBriefingText::MCRead unnumbered = MCBriefingText::Read(
+        "%fc6%c***Hit and Fade***%n%fc2Destroy Hangars%nDestroy Fuel Tanks%n%t9and Pumps%n%n%fc5%c----------%n"
+        "%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((unnumbered.Objectives ==
+           std::vector<MCObjective>{{.Text = "Destroy Hangars"}, {.Text = "Destroy Fuel Tanks and Pumps"}}));
+    const MCBriefingText::MCRead introduced = MCBriefingText::Read(
+        "%fc6%c***Blindsided***%n%fc2Hurt their fuel production!%n1. Capture the office%n%n%fc2PRIMARY%n2 Escape%n%n"
+        "%fc5%c----------%n%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((introduced.Objectives == std::vector<MCObjective>{{.Text = "Capture the office"}, {.Text = "Escape"}}));
+    const MCBriefingText::MCRead headed = MCBriefingText::Read(
+        "%fc1%c***CLANCOM:ELISSA IX/01PRDN30***%n%n%fc6MISSION OBJECTIVES:%n%fc2(Primary) - Defend the base%n%n"
+        "%fc5%c----------%n%fc4Go.%n<<<<END DISPATCH%n");
+    CHECK((headed.Objectives == std::vector<MCObjective>{{.Text = "(Primary) - Defend the base"}}));
+
+    // Other ends of the dispatch: ">>>>END DATA", "<<<<< END DISPATCH". A time is never an objective's number.
+    for (const std::string_view end : {">>>>END DATA", "<<<<< END DISPATCH"})
+    {
+        const MCBriefingText::MCRead ended = MCBriefingText::Read(
+            std::format("%fc6%c***HOLD***%n%fc21. Hold%n12:00 Dawn%n%n%fc5%c-----%n%fc4Hold.%n%n{}%nNot read", end));
+        CHECK((ended.Objectives == std::vector<MCObjective>{{.Text = "Hold 12:00 Dawn"}}));
+        CHECK_EQ(ended.Orders, std::vector<std::string>{"Hold."});
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD, 4 Dec): a briefing whose title is between two stars, none between three (1998's brf0105.txt,
+/// "**DEFEND FARMS FROM ATTACK**", and DH 4.2's copy), reads its objectives under it; the remade BRIEFING showed none,
+/// and its head as its orders. One with a title between three stars keeps the two-star lines out of it.
+/// </summary>
+TEST_CASE("logistics: a briefing titled between two stars reads its objectives under it, as 1998's brf0105 writes it")
+{
+    using MCBriefingText::MCObjective;
+    const MCBriefingText::MCRead farms = MCBriefingText::Read(
+        "%fm%fc1%c****CLASSIFIED****%n%fs%fc4%cFEDCOM:BEACHHEAD/01PRDN05%n%fc5%c----------%n"
+        "%fc6%c**DEFEND FARMS FROM ATTACK**%n%fc21-Defend both farms%n%n%fc5%c----------%n%fc4Hold them off.%n"
+        "%fc5%c----------%n%fm%fc6%c**TACTICAL NOTICE**%n%fs%fc2*Mines delay the enemy.%n<<<<END DISPATCH%n");
+    CHECK((farms.Objectives == std::vector<MCObjective>{{.Text = "Defend both farms"}}));
+    CHECK_EQ(farms.Orders, std::vector<std::string>{"Hold them off."});
+    CHECK_EQ(farms.WarningsHead, std::string("TACTICAL NOTICE"));
+    CHECK_EQ(farms.Warnings, std::vector<std::string>{"Mines delay the enemy."});
+
+    const MCBriefingText::MCRead banner = MCBriefingText::Read(
+        "%fc1%c**Section 7 OPERATIONS**%n%fc5%c----------%n%fc6%c***HOLD***%n%fc21-Hold%n%n%fc5%c----------%n"
+        "%fc4Hold.%n<<<<END DISPATCH%n");
+    CHECK((banner.Objectives == std::vector<MCObjective>{{.Text = "Hold"}}));
+    CHECK_EQ(banner.Orders, std::vector<std::string>{"Hold."});
+}
+
+/// <summary>
 /// A match's drop zone tag (tools/upscale/zone_tags.py's pictures, 39 by 19 map pixels) hangs its tail's tip on its
 /// zone: from the bottom right, as 1998's flags, wherever that keeps it on the map's picture; near the left edge from
 /// the bottom left, near the top from the top right, in the top left corner from the top left; hard by the right edge,

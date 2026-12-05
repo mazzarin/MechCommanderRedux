@@ -285,9 +285,19 @@
     <ClCompile Include="network\MCInternetLobby.cpp" />
     <ClCompile Include="network\MCIntroNote.cpp" />
     <ClCompile Include="network\MCLobbyUpdate.cpp" />
-    <ClCompile Include="network\MCMapPacket.cpp" />
+    <ClCompile Include="network\MCMapNeeds.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="network\MCMapPacket.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="network\MCMapSettings.cpp" />
-    <ClCompile Include="network\MCMatchFeatures.cpp" />
+    <ClCompile Include="network\MCMatchFeatures.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="network\MCMcoApi.cpp" />
     <ClCompile Include="network\MCMcoBridge.cpp" />
     <ClCompile Include="network\MCMcoContent.cpp" />
@@ -518,6 +528,10 @@
     <ClCompile Include="terrain\MCGroundNames.cpp" />
     <ClCompile Include="terrain\MCMapBlockManager.cpp" />
     <ClCompile Include="terrain\MCMapPictureData.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureFiles.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -839,6 +853,7 @@
     <ClInclude Include="network\MCInternetPlace.h" />
     <ClInclude Include="network\MCIntroNote.h" />
     <ClInclude Include="network\MCLobbyUpdate.h" />
+    <ClInclude Include="network\MCMapNeeds.h" />
     <ClInclude Include="network\MCMapPacket.h" />
     <ClInclude Include="network\MCMapSettings.h" />
     <ClInclude Include="network\MCMatchFeatures.h" />

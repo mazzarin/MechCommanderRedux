@@ -9,8 +9,10 @@
 #include "ai/MCScenarioMap.h"
 #include "color/MCPalette.h"
 #include "lib/MCFile.h"
+#include "lib/MCPacketFile.h"
 #include "lib/MCZstd.h"
 #include "main/MCGamePaths.h"
+#include "object/MCBaseObject.h"
 #include "object/MCGameObject.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
@@ -27,6 +29,8 @@
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlSystem.h"
 #include "zstd.h"
+
+#include <set>
 
 // Port-only (Redux HD, SPEC-editor.md's new-style briefing map and minimap): the map pictures' drawing
 // (terrain/MCMapPictures.h), the files it writes read back by the game, the game's use of a map's own pictures
@@ -858,6 +862,216 @@ TEST_CASE_ISOLATED("tool: --draw-map-pictures draws a map's Redux HD briefing ma
         mission, drawn->Stem, GamePalette().Name, drawn->BriefingMap.Picture.Width, drawn->BriefingMap.Picture.Height,
         drawn->BriefingTime.count(), briefing->size(), drawn->Minimap.Picture.Width, drawn->Minimap.Picture.Height,
         drawn->MinimapTime.count(), minimap->size());
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-editor.md's "The new-style briefing map and minimap"): the map editor's call at a save
+/// (MCMapPictures::DrawOwnPictures), from the map and its 1998 pictures' TGA files as the save wrote them, gives the
+/// files the drawing gives the map in play, byte for byte, each read back by the game's reader of a map's own picture.
+/// A TGA that isn't one is named.
+/// </summary>
+TEST_CASE_ISOLATED("game: the map editor's save draws a map's own pictures from its 1998 pictures' files")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    MCTestGame::RunFrame(FrameSeconds);
+    const std::expected<MCMapPictures::MCMapData, std::string> map = MapInPlay();
+    const std::expected<MCMapPictures::MCTileTable, std::string> tiles = GameTileTable();
+    const std::expected<std::vector<uint8_t>, std::string> briefingTga =
+        GameBytes(GamePath(TerrainPath, Terrain()->Name, ".log.tga"));
+    const std::expected<std::vector<uint8_t>, std::string> tacticalTga =
+        GameBytes(GamePath(TerrainPath, Terrain()->Name, ".tga"));
+    REQUIRE_VALUE(map);
+    REQUIRE_VALUE(tiles);
+    REQUIRE_VALUE(briefingTga);
+    REQUIRE_VALUE(tacticalTga);
+    const std::expected<MCMapPictures::MCOwnPictures, std::string> own =
+        MCMapPictures::DrawOwnPictures(*map, *tiles, *briefingTga, *tacticalTga);
+    REQUIRE_VALUE(own);
+
+    const std::expected<MCDrawnMap, std::string> drawn = DrawMapInPlay();
+    REQUIRE_VALUE(drawn);
+    const std::expected<std::vector<uint8_t>, std::string> briefing =
+        MCMapPictures::PackedPicture(drawn->BriefingMap.Picture, drawn->Briefing);
+    const std::expected<std::vector<uint8_t>, std::string> minimap =
+        MCMapPictures::PackedPicture(drawn->Minimap.Picture, drawn->Tactical);
+    REQUIRE_VALUE(briefing);
+    REQUIRE_VALUE(minimap);
+    CHECK(own->BriefingMap == *briefing);
+    CHECK(own->Minimap == *minimap);
+
+    for (const auto& [file, original] :
+         {std::pair{&own->BriefingMap, &drawn->Briefing}, std::pair{&own->Minimap, &drawn->Tactical}})
+    {
+        const std::expected<std::vector<uint8_t>, std::string> bytes = Unpacked(*file);
+        REQUIRE_VALUE(bytes);
+        const std::expected<MCHdArt::Frame, std::string> read =
+            MCHdArt::DecodeHdf(*bytes, original->Width, original->Height);
+        REQUIRE_VALUE(read);
+        CHECK_EQ(read->Scale, MCMapPictures::Scale);
+        CHECK_EQ(read->OriginalWidth(), original->Width);
+        CHECK_EQ(read->OriginalHeight(), original->Height);
+    }
+
+    const std::vector<uint8_t> notATga = {1, 2, 3};
+    const std::expected<MCMapPictures::MCOwnPictures, std::string> bad =
+        MCMapPictures::DrawOwnPictures(*map, *tiles, notATga, *tacticalTga);
+    REQUIRE(!bad.has_value());
+    CHECK(bad.error().starts_with("the 1998 briefing picture: "));
+}
+
+namespace
+{
+    /// <summary>A packet file's packets, unpacked (an empty one for a packet it can't seek), or what is wrong.</summary>
+    std::expected<std::vector<std::vector<uint8_t>>, std::string> GamePackets(const std::string& path)
+    {
+        MCPacketFile file;
+
+        if (file.Open(path) != 0)
+        {
+            return std::unexpected(std::format("{} isn't in the game's files", path));
+        }
+
+        std::vector<std::vector<uint8_t>> packets(static_cast<size_t>(file.GetNumPackets()));
+
+        for (int32_t i = 0; i < file.GetNumPackets(); ++i)
+        {
+            if (file.SeekPacket(i) == 0)
+            {
+                packets[i].resize(static_cast<size_t>(file.GetPacketSize()));
+                file.ReadPacket(i, packets[i]);
+            }
+        }
+
+        return packets;
+    }
+
+    /// <summary>The classes the drawing reads of a map's objects: its structures and its lone trees.</summary>
+    bool DrawnClass(uint32_t objectClass)
+    {
+        constexpr std::array<MCObjectClass, 6> Drawn = {MCObjectClass::Building,      MCObjectClass::TreeBuilding,
+                                                        MCObjectClass::TerrainObject, MCObjectClass::Turret,
+                                                        MCObjectClass::Gate,          MCObjectClass::Tree};
+        return std::ranges::contains(Drawn, static_cast<MCObjectClass>(objectClass));
+    }
+
+    /// <summary>
+    /// Reads the mission's map from its files as the map editor does at a save (MapOfFiles: the .dat, .elv and .obj, the
+    /// object types from object2.pak) and checks it against the map the game loaded: the heights and tiles the same, the
+    /// movement cells but on the tiles of <paramref name="lockedGates"/> gates the mission's script locks shut, and the
+    /// objects the drawing reads at the same points, in the same order.
+    /// </summary>
+    void CheckMapOfFiles(int32_t mission, size_t lockedGates)
+    {
+        REQUIRE(MCTestGame::StartMission(mission));
+        MCTestGame::RunFrame(FrameSeconds);
+        const std::expected<MCMapPictures::MCMapData, std::string> inPlay = MapInPlay();
+        REQUIRE_VALUE(inPlay);
+        const std::expected<std::vector<uint8_t>, std::string> dat =
+            GameBytes(GamePath(TerrainPath, Terrain()->Name, ".dat"));
+        const std::expected<std::vector<uint8_t>, std::string> elv =
+            GameBytes(GamePath(TerrainPath, Terrain()->Name, ".elv"));
+        const std::expected<std::vector<std::vector<uint8_t>>, std::string> blocks =
+            GamePackets(GamePath(TerrainPath, Terrain()->Name, ".obj"));
+        const std::expected<std::vector<std::vector<uint8_t>>, std::string> types =
+            GamePackets(GamePath(ObjectPath, "object2", ".pak"));
+        REQUIRE_VALUE(dat);
+        REQUIRE_VALUE(elv);
+        REQUIRE_VALUE(blocks);
+        REQUIRE_VALUE(types);
+
+        MCMapPictures::MCMapFiles files;
+        files.Dat = *dat;
+        files.Elv = *elv;
+        files.ObjectBlocks.assign(blocks->begin(), blocks->end());
+        files.Palette = inPlay->Palette;
+        files.MetersPerVertex = MCTerrain::MetersPerVertex;
+        files.ObjectType = [&](int32_t typeNum) -> std::optional<MCMapPictures::MCObjectPlacing>
+        {
+            if (typeNum < 0 || static_cast<size_t>(typeNum) >= types->size())
+            {
+                return std::nullopt;
+            }
+
+            const std::vector<uint8_t>& packet = (*types)[static_cast<size_t>(typeNum)];
+            return MCMapPictures::ObjectPlacingOf(
+                std::string_view(reinterpret_cast<const char*>(packet.data()), packet.size()));
+        };
+
+        const std::expected<MCMapPictures::MCMapData, std::string> read = MCMapPictures::MapOfFiles(files);
+        REQUIRE_VALUE(read);
+        CHECK_EQ(read->Tiles, inPlay->Tiles);
+        CHECK(read->Heights == inPlay->Heights);
+        CHECK(read->Textures == inPlay->Textures);
+        CHECK(read->Overlays == inPlay->Overlays);
+        REQUIRE_EQ(read->Passable.size(), inPlay->Passable.size());
+        // Cells apart only on a gate's tile the mission's script locks shut (ABL's setGateLocked, mission 9's): the map's
+        // files have it standing open, as every gate stands until a script says otherwise.
+        const int32_t cells = read->Tiles * MCMapPictures::CellsPerTile;
+        std::set<std::pair<int32_t, int32_t>> tilesOff;
+
+        for (size_t i = 0; i < read->Passable.size(); ++i)
+        {
+            if (read->Passable[i] != inPlay->Passable[i])
+            {
+                CHECK_EQ(read->Passable[i], 1);
+                tilesOff.emplace(static_cast<int32_t>(i) / cells / MCMapPictures::CellsPerTile,
+                                 static_cast<int32_t>(i) % cells / MCMapPictures::CellsPerTile);
+            }
+        }
+
+        CHECK_EQ(tilesOff.size(), lockedGates);
+
+        const auto drawn = [](const MCMapPictures::MCMapData& map)
+        {
+            std::vector<MCMapPictures::MCMapObject> out;
+            std::ranges::copy_if(map.Objects, std::back_inserter(out),
+                                 [](const MCMapPictures::MCMapObject& object) { return DrawnClass(object.Class); });
+            return out;
+        };
+
+        const std::vector<MCMapPictures::MCMapObject> fromFiles = drawn(*read);
+        const std::vector<MCMapPictures::MCMapObject> fromGame = drawn(*inPlay);
+        REQUIRE_EQ(fromFiles.size(), fromGame.size());
+        CHECK(!fromGame.empty());
+
+        for (size_t i = 0; i < fromGame.size(); ++i)
+        {
+            if (fromFiles[i].Class != fromGame[i].Class || fromFiles[i].U != fromGame[i].U ||
+                fromFiles[i].V != fromGame[i].V)
+            {
+                FAIL_CHECK(std::format("object {}: class {:#x} at {}, {} read; the game's class {:#x} at {}, {}", i,
+                                       fromFiles[i].Class, fromFiles[i].U, fromFiles[i].V, fromGame[i].Class,
+                                       fromGame[i].U, fromGame[i].V));
+                break;
+            }
+        }
+    }
+}
+
+/// <summary>
+/// The map editor draws a map's own pictures from the files it has just saved (terrain/MCMapPictures.h's MapOfFiles):
+/// read from them, mission 1's map, and mission 9's (gates, turrets, buildings with base and collision offsets), are the
+/// maps the game loads.
+/// </summary>
+TEST_CASE_ISOLATED("game: the map editor reads mission 1's map from its files as the game loads it")
+{
+    if (MCTestGame::Available())
+    {
+        CheckMapOfFiles(1, 0);
+    }
+}
+
+TEST_CASE_ISOLATED("game: the map editor reads mission 9's map from its files as the game loads it")
+{
+    if (MCTestGame::Available())
+    {
+        CheckMapOfFiles(9, 1);
+    }
 }
 
 namespace

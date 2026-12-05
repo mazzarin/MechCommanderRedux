@@ -1,7 +1,21 @@
-#include "stdafx.h"
+// Plain C++, built without the precompiled header (MCCore.vcxproj, src/mac's MC_CORE_NO_PCH): the map editor builds it
+// too (MCEditor.vcxproj), for the words and lines of what a map needs.
+
 #include "network/MCMatchFeatures.h"
-#include "MCPort.h"
-#include "network/MCMultiPlayer.h"
+
+#include <algorithm>
+#include <cctype>
+#include <format>
+
+namespace
+{
+    /// <summary>Whether <paramref name="a"/> and <paramref name="b"/> are the same word, whatever their capitals.</summary>
+    bool SameWord(std::string_view a, std::string_view b)
+    {
+        return std::ranges::equal(a, b,
+                                  [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+    }
+}
 
 MCMatchNeeds MCMatchNeedsOf(std::string_view words)
 {
@@ -15,7 +29,7 @@ MCMatchNeeds MCMatchNeedsOf(std::string_view words)
         const std::string_view word = words.substr(at, end - at);
         at = end;
         const auto known = std::ranges::find_if(MCMatchFeatureNames, [word](const MCMatchFeatureName& feature)
-                                                { return MCPort::StrICmp(feature.Word, word) == 0; });
+                                                { return SameWord(feature.Word, word); });
 
         if (known != MCMatchFeatureNames.end())
         {
@@ -43,6 +57,18 @@ std::vector<std::string> MCFeatureRows(uint32_t features)
     }
 
     return shown;
+}
+
+std::string MCNamesJoined(std::span<const std::string> names)
+{
+    std::string joined = names.empty() ? std::string() : names.front();
+
+    for (size_t i = 1; i < names.size(); i++)
+    {
+        joined += std::format("{}{}", i + 1 == names.size() ? " AND " : ", ", names[i]);
+    }
+
+    return joined;
 }
 
 std::string MCFeaturesShown(uint32_t features)
@@ -82,7 +108,7 @@ std::optional<int32_t> MCThirdSideAllyOf(std::string_view word)
 
     for (size_t team = 0; team < MCThirdSideAllies.size(); team++)
     {
-        if (MCPort::StrICmp(MCThirdSideAllies[team], trimmed) == 0)
+        if (SameWord(MCThirdSideAllies[team], trimmed))
         {
             return static_cast<int32_t>(team);
         }

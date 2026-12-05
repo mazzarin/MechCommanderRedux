@@ -1,4 +1,6 @@
-#include "stdafx.h"
+// Plain C++, built without the precompiled header (MCCore.vcxproj, src/mac's MC_CORE_NO_PCH): the map editor builds it
+// too (MCEditor.vcxproj), to write a match map's room packet.
+
 #include "network/MCMapPacket.h"
 #include "network/MCMatchFeatures.h"
 
@@ -73,4 +75,121 @@ std::string MCMapOptionsText(const MCMapPacketKeys& keys)
     }
 
     return lines.empty() ? std::string() : std::format("[{}]{}{}", MCMapOptionsBlock, LineEnd, lines);
+}
+
+namespace
+{
+    /// <summary>The line that ends a FIT text (a room packet's).</summary>
+    constexpr std::string_view FitEnd = "FITend";
+    /// <summary>The room packet's block that holds the keys MCMultiplayerKeysText writes.</summary>
+    constexpr std::string_view MultiplayerBlock = "Multiplayer";
+
+    /// <summary><paramref name="line"/> without its line's end and the blanks round it.</summary>
+    std::string_view Trimmed(std::string_view line)
+    {
+        constexpr std::string_view Blanks = " \t\r\n";
+        const size_t first = line.find_first_not_of(Blanks);
+        return first == std::string_view::npos ? std::string_view()
+                                               : line.substr(first, line.find_last_not_of(Blanks) - first + 1);
+    }
+
+    /// <summary>The block a heading line names ("[Multiplayer]": "Multiplayer"); none for another line.</summary>
+    std::optional<std::string_view> HeadingOf(std::string_view line)
+    {
+        const std::string_view text = Trimmed(line);
+        return text.size() >= 2 && text.front() == '[' && text.back() == ']'
+                   ? std::optional(text.substr(1, text.size() - 2))
+                   : std::nullopt;
+    }
+
+    /// <summary>The key a FIT line sets ("ul MissionTime = 0": "MissionTime"); empty for another line.</summary>
+    std::string_view KeyOf(std::string_view line)
+    {
+        constexpr std::string_view Blanks = " \t";
+        const std::string_view text = Trimmed(line);
+        const size_t type = text.find_first_of(Blanks);
+        const size_t equals = text.find('=');
+
+        if (type == std::string_view::npos || equals == std::string_view::npos || equals < type)
+        {
+            return {};
+        }
+
+        return Trimmed(text.substr(type, equals - type));
+    }
+}
+
+std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys& keys)
+{
+    std::vector<std::string_view> lines;
+
+    for (size_t at = 0; at < packet.size();)
+    {
+        const size_t end = packet.find('\n', at);
+        const size_t next = end == std::string_view::npos ? packet.size() : end + 1;
+        lines.push_back(packet.substr(at, next - at));
+        at = next;
+    }
+
+    const std::string multiplayer = MCMultiplayerKeysText(keys);
+    const std::string options = MCMapOptionsText(keys);
+    std::string text;
+    std::string_view block;
+    // Where the [Multiplayer] block's last key line ended in text: its keys go there.
+    std::optional<size_t> multiplayerEnd;
+    bool optionsWritten = false;
+
+    for (const std::string_view line : lines)
+    {
+        if (const std::optional<std::string_view> heading = HeadingOf(line); heading.has_value())
+        {
+            block = *heading;
+        }
+
+        const bool inMultiplayer = SameWord(block, MultiplayerBlock);
+
+        // A [MatchOptions] block it had, its heading and lines, up to the next block or FITend.
+        if (SameWord(block, MCMapOptionsBlock) && Trimmed(line) != FitEnd)
+        {
+            continue;
+        }
+
+        if (inMultiplayer && (SameWord(KeyOf(line), MCMatchNeedsKey) || SameWord(KeyOf(line), MCMissionTimeKey)))
+        {
+            continue;
+        }
+
+        if (Trimmed(line) == FitEnd && !optionsWritten)
+        {
+            text += options.empty() ? std::string() : std::format("{}{}", options, LineEnd);
+            optionsWritten = true;
+        }
+
+        text += line;
+
+        if (inMultiplayer && !Trimmed(line).empty())
+        {
+            multiplayerEnd = text.size();
+        }
+    }
+
+    if (!optionsWritten && !options.empty())
+    {
+        text += options;
+    }
+
+    if (multiplayerEnd.has_value() && !multiplayer.empty())
+    {
+        // After the block's last line; a last line without its end gets one first.
+        const bool ended = *multiplayerEnd > 0 && text[*multiplayerEnd - 1] == '\n';
+        text.insert(*multiplayerEnd, ended ? multiplayer : std::format("{}{}", LineEnd, multiplayer));
+    }
+    else if (!multiplayer.empty())
+    {
+        const std::string heading = std::format("[{}]{}{}{}", MultiplayerBlock, LineEnd, multiplayer, LineEnd);
+        const size_t fitEnd = text.rfind(FitEnd);
+        text.insert(fitEnd == std::string::npos ? text.size() : fitEnd, heading);
+    }
+
+    return text;
 }

@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -103,6 +105,13 @@ namespace MCMapPictures
     std::expected<void, std::string> ReadElv(std::span<const uint8_t> bytes, MCMapData& map);
 
     /// <summary>
+    /// Fills <paramref name="map"/>'s heights from its .elv's <paramref name="bytes"/> (each tile's vertex's elevation
+    /// level, as <see cref="ReadElv"/> finds its tiles), the corners past the last row and column at
+    /// <paramref name="offMap"/>, for a map of map.Tiles a side; what is wrong with them otherwise.
+    /// </summary>
+    std::expected<void, std::string> ReadElvHeights(std::span<const uint8_t> bytes, uint8_t offMap, MCMapData& map);
+
+    /// <summary>
     /// The editor's tile table (teditor/Tiles.csv, as its TileLibrary reads it): what ground each texture lays at its
     /// corners and what each overlay lays on its sides.
     /// </summary>
@@ -192,6 +201,75 @@ namespace MCMapPictures
     /// </summary>
     std::expected<std::vector<uint8_t>, std::string> PackedPicture(const MCRgbPicture& drawn,
                                                                    const MCIndexedPicture& original);
+
+    /// <summary>A map's own Redux HD pictures, as their files hold them (<see cref="PackedPicture"/>).</summary>
+    struct MCOwnPictures
+    {
+        /// <summary>The briefing map's file (<c>NAME.log.hd</c>) and the minimap's (<c>NAME.tga.hd</c>).</summary>
+        std::vector<uint8_t> BriefingMap;
+        std::vector<uint8_t> Minimap;
+        /// <summary>What the drawings left out, each a line (<see cref="MCDrawn::Notes"/>).</summary>
+        std::vector<std::string> Notes;
+    };
+
+    /// <summary>
+    /// The map's own Redux HD pictures, as the map editor writes them at each save beside the 1998 pictures it has just
+    /// written: <paramref name="map"/>'s briefing map and minimap drawn (<see cref="DrawBriefingMap"/>,
+    /// <see cref="DrawMinimap"/>) over its 1998 briefing picture's and tactical picture's TGA files
+    /// (<paramref name="briefingTga"/>, <paramref name="tacticalTga"/>), each packed (<see cref="PackedPicture"/>); what
+    /// is wrong otherwise, naming the picture.
+    /// </summary>
+    std::expected<MCOwnPictures, std::string> DrawOwnPictures(const MCMapData& map, const MCTileTable& tiles,
+                                                              std::span<const uint8_t> briefingTga,
+                                                              std::span<const uint8_t> tacticalTga);
+
+    /// <summary>
+    /// What the game reads of an object type to place it on the map (its packet's FIT text in object2.pak): its class
+    /// (MCObjectClass, as the drawing tells structures and trees apart) and its offsets on its vertex.
+    /// </summary>
+    struct MCObjectPlacing
+    {
+        uint32_t Class = 0;
+        int32_t BaseX = 0;
+        int32_t BaseY = 0;
+        int32_t CollisionX = 0;
+        int32_t CollisionY = 0;
+
+        bool operator==(const MCObjectPlacing&) const = default;
+    };
+
+    /// <summary>
+    /// The placing of the object type whose packet's FIT text is <paramref name="typeFit"/>: its [ObjectClass] block's
+    /// ObjectTypeNum as the game's class, and its data block's BasePixelOffsetX/Y and CollisionOffsetX/Y; none for a
+    /// type the game makes no object of (or text without the block).
+    /// </summary>
+    std::optional<MCObjectPlacing> ObjectPlacingOf(std::string_view typeFit);
+
+    /// <summary>A map's files as the map editor saves them, for <see cref="MapOfFiles"/>.</summary>
+    struct MCMapFiles
+    {
+        /// <summary>Its movement map (<c>NAME.dat</c>) and its tiles (<c>NAME.elv</c>).</summary>
+        std::span<const uint8_t> Dat;
+        std::span<const uint8_t> Elv;
+        /// <summary>Its objects (<c>NAME.obj</c>): a terrain block's records a packet, unpacked, in the file's order.</summary>
+        std::vector<std::span<const uint8_t>> ObjectBlocks;
+        /// <summary>An object type's placing (<see cref="ObjectPlacingOf"/> of its object2.pak packet); none for a type
+        /// the caller can't find.</summary>
+        std::function<std::optional<MCObjectPlacing>(int32_t)> ObjectType;
+        /// <summary>Its missions' palette (MCMapData::Palette).</summary>
+        std::string Palette;
+        /// <summary>The terrain's metres a tile (its TerrainSystem block's MetersPerVertex).</summary>
+        float MetersPerVertex = 128.0f;
+    };
+
+    /// <summary>
+    /// The map <paramref name="files"/> hold, as the game loads it once its first frame has run (the drawing's
+    /// <see cref="MCMapData"/>): the .elv's heights, textures and overlays, the off-map ground raised one level past the
+    /// .dat's base, the .dat's movement cells with each standing gate's tile opened, and the .obj's objects placed as
+    /// each class places itself on its vertex, in the game's lists' order (turrets and gates, then a block's trees and
+    /// its other objects); what is wrong with the files otherwise.
+    /// </summary>
+    std::expected<MCMapData, std::string> MapOfFiles(const MCMapFiles& files);
 
     /// <summary>
     /// The path of the map's own HD picture of the 1998 terrain picture at <paramref name="picture"/>

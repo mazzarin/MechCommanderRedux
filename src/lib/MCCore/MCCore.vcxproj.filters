@@ -784,6 +784,9 @@
     <ClCompile Include="network\MCLobbyUpdate.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMapNeeds.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMapPacket.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -1419,6 +1422,9 @@
       <Filter>terrain</Filter>
     </ClCompile>
     <ClCompile Include="terrain\MCMapPictureData.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureFiles.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
     <ClCompile Include="terrain\MCMapPictureLand.cpp">
@@ -2299,6 +2305,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCLobbyUpdate.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMapNeeds.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMapPacket.h">

@@ -341,9 +341,6 @@ std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, bool 
                                              uint32_t rules,
                                              std::span<const MCOptionCapability> map = MCOptionCapabilities);
 
-/// <summary>"BOB", "BOB AND ANN", "BOB, ANN AND SALLY": <paramref name="names"/> as a line names them.</summary>
-std::string MCNamesJoined(std::span<const std::string> names);
-
 /// <summary>
 /// Port: <paramref name="text"/> (a player's name, which may hold any byte) in capitals, as the game's letters show it.
 /// </summary>

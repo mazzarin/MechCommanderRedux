@@ -292,9 +292,14 @@ target_compile_options(mc_dav1d PRIVATE -w)
 target_include_directories(mc_dav1d PRIVATE ${MC_DAV1D_DIR} PUBLIC ${MC_DAV1D_DIR}/include)
 target_link_libraries(MCCore PUBLIC mc_dav1d)
 target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
-# The map pictures' drawing (terrain/MCMapPictures.h) and the BC7 wrapper it packs with: plain C++ the map editor builds
-# too, so without the precompiled header, as on Windows, and a missing include shows here.
-set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/sprite/MCBc7.cpp ${MC_SRC}/lib/MCCore/terrain/MCMapPictureData.cpp
+# The map editor's shared parts: a match map's needs, room packet and feature words (network/MCMapNeeds.h,
+# MCMapPacket.h, MCMatchFeatures.h), the map pictures' drawing (terrain/MCMapPictures.h) and the BC7 wrapper it packs
+# with: plain C++ the map editor builds too, so without the precompiled header, as on Windows, and a missing include
+# shows here.
+set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
+                   ${MC_SRC}/lib/MCCore/network/MCMatchFeatures.cpp
+                   ${MC_SRC}/lib/MCCore/sprite/MCBc7.cpp ${MC_SRC}/lib/MCCore/terrain/MCMapPictureData.cpp
+                   ${MC_SRC}/lib/MCCore/terrain/MCMapPictureFiles.cpp
                    ${MC_SRC}/lib/MCCore/terrain/MCMapPictureLand.cpp ${MC_SRC}/lib/MCCore/terrain/MCMapPictureMarks.cpp
                    ${MC_SRC}/lib/MCCore/terrain/MCMapPictureRaster.cpp ${MC_SRC}/lib/MCCore/terrain/MCMapPictures.cpp)
 set_source_files_properties(${MC_CORE_NO_PCH} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)

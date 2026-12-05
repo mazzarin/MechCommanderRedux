@@ -37,11 +37,13 @@ namespace MCMapPictures
         constexpr uint8_t TgaDepth = 8;
         constexpr size_t PaletteColours = 256;
         constexpr size_t Channels = 3;
-        /// <summary>An .elv: where its tiles start (an int32 at +4), its blocks of tiles a side, a tile's bytes and its
-        /// texture's and overlay's int16s (roads.ELV_*).</summary>
+        /// <summary>An .elv: where its tiles start (an int32 at +4), its blocks of tiles a side, a tile's bytes, its
+        /// elevation level's byte (terrain/MCVertex.h's MCPrecompVertex) and its texture's and overlay's int16s
+        /// (roads.ELV_*).</summary>
         constexpr size_t ElvStartAt = 4;
         constexpr int32_t ElvBlockSide = 20;
         constexpr size_t ElvTileBytes = 8;
+        constexpr size_t ElvElevationAt = 0;
         constexpr size_t ElvTextureAt = 4;
         constexpr size_t ElvOverlayAt = 6;
         /// <summary>The tile table's fields (teditor/Tiles.csv): a row's least, a mixed overlay's sides' first and how
@@ -270,46 +272,94 @@ namespace MCMapPictures
         return out;
     }
 
-    std::expected<void, std::string> ReadElv(std::span<const uint8_t> bytes, MCMapData& map)
+    namespace
     {
-        if (map.Tiles <= 0 || map.Tiles % ElvBlockSide != 0 || bytes.size() < ElvStartAt + sizeof(int32_t))
+        /// <summary>
+        /// Calls <paramref name="each"/> with every tile's index in a map of <paramref name="tiles"/> a side (row by
+        /// row) and where its 8 bytes lie in the .elv's <paramref name="bytes"/> (its tiles in blocks of 20 a side);
+        /// what is wrong with them otherwise.
+        /// </summary>
+        template <typename Each>
+        std::expected<void, std::string> ForEachElvTile(std::span<const uint8_t> bytes, int32_t tiles, Each each)
         {
-            return std::unexpected(std::format("an .elv of {} bytes for a map of {} tiles", bytes.size(), map.Tiles));
-        }
-
-        int32_t start = 0;
-        std::memcpy(&start, bytes.data() + ElvStartAt, sizeof(start));
-        const int32_t perSide = map.Tiles / ElvBlockSide;
-        const size_t tiles = static_cast<size_t>(map.Tiles) * static_cast<size_t>(map.Tiles);
-
-        if (start < 0 || bytes.size() < static_cast<size_t>(start) + tiles * ElvTileBytes)
-        {
-            return std::unexpected(
-                std::format("an .elv of {} bytes whose {} tiles start at {}", bytes.size(), tiles, start));
-        }
-
-        map.Textures.assign(tiles, 0);
-        map.Overlays.assign(tiles, NoOverlay);
-        constexpr size_t BlockTiles = static_cast<size_t>(ElvBlockSide) * ElvBlockSide;
-
-        for (int32_t b = 0; b < perSide * perSide; ++b)
-        {
-            const size_t block = static_cast<size_t>(start) + static_cast<size_t>(b) * BlockTiles * ElvTileBytes;
-
-            for (int32_t r = 0; r < ElvBlockSide; ++r)
+            if (tiles <= 0 || tiles % ElvBlockSide != 0 || bytes.size() < ElvStartAt + sizeof(int32_t))
             {
-                for (int32_t c = 0; c < ElvBlockSide; ++c)
+                return std::unexpected(std::format("an .elv of {} bytes for a map of {} tiles", bytes.size(), tiles));
+            }
+
+            int32_t start = 0;
+            std::memcpy(&start, bytes.data() + ElvStartAt, sizeof(start));
+            const int32_t perSide = tiles / ElvBlockSide;
+            const size_t count = static_cast<size_t>(tiles) * static_cast<size_t>(tiles);
+
+            if (start < 0 || bytes.size() < static_cast<size_t>(start) + count * ElvTileBytes)
+            {
+                return std::unexpected(
+                    std::format("an .elv of {} bytes whose {} tiles start at {}", bytes.size(), count, start));
+            }
+
+            constexpr size_t BlockTiles = static_cast<size_t>(ElvBlockSide) * ElvBlockSide;
+
+            for (int32_t b = 0; b < perSide * perSide; ++b)
+            {
+                const size_t block = static_cast<size_t>(start) + static_cast<size_t>(b) * BlockTiles * ElvTileBytes;
+
+                for (int32_t r = 0; r < ElvBlockSide; ++r)
                 {
-                    const size_t at = block + static_cast<size_t>(r * ElvBlockSide + c) * ElvTileBytes;
-                    const size_t tile = static_cast<size_t>((b / perSide) * ElvBlockSide + r) * map.Tiles +
-                                        static_cast<size_t>((b % perSide) * ElvBlockSide + c);
-                    map.Textures[tile] = static_cast<int16_t>(Little16(bytes, at + ElvTextureAt));
-                    map.Overlays[tile] = static_cast<int16_t>(Little16(bytes, at + ElvOverlayAt));
+                    for (int32_t c = 0; c < ElvBlockSide; ++c)
+                    {
+                        const size_t at = block + static_cast<size_t>(r * ElvBlockSide + c) * ElvTileBytes;
+                        const size_t tile = static_cast<size_t>((b / perSide) * ElvBlockSide + r) * tiles +
+                                            static_cast<size_t>((b % perSide) * ElvBlockSide + c);
+                        each(tile, at);
+                    }
                 }
             }
+
+            return {};
+        }
+    }
+
+    std::expected<void, std::string> ReadElv(std::span<const uint8_t> bytes, MCMapData& map)
+    {
+        const size_t tiles = static_cast<size_t>(std::max(map.Tiles, 0)) * static_cast<size_t>(std::max(map.Tiles, 0));
+        std::vector<int16_t> textures(tiles, 0);
+        std::vector<int16_t> overlays(tiles, NoOverlay);
+        std::expected<void, std::string> read =
+            ForEachElvTile(bytes, map.Tiles,
+                           [&](size_t tile, size_t at)
+                           {
+                               textures[tile] = static_cast<int16_t>(Little16(bytes, at + ElvTextureAt));
+                               overlays[tile] = static_cast<int16_t>(Little16(bytes, at + ElvOverlayAt));
+                           });
+
+        if (read)
+        {
+            map.Textures = std::move(textures);
+            map.Overlays = std::move(overlays);
         }
 
-        return {};
+        return read;
+    }
+
+    std::expected<void, std::string> ReadElvHeights(std::span<const uint8_t> bytes, uint8_t offMap, MCMapData& map)
+    {
+        const auto corners = static_cast<size_t>(std::max(map.Tiles, 0)) + 1;
+        std::vector<float> heights(corners * corners, static_cast<float>(offMap));
+        std::expected<void, std::string> read = ForEachElvTile(bytes, map.Tiles,
+                                                               [&](size_t tile, size_t at)
+                                                               {
+                                                                   const size_t tiles = corners - 1;
+                                                                   heights[(tile / tiles) * corners + tile % tiles] =
+                                                                       static_cast<float>(bytes[at + ElvElevationAt]);
+                                                               });
+
+        if (read)
+        {
+            map.Heights = std::move(heights);
+        }
+
+        return read;
     }
 
     MCTileTable MCTileTable::Read(std::string_view csv)
@@ -541,6 +591,59 @@ namespace MCMapPictures
 
         packed.resize(size);
         return packed;
+    }
+
+    std::expected<MCOwnPictures, std::string> DrawOwnPictures(const MCMapData& map, const MCTileTable& tiles,
+                                                              std::span<const uint8_t> briefingTga,
+                                                              std::span<const uint8_t> tacticalTga)
+    {
+        const std::expected<MCIndexedPicture, std::string> briefing = ReadTga(briefingTga);
+        const std::expected<MCIndexedPicture, std::string> tactical = ReadTga(tacticalTga);
+
+        if (!briefing)
+        {
+            return std::unexpected(std::format("the 1998 briefing picture: {}", briefing.error()));
+        }
+
+        if (!tactical)
+        {
+            return std::unexpected(std::format("the 1998 tactical picture: {}", tactical.error()));
+        }
+
+        const MCRgbPicture tacticalColours = ColoursOf(*tactical);
+        const std::expected<MCDrawn, std::string> briefingMap =
+            DrawBriefingMap(map, tiles, ColoursOf(*briefing), tacticalColours);
+
+        if (!briefingMap)
+        {
+            return std::unexpected(std::format("the briefing map: {}", briefingMap.error()));
+        }
+
+        const std::expected<MCDrawn, std::string> minimap = DrawMinimap(map, tiles, tacticalColours);
+
+        if (!minimap)
+        {
+            return std::unexpected(std::format("the minimap: {}", minimap.error()));
+        }
+
+        std::expected<std::vector<uint8_t>, std::string> briefingFile = PackedPicture(briefingMap->Picture, *briefing);
+
+        if (!briefingFile)
+        {
+            return std::unexpected(std::format("the briefing map: {}", briefingFile.error()));
+        }
+
+        std::expected<std::vector<uint8_t>, std::string> minimapFile = PackedPicture(minimap->Picture, *tactical);
+
+        if (!minimapFile)
+        {
+            return std::unexpected(std::format("the minimap: {}", minimapFile.error()));
+        }
+
+        MCOwnPictures pictures{.BriefingMap = std::move(*briefingFile), .Minimap = std::move(*minimapFile)};
+        pictures.Notes = briefingMap->Notes;
+        pictures.Notes.insert(pictures.Notes.end(), minimap->Notes.begin(), minimap->Notes.end());
+        return pictures;
     }
 
     std::string OwnPictureFile(std::string_view picture)

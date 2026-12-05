@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -134,6 +135,9 @@ inline constexpr std::string_view MCMatchNeedsKey = "Needs";
 /// commas, case aside) say a map needs.
 /// </summary>
 MCMatchNeeds MCMatchNeedsOf(std::string_view words);
+
+/// <summary>"BOB", "BOB AND ANN", "BOB, ANN AND SALLY": <paramref name="names"/> as a line names them.</summary>
+std::string MCNamesJoined(std::span<const std::string> names);
 
 /// <summary>
 /// Port-only (Redux HD): what players see of <paramref name="features"/>, a row each (MCMatchFeatureName::Shown, each

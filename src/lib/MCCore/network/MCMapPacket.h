@@ -97,3 +97,11 @@ std::string MCMultiplayerKeysText(const MCMapPacketKeys& keys);
 /// MCMapOptionKeys doesn't have is left out, as is a key given again.
 /// </summary>
 std::string MCMapOptionsText(const MCMapPacketKeys& keys);
+
+/// <summary>
+/// The room packet's text <paramref name="packet"/> (its FIT text, from FITini to FITend, as the map editor fills
+/// 1998's Teditor\MPK.txt) with <paramref name="keys"/> in it: [Multiplayer]'s Needs and MissionTime lines
+/// (<see cref="MCMultiplayerKeysText"/>) at the end of that block in place of any it had, and the [MatchOptions] block
+/// (<see cref="MCMapOptionsText"/>) before FITend in place of any it had. The rest stays as it is, byte for byte.
+/// </summary>
+std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys& keys);

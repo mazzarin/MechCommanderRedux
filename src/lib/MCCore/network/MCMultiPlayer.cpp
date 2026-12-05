@@ -982,18 +982,6 @@ std::vector<MCMatchOption> MCOptionsRefusing(const MCMatchOptions& chosen, bool 
     return refusing;
 }
 
-std::string MCNamesJoined(std::span<const std::string> names)
-{
-    std::string joined = names.empty() ? std::string() : names.front();
-
-    for (size_t i = 1; i < names.size(); i++)
-    {
-        joined += std::format("{}{}", i + 1 == names.size() ? " AND " : ", ", names[i]);
-    }
-
-    return joined;
-}
-
 std::string MCUpperText(std::string_view text)
 {
     // Port-only (the WIP 16 review): Latin-1's small letters in capitals too, in UTF-8 (U+00E0-U+00FE: C3 A0-BE) and in

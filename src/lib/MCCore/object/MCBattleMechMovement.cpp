@@ -1158,54 +1158,7 @@ namespace
     /// roster slot (<see cref="HolderByRoster"/>, a 256-unit match's frames spent a sixth of their logic in it) finds the
     /// same mover.
     /// </remarks>
-    auto HolderOfFiled(const MCPathRangeLock& cell, int32_t self) -> std::shared_ptr<MCMover>;
-
-    /// <summary>SCRATCH probe (MC_PROBE_HOLDERS): every HolderOf against the roster's walk, the count logged at exit.</summary>
-    struct HolderProbe
-    {
-        bool On = SDL_getenv("MC_PROBE_HOLDERS") != nullptr;
-        uint64_t Calls = 0;
-        uint64_t Found = 0;
-        uint64_t Differ = 0;
-        uint64_t Walked = 0;
-
-        ~HolderProbe()
-        {
-            if (On)
-            {
-                SDL_Log("probe holders: %llu calls, %llu found a holder, %llu by the walk (roster irregular), %llu differ",
-                        static_cast<unsigned long long>(Calls), static_cast<unsigned long long>(Found),
-                        static_cast<unsigned long long>(Walked), static_cast<unsigned long long>(Differ));
-            }
-        }
-    };
-
-    HolderProbe TheHolderProbe;
-
     auto HolderOf(const MCPathRangeLock& cell, int32_t self) -> std::shared_ptr<MCMover>
-    {
-        std::shared_ptr<MCMover> found = HolderOfFiled(cell, self);
-
-        if (TheHolderProbe.On)
-        {
-            const std::shared_ptr<MCMover> walked = HolderByRoster(cell, self);
-            TheHolderProbe.Calls++;
-            TheHolderProbe.Found += found != nullptr ? 1 : 0;
-            TheHolderProbe.Walked += MCMover::RangeLocksFiledByRoster() ? 0 : 1;
-
-            if (walked != found)
-            {
-                TheHolderProbe.Differ++;
-                SDL_Log("probe holders: differ at %d,%d,%d,%d for %d: walk %d, filed %d", cell.TileR, cell.TileC,
-                        cell.CellR, cell.CellC, self, walked != nullptr ? static_cast<int32_t>(walked->PartId) : -1,
-                        found != nullptr ? static_cast<int32_t>(found->PartId) : -1);
-            }
-        }
-
-        return found;
-    }
-
-    auto HolderOfFiled(const MCPathRangeLock& cell, int32_t self) -> std::shared_ptr<MCMover>
     {
         if (!MCMover::RangeLocksFiledByRoster())
         {

@@ -126,6 +126,15 @@ namespace
     }
 
     /// <summary>
+    /// Port: how many updates a game awaiting update <paramref name="awaited"/> missed before update
+    /// <paramref name="sequence"/>, one not older (MCSerialBefore), its numbers counted round their 16 bits (OB-274).
+    /// </summary>
+    int32_t UpdatesMissed(uint16_t sequence, uint16_t awaited)
+    {
+        return static_cast<uint16_t>(sequence - awaited);
+    }
+
+    /// <summary>
     /// Gives the movers from roster index <paramref name="first"/> on (a client's) what a mover update says of them:
     /// each its move chunk, then each its status chunk (<paramref name="updateAge"/> updates after the last one taken),
     /// then each pilot its order id. A roster slot whose mover is gone is skipped (the original went on through the
@@ -944,7 +953,11 @@ void HandleAppMoverUpdate(uint32_t, std::span<const uint8_t> msg)
     MCMultiPlayer& game = Game();
     const auto sequence = Get<uint16_t>(msg, 2);
 
-    if (!InMultiplayerMission() || sequence < game.MoverUpdateSequence)
+    // OB-274 (fixed): an update is older than the one awaited as a serial number is, its number counted round its 16 bits
+    // (MCSerialBefore). The original took any number below the one awaited for older, so a game that missed the last
+    // update before the number came round to 0 (lost on the way; in the port, never passed on by a host that dropped
+    // out) dropped every update after it, and its units stood still for the rest of the match.
+    if (!InMultiplayerMission() || MCSerialBefore(sequence, game.MoverUpdateSequence))
     {
         return;
     }
@@ -962,7 +975,7 @@ void HandleAppMoverUpdate(uint32_t, std::span<const uint8_t> msg)
                          .Order = ByteAt(msg, orderOffset + i)};
         }
 
-        HandOutMoverStates(game, 0, sequence - game.MoverUpdateSequence, movers);
+        HandOutMoverStates(game, 0, UpdatesMissed(sequence, game.MoverUpdateSequence), movers);
     }
 
     game.MoverUpdateSequence = static_cast<uint16_t>(sequence + 1);
@@ -979,7 +992,8 @@ void HandleAppWideMoverUpdate(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
-    if (!InMultiplayerMission() || update->Sequence < game.MoverUpdateSequence)
+    // OB-274 (fixed), as HandleAppMoverUpdate's.
+    if (!InMultiplayerMission() || MCSerialBefore(update->Sequence, game.MoverUpdateSequence))
     {
         return;
     }
@@ -992,7 +1006,8 @@ void HandleAppWideMoverUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 
     if (!game.IsServer)
     {
-        HandOutMoverStates(game, update->First, update->Sequence - game.MoverUpdateSequence, update->Movers);
+        HandOutMoverStates(game, update->First, UpdatesMissed(update->Sequence, game.MoverUpdateSequence),
+                           update->Movers);
     }
 
     game.MoverUpdateSequence = static_cast<uint16_t>(update->Sequence + 1);
@@ -1003,7 +1018,8 @@ void HandleAppTurretUpdate(uint32_t, std::span<const uint8_t> msg)
     MCMultiPlayer& game = Game();
     const auto sequence = Get<uint16_t>(msg, 2);
 
-    if (!InMultiplayerMission() || sequence < game.TurretUpdateSequence)
+    // OB-274 (fixed), as HandleAppMoverUpdate's.
+    if (!InMultiplayerMission() || MCSerialBefore(sequence, game.TurretUpdateSequence))
     {
         return;
     }
@@ -1031,7 +1047,8 @@ void HandleAppWideTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
-    if (!InMultiplayerMission() || update->Sequence < game.TurretUpdateSequence)
+    // OB-274 (fixed), as HandleAppMoverUpdate's.
+    if (!InMultiplayerMission() || MCSerialBefore(update->Sequence, game.TurretUpdateSequence))
     {
         return;
     }
@@ -1256,7 +1273,8 @@ void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> ms
         return;
     }
 
-    if (!InMultiplayerMission() || update->Sequence < game.TurretUpdateSequence)
+    // OB-274 (fixed), as HandleAppMoverUpdate's.
+    if (!InMultiplayerMission() || MCSerialBefore(update->Sequence, game.TurretUpdateSequence))
     {
         return;
     }

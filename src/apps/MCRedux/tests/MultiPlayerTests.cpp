@@ -1563,6 +1563,150 @@ TEST_CASE("network: a client in a match with more units updates, fires, hits, ai
 }
 
 /// <summary>
+/// Port: update numbers come in RFC 1982's order (MCSerialBefore). Its section 5.2's pairs at 8 bits, the first of each
+/// greater; its undefined pairs, half the numbers apart, in neither order; every other pair of different numbers in one.
+/// At the updates' 16 bits the number after 65,535 is 0, and later.
+/// </summary>
+TEST_CASE("network: update numbers come in RFC 1982's order, counted round the top of their bits")
+{
+    constexpr std::array<std::pair<uint8_t, uint8_t>, 10> greater = {
+        {{1, 0}, {44, 0}, {100, 0}, {100, 44}, {200, 100}, {255, 200}, {0, 255}, {100, 255}, {0, 200}, {44, 200}}};
+
+    for (const auto& [later, earlier] : greater)
+    {
+        CHECK(MCSerialBefore(earlier, later));
+        CHECK(!MCSerialBefore(later, earlier));
+    }
+
+    constexpr int numbers = UINT8_MAX + 1;
+    constexpr int half = numbers / 2;
+    int misordered = 0;
+
+    for (int a = 0; a < numbers; ++a)
+    {
+        for (int b = 0; b < numbers; ++b)
+        {
+            const auto first = static_cast<uint8_t>(a);
+            const auto second = static_cast<uint8_t>(b);
+            const int orders = int{MCSerialBefore(first, second)} + int{MCSerialBefore(second, first)};
+            const int expected = a == b || std::abs(a - b) == half ? 0 : 1;
+            misordered += orders == expected ? 0 : 1;
+        }
+    }
+
+    CHECK_EQ(misordered, 0);
+
+    constexpr uint16_t top = UINT16_MAX;
+    CHECK(MCSerialBefore<uint16_t>(top, 0));
+    CHECK(!MCSerialBefore<uint16_t>(0, top));
+    CHECK(MCSerialBefore<uint16_t>(top - 1, 1));
+    CHECK(MCSerialBefore<uint16_t>(4, 6));
+    CHECK(!MCSerialBefore<uint16_t>(6, 4));
+    CHECK(!MCSerialBefore<uint16_t>(6, 6));
+}
+
+/// <summary>
+/// Port-only (Redux HD) (OB-274): a host drops out as the mover and turret updates' numbers come round from 65,535 to 0,
+/// its last updates reaching one guest only. That guest, taking the match over, numbers its own on from 0; the other,
+/// still awaiting 65,535, takes them from 0 on in every kind of update (1998's, the wide ones and MoreUnits'), and drops
+/// the old host's 65,535 when it comes late. The original dropped every update after, and that guest's units stood
+/// still for the rest of the match.
+/// </summary>
+TEST_CASE("network: a client that missed the last updates before their numbers came round to 0 takes the next server's")
+{
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    const std::shared_ptr<FakeMover> mover = RosterMech(game);
+    const auto turret = std::make_shared<MCTurret>();
+    turret->ObjectClass = MCObjectClass::Turret;
+    game.AddToTurretRoster(turret);
+    constexpr uint32_t oldServer = 1;
+    constexpr uint32_t newServer = 2;
+    constexpr uint16_t top = UINT16_MAX;
+    constexpr uint8_t moverIndex = 0;
+    constexpr uint8_t noTarget = UINT8_MAX;
+    constexpr uint8_t orderId = 3;
+    constexpr uint32_t moveChunk = 0x100;
+    constexpr uint32_t statusChunk = 0x200;
+
+    // 1998's updates for the one mover and the one turret.
+    const auto numbered = [](MCMPMessageType type, uint16_t sequence)
+    { return Message(type, {static_cast<uint8_t>(sequence), static_cast<uint8_t>(sequence >> CHAR_BIT)}); };
+    const auto moverUpdate = [&](uint16_t sequence, uint32_t step)
+    {
+        std::vector<uint8_t> update = numbered(MCMPMessageType::MoverUpdate, sequence);
+        PutWord(update, moveChunk + step);
+        PutWord(update, statusChunk + step);
+        update.push_back(orderId);
+        return update;
+    };
+
+    const auto turretUpdate = [&](uint16_t sequence, uint8_t target)
+    {
+        std::vector<uint8_t> update = numbered(MCMPMessageType::TurretUpdate, sequence);
+        update.push_back(target);
+        return update;
+    };
+
+    const auto states = [&](uint32_t step)
+    { return std::vector<MCMoverState>{{.Move = moveChunk + step, .Status = statusChunk + step, .Order = orderId}}; };
+
+    // The guest taking over got the old server's 65,535s: it numbers its own on from 0.
+    game.MoverUpdateSequence = top;
+    game.TurretUpdateSequence = top;
+    HandleAppMoverUpdate(oldServer, moverUpdate(top, 0));
+    HandleAppTurretUpdate(oldServer, turretUpdate(top, noTarget));
+    CHECK_EQ(int{game.MoverUpdateSequence}, 0);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 0);
+
+    // The other guest, still awaiting 65,535, takes the new server's 0 in each kind of update, one update missed.
+    game.MoverUpdateSequence = top;
+    game.TurretUpdateSequence = top;
+    HandleAppMoverUpdate(newServer, moverUpdate(0, 1));
+    CHECK_CALLED_WITH(mover->MoveChunks, moveChunk + 1);
+    CHECK_CALLED_WITH(mover->StatusChunks, 1, statusChunk + 1);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 1);
+
+    game.MoverUpdateSequence = top;
+    HandleAppWideMoverUpdate(newServer, MCWideMoverUpdates(0, states(2)).front());
+    CHECK_CALLED_WITH(mover->MoveChunks, moveChunk + 2);
+    CHECK_CALLED_WITH(mover->StatusChunks, 1, statusChunk + 2);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 1);
+
+    game.MoverUpdateSequence = top;
+    HandleAppWideMoverUpdate(newServer,
+                             MCWideMoverUpdates(0, states(3), MCMPMessageType::MoreUnitsMoverUpdate).front());
+    CHECK_CALLED_WITH(mover->MoveChunks, moveChunk + 3);
+    CHECK_CALLED_WITH(mover->StatusChunks, 1, statusChunk + 3);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 1);
+
+    HandleAppTurretUpdate(newServer, turretUpdate(0, moverIndex));
+    CHECK(LockObject(turret->Target) == mover);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 1);
+
+    game.TurretUpdateSequence = top;
+    HandleAppWideTurretUpdate(newServer, MCWideTurretUpdates(0, std::vector<uint8_t>{noTarget}).front());
+    CHECK(LockObject(turret->Target) == nullptr);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 1);
+
+    game.TurretUpdateSequence = top;
+    HandleAppMoreUnitsTurretUpdate(newServer, MCMoreUnitsTurretUpdates(0, std::vector<uint16_t>{moverIndex}).front());
+    CHECK(LockObject(turret->Target) == mover);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 1);
+
+    // The old server's 65,535s come late: older, dropped.
+    HandleAppMoverUpdate(oldServer, moverUpdate(top, 0));
+    HandleAppWideMoverUpdate(oldServer, MCWideMoverUpdates(top, states(0)).front());
+    HandleAppTurretUpdate(oldServer, turretUpdate(top, noTarget));
+    HandleAppMoreUnitsTurretUpdate(oldServer,
+                                   MCMoreUnitsTurretUpdates(top, std::vector<uint16_t>{MCMoreUnitsNoTarget}).front());
+    CHECK_CALLED(mover->MoveChunks, 4);
+    CHECK(LockObject(turret->Target) == mover);
+    CHECK_EQ(int{game.MoverUpdateSequence}, 1);
+    CHECK_EQ(int{game.TurretUpdateSequence}, 1);
+}
+
+/// <summary>
 /// Port-only (Redux HD): the chunks of a match whose map needs MCMatchFeature::MoreUnits name a mover past 63: a shot
 /// keeps its index's bits from the seventh on above its word (bits 32-41 of MCWeaponFireChunk::Data, a MoreUnits
 /// fire message's six bytes), a hit its bits from the sixth on in its word's spare bits 27-31 (ten bits); a status's

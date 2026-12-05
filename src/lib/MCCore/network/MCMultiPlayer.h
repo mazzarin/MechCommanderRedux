@@ -31,6 +31,18 @@ class MCTurret;
 class MCVector3D;
 
 /// <summary>
+/// Port: whether serial number <paramref name="first"/> comes before <paramref name="second"/>, RFC 1982's "less than"
+/// for numbers that count round their bits (the top's next is 0): the later of two is the one less than half the
+/// numbers on from the other, round the top if need be. Two half the numbers apart come in neither order.
+/// </summary>
+template <std::unsigned_integral T> constexpr bool MCSerialBefore(T first, T second)
+{
+    constexpr auto half = static_cast<T>(T{1} << (sizeof(T) * CHAR_BIT - 1));
+    return (first < second && static_cast<T>(second - first) < half) ||
+           (first > second && static_cast<T>(first - second) > half);
+}
+
+/// <summary>
 /// Port: the rules beyond the original a match can play by, as bits (MCMultiPlayer::MatchRules), and the host's match
 /// options a build can play (MATCH OPTIONS): what a player's rules message says its build plays by.
 /// </summary>
@@ -1105,11 +1117,11 @@ public:
     /// more of its move (<see cref="MoverCellsAwaited"/>) has the next sent early: at most three a regular interval.
     /// </summary>
     static constexpr float EarlyMoverUpdateShare = 1.0f / 3.0f;
-    /// <summary>The number of the next mover update (receivers drop older ones).</summary>
+    /// <summary>The number of the next mover update (receivers drop older ones, by MCSerialBefore).</summary>
     uint16_t MoverUpdateSequence = 0;
     float NextTurretUpdateTime = 0;
     float TurretUpdateFrequency = 0;
-    /// <summary>The number of the next turret update (receivers drop older ones).</summary>
+    /// <summary>The number of the next turret update (receivers drop older ones, by MCSerialBefore).</summary>
     uint16_t TurretUpdateSequence = 0;
     float NextWorldStateUpdateTime = 0;
     float WorldStateUpdateFrequency = 0;

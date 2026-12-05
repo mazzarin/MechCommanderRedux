@@ -262,6 +262,46 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
           }
 
+      # Diagnostic branch only (never merged): on a failed link, the MCCore.lib member the linker stops at.
+      - name: Diagnose the link
+        if: failure()
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $tools = (Get-Content -Raw "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
+          $bin = "$vs\VC\Tools\MSVC\$tools\bin\HostX64\x64"
+          $lib = Get-Item src\build\bin\x64\Release\MCCore.lib
+          "MCCore.lib: $($lib.Length) bytes, written $($lib.LastWriteTimeUtc.ToString('o'))"
+          $objs = @(Get-ChildItem src\build\intermediate\MCCore -Recurse -Filter *.obj)
+          "$($objs.Count) MCCore objects; written this run: $(@($objs | Where-Object LastWriteTimeUtc -gt (Get-Date).ToUniversalTime().AddHours(-1)).Count)"
+          & "$bin\lib.exe" /nologo /list $lib.FullName > "$env:RUNNER_TEMP\members.txt" 2>&1
+          "lib /list: $LASTEXITCODE, $((Get-Content "$env:RUNNER_TEMP\members.txt").Count) members"
+          Get-Content "$env:RUNNER_TEMP\members.txt" | Select-String -Pattern 'LNK[0-9]|corrupt|invalid' | Select-Object -First 5
+          & "$bin\dumpbin.exe" /nologo /symbols $lib.FullName "/out:$env:RUNNER_TEMP\symbols.txt" 2>&1 | Select-Object -Last 5
+          "dumpbin: $LASTEXITCODE"
+          $last = ''
+          foreach ($m in Select-String -Path "$env:RUNNER_TEMP\symbols.txt" -Pattern '^Archive member name at|LNK[0-9]{4}|corrupt|invalid|fatal error') {
+            if ($m.Line -match '^Archive member name at') { $last = $m.Line } else { "after [$last]: $($m.Line)" }
+          }
+          "Last member dumpbin read: $last"
+          # The link again, verbose: the members it loads before stopping.
+          $env:LINK = '/VERBOSE'
+          msbuild src\apps\MCRedux\MCRedux.vcxproj -p:Configuration=Release -p:Platform=x64 -p:PreferredToolArchitecture=x64 -p:WholeProgramOptimization=false "-p:SolutionDir=$pwd\src\" -v:normal > "$env:RUNNER_TEMP\relink.txt" 2>&1
+          "relink: $LASTEXITCODE"
+          Select-String -Path "$env:RUNNER_TEMP\relink.txt" -Pattern 'Loaded MCCore.lib|LNK1235|Searching .*MCCore' | Select-Object -Last 8 | ForEach-Object { $_.Line }
+          New-Item -ItemType Directory -Force diag | Out-Null
+          Copy-Item $lib.FullName, "$env:RUNNER_TEMP\members.txt", "$env:RUNNER_TEMP\relink.txt" diag
+          Get-ChildItem src\build\intermediate\MCCore -Recurse -Filter *.tlog | Copy-Item -Destination diag
+
+      - name: Keep the diagnosis
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: link-diagnosis
+          retention-days: 3
+          path: diag/
+
       - name: Save the build
         if: ${{ success() && !inputs.commit }}
         uses: actions/cache/save@v4

@@ -2492,6 +2492,7 @@ end;
 function RemoveContent(const Folder: String): Boolean;
 var
   Reason: String;
+  Buttons: TArrayOfString;
   ResultCode: Integer;
 begin
   Result := False;
@@ -2509,11 +2510,16 @@ begin
   ResultCode := RunRemoval(Folder, '', Reason);
 
   // Under Wine a copy can be left running out of sight in another prefix (Steam's, Lutris'), where the player can't
-  // close it: they retry, or have the files removed from under it (Linux deletes a running program's files).
+  // close it: they retry, or have the files removed from under it (Linux deletes a running program's files). The
+  // buttons are Yes and No relabelled, Cancel as it is.
+  SetArrayLength(Buttons, 2);
+  Buttons[0] := CustomMessage('RetryRemoval');
+  Buttons[1] := CustomMessage('RemoveAnyway');
+
   while (ResultCode = CopyRunningCode) and RunsUnderWine do
     case SuppressibleTaskDialogMsgBox(FmtMessage(CustomMessage('CopyRunningWine'), [Folder]),
-                                      CustomMessage('CopyRunningWineText'), mbError, MB_YESNOCANCEL,
-                                      [CustomMessage('RetryRemoval'), CustomMessage('RemoveAnyway')], 0, IDCANCEL) of
+                                      CustomMessage('CopyRunningWineText'), mbError, MB_YESNOCANCEL, Buttons, 0,
+                                      IDCANCEL) of
       IDYES:
         ResultCode := RunRemoval(Folder, '', Reason);
       IDNO:

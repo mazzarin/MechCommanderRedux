@@ -3,6 +3,7 @@
 #include "gui/MCScreenChange.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCInternetMenu.h"
 #include "logistics/MCMainMenuModel.h"
@@ -138,10 +139,11 @@ auto MCMenuScreens::Register() -> void
     main.Leave = AskQuit;
     main.Shows = [] { return MCMainMenuScreens::Shown(MCMainPanel::Main) || OnLogistics(Main()); };
     Ids.Main = MCScreenFlow::Register(std::move(main));
-    // Its submenus, swapped in its place from it with no fade; reached from another screen (INTERNET's BACK, a
-    // landing), they fade as any change. MULTIPLAYER is 1998's MULTIPLAYER ACCESS, whose mpscreen.fit, modem and
-    // serial screens aren't made.
-    Ids.Campaigns = MCScreenFlow::Register(MCMainMenuScreens::Kind(MCMainPanel::Campaigns));
+    // Port-only (you, 5 Dec): CAMPAIGNS, a screen of its own in LOAD GAME's place (logistics/MCCampaignsMenu).
+    Ids.Campaigns = MCScreenFlow::Register(MCCampaignsMenu::Kind());
+    // The main menu's submenus, swapped in its place from it with no fade; reached from another screen (INTERNET's
+    // BACK, a landing), they fade as any change. MULTIPLAYER is 1998's MULTIPLAYER ACCESS, whose mpscreen.fit, modem
+    // and serial screens aren't made.
     Ids.Multiplayer = MCScreenFlow::Register(MCMainMenuScreens::Kind(MCMainPanel::Multiplayer));
     // Port-only (SPEC-menus.md's stage 3): LAN and INTERNET remade (logistics/MCGamesScreen).
     Ids.Lan = MCScreenFlow::Register(MCGamesKind(MCGamesWhere::Lan));

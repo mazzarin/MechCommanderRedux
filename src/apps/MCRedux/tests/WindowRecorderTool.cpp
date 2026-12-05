@@ -18,6 +18,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCHdSettings.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCChooseMapWindow.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCGamesScreen.h"
@@ -878,6 +879,24 @@ namespace
         return [panel, id] { CHECK(MCRemadeTest::Press(MCTestGuest::Panel(panel), id)); };
     }
 
+    /// <summary>CAMPAIGNS (its own screen) on top of the menus, its first frame whole.</summary>
+    bool CampaignsOnTop()
+    {
+        const std::shared_ptr<MCCampaignsScreen> top = MCRemadeTest::OnTop<MCCampaignsScreen>();
+        return top != nullptr && top->Ready() && Settled();
+    }
+
+    /// <summary>A click on CAMPAIGNS' <paramref name="id"/>, as the kit takes it.</summary>
+    std::function<void()> PressOnCampaigns(const char* id)
+    {
+        return [id]
+        {
+            const MCOptionalRef<MCCampaignsScreen> screen = MCCampaignsMenu::Screen();
+            REQUIRE(screen.has_value());
+            CHECK(MCRemadeTest::Press(screen->get(), id));
+        };
+    }
+
     /// <summary>The remade briefing shown (the flow's top the campaign's BRIEFING), the change that showed it over.</summary>
     bool BriefingShown()
     {
@@ -903,11 +922,15 @@ namespace
     {
         const std::function<bool()> mainShown = PanelOnTop(MCMainPanel::Main);
 
+        // CAMPAIGNS, a screen of its own, and back (the flow's changes).
+        TimeChange(time, "main menu to campaigns", PressOn(MCMainPanel::Main, "campaigns"), CampaignsOnTop);
+        RunPacedFor(time, SecondsAfter);
+        TimeChange(time, "campaigns back", PressOnCampaigns("back"), mainShown);
+        RunPacedFor(time, SecondsAfter);
+
         // The submenus, swapped in place and back.
-        constexpr std::array<std::pair<std::string_view, MCMainPanel>, 3> Submenus = {
-            {{"campaigns", MCMainPanel::Campaigns},
-             {"solo", MCMainPanel::Solo},
-             {"multiplayer", MCMainPanel::Multiplayer}}};
+        constexpr std::array<std::pair<std::string_view, MCMainPanel>, 2> Submenus = {
+            {{"solo", MCMainPanel::Solo}, {"multiplayer", MCMainPanel::Multiplayer}}};
 
         for (const auto& [id, panel] : Submenus)
         {
@@ -938,9 +961,8 @@ namespace
 
         // CAMPAIGNS' NEW CAMPAIGN (no save: its main button) into the briefing; the briefing's MAIN MENU, between
         // missions; RETURN TO GAME; MAIN MENU again and SAVE GAME, Escape back.
-        TimeChange(time, "main menu to campaigns again", PressOn(MCMainPanel::Main, "campaigns"),
-                   PanelOnTop(MCMainPanel::Campaigns));
-        FlowChange(time, PressOn(MCMainPanel::Campaigns, "main"));
+        TimeChange(time, "main menu to campaigns again", PressOn(MCMainPanel::Main, "campaigns"), CampaignsOnTop);
+        FlowChange(time, PressOnCampaigns("main"));
         CHECK(BriefingShown());
         RunPacedFor(time, SecondsAfter);
         FlowChange(time, MCMenuScreens::LeaveCampaign);
@@ -965,10 +987,9 @@ namespace
         RunPacedFor(time, SecondsAfter);
         FlowChange(time, MCMenuScreens::LeaveCampaign);
         AsGameStart(time);
-        TimeChange(time, "main menu to campaigns, a save", PressOn(MCMainPanel::Main, "campaigns"),
-                   PanelOnTop(MCMainPanel::Campaigns));
+        TimeChange(time, "main menu to campaigns, a save", PressOn(MCMainPanel::Main, "campaigns"), CampaignsOnTop);
         RunPacedFor(time, SecondsAfter);
-        TimeChange(time, "campaigns' continue", PressOn(MCMainPanel::Campaigns, "main"), BriefingShown);
+        TimeChange(time, "campaigns' continue", PressOnCampaigns("main"), BriefingShown);
         RunPacedFor(time, SecondsAfter);
         FlowChange(time, MCMenuScreens::LeaveCampaign);
         RunPacedFor(time, SecondsAfter);

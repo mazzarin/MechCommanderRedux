@@ -21,7 +21,7 @@
 #pick { flex: 0 0 212dp; box-sizing: border-box; padding-left: var(--s-12); border-left: var(--line) var(--c-rule); display: flex; flex-direction: column; }
 #pick > .column { flex: 1 1 0; }
 #pick > .column > * { flex: 0 0 auto; }
-.c-campaign { flex: 0 0 68dp; }
+.c-campaign { flex: 0 0 88dp; }
 .c-when { flex: 0 0 56dp; }
 .c-rp { flex: 0 0 52dp; }
 .c-saved { flex: 0 0 92dp; }

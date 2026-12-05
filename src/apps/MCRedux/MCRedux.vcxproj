@@ -96,6 +96,12 @@
     <CopyFileToFolders Include="..\..\res\ui\art\loadout\sunk.png">
       <DestinationFolders>$(OutDir)ui\art\loadout</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\campaigns.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\campaigns.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\choose_map.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
@@ -142,9 +148,6 @@
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\main_menu.rml">
-      <DestinationFolders>$(OutDir)ui</DestinationFolders>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\main_menu_campaigns.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\main_menu_frame.rml">

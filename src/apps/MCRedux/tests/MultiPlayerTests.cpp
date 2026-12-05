@@ -385,6 +385,37 @@ TEST_CASE("network: a weapon fire chunk packs its target, weapon and missiles, a
 }
 
 /// <summary>
+/// A mover's queued weapon fire goes out a message's room at a time, each shot once and in order: what didn't fit waits
+/// for the next message. The original left the first shots queued again, so a mover whose shots straddled a message
+/// sent its first ones twice and its last never (OB-277).
+/// </summary>
+TEST_CASE("network: a mover's weapon fire that doesn't fit one message goes in the next, each shot once in order")
+{
+    const auto mover = std::make_shared<FakeMover>();
+    const std::vector<uint32_t> shots = {0x11, 0x22, 0x33, 0x44, 0x55};
+
+    for (const uint32_t shot : shots)
+    {
+        mover->WeaponFireChunks[0][static_cast<size_t>(mover->NumWeaponFireChunks[0]++)] = shot;
+    }
+
+    // Room for three in this message, the rest in the next.
+    std::vector<uint32_t> first(3);
+    REQUIRE_EQ(mover->GrabWeaponFireChunks(0, first), 3);
+    CHECK_EQ(first[0], 0x11u);
+    CHECK_EQ(first[1], 0x22u);
+    CHECK_EQ(first[2], 0x33u);
+    CHECK_EQ(mover->NumWeaponFireChunks[0], 2);
+
+    std::vector<uint32_t> next(3);
+    REQUIRE_EQ(mover->GrabWeaponFireChunks(0, next), 2);
+    CHECK_EQ(next[0], 0x44u);
+    CHECK_EQ(next[1], 0x55u);
+    CHECK_EQ(mover->NumWeaponFireChunks[0], 0);
+    CHECK_EQ(mover->GrabWeaponFireChunks(0, next), 0);
+}
+
+/// <summary>
 /// An artillery strike packs into one word: the commander (bits 0-2), the strike type (3-5), the cell's column (6-15)
 /// and row (16-25), and the seconds to impact + 1 (26-31), so -1 (the type's own time) goes as 0.
 /// </summary>

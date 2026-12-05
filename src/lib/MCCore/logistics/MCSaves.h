@@ -84,6 +84,11 @@ public:
         /// </summary>
         int32_t OpensOperation = 0;
         int32_t OpensMission = 0;
+        /// <summary>
+        /// Port-only (CAMPAIGNS' page): the scenario of the mission it opens on ("mis0204"), whose briefing map the page
+        /// shows: an after save's next mission's, else <see cref="Scenario"/>.
+        /// </summary>
+        std::string OpensScenario;
         std::string OperationName;
         std::string MissionName;
         std::string Scenario;
@@ -325,6 +330,13 @@ public:
     /// <summary>Counts every change of the list, so a view can tell when to read it again.</summary>
     uint64_t Revision() const;
 
+    /// <summary>
+    /// Port-only (CAMPAIGNS): campaign <paramref name="campaign"/>'s missions (its master mission file's scenarios up to its
+    /// LastScenario, read once), and the scenario its first one plays ("mis0101"); none, and empty, when its data can't be read.
+    /// </summary>
+    size_t MissionsOf(MCCampaign campaign);
+    std::string FirstScenarioOf(MCCampaign campaign);
+
     /// <summary>The campaign's name ("Original campaign") and its short one, for a list's column ("Original").</summary>
     static std::string_view CampaignName(MCCampaign campaign);
     static std::string_view CampaignShortName(MCCampaign campaign);
@@ -372,6 +384,11 @@ private:
         std::string File;
         int32_t Operation = 0;
         int32_t Mission = 0;
+        /// <summary>
+        /// Whether the campaign plays it: up to its <c>LastScenario</c>, where the campaign ends (the original's master
+        /// file lists 71 scenarios and plays 30).
+        /// </summary>
+        bool InCampaign = true;
     };
 
     /// <summary>What a scenario's briefing names, read once (the game's data doesn't change while it runs).</summary>

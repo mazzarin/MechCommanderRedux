@@ -156,8 +156,12 @@ auto MCTeam::GetContacts(MCGameObject& looker, std::span<int32_t> contacts, int3
     -> int32_t
 {
     const std::vector<uint16_t>& list = (contactCriteria & 0x10) != 0 ? _SensorContacts : _LosContacts;
+    // Port fix (OB-276): every contact that passes is gathered and sorted here, and the script's array takes as many as
+    // it holds, the first in the order asked for. The original wrote each into the array as it was found, past the
+    // array's end once the team's contacts outnumbered it (a long match on the Starbase, whose Renegades hold about 400
+    // objects, against the orders' 255-entry list).
+    std::vector<int32_t> found;
     std::vector<float> sortValues;
-    int32_t numFound = 0;
 
     for (const uint16_t contactId : list)
     {
@@ -176,7 +180,7 @@ auto MCTeam::GetContacts(MCGameObject& looker, std::span<int32_t> contacts, int3
             continue;
         }
 
-        contacts[numFound] = object->PartId;
+        found.push_back(object->PartId);
         float value = 0.0f;
 
         if (sortType == 1)
@@ -190,34 +194,35 @@ auto MCTeam::GetContacts(MCGameObject& looker, std::span<int32_t> contacts, int3
         }
 
         sortValues.push_back(value);
-        numFound++;
     }
 
-    if (numFound <= 0 || sortType == 0)
+    const auto numFound = static_cast<int32_t>(found.size());
+
+    if (numFound > 0 && sortType != 0)
     {
-        return numFound;
+        // By value, highest first; by distance, nearest first, among at least 200 entries as the original's list: the
+        // filler sorts last, and decides the order of equal values. Port fix (OB-143): the original's list held only
+        // 200, so contacts past the 200th were never sorted; the list now holds every contact found.
+        MCSortList sortList(std::max(numFound, ContactSortListItems));
+        sortList.Clear(sortType != 2);
+
+        for (int32_t i = 0; i < numFound; i++)
+        {
+            sortList.List[i].Id = found[i];
+            sortList.List[i].Value = sortValues[i];
+        }
+
+        sortList.Sort(sortType != 2);
+
+        for (int32_t i = 0; i < numFound; i++)
+        {
+            found[i] = sortList.List[i].Id;
+        }
     }
 
-    // By value, highest first; by distance, nearest first, among at least 200 entries as the original's list: the
-    // filler sorts last, and decides the order of equal values. Port fix (OB-143): the original's list held only 200,
-    // so contacts past the 200th were never sorted; the list now holds every contact found.
-    MCSortList sortList(std::max(numFound, ContactSortListItems));
-    sortList.Clear(sortType != 2);
-
-    for (int32_t i = 0; i < numFound; i++)
-    {
-        sortList.List[i].Id = contacts[i];
-        sortList.List[i].Value = sortValues[i];
-    }
-
-    sortList.Sort(sortType != 2);
-
-    for (int32_t i = 0; i < numFound; i++)
-    {
-        contacts[i] = sortList.List[i].Id;
-    }
-
-    return numFound;
+    const size_t given = std::min(found.size(), contacts.size());
+    std::copy_n(found.begin(), given, contacts.begin());
+    return static_cast<int32_t>(given);
 }
 
 auto MCTeam::EnemyOf(int32_t alignment) const -> bool

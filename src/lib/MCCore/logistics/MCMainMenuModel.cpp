@@ -30,7 +30,7 @@ namespace
 {
     using MCCampaign = MCSaves::MCCampaign;
 
-    constexpr std::string_view StandsFormat = "Operation {}, mission {}";
+    constexpr std::string_view StandsFormat = "Operation {}, Mission {}";
     constexpr std::string_view LineFormat = "{} · {}";
     /// <summary>UPDATE for the HD art a program installed alone came for, which names no release to update to.</summary>
     constexpr std::string_view BareUpdate = "Update";
@@ -52,9 +52,12 @@ namespace
     constexpr std::string_view CampaignFileKind = "campaign file";
     constexpr std::string_view MissionFileKind = "mission file";
     constexpr std::string_view BriefingKind = "briefing";
-    /// <summary>The campaigns, and their own names under CAMPAIGNS' rows.</summary>
+    /// <summary>The campaigns, and their own names in CAMPAIGNS.</summary>
     constexpr std::array<MCCampaign, 2> CampaignOrder = {MCCampaign::Original, MCCampaign::Expansion};
     constexpr std::array<std::string_view, 2> CampaignTitles = {"MechCommander", "Desperate Measures"};
+    /// <summary>A campaign's missions in its CAMPAIGNS row: "30 missions", "1 mission".</summary>
+    constexpr std::string_view MissionsFormat = "{} missions";
+    constexpr std::string_view OneMission = "1 mission";
     /// <summary>The logistics state 1998's MULTIPLAYER ACCESS had.</summary>
     constexpr int32_t MultiplayerState = 10;
 
@@ -72,7 +75,7 @@ namespace
         return std::format(StandsFormat, operation, mission);
     }
 
-    /// <summary>Where a save opens, as CONTINUE names it: "Original campaign · Operation 2, mission 3".</summary>
+    /// <summary>Where a save opens, as CONTINUE names it: "Original campaign · Operation 2, Mission 3".</summary>
     std::string OpensAt(const MCSaves::MCSave& save)
     {
         return std::format(LineFormat, MCSaves::CampaignName(save.Campaign),
@@ -110,10 +113,23 @@ auto MCMainMenuModel::Choices() -> MCChoices
     return choices;
 }
 
+std::string MCMainMenuModel::MCCampaignEntry::Line() const
+{
+    std::string line = Authors;
+
+    if (Missions > 0)
+    {
+        line = std::format(LineFormat, line,
+                           Missions == 1 ? std::string(OneMission) : std::format(MissionsFormat, Missions));
+    }
+
+    return std::format(LineFormat, line, Played);
+}
+
 auto MCMainMenuModel::Campaigns() -> MCCampaignList
 {
     // Port-only (Redux HD): the saves as known (MCSaves::Look reads them again off the game's thread).
-    const MCSaves& saves = MCSaves::Game();
+    MCSaves& saves = MCSaves::Game();
     MCCampaignList list;
     std::optional<size_t> newest;
     SDL_Time newestSaved = 0;
@@ -121,19 +137,32 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
     for (size_t index = 0; index < CampaignOrder.size(); index++)
     {
         const MCCampaign campaign = CampaignOrder[index];
-        const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(campaign);
-        const std::string stands = latest.has_value() ? Stands(latest->get().OpensOperation, latest->get().OpensMission)
-                                                      : std::string(NotStarted);
-        list.Rows.push_back({.Title = std::string(MCSaves::CampaignName(campaign)),
-                             .Line = std::format(LineFormat, CampaignTitles[index], stands)});
-        list.Campaigns.push_back(campaign);
-        list.Latest.push_back(latest.has_value() ? latest->get().Name : std::string());
+        MCCampaignEntry entry{.Group = std::string(ReleaseGroup),
+                              .Name = std::string(CampaignTitles[index]),
+                              .Authors = std::string(ReleaseAuthors),
+                              .Missions = saves.MissionsOf(campaign),
+                              .Played = std::string(NotStarted),
+                              .Campaign = campaign};
 
-        if (latest.has_value() && (!newest.has_value() || latest->get().Saved > newestSaved))
+        if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(campaign); latest.has_value())
         {
-            newest = index;
-            newestSaved = latest->get().Saved;
+            const MCSaves::MCSave& save = latest->get();
+            entry.Played = Stands(save.OpensOperation, save.OpensMission);
+            entry.Latest = save.Name;
+            entry.Scenario = save.OpensScenario;
+
+            if (!newest.has_value() || save.Saved > newestSaved)
+            {
+                newest = index;
+                newestSaved = save.Saved;
+            }
         }
+        else
+        {
+            entry.Scenario = saves.FirstScenarioOf(campaign);
+        }
+
+        list.Campaigns.push_back(std::move(entry));
     }
 
     list.Opens = static_cast<int>(newest.value_or(0));

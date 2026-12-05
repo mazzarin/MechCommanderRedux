@@ -11,7 +11,6 @@
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlKit.h"
 #include "ui/MCRmlLayer.h"
-#include "ui/MCRmlMenus.h"
 #include "ui/MCRmlModel.h"
 
 #include <RmlUi/Core/Core.h>
@@ -34,12 +33,6 @@ namespace
     constexpr const char* ListId = "list";
     constexpr const char* RowClass = "list-row";
     constexpr const char* NameId = "name";
-    constexpr const char* MapId = "map";
-    /// <summary>
-    /// The frames a picked save's map read ahead is kept once drawn, for the draw to take what it made (its decorator's
-    /// picture loads as the frame renders, after the screen's frame), then let go.
-    /// </summary>
-    constexpr int32_t MapHeldFrames = 2;
     constexpr const char* WhichId = "which";
     /// <summary>The window's buttons: a question's CANCEL, and its answer (a message's OK).</summary>
     constexpr const char* CancelId = "cancel";
@@ -105,7 +98,7 @@ namespace
         return "Named";
     }
 
-    /// <summary>What a save is, in DELETE's question: "Operation 2, mission 3: Destroy enemy convoy."</summary>
+    /// <summary>What a save is, in DELETE's question: "Operation 2, Mission 3: Destroy enemy convoy."</summary>
     std::string WhatText(const MCSaves::MCSave& save)
     {
         if (!save.Read)
@@ -113,7 +106,7 @@ namespace
             return save.Name + ".";
         }
 
-        return std::format("Operation {}, mission {}: {}.", save.Operation, save.Mission, save.MissionName);
+        return std::format("Operation {}, Mission {}: {}.", save.Operation, save.Mission, save.MissionName);
     }
 
     /// <summary>When it was saved, in a sentence: "Saved before the mission, today at 21:52."</summary>
@@ -520,64 +513,10 @@ void MCSavesScreen::ShowPick()
     _PickDate = !shown.has_value()     ? std::string()
                 : _PickEyebrow.empty() ? MCSaves::Game().DateText(shown->Saved)
                                        : std::string("Now");
-    _MapSource = read && !shown->Scenario.empty() ? std::string(MCRmlArt::MapScheme) + shown->Scenario : std::string();
-    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
-
-    // Port-only (SPEC-menus.md: no late read): the screen's first map is read ahead with its other pictures, off the
-    // game's thread, as it's prepared (MCRmlScreen::ReadPictures). A pick's after it is read and decoded on the menus'
-    // readers, its HD copy asked for from what they decode, and drawn once made, if that save is still picked
-    // (OnFrame); the game's thread read and decoded it as it was picked, then again to draw it.
-    if (!Shown() || _MapSource.empty() || !menus.has_value())
-    {
-        _MapAhead.reset();
-        ShowMap(_MapSource);
-        return;
-    }
-
-    if (_MapSource == _MapShown)
-    {
-        return;
-    }
-
-    // Being read already, for the save picked before (another of the same mission, its map not yet in): that read
-    // kept, drawn once made (OnFrame). A read asked again would skip the map being read, the old read dropped with it.
-    if (_MapAhead != nullptr && _MapReading == _MapSource)
-    {
-        return;
-    }
-
-    ShowMap({});
-    const std::array sources{_MapSource};
-    _MapAhead = MCRmlArt::ReadAhead(sources, menus->get().Hd(), menus->get().Files());
-    _MapReading = _MapSource;
-
-    // One drawn before is made already.
-    if (_MapAhead->Advance())
-    {
-        ShowMap(_MapSource);
-        _MapHeld = MapHeldFrames;
-    }
-}
-
-void MCSavesScreen::ShowMap(const std::string& source)
-{
-    _MapShown = source;
-    const MCOptionalRef<Rml::ElementDocument> document = Document();
-    Rml::Element* map = document.has_value() ? document->get().GetElementById(MapId) : nullptr;
-
-    if (map == nullptr)
-    {
-        return;
-    }
-
-    if (source.empty())
-    {
-        map->RemoveProperty("decorator");
-    }
-    else
-    {
-        map->SetProperty("decorator", std::format("image({} contain left top)", source));
-    }
+    // Port-only (SPEC-menus.md: no late read): its mission's map, read ahead (MCRmlPictureSlot); the game's thread read
+    // and decoded it as it was picked, then again to draw it.
+    _Map.Want(*this,
+              read && !shown->Scenario.empty() ? std::string(MCRmlArt::MapScheme) + shown->Scenario : std::string());
 }
 
 void MCSavesScreen::SetControls()
@@ -827,15 +766,7 @@ void MCSavesScreen::Save(const std::string& name)
 void MCSavesScreen::OnFrame()
 {
     // The picked save's map, once made (ShowPick dropped any read for a pick since), let go once its draw has it.
-    if (_MapAhead != nullptr && _MapShown != _MapSource && _MapAhead->Advance())
-    {
-        ShowMap(_MapSource);
-        _MapHeld = MapHeldFrames;
-    }
-    else if (_MapAhead != nullptr && _MapShown == _MapSource && --_MapHeld <= 0)
-    {
-        _MapAhead.reset();
-    }
+    _Map.Frame(*this);
 
     if (!_Writing.has_value())
     {
@@ -894,12 +825,12 @@ void MCSavesScreen::BackToCampaign()
 
 void MCSavesScreen::OnHide()
 {
-    _MapAhead.reset();
+    _Map.Drop();
 }
 
 void MCSavesScreen::OnDestroy()
 {
-    _MapAhead.reset();
+    _Map.Drop();
 
     if (const std::shared_ptr<MCSavesDialog> dialog = _Dialog.Lock(); dialog != nullptr)
     {
@@ -936,25 +867,7 @@ MCScreenFlow::MCScreenKind MCSavesMenu::Kind(MCSavesScreen::MCMode mode)
             }
         };
 
-        if (!pieces.empty())
-        {
-            // Port-only (Redux HD): the saves looked at again off the game's thread from the change's start, the fill
-            // waiting for the look.
-            const auto looked = []
-            {
-                MCSaves::Game().Update();
-                return !MCSaves::Game().Looking();
-            };
-
-            const auto read = std::ranges::find(pieces, ReadPart, &MCScreenChange::MCPiece::Part);
-            const auto at = pieces.insert(read != pieces.end() ? read + 1 : pieces.begin(),
-                                          MCScreenChange::MCPiece{.Part = "saves.fill", .Run = fill});
-            pieces.insert(at, MCScreenChange::MCPiece{.Part = "saves.looked", .Until = looked});
-            pieces.insert(pieces.begin(),
-                          MCScreenChange::MCPiece{.Part = "saves.look", .Run = [] { MCSaves::Game().Look(); }});
-        }
-
-        return pieces;
+        return MCSavesMenu::FillAfterLook(std::move(pieces), "saves.fill", fill);
     };
 
     // The one screen shows both: the kind shows while it does in its mode.
@@ -966,6 +879,30 @@ MCScreenFlow::MCScreenKind MCSavesMenu::Kind(MCSavesScreen::MCMode mode)
 
     kind.GivesWay = true;
     return kind;
+}
+
+std::vector<MCScreenChange::MCPiece> MCSavesMenu::FillAfterLook(std::vector<MCScreenChange::MCPiece> pieces,
+                                                                std::string_view part, std::function<void()> fill)
+{
+    if (pieces.empty())
+    {
+        return pieces;
+    }
+
+    // Port-only (Redux HD): the saves looked at again off the game's thread from the change's start, the fill waiting
+    // for the look.
+    const auto looked = []
+    {
+        MCSaves::Game().Update();
+        return !MCSaves::Game().Looking();
+    };
+
+    const auto read = std::ranges::find(pieces, ReadPart, &MCScreenChange::MCPiece::Part);
+    const auto at = pieces.insert(read != pieces.end() ? read + 1 : pieces.begin(),
+                                  MCScreenChange::MCPiece{.Part = part, .Run = std::move(fill)});
+    pieces.insert(at, MCScreenChange::MCPiece{.Part = "saves.looked", .Until = looked});
+    pieces.insert(pieces.begin(), MCScreenChange::MCPiece{.Part = "saves.look", .Run = [] { MCSaves::Game().Look(); }});
+    return pieces;
 }
 
 void MCSavesMenu::OpenLoad(std::optional<MCSaves::MCCampaign> campaign)

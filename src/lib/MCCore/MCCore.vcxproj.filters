@@ -489,6 +489,9 @@
     <ClCompile Include="logistics\MCCampaignMenu.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCampaignsMenu.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCChatView.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -1457,6 +1460,9 @@
     <ClCompile Include="ui\MCRmlMenus.cpp">
       <Filter>ui</Filter>
     </ClCompile>
+    <ClCompile Include="ui\MCRmlPictureSlot.cpp">
+      <Filter>ui</Filter>
+    </ClCompile>
     <ClCompile Include="ui\MCRmlProbe.cpp">
       <Filter>ui</Filter>
     </ClCompile>
@@ -1985,6 +1991,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCampaignMenu.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCampaignsMenu.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCChatView.h">
@@ -2973,6 +2982,9 @@
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlModel.h">
+      <Filter>ui</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\MCRmlPictureSlot.h">
       <Filter>ui</Filter>
     </ClInclude>
     <ClInclude Include="ui\MCRmlProbe.h">

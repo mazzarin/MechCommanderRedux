@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCQuestionWindow.h"
@@ -28,16 +29,14 @@ namespace
         const char* Model;
     };
 
-    constexpr std::array<MCPanelInfo, 4> Panels = {{
+    constexpr std::array<MCPanelInfo, 3> Panels = {{
         {MCMainPanel::Main, "main", "main_menu.rml", "main-menu"},
-        {MCMainPanel::Campaigns, "campaigns", "main_menu_campaigns.rml", "campaigns"},
         {MCMainPanel::Solo, "solo missions", "main_menu_solo.rml", "solo-missions"},
         {MCMainPanel::Multiplayer, "multiplayer", "main_menu_multiplayer.rml", "multiplayer"},
     }};
 
     /// <summary>The submenus, prepared ahead while the main menu shows.</summary>
-    constexpr std::array<MCMainPanel, 3> Submenus = {MCMainPanel::Campaigns, MCMainPanel::Solo,
-                                                     MCMainPanel::Multiplayer};
+    constexpr std::array<MCMainPanel, 2> Submenus = {MCMainPanel::Solo, MCMainPanel::Multiplayer};
 
     const MCPanelInfo& InfoOf(MCMainPanel panel)
     {
@@ -59,15 +58,12 @@ namespace
     constexpr const char* RestartId = "restart";
     constexpr const char* BackId = "back";
     constexpr const char* MainId = "main";
-    constexpr const char* NewId = "new";
     constexpr const char* InternetId = "internet";
     constexpr const char* LanId = "lan";
     constexpr const char* RetryId = "retry";
     constexpr const char* RowsId = "rows";
     constexpr const char* ChoiceClass = "choice";
     constexpr const char* RowClass = "list-row";
-    constexpr std::string_view ContinueWord = "Continue";
-    constexpr std::string_view NewCampaignWord = "New campaign";
     constexpr std::string_view QuitWord = "Quit";
     constexpr std::string_view MainMenuPlace = "Main menu";
 
@@ -85,8 +81,6 @@ namespace
         {
             case MCMainPanel::Main:
                 return MCMenuScreens::Main();
-            case MCMainPanel::Campaigns:
-                return MCMenuScreens::Campaigns();
             case MCMainPanel::Solo:
                 return MCMenuScreens::Solo();
             case MCMainPanel::Multiplayer:
@@ -185,13 +179,10 @@ void MCMainMenuScreen::MakeModels(Rml::Context& context)
             model.Value("solo", _Solo);
             break;
         }
-        case MCMainPanel::Campaigns:
         case MCMainPanel::Solo:
         {
             model.List("rows", _Rows, std::pair{"title", &MCRow::Title}, std::pair{"line", &MCRow::Line});
             model.Value("picked", _Picked);
-            model.Value("started", _Started);
-            model.Value("mainWord", _MainWord);
             model.Event("pick",
                         [this](const Rml::VariantList& arguments)
                         {
@@ -236,7 +227,7 @@ void MCMainMenuScreen::OnLoaded(Rml::ElementDocument& /*document*/)
         {
             OnClick(ReturnId, [this] { ReturnToGame(); });
             OnClick(ContinueId, [this] { Continue(); });
-            OnClick(CampaignsId, [] { MCMainMenuScreens::SwapTo(MCMainPanel::Campaigns); });
+            OnClick(CampaignsId, [] { MCCampaignsMenu::Open(); });
             OnClick(LoadId, [] { MCSavesMenu::OpenLoad(std::nullopt); });
             OnClick(SaveId,
                     []
@@ -251,24 +242,6 @@ void MCMainMenuScreen::OnLoaded(Rml::ElementDocument& /*document*/)
             OnClick(PreferencesId, [] { MCScreenFlow::Open(MCMenuScreens::Preferences()); });
             OnClick(CinemaId, [this] { Cinema(); });
             OnClick(QuitId, [] { MCMainMenuScreens::AskQuit(); });
-            break;
-        }
-        case MCMainPanel::Campaigns:
-        {
-            OnClick(MainId,
-                    [this]
-                    {
-                        if (_Started)
-                        {
-                            ContinueCampaign();
-                        }
-                        else
-                        {
-                            NewCampaign();
-                        }
-                    });
-            OnClick(LoadId, [this] { LoadCampaign(); });
-            OnClick(NewId, [this] { NewCampaign(); });
             break;
         }
         case MCMainPanel::Solo:
@@ -305,9 +278,9 @@ void MCMainMenuScreen::OnHide()
 
 MCOptionalRef<Rml::Element> MCMainMenuScreen::FirstFocus(Rml::ElementDocument& document)
 {
-    // A list's picked row (CAMPAIGNS, SOLO MISSIONS), else the first choice that shows (the main menu's, MULTIPLAYER's),
-    // else MULTIPLAYER's RETRY.
-    if (_Panel == MCMainPanel::Campaigns || _Panel == MCMainPanel::Solo)
+    // A list's picked row (SOLO MISSIONS'), else the first choice that shows (the main menu's, MULTIPLAYER's), else
+    // MULTIPLAYER's RETRY.
+    if (_Panel == MCMainPanel::Solo)
     {
         Rml::ElementList rows;
 
@@ -353,14 +326,6 @@ void MCMainMenuScreen::Pick(int row)
 {
     _Picked = row >= 0 && static_cast<size_t>(row) < _Rows.size() ? row : -1;
 
-    if (_Panel == MCMainPanel::Campaigns)
-    {
-        // A campaign with a save continues it (its LOAD and NEW CAMPAIGN above); one not started starts.
-        _Started = _Picked >= 0 && static_cast<size_t>(_Picked) < _CampaignLatest.size() &&
-                   !_CampaignLatest[static_cast<size_t>(_Picked)].empty();
-        _MainWord = std::string(_Started ? ContinueWord : NewCampaignWord);
-    }
-
     if (_Model != nullptr)
     {
         _Model->Changed();
@@ -372,7 +337,6 @@ void MCMainMenuScreen::Refresh()
     switch (_Panel)
     {
         case MCMainPanel::Main:
-        case MCMainPanel::Campaigns:
         {
             MCSaves& saves = MCSaves::Game();
 
@@ -416,10 +380,6 @@ void MCMainMenuScreen::RefreshSaves()
     {
         RefreshMain();
     }
-    else if (_Panel == MCMainPanel::Campaigns)
-    {
-        RefreshCampaigns();
-    }
 }
 
 void MCMainMenuScreen::RefreshMain()
@@ -432,17 +392,6 @@ void MCMainMenuScreen::RefreshMain()
     _Latest = std::move(choices.Latest);
     _ContinueLine = std::move(choices.ContinueLine);
     _Solo = choices.Solo;
-}
-
-void MCMainMenuScreen::RefreshCampaigns()
-{
-    MCMainMenuModel::MCCampaignList list = MCMainMenuModel::Campaigns();
-    _Rows = std::move(list.Rows);
-    _Campaigns = std::move(list.Campaigns);
-    _CampaignLatest = std::move(list.Latest);
-    // Picked as it opens: the campaign of the latest save, else the original (a pick kept while it stays open, as
-    // across a campaign's LOAD and back).
-    Pick(_Picked >= 0 ? _Picked : list.Opens);
 }
 
 void MCMainMenuScreen::RefreshSolo()
@@ -504,7 +453,7 @@ void MCMainMenuScreen::OnFrame()
     RefreshFoot();
 
     // A look at the saves finished (Refresh's): shown again where it found a change.
-    if (_Panel == MCMainPanel::Main || _Panel == MCMainPanel::Campaigns)
+    if (_Panel == MCMainPanel::Main)
     {
         MCSaves& saves = MCSaves::Game();
         saves.Update();
@@ -577,43 +526,11 @@ void MCMainMenuScreen::ReleaseCount()
     _Count.reset();
 }
 
-void MCMainMenuScreen::Play(std::string name, bool campaign, std::string change)
-{
-    const std::weak_ptr<MCRmlScreen> self = weak_from_this();
-    // The save loaded live from the press, a step a frame (after the briefing's document); the briefing set up once dark.
-    MCSavedGameLoad load = MCMainMenuModel::Play(name, campaign);
-    std::vector<MCScreenChange::MCPiece> job = MCCampaignMenu::Ahead();
-    std::ranges::move(load.Job, std::back_inserter(job));
-    MCScreenFlow::Change(
-        std::move(change),
-        [self, name = std::move(name), result = std::move(load.Result)]
-        {
-            const std::shared_ptr<MCRmlScreen> screen = self.lock();
-
-            if (screen == nullptr)
-            {
-                return;
-            }
-
-            screen->Hide();
-
-            if (MCMainMenuModel::Played(name, *result))
-            {
-                return;
-            }
-
-            // Refused: the panel again, saying so.
-            screen->Show();
-            MCRmlDialogs::Show(MCRmlDialog::MCSay{.Text = std::string(MCSavesMenu::RefusedText)});
-        },
-        std::move(job));
-}
-
 void MCMainMenuScreen::Continue()
 {
     if (!_Latest.empty())
     {
-        Play(_Latest, true, "continue");
+        MCMainMenuScreens::Play(*this, _Latest, true, "continue");
     }
 }
 
@@ -639,31 +556,6 @@ void MCMainMenuScreen::Cinema()
                          });
 }
 
-void MCMainMenuScreen::ContinueCampaign()
-{
-    if (_Picked >= 0 && static_cast<size_t>(_Picked) < _CampaignLatest.size() &&
-        !_CampaignLatest[static_cast<size_t>(_Picked)].empty())
-    {
-        Play(_CampaignLatest[static_cast<size_t>(_Picked)], true, "continue campaign");
-    }
-}
-
-void MCMainMenuScreen::LoadCampaign()
-{
-    if (_Picked >= 0 && static_cast<size_t>(_Picked) < _Campaigns.size())
-    {
-        MCSavesMenu::OpenLoad(_Campaigns[static_cast<size_t>(_Picked)]);
-    }
-}
-
-void MCMainMenuScreen::NewCampaign()
-{
-    if (_Picked >= 0 && static_cast<size_t>(_Picked) < _Campaigns.size())
-    {
-        MCMainMenuModel::NewCampaign(_Campaigns[static_cast<size_t>(_Picked)]);
-    }
-}
-
 void MCMainMenuScreen::PlaySolo()
 {
     if (_Picked < 0 || static_cast<size_t>(_Picked) >= _SoloNames.size())
@@ -681,7 +573,7 @@ void MCMainMenuScreen::PlaySolo()
         return;
     }
 
-    Play(_SoloNames[picked], false, "solo mission");
+    MCMainMenuScreens::Play(*this, _SoloNames[picked], false, "solo mission");
 }
 
 // ---- MCMainMenuScreens ----
@@ -736,7 +628,7 @@ MCScreenFlow::MCScreenKind MCMainMenuScreens::Kind(MCMainPanel panel)
     }
 
     // SOLO MISSIONS gives way to the briefing its PLAY opens (Escape there goes to the main menu, as 1998's LOAD
-    // MISSION's); CAMPAIGNS stays under a campaign's LOAD GAME, which goes back to it.
+    // MISSION's).
     kind.GivesWay = panel == MCMainPanel::Solo;
     return kind;
 }
@@ -745,6 +637,38 @@ MCOptionalRef<MCMainMenuScreen> MCMainMenuScreens::Screen(MCMainPanel panel)
 {
     const std::shared_ptr<MCMainMenuScreen> made = MadeScreen(panel);
     return made != nullptr ? MCOptionalRef<MCMainMenuScreen>(*made) : std::nullopt;
+}
+
+void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign, std::string change)
+{
+    const std::weak_ptr<MCRmlScreen> self = from.weak_from_this();
+    // The save loaded live from the press, a step a frame (after the briefing's document); the briefing set up once dark.
+    MCSavedGameLoad load = MCMainMenuModel::Play(name, campaign);
+    std::vector<MCScreenChange::MCPiece> job = MCCampaignMenu::Ahead();
+    std::ranges::move(load.Job, std::back_inserter(job));
+    MCScreenFlow::Change(
+        std::move(change),
+        [self, name = std::move(name), result = std::move(load.Result)]
+        {
+            const std::shared_ptr<MCRmlScreen> screen = self.lock();
+
+            if (screen == nullptr)
+            {
+                return;
+            }
+
+            screen->Hide();
+
+            if (MCMainMenuModel::Played(name, *result))
+            {
+                return;
+            }
+
+            // Refused: the screen again, saying so.
+            screen->Show();
+            MCRmlDialogs::Show(MCRmlDialog::MCSay{.Text = std::string(MCSavesMenu::RefusedText)});
+        },
+        std::move(job));
 }
 
 std::vector<MCScreenChange::MCPiece> MCMainMenuScreens::Prepare(MCMainPanel panel)
@@ -790,7 +714,7 @@ void MCMainMenuScreens::SwapTo(MCMainPanel panel)
     }
 
     const std::shared_ptr<MCMainMenuScreen> screen = ReadyScreen(panel);
-    // Opened from the main menu: on the list's first pick (the latest save's campaign, the first mission).
+    // Opened from the main menu: on the list's first pick (the first mission).
     screen->Pick(-1);
     screen->Show();
 

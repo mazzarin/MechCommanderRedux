@@ -371,6 +371,13 @@ auto MCSaves::OpenScenarios(std::string_view master) -> std::expected<std::vecto
         scenarios.push_back(MCScenario{.File = name});
     }
 
+    // Those past its LastScenario aren't played: the campaign ends there (MCMission::Run).
+    for (size_t index = lists->LastScenario.has_value() ? size_t{*lists->LastScenario} + 1 : scenarios.size();
+         index < scenarios.size(); index++)
+    {
+        scenarios[index].InCampaign = false;
+    }
+
     if (file.SeekBlock("OpInfo") == 0)
     {
         for (size_t index = 0; index < scenarios.size(); index++)
@@ -606,6 +613,7 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings)
         // Port-only (stage 7): the mission it opens on is its number's (an after save's, the next one).
         save.OpensOperation = scenarios[*scenario].Operation;
         save.OpensMission = scenarios[*scenario].Mission;
+        save.OpensScenario = scenarios[*scenario].File;
     }
 
     const auto byNumbers = [&](MCWhen when, uint32_t format)
@@ -649,6 +657,7 @@ void MCSaves::ReadSave(MCSave& save, const MCSettings& settings)
     {
         save.OpensOperation = save.Operation;
         save.OpensMission = save.Mission;
+        save.OpensScenario = save.Scenario;
     }
 
     save.Read = true;
@@ -686,8 +695,20 @@ auto MCSaves::Unsaved(MCCampaign campaign, int32_t mission, uint32_t points) -> 
     saves.NameMission(save, scenarios[static_cast<size_t>(mission)]);
     save.OpensOperation = save.Operation;
     save.OpensMission = save.Mission;
+    save.OpensScenario = save.Scenario;
     save.Read = true;
     return save;
+}
+
+size_t MCSaves::MissionsOf(MCCampaign campaign)
+{
+    return static_cast<size_t>(std::ranges::count_if(ScenariosOf(campaign), &MCScenario::InCampaign));
+}
+
+std::string MCSaves::FirstScenarioOf(MCCampaign campaign)
+{
+    const std::vector<MCScenario>& scenarios = ScenariosOf(campaign);
+    return scenarios.empty() ? std::string() : scenarios.front().File;
 }
 
 auto MCSaves::ReadSolo(std::string name) -> MCSolo

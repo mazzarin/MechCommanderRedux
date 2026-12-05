@@ -1579,7 +1579,7 @@ namespace MCTestGuest
 
     // ---- The remade main menu (SPEC-menus.md's stage 7: logistics/MCMainMenuScreen) ----
 
-    /// <summary>The main menu's <paramref name="panel"/> (the menu, CAMPAIGNS, SOLO MISSIONS, MULTIPLAYER), made.</summary>
+    /// <summary>The main menu's <paramref name="panel"/> (the menu, SOLO MISSIONS, MULTIPLAYER), made.</summary>
     inline MCMainMenuScreen& Panel(MCMainPanel panel)
     {
         const MCOptionalRef<MCMainMenuScreen> screen = MCMainMenuScreens::Screen(panel);

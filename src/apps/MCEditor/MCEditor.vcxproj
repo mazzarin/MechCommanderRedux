@@ -336,9 +336,9 @@
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\update\MCUpdateLock.h" />
   </ItemGroup>
-  <!-- A match map's needs, limits and status words, its room packet's keys and its feature words
-       (network/MCMapNeeds.h, MCMapPacket.h, MCMatchFeatures.h), shared from MCCore, which the editor doesn't link. Plain
-       C++, without the precompiled header. -->
+  <!-- A match map's needs, limits and status words, its room packet's keys, its feature words and its script events'
+       codes (network/MCMapNeeds.h, MCMapPacket.h, MCMatchFeatures.h, MCScriptEvents.h), shared from MCCore, which the
+       editor doesn't link. Plain C++, without the precompiled header. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)MCCore\network\MCMapNeeds.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -349,9 +349,13 @@
     <ClCompile Include="$(MCLibDir)MCCore\network\MCMatchFeatures.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCScriptEvents.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapNeeds.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapPacket.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMatchFeatures.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCScriptEvents.h" />
   </ItemGroup>
   <!-- The map pictures' drawing (terrain/MCMapPictures.h: the Redux HD briefing map and minimap a saved map carries),
        shared from MCCore, which the editor doesn't link, with what it packs with: the BC7 wrapper and bc7enc_rdo, and

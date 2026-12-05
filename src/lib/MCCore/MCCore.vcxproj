@@ -320,6 +320,10 @@
     <ClCompile Include="network\MCRejoinNote.cpp" />
     <ClCompile Include="network\MCRemove.cpp" />
     <ClCompile Include="network\MCRoomEnd.cpp" />
+    <ClCompile Include="network\MCScriptEvents.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="network\MCWideMoverMessages.cpp" />
     <ClCompile Include="network\MCWideTurretMessages.cpp" />
     <ClCompile Include="network\MCWorldStateChunk.cpp" />
@@ -882,6 +886,7 @@
     <ClInclude Include="network\MCRejoinNote.h" />
     <ClInclude Include="network\MCRemove.h" />
     <ClInclude Include="network\MCRoomEnd.h" />
+    <ClInclude Include="network\MCScriptEvents.h" />
     <ClInclude Include="network\MCWideMoverMessages.h" />
     <ClInclude Include="network\MCWideTurretMessages.h" />
     <ClInclude Include="network\MCWorldStateChunk.h" />

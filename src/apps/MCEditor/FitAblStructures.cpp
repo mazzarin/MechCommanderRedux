@@ -174,13 +174,13 @@ void FitAbl::writeStructures(short missionId)
     };
 
     // Writes line as an event of handleMessage, the script sending it (SendMessage/HandleMessage) once per case.
-    const auto sendEvent = [&](int column, const char* sendWord, const char* handleWord, const CString& argument)
+    const auto sendEvent = [&](int column, const char* handleWord, const CString& argument)
     {
         const short code = addMultiplayerEvent(line, first);
 
         if (first)
         {
-            file.Tab(column).Line(CString(sendWord) + "(" + Vb::CStr(code) + "," + argument + ");");
+            file.Tab(column).Line(sendEventCall(code, argument) + ";");
             file.Tab(column).Line(handleWord);
             first = false;
         }
@@ -196,7 +196,7 @@ void FitAbl::writeStructures(short missionId)
 
             if (first)
             {
-                file.Tab(COLUMN_2).Line("SendMessage(" + Vb::CStr(code) + ",ObjectSide(" + text + "));");
+                file.Tab(COLUMN_2).Line(sendEventCall(code, "ObjectSide(" + text + ")") + ";");
                 file.Tab(COLUMN_2).Line("HandleMessage;");
                 first = false;
             }
@@ -226,7 +226,7 @@ void FitAbl::writeStructures(short missionId)
             addMultiplayerEvent(line, true);
             line = side + " = MsgParams;";
             const short code = addMultiplayerEvent(line, false);
-            line = "sendMessage(" + Vb::CStr(code) + ",ObjectSide(" + text + "));";
+            line = sendEventCall(code, "ObjectSide(" + text + ")") + ";";
             file.Tab(COLUMN_2).Line(line);
             line = "handleMessage;";
             file.Tab(COLUMN_2).Line(line);
@@ -341,7 +341,7 @@ void FitAbl::writeStructures(short missionId)
                     addMultiplayerEvent(line, true);
                     line = side + " = MsgParams;";
                     const short code = addMultiplayerEvent(line, false);
-                    file.Tab(COLUMN_2).Line("SendMessage(" + Vb::CStr(code) + ",objectSide(" + text + "));");
+                    file.Tab(COLUMN_2).Line(sendEventCall(code, "objectSide(" + text + ")") + ";");
                     file.Tab(COLUMN_2).Line("HandleMessage;");
                     file.Tab(COLUMN_1).Line("endif;");
                     file.Line("endif;");
@@ -499,7 +499,7 @@ void FitAbl::writeStructures(short missionId)
 
                     if (multiplayer())
                     {
-                        sendEvent(COLUMN_1, "SendMessage", "HandleMessage;", "0");
+                        sendEvent(COLUMN_1, "HandleMessage;", "0");
                     }
                     else
                     {
@@ -513,7 +513,7 @@ void FitAbl::writeStructures(short missionId)
 
                 if (multiplayer())
                 {
-                    sendEvent(COLUMN_1, "SendMessage", "HandleMessage;", "0");
+                    sendEvent(COLUMN_1, "HandleMessage;", "0");
                 }
                 else
                 {
@@ -538,7 +538,7 @@ void FitAbl::writeStructures(short missionId)
 
                             if (multiplayer())
                             {
-                                sendEvent(COLUMN_2, "SendMessage", "HandleMessage;", objectSide);
+                                sendEvent(COLUMN_2, "HandleMessage;", objectSide);
                             }
                             else
                             {
@@ -551,7 +551,7 @@ void FitAbl::writeStructures(short missionId)
 
                         if (multiplayer())
                         {
-                            sendEvent(COLUMN_2, "SendMessage", "HandleMessage;", objectSide);
+                            sendEvent(COLUMN_2, "HandleMessage;", objectSide);
                         }
                         else
                         {
@@ -562,7 +562,7 @@ void FitAbl::writeStructures(short missionId)
 
                         if (multiplayer())
                         {
-                            sendEvent(COLUMN_2, "SendMessage", "HandleMessage;", objectSide);
+                            sendEvent(COLUMN_2, "HandleMessage;", objectSide);
                         }
                         else
                         {
@@ -602,7 +602,7 @@ void FitAbl::writeStructures(short missionId)
 
                         if (first)
                         {
-                            line = "sendMessage(" + Vb::CStr(code) + ",0);";
+                            line = sendEventCall(code, "0") + ";";
                             file.Tab(COLUMN_1).Line(line);
                             file.Tab(COLUMN_1).Line("handleMessage;");
                             first = false;
@@ -624,7 +624,7 @@ void FitAbl::writeStructures(short missionId)
 
                     if (first)
                     {
-                        line = "sendMessage(" + Vb::CStr(code) + ",0);";
+                        line = sendEventCall(code, "0") + ";";
                         file.Tab(COLUMN_1).Line(line);
                         file.Tab(COLUMN_1).Line("handleMessage;");
                         first = false;
@@ -650,7 +650,7 @@ void FitAbl::writeStructures(short missionId)
 
                             if (first)
                             {
-                                line = "sendMessage(" + Vb::CStr(code) + ",ObjectSide(" + text + "));";
+                                line = sendEventCall(code, "ObjectSide(" + text + ")") + ";";
                                 file.Tab(COLUMN_2).Line(line);
                                 file.Tab(COLUMN_2).Line("handleMessage;");
                                 first = false;
@@ -763,7 +763,7 @@ void FitAbl::writeStructures(short missionId)
                             addMultiplayerEvent(line, true);
                             line = side + " = -2;";
                             const short code = addMultiplayerEvent(line, false);
-                            line = "sendMessage(" + Vb::CStr(code) + ",0);";
+                            line = sendEventCall(code, "0") + ";";
                             file.Tab(COLUMN_2).Line(line);
                             file.Tab(COLUMN_2).Line("handleMessage;");
                         }
@@ -830,7 +830,7 @@ void FitAbl::writeStructures(short missionId)
                         addMultiplayerEvent(line, first);
                         line = "objectChangeSides(" + text + ",MsgParams);";
                         const short code = addMultiplayerEvent(line, false);
-                        line = "sendMessage(" + Vb::CStr(code) + ",ObjectSide(" + text + "));";
+                        line = sendEventCall(code, "ObjectSide(" + text + ")") + ";";
                         file.Tab(COLUMN_2).Line(line);
                         file.Tab(COLUMN_2).Line("handleMessage;");
                     }
@@ -877,7 +877,7 @@ void FitAbl::writeStructures(short missionId)
 
                     if (multiplayer())
                     {
-                        sendEvent(COLUMN_1, "SendMessage", "HandleMessage;", "0");
+                        sendEvent(COLUMN_1, "HandleMessage;", "0");
                     }
                     else
                     {
@@ -891,7 +891,7 @@ void FitAbl::writeStructures(short missionId)
 
                 if (multiplayer())
                 {
-                    sendEvent(COLUMN_1, "SendMessage", "HandleMessage;", "0");
+                    sendEvent(COLUMN_1, "HandleMessage;", "0");
                 }
                 else
                 {
@@ -917,7 +917,7 @@ void FitAbl::writeStructures(short missionId)
 
                             if (multiplayer())
                             {
-                                sendEvent(COLUMN_2, "SendMessage", "HandleMessage;", objectSide);
+                                sendEvent(COLUMN_2, "HandleMessage;", objectSide);
                             }
                             else
                             {
@@ -930,7 +930,7 @@ void FitAbl::writeStructures(short missionId)
 
                         if (multiplayer())
                         {
-                            sendEvent(COLUMN_2, "SendMessage", "HandleMessage;", objectSide);
+                            sendEvent(COLUMN_2, "HandleMessage;", objectSide);
                         }
                         else
                         {
@@ -963,7 +963,7 @@ void FitAbl::writeStructures(short missionId)
                 if (multiplayer())
                 {
                     first = true;
-                    sendEvent(COLUMN_1, "SendMessage", "HandleMessage;", "0");
+                    sendEvent(COLUMN_1, "HandleMessage;", "0");
                 }
                 else
                 {
@@ -1062,7 +1062,7 @@ void FitAbl::writeStructures(short missionId)
                     short code = addMultiplayerEvent(line, false);
                     line = "X = Random(STRIKE_TYPE_LIMIT);";
                     file.Tab(COLUMN_2).Line(line);
-                    line = "sendMessage(" + Vb::CStr(code) + ",(((objectCommander(" + text + ")+1)*10)+X));";
+                    line = sendEventCall(code, "(((objectCommander(" + text + ")+1)*10)+X)") + ";";
                     file.Tab(COLUMN_2).Line(line);
                     line = "handleMessage;";
                     file.Tab(COLUMN_2).Line(line);
@@ -1075,7 +1075,7 @@ void FitAbl::writeStructures(short missionId)
                     file.Tab(COLUMN_4).Line(line);
                     line = side + " = " + side + " - 1;";
                     code = addMultiplayerEvent(line, true);
-                    line = "sendMessage(" + Vb::CStr(code) + ",0);";
+                    line = sendEventCall(code, "0") + ";";
                     file.Tab(COLUMN_5).Line(line);
                     line = "handleMessage;";
                     file.Tab(COLUMN_5).Line(line);
@@ -1085,7 +1085,7 @@ void FitAbl::writeStructures(short missionId)
                     addMultiplayerEvent(line, true);
                     line = side + " = NEUTRAL;";
                     code = addMultiplayerEvent(line, false);
-                    line = "sendMessage(" + Vb::CStr(code) + ",0);";
+                    line = sendEventCall(code, "0") + ";";
                     file.Tab(COLUMN_4).Line(line);
                     line = "handleMessage;";
                     file.Tab(COLUMN_4).Line(line);
@@ -1263,7 +1263,7 @@ bool FitAbl::WriteLookOutIncludeFile(short missionId, const CString& pathName)
             addMultiplayerEvent(line, false);
             line = Vb::CStr(Vb::Cat(Vb::Cat(literal(reveal), points["RevealRadius"]), literal(".0,aPoint);")));
             const short code = addMultiplayerEvent(line, false);
-            line = "            sendMessage(" + Vb::CStr(code) + ",0);";
+            line = "            " + sendEventCall(code, "0") + ";";
             file.Line(line);
             file.Line("            handleMessage;");
             line = flag + " = FALSE;";

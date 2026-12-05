@@ -14,6 +14,7 @@
 #include "network/MCMapPacket.h"
 #include "network/MCMapSettings.h"
 #include "network/MCMapUnits.h"
+#include "network/MCScriptEvents.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCBrainParameters.h"
 #include "object/MCCommander.h"
@@ -646,4 +647,86 @@ TEST_CASE("map editor: a single-player mission's units numbered as its load numb
     const std::vector<int32_t> expected = {MCUnitPartId(2, 0, 0), MCUnitPartId(1, 1, 0), MCUnitPartId(2, 0, 1), -1};
     CHECK(MCUnitPartIds(units, false) == expected);
     CHECK_EQ(MCUnitNumberText(-1), std::string("Unit -"));
+}
+
+TEST_CASE("map editor: a match script's events past code 239 share the last ten codes, the parameter carrying which")
+{
+    using namespace MCScriptEvents;
+    // 239 codes an event to itself, then 10 shared by 250 each; 250 to 255 stay the alarms' and the end music's.
+    CHECK_EQ(LastOwnCode, 239);
+    CHECK_EQ(EventsPerSharedCode, 250);
+    CHECK_EQ(MaxEvents, 2739);
+    static_assert(EventsPerSharedCode * ParamValues <= 2 * ParamLimit + 1);
+
+    CHECK(MCScriptEventCodeOf(0) == std::nullopt);
+    CHECK((MCScriptEventCodeOf(1) == MCScriptEventCode{.Code = 1}));
+    CHECK((MCScriptEventCodeOf(239) == MCScriptEventCode{.Code = 239}));
+    CHECK((MCScriptEventCodeOf(240) == MCScriptEventCode{.Code = 240, .Place = 0}));
+    CHECK((MCScriptEventCodeOf(489) == MCScriptEventCode{.Code = 240, .Place = 249}));
+    CHECK((MCScriptEventCodeOf(490) == MCScriptEventCode{.Code = 241, .Place = 0}));
+    CHECK((MCScriptEventCodeOf(MaxEvents) == MCScriptEventCode{.Code = LastCode, .Place = 249}));
+    CHECK(MCScriptEventCodeOf(MaxEvents + 1) == std::nullopt);
+
+    // An event with its own code sends its value as it is; a shared code's adds its place and the offset.
+    CHECK_EQ(MCScriptEventSend(7, "ObjectSide(Gate_1)"), std::string("sendMessage(7,ObjectSide(Gate_1))"));
+    CHECK_EQ(MCScriptEventSend(240, "0"), std::string("sendMessage(240,(0)-31872)"));
+    CHECK_EQ(MCScriptEventSend(MaxEvents, "X"), std::string("sendMessage(249,(X)+31872)"));
+    // One left out sends a code no case runs.
+    CHECK_EQ(MCScriptEventSend(0, "0"), std::string("sendMessage(0,0)"));
+}
+
+TEST_CASE("map editor: handleMessage's cases, an event's own code or its place in a shared one")
+{
+    using namespace MCScriptEvents;
+    MCScriptEventCases cases;
+    std::vector<MCScriptLine> lines;
+    CHECK(cases.Close().empty());
+
+    // The first events as 1998's editor wrote them: a case each, ended before the next starts.
+    CHECK_EQ(cases.Open(lines), 1);
+    CHECK((lines == std::vector<MCScriptLine>{{18, "Case 1:"}, {}}));
+    CHECK_EQ(cases.BodyColumn(), 24);
+    lines.clear();
+    CHECK_EQ(cases.Open(lines), 2);
+    CHECK((lines == std::vector<MCScriptLine>{{24, "endcase;"}, {}, {18, "Case 2:"}, {}}));
+
+    while (cases.Events() < LastOwnCode)
+    {
+        cases.Open(lines);
+    }
+
+    // The first shared code: its case unpacks the parameter and switches on the event's place.
+    lines.clear();
+    CHECK_EQ(cases.Open(lines), LastOwnCode + 1);
+    const std::vector<MCScriptLine> sharedStart = {
+        {24, "endcase;"},
+        {},
+        {18, "Case 240:"},
+        {},
+        {24, "// Events share this code: MsgParams + 32000 is 256 times the event's place, plus its own value + 128."},
+        {24, "MsgParams = MsgParams + 32000;"},
+        {24, "MsgCode = MsgParams / 256;"},
+        {24, "MsgParams = (MsgParams MOD 256) - 128;"},
+        {24, "switch (MsgCode)"},
+        {30, "case 0:"}};
+    CHECK(lines == sharedStart);
+    CHECK_EQ(cases.BodyColumn(), 36);
+    lines.clear();
+    CHECK_EQ(cases.Open(lines), LastOwnCode + 2);
+    CHECK((lines == std::vector<MCScriptLine>{{36, "endcase;"}, {30, "case 1:"}}));
+    const std::vector<MCScriptLine> sharedEnd = {{36, "endcase;"}, {24, "endswitch;"}, {24, "endcase;"}, {}};
+    CHECK(cases.Close() == sharedEnd);
+
+    // Past the room there is, an event is left out: no lines, and counted.
+    while (cases.Events() < MaxEvents)
+    {
+        cases.Open(lines);
+    }
+
+    lines.clear();
+    CHECK_EQ(cases.Open(lines), 0);
+    CHECK(lines.empty());
+    CHECK_EQ(cases.LeftOut(), 1);
+    CHECK_EQ(cases.Events(), MaxEvents);
+    CHECK(cases.Close() == sharedEnd);
 }

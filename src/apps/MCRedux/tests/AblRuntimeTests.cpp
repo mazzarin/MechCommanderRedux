@@ -11,6 +11,8 @@
 #include "lib/MCFitIniFile.h"
 #include "main/MCGameContext.h"
 #include "mission/MCScenario.h"
+#include "network/MCScriptEvents.h"
+#include "network/MCWorldStateChunk.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCObjectQueue.h"
@@ -859,4 +861,97 @@ TEST_CASE_ISOLATED("game: mission 1's world through script routines: objects, si
     const MCTacticalOrder& order = lead->GetPilot()->TacOrderOf(MCOrderState::General);
     CHECK(order.Code == MCTacticalOrderCode::MoveToPoint);
     CHECK(order.Origin == MCOrderOrigin::Commander);
+}
+
+TEST_CASE("abl runtime: a match script's events, in shared codes too, each run by its own case with its own value")
+{
+    // Port-only (Redux HD): the map editor's handleMessage (network/MCScriptEvents.h) with every event it can hold, each
+    // recording its number and value, sent as the editor's script sends them and through the network's chunk.
+    using namespace MCScriptEvents;
+    MCAblRuntimeScope abl;
+    const std::array<int32_t, 9> events = {1,
+                                           2,
+                                           LastOwnCode,
+                                           LastOwnCode + 1,
+                                           LastOwnCode + 2,
+                                           LastOwnCode + EventsPerSharedCode,
+                                           LastOwnCode + EventsPerSharedCode + 1,
+                                           MaxEvents - 1,
+                                           MaxEvents};
+    // The editor's events send 0, a side or a crate's (commander + 1) * 10 + strike type; the room is -128 to 127.
+    const std::array<int32_t, 6> values = {-ParamOffset, -1, 0, 3, 93, ParamOffset - 1};
+
+    // The sender: the editor's call for each event, its value a parameter.
+    std::string sender = "module eventsender (integer which, integer amount, @integer sentcode, @integer sentraw) : "
+                         "integer;\r\ncode\r\n    switch (which)\r\n";
+
+    for (const int32_t event : events)
+    {
+        sender += std::format("        case {}:\r\n            {};\r\n        endcase;\r\n", event,
+                              MCScriptEventSend(event, "amount"));
+    }
+
+    sender += "    endswitch;\r\n    sentcode = getmessage(sentraw);\r\n    return(0);\r\nendmodule.\r\n";
+
+    // The handler: handleMessage's switch on the code, every event's case in it.
+    std::string handler =
+        "module eventhandler (integer gotcode, integer gotraw, @integer fired, @integer firedvalue) : "
+        "integer;\r\nvar\r\n    integer MsgParams, MsgCode;\r\ncode\r\n    sendmessage(gotcode, gotraw);"
+        "\r\n    MsgCode = getmessage(MsgParams);\r\n    Switch (MsgCode)\r\n";
+    const auto add = [&](const std::vector<MCScriptLine>& lines)
+    {
+        for (const MCScriptLine& line : lines)
+        {
+            handler += line.Column > 0 ? std::string(static_cast<size_t>(line.Column - 1), ' ') + line.Text : line.Text;
+            handler += "\r\n";
+        }
+    };
+
+    MCScriptEventCases cases;
+
+    while (cases.Events() < MaxEvents)
+    {
+        std::vector<MCScriptLine> lines;
+        const int32_t event = cases.Open(lines);
+        add(lines);
+        add({{cases.BodyColumn(), std::format("fired = {};", event)}, {cases.BodyColumn(), "firedvalue = MsgParams;"}});
+    }
+
+    add(cases.Close());
+    handler += "    endswitch;\r\n    return(0);\r\nendmodule.\r\n";
+    const std::shared_ptr<MCAblModule> send = MCAblModule::Create(abl.Register(sender));
+    const std::shared_ptr<MCAblModule> handle = MCAblModule::Create(abl.Register(handler));
+
+    for (const int32_t event : events)
+    {
+        for (const int32_t value : values)
+        {
+            MCTest::Scope scope(std::format("event {}, value {}", event, value));
+            std::array<MCAblParam, 4> sent{};
+            sent[0].SetInteger(event);
+            sent[1].SetInteger(value);
+            sent[2].SetInteger(0);
+            sent[3].SetInteger(0);
+            REQUIRE(send->Run(sent).has_value());
+            CHECK_EQ(sent[2].Integer, MCScriptEventCodeOf(event)->Code);
+
+            // Over the network as the host's game sends it: the code in 8 bits, the value within the chunk's range.
+            CHECK(sent[3].Integer >= -ParamLimit && sent[3].Integer <= ParamLimit);
+            MCWorldStateChunk chunk;
+            chunk.BuildMissionScriptMessage(sent[2].Integer, sent[3].Integer);
+            chunk.Pack();
+            MCWorldStateChunk received;
+            received.Data = chunk.Data;
+            REQUIRE(received.Unpack());
+
+            std::array<MCAblParam, 4> handled{};
+            handled[0].SetInteger(received.Param1);
+            handled[1].SetInteger(received.Param2);
+            handled[2].SetInteger(0);
+            handled[3].SetInteger(0);
+            REQUIRE(handle->Run(handled).has_value());
+            CHECK_EQ(handled[2].Integer, event);
+            CHECK_EQ(handled[3].Integer, value);
+        }
+    }
 }

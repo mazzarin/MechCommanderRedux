@@ -273,7 +273,7 @@ bool FitAbl::writeUnitEntries(short missionId, bool match)
             }
 
             messageCode = addMultiplayerEvent(flag + " = TRUE;", false);
-            script.Line(CString(SCRIPT_INNER_INDENT) + "sendMessage(" + Vb::CStr(messageCode) + ",0);");
+            script.Line(CString(SCRIPT_INNER_INDENT) + sendEventCall(messageCode, "0") + ";");
             script.Line(CString(SCRIPT_INNER_INDENT) + "handleMessage;");
         }
         else

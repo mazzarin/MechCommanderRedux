@@ -52,8 +52,16 @@ namespace MCMatchFeature
     /// those a script puts on side 3. The players' team rosters (a script's 500 and 501) leave it out.
     /// </summary>
     inline constexpr uint32_t Renegades = 16;
+    /// <summary>
+    /// More units than ManyUnits' messages number (MCMultiPlayer::MaxManyMovers): the roster up to MCMultiPlayer::MaxMovers,
+    /// every unit named in 16 bits where a message or chunk names one (network/MCMoreUnitsMessages.h): the mover update,
+    /// the weapon fire (its chunks a word and a half), the critical hits and the turrets' targets in messages of their
+    /// own; the status, order and kill chunks read in 16 bits, a hit's in the ten its spare bits give.
+    /// </summary>
+    inline constexpr uint32_t MoreUnits = 32;
     /// <summary>Every feature this build has.</summary>
-    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades;
+    inline constexpr uint32_t Supported =
+        ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades | MoreUnits;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -76,6 +84,7 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::ComputerUnits, .Word = "ComputerUnits", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::ManyUnits, .Word = "ManyUnits", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::Renegades, .Word = "Renegades", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::MoreUnits, .Word = "MoreUnits", .Shown = "UNITS"},
 };
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>

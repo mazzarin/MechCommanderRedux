@@ -6,6 +6,7 @@
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCRoomEnd.h"
+#include "network/MCMoreUnitsMessages.h"
 #include "network/MCWideMoverMessages.h"
 #include "network/MCWideTurretMessages.h"
 #include "abl/MCAblDebugger.h"
@@ -90,17 +91,20 @@ namespace
         return offset < bytes.size() ? bytes[offset] : 0;
     }
 
-    /// <summary><paramref name="count"/> packed words from <paramref name="offset"/> of <paramref name="bytes"/>.</summary>
-    std::vector<uint32_t> Words(std::span<const uint8_t> bytes, size_t offset, size_t count)
+    /// <summary>
+    /// <paramref name="count"/> packed weapon fire chunks from <paramref name="offset"/> of <paramref name="bytes"/>, a
+    /// word each as 1998's messages carry them (MCWeaponFireChunk::Data's low word, all a chunk of a roster of 64 holds).
+    /// </summary>
+    std::vector<uint64_t> FireChunkWords(std::span<const uint8_t> bytes, size_t offset, size_t count)
     {
-        std::vector<uint32_t> words(count);
+        std::vector<uint64_t> chunks(count);
 
         for (size_t i = 0; i < count; i++)
         {
-            words[i] = Get<uint32_t>(bytes, offset + i * 4);
+            chunks[i] = Get<uint32_t>(bytes, offset + i * sizeof(uint32_t));
         }
 
-        return words;
+        return chunks;
     }
 
     /// <summary>
@@ -186,6 +190,19 @@ namespace
             // part id from 0x80248 down) can't be reached with a signed byte, so building targets are misread. An index
             // past the roster (the original read past it) is no target.
             turret->Target = game.RosterMover(static_cast<int8_t>(target));
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): points roster turret <paramref name="index"/> (a client's) at roster mover
+    /// <paramref name="target"/>, its 16 bits in a MoreUnits turret update: MCMoreUnitsNoTarget, or an index past the
+    /// roster, is no target.
+    /// </summary>
+    void AimRosterTurretAt(const MCMultiPlayer& game, int32_t index, uint16_t target)
+    {
+        if (const std::shared_ptr<MCTurret> turret = game.RosterTurret(index))
+        {
+            turret->Target = target == MCMoreUnitsNoTarget ? nullptr : game.RosterMover(target);
         }
     }
 
@@ -1050,7 +1067,7 @@ void HandleAppMoverWeaponFireUpdate(uint32_t, std::span<const uint8_t> msg)
         // A mover past the roster, or gone, gets nothing (the original wrote through the slot).
         if (const std::shared_ptr<MCMover> mover = game.RosterMover(firstMover + i))
         {
-            mover->AddWeaponFireChunks(1, Words(msg, 0x22 + chunkIndex * 4, numChunks));
+            mover->AddWeaponFireChunks(1, FireChunkWords(msg, 0x22 + chunkIndex * 4, numChunks));
         }
 
         chunkIndex += numChunks;
@@ -1078,7 +1095,8 @@ void HandleAppTurretWeaponFireUpdate(uint32_t, std::span<const uint8_t> msg)
         // A turret past the roster, or gone, gets nothing (the original wrote through the slot).
         if (const std::shared_ptr<MCTurret> turret = game.RosterTurret(entry >> 2))
         {
-            turret->AddWeaponFireChunks(1, Words(msg, 9 + static_cast<size_t>(numTurrets) + chunkIndex * 4, numChunks));
+            turret->AddWeaponFireChunks(
+                1, FireChunkWords(msg, 9 + static_cast<size_t>(numTurrets) + chunkIndex * 4, numChunks));
         }
 
         chunkIndex += numChunks;
@@ -1094,7 +1112,7 @@ void HandleAppWideTurretFire(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
-    const std::optional<std::vector<MCTurretFire>> fire = MCReadWideTurretFire(msg);
+    const std::optional<std::vector<MCUnitFire>> fire = MCReadFireMessage(msg);
 
     if (!fire.has_value())
     {
@@ -1102,12 +1120,39 @@ void HandleAppWideTurretFire(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
-    for (const MCTurretFire& turret : *fire)
+    for (const MCUnitFire& turret : *fire)
     {
         // A turret past the roster, or gone, gets nothing.
         if (const std::shared_ptr<MCTurret> rostered = game.RosterTurret(turret.Index))
         {
             rostered->AddWeaponFireChunks(1, turret.Chunks);
+        }
+    }
+}
+
+void HandleAppMoreUnitsMoverFire(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    MCMultiPlayer& game = Game();
+
+    if (!InMultiplayerMission() || game.IsServer)
+    {
+        return;
+    }
+
+    const std::optional<std::vector<MCUnitFire>> fire = MCReadFireMessage(msg);
+
+    if (!fire.has_value())
+    {
+        Dropped("a mover weapon fire shorter than its entries", fromID);
+        return;
+    }
+
+    for (const MCUnitFire& mover : *fire)
+    {
+        // A mover past the roster, or gone, gets nothing.
+        if (const std::shared_ptr<MCMover> rostered = game.RosterMover(mover.Index))
+        {
+            rostered->AddWeaponFireChunks(1, mover.Chunks);
         }
     }
 }
@@ -1156,6 +1201,75 @@ void HandleAppMoverCriticalHitUpdate(uint32_t, std::span<const uint8_t> msg)
             chunkIndex += numRadio;
         }
     }
+}
+
+void HandleAppMoreUnitsCriticalHits(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    MCMultiPlayer& game = Game();
+
+    if (!InMultiplayerMission() || game.IsServer)
+    {
+        return;
+    }
+
+    const std::optional<std::vector<MCUnitCriticalHits>> movers = MCReadMoreUnitsCriticalHits(msg);
+
+    if (!movers.has_value())
+    {
+        Dropped("a critical hit update shorter than its entries", fromID);
+        return;
+    }
+
+    for (const MCUnitCriticalHits& hits : *movers)
+    {
+        // A mover past the roster, or gone, gets nothing; 1998's bounds on a mover's bytes hold (the most each queue
+        // keeps).
+        const std::shared_ptr<MCMover> mover = game.RosterMover(hits.Index);
+
+        if (mover == nullptr || std::ssize(hits.CriticalHits) > MCMover::MaxWeaponFireChunks ||
+            std::ssize(hits.Radio) > MCMover::MaxRadioChunks)
+        {
+            Dropped("a critical hit update's mover", fromID);
+            continue;
+        }
+
+        if (!hits.CriticalHits.empty())
+        {
+            mover->AddCriticalHitChunks(1, hits.CriticalHits);
+        }
+
+        if (!hits.Radio.empty())
+        {
+            mover->AddRadioChunks(1, hits.Radio);
+        }
+    }
+}
+
+void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    MCMultiPlayer& game = Game();
+    const std::optional<MCMoreUnitsTurretUpdate> update = MCReadMoreUnitsTurretUpdate(msg);
+
+    if (!update.has_value())
+    {
+        Dropped("a short turret update", fromID);
+        return;
+    }
+
+    if (!InMultiplayerMission() || update->Sequence < game.TurretUpdateSequence)
+    {
+        return;
+    }
+
+    if (!game.IsServer)
+    {
+        for (size_t i = 0; i < update->Targets.size(); i++)
+        {
+            AimRosterTurretAt(game, update->First + static_cast<int32_t>(i), update->Targets[i]);
+        }
+    }
+
+    game.TurretUpdateSequence = static_cast<uint16_t>(update->Sequence + 1);
 }
 
 void HandleAppWeaponHitUpdate(uint32_t fromID, std::span<const uint8_t> msg)
@@ -1676,6 +1790,11 @@ namespace
             case MCMPMessageType::WideTurretUpdate:
             case MCMPMessageType::WideTurretFire:
             case MCMPMessageType::WideMoverUpdate:
+            case MCMPMessageType::MoreUnitsMoverUpdate:
+            case MCMPMessageType::MoreUnitsMoverFire:
+            case MCMPMessageType::MoreUnitsTurretFire:
+            case MCMPMessageType::MoreUnitsCriticalHits:
+            case MCMPMessageType::MoreUnitsTurretUpdate:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -1856,14 +1975,34 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         }
 
         case MCMPMessageType::WideTurretFire:
+        case MCMPMessageType::MoreUnitsTurretFire:
         {
             HandleAppWideTurretFire(fromID, bytes);
             break;
         }
 
         case MCMPMessageType::WideMoverUpdate:
+        case MCMPMessageType::MoreUnitsMoverUpdate:
         {
             HandleAppWideMoverUpdate(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::MoreUnitsMoverFire:
+        {
+            HandleAppMoreUnitsMoverFire(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::MoreUnitsCriticalHits:
+        {
+            HandleAppMoreUnitsCriticalHits(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::MoreUnitsTurretUpdate:
+        {
+            HandleAppMoreUnitsTurretUpdate(fromID, bytes);
             break;
         }
 

@@ -9,7 +9,11 @@ class MCBigGameObject;
 /// block/vertex/item, a train car or camera drone, or a map cell), the weapon, whether it hit, and the missile
 /// counts. <see cref="Pack"/> squeezes it into <see cref="Data"/>.
 /// </summary>
-/// <remarks>Original source: <c>object\gameobj.cpp</c>, <c>object\gameobj.h</c>. The packed word is wire format.</remarks>
+/// <remarks>
+/// Original source: <c>object\gameobj.cpp</c>, <c>object\gameobj.h</c>. The packed word is wire format. Port-only (Redux
+/// HD): a shot at a mover past the 64th of the roster (MCMatchFeature::MoreUnits) keeps the rest of its index above the
+/// word (<see cref="Data"/>'s bits 32 on), which only a MoreUnits match's messages carry (MCMoreUnitsChunkBytes).
+/// </remarks>
 class MCWeaponFireChunk
 {
 public:
@@ -62,6 +66,9 @@ public:
     int8_t NumAntiMissileShots = 0;
     /// <summary>The body location hit (-1 to 11; -1 after <see cref="Init"/>).</summary>
     int8_t HitLocation = 0;
-    /// <summary>The packed chunk.</summary>
-    uint32_t Data = 0;
+    /// <summary>
+    /// The packed chunk: 1998's word in bits 0-31; port-only (Redux HD), a mover target's roster index's bits 6-15 in
+    /// bits 32-41 (none under 64, so every shot of a smaller roster is 1998's word alone).
+    /// </summary>
+    uint64_t Data = 0;
 };

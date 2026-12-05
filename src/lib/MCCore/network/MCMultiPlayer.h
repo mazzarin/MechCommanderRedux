@@ -510,18 +510,29 @@ public:
     static constexpr int32_t MaxMovers1998 = 24;
     /// <summary>
     /// Port-only (Redux HD): the synchronised movers of a match whose map needs MCMatchFeature::ManyUnits. Its bound is
-    /// the weapon fire chunk's (object/MCWeaponFireChunk.h): a shot at a missile's target fills bits 0-30, leaving bit 31
-    /// for the sixth bit of the target's roster index. The rest number more: a weapon hit's index has bits 27-31 spare,
-    /// the status chunk's, an order's and a pilot's kill's sit at their word's top; the start flags go on after the
-    /// mission's name, the fire and critical hits in pages of <see cref="MaxMovers1998"/>, the mover update in the wide
-    /// mover update (network/MCWideMoverMessages.h).
+    /// the weapon fire chunk's word (object/MCWeaponFireChunk.h): a shot at a missile's target fills bits 0-30, leaving
+    /// bit 31 for the sixth bit of the target's roster index. The rest number more: a weapon hit's index has bits 27-31
+    /// spare, the status chunk's, an order's and a pilot's kill's sit at their word's top; the start flags go on after
+    /// the mission's name, the fire and critical hits in pages of <see cref="MaxMovers1998"/>, the mover update in the
+    /// wide mover update (network/MCWideMoverMessages.h).
     /// </summary>
-    static constexpr int32_t MaxMovers = 64;
+    static constexpr int32_t MaxManyMovers = 64;
     /// <summary>
-    /// Port-only (Redux HD): the bits of a mover's roster index where a chunk or message names one (six, for
-    /// <see cref="MaxMovers"/>); 1998's readers took five, which hold every index of a roster of 24.
+    /// Port-only (Redux HD): the synchronised movers of a match whose map needs MCMatchFeature::MoreUnits (SPEC-editor.md:
+    /// 256 a match, the players' included), whose messages name a mover in 16 bits (network/MCMoreUnitsMessages.h). What
+    /// bounds it is the server's frame (its brains, MCBrainSchedule) and a match's bytes, not the messages.
     /// </summary>
-    static constexpr uint32_t MoverIndexBits = MaxMovers - 1;
+    static constexpr int32_t MaxMovers = 256;
+    /// <summary>
+    /// Port-only (Redux HD): the bits of a mover's roster index where a status chunk, an order or a pilot's kill names
+    /// one, read in 16 bits (each writes it unmasked at its word's top, so a roster of 24 or 64 packs as before), and
+    /// where a MoreUnits message names one.
+    /// </summary>
+    static constexpr uint32_t MoverIndexBits = 0xffff;
+    /// <summary>
+    /// Port-only (Redux HD): the bits of a mover's roster index a ManyUnits weapon fire or hit chunk's word holds: six.
+    /// </summary>
+    static constexpr uint32_t ManyMoverIndexBits = MaxManyMovers - 1;
     /// <summary>The bits of a mover's roster index 1998's chunks hold where they name one.</summary>
     static constexpr uint32_t MoverIndexBits1998 = 0x1f;
     /// <summary>
@@ -585,10 +596,16 @@ public:
     void AddToLocalMovers(std::shared_ptr<MCMover> mover);
 
     /// <summary>
-    /// Adds a mover to the synchronised roster (at most <see cref="MaxMovers1998"/>; port-only (Redux HD): at most
-    /// <see cref="MaxMovers"/> in a match whose map needs MCMatchFeature::ManyUnits); stores its index in the mover.
+    /// Adds a mover to the synchronised roster (at most <see cref="RosterLimit"/>); stores its index in the mover.
     /// </summary>
     void AddToMoverRoster(std::shared_ptr<MCMover> mover);
+
+    /// <summary>
+    /// The synchronised movers the match being played holds: <see cref="MaxMovers1998"/>; port-only (Redux HD),
+    /// <see cref="MaxManyMovers"/> where its map needs MCMatchFeature::ManyUnits, <see cref="MaxMovers"/> where it needs
+    /// MCMatchFeature::MoreUnits.
+    /// </summary>
+    static int32_t RosterLimit();
 
     /// <summary>Adds a mover to player <paramref name="playerNumber"/>'s roster (first free of 12 slots).</summary>
     void AddToPlayerMoverRoster(int32_t playerNumber, std::shared_ptr<MCMover> mover);

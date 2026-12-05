@@ -814,6 +814,9 @@
     <ClCompile Include="network\MCMechHandover.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMoreUnitsMessages.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMPGameConfiguration.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -2305,6 +2308,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMechHandover.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMoreUnitsMessages.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMPGameConfiguration.h">

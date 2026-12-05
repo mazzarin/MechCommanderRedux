@@ -1,17 +1,23 @@
 # Port-only (the personal build): builds the game, the editor and the tests on Windows and runs the tests, as
 # checks.yml's build job does for pull requests, on a push of the fork's windows-* branches (or by hand from the Actions
 # tab). A push of HD doesn't run it: to check HD on Windows, run it by hand on HD (gh workflow run windows.yml --ref HD).
-# That run's build cache is also the one a new windows-* branch's first run starts from, since a run can restore only
-# its own branch's caches and the default branch's. The exes (the tests' mc_tests.exe too, for the test laptop's
-# content installs), the menus' ui folder beside them, the README and licences, which the setup installs (a release's
-# program zip holds them as built), the setup, the version header and MSBuild's log are kept as the run's artifact.
+# The exes (the tests' mc_tests.exe too, for the test laptop's content installs), the menus' ui folder beside them, the
+# README and licences, which the setup installs (a release's program zip holds them as built), the setup, the version
+# header and MSBuild's log are kept as the run's artifact.
+#
+# A run can restore only its own branch's builds and the default branch's (HD's), so a new windows-* branch's first
+# run starts from HD's. After a merge into personal, a run by hand on HD with that commit as cache_commit builds it as a
+# work build, the build every new branch then starts from (gh workflow run windows.yml --ref HD -f cache_commit=<sha>;
+# the commit must be on the fork, on any branch): a branch cut from personal compiles only its own changes.
+#
+# A work build's setup has the sizes of the release live on the downloads host, so it offers "Download it" as that
+# release's does: the setup downloads nothing itself, and the game it installs fetches that release.
 #
 # A release's setup: the release script (the workspace's tools/release/make_release.py make) runs it by hand with the
 # commit to build and the release's sets' sizes, which the setup shows. That run builds the commit as a release is built
 # (whole-program optimization, no cache), the game and the editor only (no tests: the commit's push run tested it), and
-# keeps the sizes it was given as dist/setup-sizes.txt. Where the release has
-# the smaller (2x) HD art, its HD size too (hd2x_bytes), and the setup offers it; a work build given one has a setup
-# whose silent installs choose it, for the setup's test.
+# keeps the sizes it was given as dist/setup-sizes.txt. Where the release has the smaller (2x) HD art, its HD size too
+# (hd2x_bytes), and the setup offers it. Sizes given to a work build stand in for the live release's.
 name: Windows (personal)
 
 on:
@@ -35,40 +41,71 @@ on:
         description: "The release's HD set with the smaller (2x) art, in bytes; empty without one"
         required: false
         default: ''
+      cache_commit:
+        description: "On HD: a commit (all 40 characters) to build as the build new windows-* branches start from"
+        required: false
+        default: ''
 
+# A newer run on the same ref cancels the older; a run of a cache_commit cancels only an older one of a cache_commit.
 concurrency:
-  group: windows-${{ github.ref }}-${{ inputs.commit }}
+  group: windows-${{ github.ref }}-${{ inputs.commit }}${{ inputs.cache_commit && '-cache' || '' }}
   cancel-in-progress: true
 
 jobs:
   build:
     # The release build's image and configuration (release.yml, checks.yml).
     runs-on: windows-2025-vs2026
+    # actions: write for dropping a branch's older builds (gh cache delete).
+    permissions:
+      contents: read
+      actions: write
     env:
       RELEASE_COMMIT: ${{ inputs.commit }}
+      CACHE_COMMIT: ${{ inputs.cache_commit }}
       GAME_BYTES: ${{ inputs.game_bytes }}
       HD_BYTES: ${{ inputs.hd_bytes }}
       HD2X_BYTES: ${{ inputs.hd2x_bytes }}
+      # The commit this run builds: a release's, a cache's or the one pushed.
+      BUILT_COMMIT: ${{ inputs.commit || inputs.cache_commit || github.sha }}
+      # The builds' cache keys all start with this (then the compiler, then the commit built).
+      CACHE_FAMILY: windows-build-
+      # The game's downloads host (ContentHost in src/apps/MCRedux/Main.cpp), whose live release a work build's setup
+      # takes its sizes from.
+      CONTENT_HOST: https://mechcommander-redux-downloads.mazzarin.workers.dev
     steps:
       - name: Check the release's inputs
         if: inputs.commit
         shell: pwsh
         run: |
           if ($env:RELEASE_COMMIT -cnotmatch '^[0-9a-f]{40}\z') { throw "The commit isn't 40 hex characters: $env:RELEASE_COMMIT" }
-          if ($env:GAME_BYTES -notmatch '^[1-9][0-9]*\z' -or $env:HD_BYTES -notmatch '^[1-9][0-9]*\z') {
+          if (-not $env:GAME_BYTES -or -not $env:HD_BYTES) {
             throw "A release's setup needs both sets' sizes in bytes (game $env:GAME_BYTES, HD $env:HD_BYTES)."
           }
 
-      - name: Check the smaller HD art's size
-        if: inputs.hd2x_bytes
+      - name: Check the sizes given
+        if: inputs.game_bytes || inputs.hd_bytes || inputs.hd2x_bytes
         shell: pwsh
         run: |
-          if ($env:HD2X_BYTES -notmatch '^[1-9][0-9]*\z') { throw "The HD set with the smaller art isn't a size in bytes: $env:HD2X_BYTES" }
+          foreach ($size in @(@('game', $env:GAME_BYTES), @('HD', $env:HD_BYTES), @('HD with the smaller art', $env:HD2X_BYTES))) {
+            if ($size[1] -and $size[1] -notmatch '^[1-9][0-9]*\z') { throw "The $($size[0]) set's size isn't a size in bytes: $($size[1])" }
+          }
+
+      - name: Check the cache's commit
+        if: inputs.cache_commit
+        shell: pwsh
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if ($env:CACHE_COMMIT -cnotmatch '^[0-9a-f]{40}\z') { throw "The cache's commit isn't 40 hex characters: $env:CACHE_COMMIT" }
+          if ($env:RELEASE_COMMIT) { throw "A release's commit and a cache's commit can't be built in one run." }
+          if ($env:GITHUB_REF_NAME -ne $env:DEFAULT_BRANCH) {
+            throw "A cache's commit is built on $env:DEFAULT_BRANCH, whose builds every branch can start from, not on $env:GITHUB_REF_NAME."
+          }
 
       - name: Check out
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.commit || github.sha }}
+          ref: ${{ inputs.commit || inputs.cache_commit || github.sha }}
           # The build number is the count of commits (src/MechCommander.props), so it needs the whole history.
           fetch-depth: 0
 
@@ -78,8 +115,38 @@ jobs:
       - name: Check the setup's level
         shell: pwsh
         run: |
-          python src\installer\windows\setup_level.py --check
-          if ($LASTEXITCODE -ne 0) { throw "The setup's level doesn't match its script." }
+          $level = python src\installer\windows\setup_level.py --check
+          if ($LASTEXITCODE -ne 0 -or $level -notmatch '^[1-9][0-9]*\z') { throw "The setup's level doesn't match its script ($level)." }
+          "The setup's level: $level"
+          "MCSetupLevel=$level" >> $env:GITHUB_ENV
+
+      # The setup's script compiled before the build, with no output (ISCC /O-: Inno checks the script for errors and
+      # writes no setup), so a mistake in it fails the run in its first minute rather than after the build. Inno Setup 6
+      # is on the runner's image.
+      - name: Check the setup's script
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "No Inno Setup 6 on this runner ($iscc)." }
+          & $iscc /O- /Q "/DAppVersionNumber=0.0.0.0" "/DAppVersionShown=check" "/DBinDir=$pwd\src\build\bin\x64\Release" `
+            "/DDocsDir=$pwd\src\docs" "/DLicencesFile=$pwd\src\build\setup\licences.txt" "/DSetupLevel=$env:MCSetupLevel" `
+            src\installer\windows\MechCommanderRedux.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC refused the setup's script (exit code $LASTEXITCODE)." }
+          "MCIscc=$iscc" >> $env:GITHUB_ENV
+
+      # A work build's setup gets the sizes of the release live on the downloads host (src/installer/windows/
+      # release_sizes.py), unless the run was given sizes. Without them (the host out of reach) the setup asks only for
+      # the player's copy, as before, and the run goes on with a warning.
+      - name: Get the live release's sizes
+        if: ${{ !inputs.commit }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $defines = python src\installer\windows\release_sizes.py --host $env:CONTENT_HOST
+          if ($LASTEXITCODE -ne 0 -or $defines -cnotmatch '^/DGameBytes=[0-9]+ /DHdBytes=[0-9]+( /DHd2xBytes=[0-9]+)?\z') {
+            throw "No sizes of the live release from $env:CONTENT_HOST ($defines): this build's setup won't offer to download."
+          }
+          "MCLiveSizes=$defines" >> $env:GITHUB_ENV
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -104,10 +171,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "NASM doesn't run ($LASTEXITCODE)." }
           "MCNasm=$(Join-Path $folder 'nasm.exe')" >> $env:GITHUB_ENV
 
-      # A work build starts from the last run's build folder (GitHub's cache, one per branch), so only what changed
-      # since compiles. The key starts with the compiler's version, since objects and precompiled headers from another
-      # compiler can't be reused (not the runner image's: images roll out over days, so runners alternate between two
-      # and each would miss the other's), and ends with the commit the folder was built from. A release builds afresh.
+      # A work build starts from the last run's build folder (GitHub's cache: the branch's own, else HD's), so only
+      # what changed since compiles. The key starts with the compiler's version, since objects and precompiled headers
+      # from another compiler can't be reused (not the runner image's: images roll out over days, so runners alternate
+      # between two and each would miss the other's), and ends with the commit the folder was built from. A release
+      # builds afresh.
       - name: Name the build cache
         if: ${{ !inputs.commit }}
         id: cache-name
@@ -118,7 +186,7 @@ jobs:
           $tools = (Get-Content -Raw "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
           if (-not $tools) { throw "No MSVC tools version under $vs." }
           "MSVC $tools"
-          "prefix=windows-build-msvc-$tools-" >> $env:GITHUB_OUTPUT
+          "prefix=$($env:CACHE_FAMILY)msvc-$tools-" >> $env:GITHUB_OUTPUT
 
       - name: Restore the last build
         if: ${{ !inputs.commit }}
@@ -126,7 +194,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: src/build
-          key: ${{ steps.cache-name.outputs.prefix }}${{ github.sha }}
+          key: ${{ steps.cache-name.outputs.prefix }}${{ env.BUILT_COMMIT }}
           restore-keys: ${{ steps.cache-name.outputs.prefix }}
 
       # The checkout dates every file now, newer than the cached objects. Unchanged files are dated back and the ones
@@ -186,7 +254,29 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: src/build
-          key: ${{ steps.cache-name.outputs.prefix }}${{ github.sha }}
+          key: ${{ steps.cache-name.outputs.prefix }}${{ env.BUILT_COMMIT }}
+
+      # GitHub keeps 10 GB of builds for the repository (about 13 of ours) and drops the least recently used past it,
+      # so a branch's older builds would push out other branches' and HD's. Only the build just saved stays for this
+      # branch; a build missing from the list leaves the older ones be. A failure here doesn't fail the run.
+      - name: Drop the branch's older builds
+        if: ${{ success() && !inputs.commit }}
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEPT_KEY: ${{ steps.cache-name.outputs.prefix }}${{ env.BUILT_COMMIT }}
+        run: |
+          $listed = gh cache list --ref $env:GITHUB_REF --key $env:CACHE_FAMILY --limit 100 --json id,key
+          if ($LASTEXITCODE -ne 0) { throw "Couldn't list $env:GITHUB_REF's builds (gh exit code $LASTEXITCODE)." }
+          $caches = @($listed | ConvertFrom-Json)
+          if (-not ($caches | Where-Object key -eq $env:KEPT_KEY)) { "The build just saved ($env:KEPT_KEY) isn't listed: none dropped."; exit 0 }
+          foreach ($cache in $caches | Where-Object key -ne $env:KEPT_KEY) {
+            gh cache delete $cache.id
+            if ($LASTEXITCODE -ne 0) { throw "Couldn't drop $env:GITHUB_REF's build $($cache.key) (gh exit code $LASTEXITCODE)." }
+            "Dropped $($cache.key)"
+          }
 
       - name: Version
         if: success() || failure()
@@ -196,14 +286,14 @@ jobs:
       # The game: tests need the retail install (--game), which the runner doesn't have; they pass with a note. The
       # reports' backend asks the live reports Worker its region and sends it a report it refuses (nothing kept). The
       # internet games' WebSocket opens the games service's list (it hosts nothing) and must refuse badssl.com's hosts
-      # with bad certificates.
+      # with bad certificates. The isolated tests run as many at a time as the runner has processors (--jobs).
       - name: Test
         if: ${{ !inputs.commit }}
-        run: src\build\bin\x64\Release\mc_tests.exe --reports-server https://mechcommander-redux-reports.mazzarin.workers.dev --websocket-service wss://mechcommander-redux-games.mazzarin.workers.dev/list?proto=1
+        run: src\build\bin\x64\Release\mc_tests.exe --jobs $env:NUMBER_OF_PROCESSORS --reports-server https://mechcommander-redux-reports.mazzarin.workers.dev --websocket-service wss://mechcommander-redux-games.mazzarin.workers.dev/list?proto=1
 
       # The setup (src/installer/windows), stamped with the version built into the exes, with the licences of the code
-      # built into them. Inno Setup 6 is on the runner's image. A work build's setup has no release's sizes, so it shows
-      # none and asks only for the player's copy; a release's has them.
+      # built into them, with a release's sizes as given, or a work build's: the live release's, each given one standing
+      # in (without them its setup asks only for the player's copy).
       - name: Setup
         shell: pwsh
         run: |
@@ -211,17 +301,20 @@ jobs:
           $number = [regex]::Match($header, '#define MC_VERSION "([0-9.]+)"').Groups[1].Value
           $shown = [regex]::Match($header, '#define MC_VERSION_SHOWN "([^"]+)"').Groups[1].Value
           if (-not $number -or -not $shown) { throw "MCVersion.h has no MC_VERSION or MC_VERSION_SHOWN." }
-          $level = python src\installer\windows\setup_level.py --check
-          if ($LASTEXITCODE -ne 0 -or $level -notmatch '^[1-9][0-9]*\z') { throw "No setup level ($level)." }
+          if (-not $env:MCSetupLevel -or -not $env:MCIscc) { throw "The setup's level or ISCC wasn't found before the build." }
           $licences = "$pwd\src\build\setup\licences.txt"
           & src\installer\windows\make_licences.ps1 -LibDir "$pwd\src\lib" -Out $licences
-          $sizes = @()
-          if ($env:RELEASE_COMMIT) { $sizes = "/DGameBytes=$env:GAME_BYTES", "/DHdBytes=$env:HD_BYTES" }
-          if ($env:HD2X_BYTES) { $sizes += "/DHd2xBytes=$env:HD2X_BYTES" }
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { throw "No Inno Setup 6 on this runner ($iscc)." }
-          & $iscc "/DAppVersionNumber=$number" "/DAppVersionShown=$shown" "/DBinDir=$pwd\src\build\bin\x64\Release" `
-            "/DDocsDir=$pwd\src\docs" "/DLicencesFile=$licences" "/DSetupLevel=$level" @sizes "/O$pwd\dist" src\installer\windows\MechCommanderRedux.iss
+          $sizes = [ordered]@{}
+          if (-not $env:RELEASE_COMMIT -and $env:MCLiveSizes) {
+            foreach ($define in $env:MCLiveSizes -split ' ') { $name, $value = $define.Substring(2) -split '=', 2; $sizes[$name] = $value }
+          }
+          foreach ($given in @(@('GameBytes', $env:GAME_BYTES), @('HdBytes', $env:HD_BYTES), @('Hd2xBytes', $env:HD2X_BYTES))) {
+            if ($given[1]) { $sizes[$given[0]] = $given[1] }
+          }
+          $defines = @($sizes.GetEnumerator() | ForEach-Object { "/D$($_.Key)=$($_.Value)" })
+          "The setup's sizes: $(if ($defines) { $defines -join ' ' } else { 'none' })"
+          & $env:MCIscc "/DAppVersionNumber=$number" "/DAppVersionShown=$shown" "/DBinDir=$pwd\src\build\bin\x64\Release" `
+            "/DDocsDir=$pwd\src\docs" "/DLicencesFile=$licences" "/DSetupLevel=$env:MCSetupLevel" @defines "/O$pwd\dist" src\installer\windows\MechCommanderRedux.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE." }
           if ($env:RELEASE_COMMIT) {
             $record = "commit=$env:RELEASE_COMMIT GameBytes=$env:GAME_BYTES HdBytes=$env:HD_BYTES"
@@ -233,7 +326,7 @@ jobs:
         if: success() || failure()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-${{ inputs.commit || github.sha }}
+          name: windows-${{ env.BUILT_COMMIT }}
           retention-days: 7
           if-no-files-found: warn
           path: |

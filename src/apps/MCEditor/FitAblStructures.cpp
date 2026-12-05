@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "EditorThirdSide.h"
 
 // FitAbl's structures and lookout points (0x11028690-0x11038e50, 0x11059420-0x1105d83c): the _STR and _LOP include
 // files, and the index of an assignment among the mission's parts.
@@ -21,6 +22,15 @@ namespace
     inline constexpr short THIRD_ALIGNMENT = 3;
     const char* const THIRD_SIDE_NUMBER = "3";
     const char* const THIRD_SIDE_ARGUMENT = ",3)";
+    /// <summary>
+    /// A perimeter alarm's check: the Clan's (Team 2's) trips on the Inner Sphere (Team 1), the Inner Sphere's on the
+    /// Clan.
+    /// </summary>
+    const char* const PLAYER_FORCE_HOT_SPOT = "if (inHotSpot(PLAYER_FORCE,aPoint[0],aPoint[1],100)) then";
+    const char* const CLAN_FORCE_HOT_SPOT = "if (inHotSpot(CLAN_FORCE,aPoint[0],aPoint[1],100)) then";
+    /// <summary>Port-only (Redux HD): the third side's, against both teams.</summary>
+    const char* const BOTH_FORCES_HOT_SPOT = "if ((inHotSpot(PLAYER_FORCE,aPoint[0],aPoint[1],100)) OR "
+                                             "(inHotSpot(CLAN_FORCE,aPoint[0],aPoint[1],100))) then";
     /// <summary>The columns the structures' code is indented to.</summary>
     inline constexpr int COLUMN_1 = 6;
     inline constexpr int COLUMN_2 = 12;
@@ -366,17 +376,21 @@ void FitAbl::writeStructures(short missionId)
 
                 if (is(alignment, CLAN_ALIGNMENT))
                 {
-                    hotSpot = "if (inHotSpot(PLAYER_FORCE,aPoint[0],aPoint[1],100)) then";
+                    hotSpot = PLAYER_FORCE_HOT_SPOT;
                 }
                 else if (is(alignment, INNER_SPHERE_ALIGNMENT))
                 {
-                    hotSpot = "if (inHotSpot(CLAN_FORCE,aPoint[0],aPoint[1],100)) then";
+                    hotSpot = CLAN_FORCE_HOT_SPOT;
                 }
                 else if (is(alignment, THIRD_ALIGNMENT))
                 {
-                    // Port-only (Redux HD): the third side's, against both teams.
-                    hotSpot = "if ((inHotSpot(PLAYER_FORCE,aPoint[0],aPoint[1],100)) OR "
-                              "(inHotSpot(CLAN_FORCE,aPoint[0],aPoint[1],100))) then";
+                    // Port-only (Redux HD): the third side's, against the teams it fights: both, or alongside a team
+                    // (the mission's ThirdSideAlly, EditorThirdSide.h) the other, as that team's own alarm.
+                    const COleVariant allyColumn = (*mission)["ThirdSideAlly"];
+                    const long ally = Vb::IsNull(allyColumn) ? THIRD_SIDE_ALLY_NONE : Vb::CLng(allyColumn);
+                    hotSpot = ally == THIRD_SIDE_ALLY_TEAM1   ? CLAN_FORCE_HOT_SPOT
+                              : ally == THIRD_SIDE_ALLY_TEAM2 ? PLAYER_FORCE_HOT_SPOT
+                                                              : BOTH_FORCES_HOT_SPOT;
                 }
                 else
                 {

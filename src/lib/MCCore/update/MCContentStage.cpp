@@ -158,6 +158,11 @@ namespace
         uint64_t BytesNeeded() const { return _Needed; }
         /// <summary>Whether a file downloaded wasn't as the list has it (deleted: the next try downloads it afresh).</summary>
         bool Damaged() const { return _Damaged; }
+        /// <summary>
+        /// Whether a worker's fetch failed with its source saying the host was out of reach: staging's own source,
+        /// which made the workers' (MCSource::Another), never fetched those files, so it can't say so itself.
+        /// </summary>
+        bool WorkerUnreachable() const { return _WorkerUnreachable; }
 
         std::expected<void, std::string> Run()
         {
@@ -921,6 +926,11 @@ namespace
 
                 auto fetched = fetch(source, index, ahead.Ending);
 
+                if (!fetched && source.HostUnreachable())
+                {
+                    _WorkerUnreachable = true;
+                }
+
                 {
                     const std::scoped_lock lock(ahead.Lock);
                     ahead.Fetched[index] = std::move(fetched);
@@ -1238,6 +1248,8 @@ namespace
         uint64_t _Needed = 0;
         /// <summary>A file downloaded (on any worker) wasn't the list's.</summary>
         std::atomic<bool> _Damaged = false;
+        /// <summary>A worker's fetch failed with the host out of reach (<see cref="WorkerUnreachable"/>).</summary>
+        std::atomic<bool> _WorkerUnreachable = false;
         /// <summary>How many zips are fetched at once: as many as the disk has room for, at most ZipWorkers (CheckSpace).</summary>
         size_t _ZipsAhead = 1;
         /// <summary>The workers' sources while they fetch ahead.</summary>
@@ -1534,7 +1546,8 @@ std::expected<void, MCUpdateWork::MCFailure> MCContentStage::Stage(MCUpdateDisk&
 
     MCFailureKind kind = MCFailureKind::Other;
 
-    if (source.HostUnreachable())
+    // A worker's source too: zips or patches fetched at once each come over a source of their own.
+    if (source.HostUnreachable() || stager.WorkerUnreachable())
     {
         kind = MCFailureKind::Unreachable;
     }

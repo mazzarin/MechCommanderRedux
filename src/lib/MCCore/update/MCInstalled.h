@@ -57,6 +57,11 @@ namespace MCInstalled
         /// </summary>
         std::map<std::string, uint64_t, std::less<>> SetBytes;
         /// <summary>
+        /// Port-only (Redux HD): the fan campaigns' packages the release lists, got or not, with their facts, so
+        /// CAMPAIGNS shows each one offline (none recorded by an earlier version).
+        /// </summary>
+        std::vector<MCContentList::MCPackage> Packages;
+        /// <summary>
         /// The swap that wrote it (a random id each update's journal carries; empty none): the swap is committed once
         /// the record on disk is its own, whatever the release (a repair keeps the same one).
         /// </summary>

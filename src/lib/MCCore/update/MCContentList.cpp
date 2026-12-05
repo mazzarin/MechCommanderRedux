@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "update/MCContentList.h"
+#include "main/MCFanCampaign.h"
+#include "update/MCContentListJson.h"
 #include "update/MCUpdateJson.h"
 
 static_assert(MCContentList::InUpdateFolder<"installed.json"> == "Redux update/installed.json");
@@ -23,6 +25,17 @@ namespace
     constexpr std::string_view ZipKey = "zip";
     constexpr std::string_view PatchesKey = "patches";
     constexpr std::string_view FromKey = "from";
+    /// <summary>The fan campaigns' packages (MCPackage) and their facts.</summary>
+    constexpr std::string_view PackagesKey = "packages";
+    constexpr std::string_view IdKey = "id";
+    constexpr std::string_view VersionKey = "version";
+    constexpr std::string_view CampaignsKey = "campaigns";
+    constexpr std::string_view SlotKey = "slot";
+    constexpr std::string_view AuthorsKey = "authors";
+    constexpr std::string_view MissionsKey = "missions";
+    constexpr std::string_view IncludesKey = "includes";
+    constexpr std::string_view CreditKey = "credit";
+    constexpr std::string_view CreditPageKey = "credit_page";
     constexpr char Separator = '/';
     /// <summary>Characters Windows refuses in a name.</summary>
     constexpr std::string_view WindowsRefuses = "\\:*?\"<>|";
@@ -208,6 +221,181 @@ namespace
 
         CheckNoClashes(withOwnPaths);
     }
+
+    /// <summary>Whether <paramref name="path"/> lies in the folder <paramref name="folder"/> (spelled as given, '/' apart).</summary>
+    bool InFolder(std::string_view path, std::string_view folder)
+    {
+        return path.size() > folder.size() + 1 && path.starts_with(folder) && path[folder.size()] == Separator;
+    }
+
+    /// <summary>
+    /// Refuses a file (or variant) of a package's set outside its folder (<c>Campaigns/&lt;id&gt;/</c>, its HD in
+    /// <c>Campaigns/&lt;id&gt;/HD/</c> and its other files out of that), a package's set named for an id no package can
+    /// have, and any other set's file in <c>Campaigns/</c>: a package's folder holds its own sets' files alone.
+    /// </summary>
+    void CheckCampaignFolders(const std::vector<MCFile>& files)
+    {
+        const std::string campaignsFolded = FoldedPath(MCFanCampaign::Folder);
+
+        for (const MCFile& file : files)
+        {
+            const std::optional<std::string_view> id = CampaignOf(file.Set);
+
+            if (!id)
+            {
+                const std::string folded = FoldedPath(file.Path);
+
+                if (InFolder(folded, campaignsFolded))
+                {
+                    Fail("\"{}\" is in {}/, which holds the fan campaigns' sets alone, but is of the set \"{}\"",
+                         file.Path, MCFanCampaign::Folder, file.Set);
+                }
+
+                continue;
+            }
+
+            if (!MCFanCampaign::IsId(*id))
+            {
+                Fail("the set \"{}\" names a package no package can be", file.Set);
+            }
+
+            const std::string folder = std::format("{}/{}", MCFanCampaign::Folder, *id);
+            const std::string hd = std::format("{}/{}", folder, HdFolder);
+            const bool hdSet = IsCampaignHdSet(file.Set);
+
+            if (!InFolder(file.Path, hdSet ? hd : folder))
+            {
+                Fail("\"{}\" is of the set \"{}\", whose files are in {}/", file.Path, file.Set, hdSet ? hd : folder);
+            }
+
+            if (!hdSet && InFolder(FoldedPath(file.Path), FoldedPath(hd)))
+            {
+                Fail("\"{}\" is in {}/, which holds the set \"{}\" alone", file.Path, hd, CampaignHdSet(*id));
+            }
+        }
+    }
+
+    /// <summary>The strings <paramref name="object"/>'s <paramref name="key"/> holds; none without it.</summary>
+    std::vector<std::string> StringsOr(const MCJson& object, std::string_view key)
+    {
+        return object.contains(key) ? Strings(object, key) : std::vector<std::string>();
+    }
+
+    MCCampaignFacts ReadCampaignFacts(const MCJson& json)
+    {
+        return {.Slot = Text(json, SlotKey),
+                .Name = Text(json, NameKey),
+                .Authors = StringsOr(json, AuthorsKey),
+                .Missions = CountOr(json, MissionsKey, 0),
+                .Includes = StringsOr(json, IncludesKey),
+                .Credit = TextOr(json, CreditKey, {}),
+                .CreditPage = TextOr(json, CreditPageKey, {})};
+    }
+}
+
+std::string MCContentList::CampaignSet(std::string_view id)
+{
+    return std::format("{}{}", CampaignSetPrefix, id);
+}
+
+std::string MCContentList::CampaignHdSet(std::string_view id)
+{
+    return std::format("{}{}{}", CampaignSetPrefix, id, CampaignHdSuffix);
+}
+
+std::optional<std::string_view> MCContentList::CampaignOf(std::string_view set)
+{
+    if (!set.starts_with(CampaignSetPrefix))
+    {
+        return std::nullopt;
+    }
+
+    std::string_view id = set.substr(CampaignSetPrefix.size());
+
+    if (id.ends_with(CampaignHdSuffix))
+    {
+        id.remove_suffix(CampaignHdSuffix.size());
+    }
+
+    return id;
+}
+
+bool MCContentList::IsCampaignHdSet(std::string_view set)
+{
+    return CampaignOf(set).has_value() && set.ends_with(CampaignHdSuffix);
+}
+
+void MCContentList::WritePackages(MCUpdateJson::MCJson& object, const std::vector<MCPackage>& packages)
+{
+    if (packages.empty())
+    {
+        return;
+    }
+
+    MCJson entries = MCJson::array();
+
+    for (const MCPackage& package : packages)
+    {
+        MCJson campaigns = MCJson::array();
+
+        for (const MCCampaignFacts& campaign : package.Campaigns)
+        {
+            MCJson facts{{SlotKey, campaign.Slot},
+                         {NameKey, campaign.Name},
+                         {AuthorsKey, campaign.Authors},
+                         {MissionsKey, campaign.Missions},
+                         {IncludesKey, campaign.Includes}};
+
+            // A credit is written only when the package gives one, as campaign.json does.
+            for (const auto& [key, credit] :
+                 {std::pair{CreditKey, &campaign.Credit}, std::pair{CreditPageKey, &campaign.CreditPage}})
+            {
+                if (!credit->empty())
+                {
+                    facts[std::string(key)] = *credit;
+                }
+            }
+
+            campaigns.push_back(std::move(facts));
+        }
+
+        entries.push_back({{IdKey, package.Id},
+                           {VersionKey, package.Version},
+                           {NameKey, package.Name},
+                           {CampaignsKey, std::move(campaigns)}});
+    }
+
+    object[std::string(PackagesKey)] = std::move(entries);
+}
+
+std::vector<MCPackage> MCContentList::ReadPackages(const MCUpdateJson::MCJson& object)
+{
+    std::vector<MCPackage> packages;
+    std::set<std::string, std::less<>> ids;
+
+    for (const MCJson& entry : Array(object, PackagesKey, false))
+    {
+        MCPackage package{.Id = Text(entry, IdKey), .Version = Text(entry, VersionKey), .Name = Text(entry, NameKey)};
+
+        if (!MCFanCampaign::IsId(package.Id))
+        {
+            Fail("\"{}\" can't be a package's id", package.Id);
+        }
+
+        if (!ids.insert(package.Id).second)
+        {
+            Fail("the package \"{}\" is named twice", package.Id);
+        }
+
+        for (const MCJson& campaign : Array(entry, CampaignsKey, false))
+        {
+            package.Campaigns.push_back(ReadCampaignFacts(campaign));
+        }
+
+        packages.push_back(std::move(package));
+    }
+
+    return packages;
 }
 
 std::vector<MCFile> MCContentList::ForSets(const MCList& list, const std::set<std::string, std::less<>>& sets)
@@ -436,6 +624,11 @@ std::expected<MCList, std::string> MCContentList::Read(std::string_view payload)
                                   }
 
                                   CheckVariants(list.Files, list.Variants);
+                                  CheckCampaignFolders(list.Files);
+                                  CheckCampaignFolders(list.Variants);
+
+                                  // The fan campaigns' packages, which a game before them reads past.
+                                  list.Packages = ReadPackages(json);
                                   return list;
                               });
 }
@@ -500,6 +693,8 @@ std::string MCContentList::Write(const MCList& list)
     {
         json[std::string(VariantsKey)] = entries(list.Variants);
     }
+
+    WritePackages(json, list.Packages);
 
     return json.dump(1);
 }

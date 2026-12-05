@@ -139,13 +139,16 @@ namespace
                     .Machine = Machine};
         }
 
-        /// <summary>The release's list is now <paramref name="list"/>, hosted, and release.json names it.</summary>
-        void SetList(MCContentList::MCList list)
+        /// <summary>
+        /// The release's list is now <paramref name="list"/>, hosted, and release.json names it, at
+        /// <paramref name="issue"/>, as release <paramref name="number"/>.
+        /// </summary>
+        void SetList(MCContentList::MCList list, uint64_t issue = 1, uint64_t number = 2)
         {
             List = std::move(list);
             ListText = MCContentList::Write(List);
             Write(Host.Path() / "lists" / (MCSha256::Hex(MCSha256::Of(ListText)) + ".json"), ListText);
-            Publish(1, 2, RunningBuild);
+            Publish(issue, number, RunningBuild);
         }
 
         /// <summary>The machine the copy runs on (its memory not known: the full HD art).</summary>
@@ -4695,4 +4698,431 @@ TEST_CASE("updater: the art a program installed alone came for, without HD (the 
           lines.end());
     CHECK(std::ranges::none_of(lines, [](const std::string& line) { return line.starts_with("NEW HD ART"); }));
     CHECK_EQ(UpdateLineText(), std::format("VERSION {} ({}) IS IN", ReleaseVersion, RunningBuild));
+}
+
+namespace
+{
+    // Port-only (Redux HD's fan campaigns, SPEC-campaigns.md): a package's sets got (GET), stopped, removed and updated.
+
+    constexpr std::string_view Dh42 = "dh42";
+    constexpr std::string_view Prom = "prom";
+
+    /// <summary>The sets with HD and dh42 got.</summary>
+    const MCContentUpdater::MCSets WithDh42 = {"campaign:dh42", "campaign:dh42:hd", "game", "hd"};
+
+    /// <summary>
+    /// <paramref name="list"/> with the package <paramref name="id"/> at <paramref name="version"/> in place of any
+    /// earlier one, as the release script lists it: its files and its HD each in a zip of their own, hosted at
+    /// <paramref name="release"/>'s host; each file's bytes say its version.
+    /// </summary>
+    MCContentList::MCList WithPackage(const MCHostedRelease& release, MCContentList::MCList list, std::string_view id,
+                                      std::string_view version)
+    {
+        const std::string folder = std::format("Campaigns/{}/", id);
+        const std::string zips = std::format("campaign-{}-", id);
+        std::erase_if(list.Files, [&](const MCContentList::MCFile& file) { return file.Path.starts_with(folder); });
+        std::erase_if(list.Zips, [&](const MCContentList::MCZip& zip) { return zip.Name.starts_with(zips); });
+        std::erase_if(list.Packages, [&](const MCContentList::MCPackage& package) { return package.Id == id; });
+
+        const auto add = [&](const std::vector<std::pair<std::string, std::string>>& files, const std::string& set,
+                             std::string_view kind)
+        {
+            const std::string name = std::format("{}{}{}.zip", zips, kind, version);
+            const std::string zip = StoredZip(files);
+            Write(release.Host.Path() / name, zip);
+            list.Zips.push_back({name, zip.size(), MCSha256::Of(zip)});
+
+            for (const auto& [path, bytes] : files)
+            {
+                list.Files.push_back(
+                    {.Path = path, .Set = set, .Size = bytes.size(), .Sha256 = MCSha256::Of(bytes), .Zip = name});
+            }
+        };
+
+        add({{folder + "campaign.json", std::format(R"({{"id": "{}", "version": "{}"}})", id, version)},
+             {folder + "missions/m01.fit", std::format("{} mission one, {}", id, version)}},
+            MCContentList::CampaignSet(id), "");
+        add({{folder + "HD/briefing.hda", std::format("{} briefing art, {}", id, version)}},
+            MCContentList::CampaignHdSet(id), "hd-");
+        list.Packages.push_back(
+            {.Id = std::string(id),
+             .Version = std::string(version),
+             .Name = std::format("Package {}", id),
+             .Campaigns = {
+                 {.Slot = "original", .Name = std::format("Campaign {}", id), .Authors = {"A fan"}, .Missions = 1}}});
+        return list;
+    }
+
+    /// <summary>Release 2 hosted with the packages dh42 and prom, and the copy brought to it (neither got).</summary>
+    void ToReleaseWithPackages(MCHostedRelease& release)
+    {
+        release.SetList(WithPackage(release, WithPackage(release, release.List, Dh42, "v1"), Prom, "v1"));
+        UpdateToRelease2(release);
+    }
+
+    /// <summary>The package <paramref name="id"/>'s row as CAMPAIGNS shows it (REQUIREs it listed).</summary>
+    MCUpdater::MCCampaignPackage Row(std::string_view id)
+    {
+        for (const MCUpdater::MCCampaignPackage& package : MCUpdater::CampaignPackages())
+        {
+            if (package.Id == id)
+            {
+                return package;
+            }
+        }
+
+        FAIL("the package isn't listed");
+        return {};
+    }
+
+    /// <summary>
+    /// The game folder's files and folders but the update folder's and those in <c>Campaigns/</c>: the install's own,
+    /// which a package's change never touches.
+    /// </summary>
+    std::map<std::string, std::string> InstallOwn(const std::filesystem::path& game)
+    {
+        std::map<std::string, std::string> contents = FolderContents(game);
+        std::erase_if(contents, [](const auto& entry)
+                      { return entry.first.starts_with("Redux update") || entry.first.starts_with("Campaigns"); });
+        return contents;
+    }
+
+    /// <summary>The bytes <paramref name="release"/>'s list gives the package <paramref name="id"/>, its HD with it.</summary>
+    uint64_t PackageBytes(const MCHostedRelease& release, std::string_view id)
+    {
+        const auto bytes = MCContentList::SetBytes(release.List);
+        return bytes.at(MCContentList::CampaignSet(id)) + bytes.at(MCContentList::CampaignHdSet(id));
+    }
+
+    /// <summary>The fan campaign <paramref name="id"/> plays (MCFileSystem's campaign roots) for the scope's length.</summary>
+    class MCCampaignPlays
+    {
+    public:
+        MCCampaignPlays(const MCHostedRelease& release, std::string_view id)
+        {
+            MCFileSystem::SetCampaignRoots(release.Game.Path() / "Campaigns" / MCFileSystem::FromUtf8(id),
+                                           release.User.Path() / "Campaigns" / MCFileSystem::FromUtf8(id));
+        }
+
+        ~MCCampaignPlays() { MCFileSystem::SetCampaignRoots({}, {}); }
+
+        MCCampaignPlays(const MCCampaignPlays&) = delete;
+        MCCampaignPlays& operator=(const MCCampaignPlays&) = delete;
+    };
+}
+
+TEST_CASE("content updater: a package chosen comes by its own change, never with an update; an update keeps those the "
+          "copy has, their HD with HD; a game before packages plans the sets kept as they are")
+{
+    MCHostedRelease release("campaign-wanted");
+    const std::filesystem::path& game = release.Game.Path();
+    ToReleaseWithPackages(release);
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const auto record = [&]
+    {
+        const auto read = MCInstalled::Read(game);
+        REQUIRE(read.has_value());
+        return *read;
+    };
+
+    CHECK(record().Packages == release.List.Packages);
+    REQUIRE(MCContentUpdater::Choose(*disk, game, {"game", "hd", "campaign:dh42"}).has_value());
+    CHECK(MCContentUpdater::Wanted(release.Setup(), *disk, record()) == WithDh42);
+    CHECK(MCContentUpdater::Wanted(release.Setup(), *disk, record(), MCContentUpdater::MCFor::Downloading) == WithHd);
+    REQUIRE(MCContentUpdater::Choose(*disk, game, {"game", "campaign:dh42", "campaign:dh42:hd"}).has_value());
+    const MCContentUpdater::MCSets withoutHd = {"campaign:dh42", "game"};
+    CHECK(MCContentUpdater::Wanted(release.Setup(), *disk, record()) == withoutHd);
+
+    ChangeSets(release, WithDh42);
+    CHECK(InstalledSets(release) == WithDh42);
+    CHECK(MCContentUpdater::Wanted(release.Setup(), *disk, record(), MCContentUpdater::MCFor::Downloading) == WithDh42);
+
+    // As a game before packages plans an update: the sets kept, as they are, and a list it reads without "packages".
+    // Every file of the package got is kept; none of a package not got is planned.
+    const auto chosen = MCContentUpdater::Chosen(*disk, game);
+    REQUIRE(chosen.has_value());
+    CHECK(*chosen == WithDh42);
+    MCContentList::MCList older = release.List;
+    older.Packages.clear();
+    MCContentFolder folder(game);
+    const auto plan = MCContentPlan::Make(folder, record(), older, MCSha256::Of(release.ListText), *chosen);
+    REQUIRE(plan.has_value());
+    size_t packageFiles = 0;
+
+    for (const MCContentPlan::MCStep& step : plan->Steps)
+    {
+        if (step.Path.starts_with("Campaigns/"))
+        {
+            packageFiles++;
+            CHECK(step.Action == MCContentPlan::MCAction::Keep);
+            CHECK(step.Path.starts_with("Campaigns/dh42/"));
+        }
+    }
+
+    CHECK_EQ(packageFiles, size_t{3});
+}
+
+TEST_CASE("updater: GET on a fan campaign's package downloads it while the game plays and puts it in at once; REMOVE "
+          "takes it out offline; the install's other files, another package, the player's saves and their own files in "
+          "Campaigns/ stay as they were")
+{
+    MCHostedRelease release("campaign-get");
+    const std::filesystem::path& game = release.Game.Path();
+    ToReleaseWithPackages(release);
+    const std::filesystem::path save = release.User.Path() / "Campaigns" / "dh42" / "saves" / "one.sav";
+    Write(save, "the player's save");
+    Write(game / "Campaigns" / "mine" / "own.fit", "the player's own file");
+    const auto own = InstallOwn(game);
+    const auto reachable = std::make_shared<std::atomic<bool>>(true);
+    MCUpdaterScope scope(release, false,
+                         [host = release.Host.Path(), reachable]() -> std::unique_ptr<MCContentStage::MCSource>
+                         {
+                             if (*reachable)
+                             {
+                                 return std::make_unique<MCFolderSource>(host);
+                             }
+
+                             return UnreachableSource();
+                         });
+
+    REQUIRE_EQ(MCUpdater::CampaignPackages().size(), size_t{2});
+    const MCUpdater::MCCampaignPackage shown = Row(Dh42);
+    CHECK_EQ(shown.Name, std::string("Package dh42"));
+    CHECK_EQ(shown.Version, std::string("v1"));
+    REQUIRE_EQ(shown.Campaigns.size(), size_t{1});
+    CHECK_EQ(shown.Campaigns.front().Name, std::string("Campaign dh42"));
+    CHECK_EQ(shown.Campaigns.front().Missions, uint64_t{1});
+    CHECK(!shown.Installed);
+    CHECK(!shown.Chosen);
+    CHECK(shown.Stage == MCStage::None);
+    CHECK_EQ(shown.Bytes, PackageBytes(release, Dh42));
+    MCUpdater::CheckAtStart();
+    REQUIRE(FramesUntilIdle());
+    CHECK(Stage() == MCStage::None);
+
+    const uint64_t revision = MCUpdater::Revision();
+    MCUpdater::GetCampaign(Dh42);
+    CHECK(MCUpdater::Revision() > revision);
+    CHECK(Row(Dh42).Chosen);
+    CHECK(Row(Dh42).Stage == MCStage::Downloading);
+    CHECK(MCUpdater::HdPack().Stage == MCStage::None);
+    REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    CHECK(Row(Dh42).Stage == MCStage::None);
+    CHECK(!Row(Prom).Installed);
+    CHECK(!release.Armed());
+    CHECK(StagingFree(game));
+    CHECK_EQ(Read(game / "Campaigns" / "dh42" / "missions" / "m01.fit"), std::string("dh42 mission one, v1"));
+    CHECK_EQ(Read(game / "Campaigns" / "dh42" / "HD" / "briefing.hda"), std::string("dh42 briefing art, v1"));
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "prom"));
+    CHECK(InstalledSets(release) == WithDh42);
+    CHECK(MCContentUpdater::Chosen(*MakeDisk(), game) == WithDh42);
+    CHECK(InstallOwn(game) == own);
+
+    // REMOVE with the host out of reach: planned from the record alone.
+    *reachable = false;
+    MCUpdater::RemoveCampaign(Dh42);
+    CHECK(!Row(Dh42).Chosen);
+    REQUIRE(FramesUntil([] { return !Row(Dh42).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    CHECK(Row(Dh42).Stage == MCStage::None);
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "dh42" / "campaign.json"));
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "dh42" / "HD" / "briefing.hda"));
+    CHECK(InstalledSets(release) == WithHd);
+    CHECK(!release.Armed());
+    CHECK_EQ(Read(save), std::string("the player's save"));
+    CHECK_EQ(Read(game / "Campaigns" / "mine" / "own.fit"), std::string("the player's own file"));
+    CHECK(InstallOwn(game) == own);
+}
+
+TEST_CASE("updater: a package's change waits for the next start (RESTART) while its campaign plays or another copy of "
+          "the game runs, the game's lock held shared again; the start's swap puts it in")
+{
+    MCHostedRelease release("campaign-later");
+    const std::filesystem::path& game = release.Game.Path();
+    ToReleaseWithPackages(release);
+    ChangeSets(release, WithDh42);
+
+    {
+        const MCCampaignPlays plays(release, Dh42);
+        MCUpdaterScope scope(release, false);
+        REQUIRE(Row(Dh42).Installed);
+        MCUpdater::RemoveCampaign(Dh42);
+        REQUIRE(FramesUntil([] { return Row(Dh42).Stage == MCStage::Ready; }));
+        CHECK(Row(Dh42).Installed);
+        CHECK(Row(Dh42).Hold == MCUpdater::MCHdHold::NextStart);
+        CHECK(MCUpdater::CanRestartForCampaigns());
+        CHECK(release.Armed());
+        CHECK(std::filesystem::exists(game / "Campaigns" / "dh42" / "campaign.json"));
+
+        // A GET now is kept for a later start.
+        MCUpdater::GetCampaign(Prom);
+        CHECK(Row(Prom).Chosen);
+        CHECK(Row(Prom).Stage == MCStage::None);
+        CHECK(Row(Prom).Hold == MCUpdater::MCHdHold::NextStart);
+        CHECK(!MCUpdater::Working());
+    }
+
+    REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "dh42" / "campaign.json"));
+
+    // Another copy runs: prom's GET (kept) waits for the next start too, and the game's lock is held shared again.
+    const std::unique_ptr<MCUpdateLock> ours = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    const std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(ours->TryShared());
+    REQUIRE(other->TryShared());
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::SetGameLock(*ours);
+        CHECK(Row(Prom).Chosen);
+        CHECK(!Row(Prom).Installed);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntil([] { return Row(Prom).Stage == MCStage::Ready; }));
+        CHECK(!Row(Prom).Installed);
+        CHECK(release.Armed());
+        CHECK(!std::filesystem::exists(game / "Campaigns" / "prom"));
+        other->Release();
+        const std::unique_ptr<MCUpdateLock> third = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+        CHECK(!third->TryExclusive());
+        MCUpdater::SetGameLock(std::nullopt);
+    }
+
+    ours->Release();
+    REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    CHECK_EQ(Read(game / "Campaigns" / "prom" / "missions" / "m01.fit"), std::string("prom mission one, v1"));
+    const MCContentUpdater::MCSets withProm = {"campaign:prom", "campaign:prom:hd", "game", "hd"};
+    CHECK(InstalledSets(release) == withProm);
+}
+
+TEST_CASE("updater: STOP holds a package's download where it is until RESUME; REMOVE while one downloads calls its GET "
+          "off, what it downloaded gone")
+{
+    MCHostedRelease release("campaign-stop");
+    const std::filesystem::path& game = release.Game.Path();
+    ToReleaseWithPackages(release);
+    const auto gate = std::make_shared<MCGate>();
+    MCUpdaterScope scope(release, false,
+                         [host = release.Host.Path(), gate] { return std::make_unique<MCHeldSource>(host, gate); });
+
+    MCUpdater::GetCampaign(Dh42);
+    REQUIRE(FramesUntil([&] { return gate->Reached.load(); }));
+    MCUpdater::Frame();
+    CHECK(Row(Dh42).Stage == MCStage::Downloading);
+    CHECK(Row(Dh42).Expected > 0);
+    MCUpdater::StopCampaign(Dh42);
+    CHECK(Row(Dh42).Stopped);
+    REQUIRE(FramesUntilIdle());
+    SomeFrames();
+    CHECK(!MCUpdater::Working());
+    CHECK(Row(Dh42).Stage == MCStage::Downloading);
+    CHECK(Row(Dh42).Stopped);
+    CHECK(!Row(Dh42).Installed);
+
+    gate->Open = true;
+    MCUpdater::ResumeCampaign(Dh42);
+    CHECK(!Row(Dh42).Stopped);
+    CHECK(MCUpdater::Working());
+    REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+    REQUIRE(FramesUntilIdle());
+
+    gate->Open = false;
+    gate->Reached = false;
+    MCUpdater::GetCampaign(Prom);
+    REQUIRE(FramesUntil([&] { return gate->Reached.load(); }));
+    const std::filesystem::path download = game / "Redux update" / "download";
+    const std::filesystem::path staged = game / "Redux update" / "staged";
+    Write(download / "campaign-prom-v1.zip", "half the zip");
+    MCUpdater::RemoveCampaign(Prom);
+    CHECK(!Row(Prom).Chosen);
+    REQUIRE(FramesUntilIdle());
+    CHECK(Row(Prom).Stage == MCStage::None);
+    CHECK(!Row(Prom).Installed);
+    CHECK(Row(Dh42).Installed);
+    CHECK(!std::filesystem::exists(download));
+    CHECK(!std::filesystem::exists(staged));
+    CHECK(!release.Armed());
+    CHECK(StagingFree(game));
+    CHECK(InstalledSets(release) == WithDh42);
+}
+
+TEST_CASE("updater: GET with an update shown gets the package from the release installed and puts it in, then shows "
+          "the update again, which brings the package's new version")
+{
+    MCHostedRelease release("campaign-update");
+    const std::filesystem::path& game = release.Game.Path();
+    ToReleaseWithPackages(release);
+    // Release 3: dh42 at v2, and a new mission of the game's.
+    MCContentList::MCList three = WithPackage(release, release.List, Dh42, "v2");
+    three.Release = 3;
+    const std::string mission = "release three";
+    const std::string zip = StoredZip({{"data/missions/three.fit", mission}});
+    Write(release.Host.Path() / "update-3.zip", zip);
+    three.Zips.push_back({"update-3.zip", zip.size(), MCSha256::Of(zip)});
+    three.Files.push_back({.Path = "data/missions/three.fit",
+                           .Set = "game",
+                           .Size = mission.size(),
+                           .Sha256 = MCSha256::Of(mission),
+                           .Zip = "update-3.zip"});
+    release.SetList(std::move(three), 2, 3);
+
+    {
+        MCUpdaterScope scope(release, false);
+        CheckUntilFound(scope, std::nullopt);
+        MCUpdater::GetCampaign(Dh42);
+        CHECK(Stage() == MCStage::None);
+        CHECK(Row(Dh42).Stage == MCStage::Downloading);
+        REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+        CHECK_EQ(Read(game / "Campaigns" / "dh42" / "missions" / "m01.fit"), std::string("dh42 mission one, v1"));
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Found; }));
+        MCUpdater::Answer(MCAnswer::Install);
+        REQUIRE(FramesUntil([] { return Stage() == MCStage::Ready; }));
+    }
+
+    REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    CHECK_EQ(Read(game / "Campaigns" / "dh42" / "missions" / "m01.fit"), std::string("dh42 mission one, v2"));
+    CHECK_EQ(Read(game / "Campaigns" / "dh42" / "HD" / "briefing.hda"), std::string("dh42 briefing art, v2"));
+    CHECK_EQ(Read(game / "data" / "missions" / "three.fit"), mission);
+    CHECK(!std::filesystem::exists(game / "Campaigns" / "prom"));
+    const auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    CHECK_EQ(record->Release, uint64_t{3});
+    CHECK(record->Sets == WithDh42);
+    const auto package = std::ranges::find(record->Packages, Dh42, &MCContentList::MCPackage::Id);
+    REQUIRE(package != record->Packages.end());
+    CHECK_EQ(package->Version, std::string("v2"));
+}
+
+TEST_CASE("updater: a package's download that can't reach the host fails as Unreachable on its row alone; GET tries "
+          "again (RETRY)")
+{
+    MCHostedRelease release("campaign-retry");
+    const std::filesystem::path& game = release.Game.Path();
+    ToReleaseWithPackages(release);
+    const auto reachable = std::make_shared<std::atomic<bool>>(false);
+    MCUpdaterScope scope(release, false,
+                         [host = release.Host.Path(), reachable]() -> std::unique_ptr<MCContentStage::MCSource>
+                         {
+                             if (*reachable)
+                             {
+                                 return std::make_unique<MCFolderSource>(host);
+                             }
+
+                             return UnreachableSource();
+                         });
+
+    MCUpdater::GetCampaign(Dh42);
+    REQUIRE(FramesUntil([] { return Row(Dh42).Stage == MCStage::Failed; }));
+    CHECK_EQ(static_cast<int>(Row(Dh42).Failure), static_cast<int>(MCUpdateWork::MCFailureKind::Unreachable));
+    CHECK(Row(Dh42).Chosen);
+    CHECK(Row(Prom).Stage == MCStage::None);
+    CHECK(MCUpdater::HdPack().Stage == MCStage::None);
+    CHECK(Stage() == MCStage::None);
+    CHECK(StagingFree(game));
+
+    *reachable = true;
+    MCUpdater::GetCampaign(Dh42);
+    CHECK(Row(Dh42).Stage == MCStage::Downloading);
+    REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+    CHECK(Row(Dh42).Stage == MCStage::None);
 }

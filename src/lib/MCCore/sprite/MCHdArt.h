@@ -423,6 +423,8 @@ namespace MCHdArt
         void Read();
         void Follow(bool neighbour);
         void Add(Kind kind, int64_t ns);
+        /// <summary>A remembered answer (a picture's, or a frame's), and whether the whole look found the same.</summary>
+        void Memo(bool picture, bool same);
 
         class Timer
         {

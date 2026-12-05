@@ -6527,6 +6527,14 @@ std::optional<std::shared_ptr<const MCHdArt::Frame>> MCHdArt::FindAttached(std::
     // Port-only (unit-cost): a frame drawn before from this table, while its owner lives.
     if (std::shared_ptr<const Frame> recalled = Recall(state, drawn, address, name, false); recalled != nullptr)
     {
+        if (Probe::On())
+        {
+            const auto whole = state.Sequences.find(MCAddressKey::OfData(table));
+            const bool same = whole != state.Sequences.end() && !whole->second.Owner.expired() &&
+                              Cache(FrameKey{whole->second.Folder, name}, width, height, FramesIn(table)) == recalled;
+            Probe::Memo(false, same);
+        }
+
         return recalled;
     }
 
@@ -7887,6 +7895,11 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindShape(uint64_t hash, int32_t 
     // Port-only (unit-cost): a frame drawn before from a table of these bytes.
     if (std::shared_ptr<const Frame> recalled = Recall(state, drawn, hash, name, true); recalled != nullptr)
     {
+        if (Probe::On())
+        {
+            Probe::Memo(false, Cache(FrameKey{ShapeTableFolderIndex(hash), name}, width, height, frames) == recalled);
+        }
+
         return recalled;
     }
 
@@ -10180,6 +10193,8 @@ namespace
         uint64_t Reads = 0;
         uint64_t Follows = 0;
         uint64_t NeighbourFollows = 0;
+        std::array<uint64_t, 2> MemoHits{};
+        std::array<uint64_t, 2> MemoDiffers{};
         std::array<int64_t, 3> Ns{};
         std::array<uint64_t, 3> Timed{};
         std::unordered_set<uint64_t> ThisFrame;
@@ -10219,11 +10234,13 @@ namespace
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - probe.Started).count();
             out << std::format("t {:.2f} frames {} shapes {} attached {} seenThisFrame {} seenLastFrame {} distinct {} "
                                "pictures {} picturesFound {} firstDraws {} reads {} follows {} neighbourFollows {} "
-                               "hdShapeNs {} hdShapeTimed {} pictureNs {} pictureTimed {} aheadLockNs {} aheadLockTimed {}\n",
+                               "hdShapeNs {} hdShapeTimed {} pictureNs {} pictureTimed {} aheadLockNs {} aheadLockTimed {} "
+                               "frameMemo {} frameMemoDiffers {} pictureMemo {} pictureMemoDiffers {}\n",
                                seconds, probe.Frames, probe.Shapes, probe.Attached, probe.SeenThisFrame,
                                probe.SeenLastFrame, probe.Distinct, probe.Pictures, probe.PicturesFound,
                                probe.FirstDraws, probe.Reads, probe.Follows, probe.NeighbourFollows, probe.Ns[0],
-                               probe.Timed[0], probe.Ns[1], probe.Timed[1], probe.Ns[2], probe.Timed[2]);
+                               probe.Timed[0], probe.Ns[1], probe.Timed[1], probe.Ns[2], probe.Timed[2], probe.MemoHits[0],
+                               probe.MemoDiffers[0], probe.MemoHits[1], probe.MemoDiffers[1]);
         }
     }
 }
@@ -10301,6 +10318,20 @@ void MCHdArt::Probe::Follow(bool neighbour)
     if (On())
     {
         ++(neighbour ? TheHdProbe().NeighbourFollows : TheHdProbe().Follows);
+    }
+}
+
+void MCHdArt::Probe::Memo(bool picture, bool same)
+{
+    if (On())
+    {
+        ++TheHdProbe().MemoHits[picture ? 1 : 0];
+        TheHdProbe().MemoDiffers[picture ? 1 : 0] += same ? 0 : 1;
+
+        if (!same)
+        {
+            SDL_Log("probe memo: a remembered %s differs from the whole look's", picture ? "picture" : "frame");
+        }
     }
 }
 

@@ -26,6 +26,21 @@ auto EyeRef() -> MCOptionalRef<MCCamera>
     return eye != nullptr ? MCOptionalRef<MCCamera>(*eye) : std::nullopt;
 }
 
+auto MCSetEyeOnGround(float x, float y) -> void
+{
+    const std::shared_ptr<MCCamera> eye = Eye();
+
+    if (eye == nullptr)
+    {
+        return;
+    }
+
+    MCVector3D position(x, y, 0.0f);
+    position.Z = MCTerrain::GetTerrainElevation(position);
+    eye->ChangeTarget(nullptr, true);
+    eye->SetPosition(position);
+}
+
 MCCameraList::MCCameraList() = default;
 
 MCCameraList::~MCCameraList()

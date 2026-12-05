@@ -708,6 +708,9 @@
     <ClCompile Include="main\MCPrefs.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCPreviewMap.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCSystemConfig.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -2225,6 +2228,9 @@
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCPrefs.h">
+      <Filter>main</Filter>
+    </ClInclude>
+    <ClInclude Include="main\MCPreviewMap.h">
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCSystemConfig.h">

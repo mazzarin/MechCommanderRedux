@@ -11,11 +11,13 @@
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCLinkupMessages.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCMatchMaps.h"
 #include "main/MCBenchmark.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCInternetMenu.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
+#include "main/MCPreviewMap.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRejoinNote.h"
@@ -268,6 +270,30 @@ namespace
     /// <summary>The lobby's -slot and the words it takes: the player, the team and the slot.</summary>
     constexpr std::string_view SlotSwitch = "-slot";
     constexpr size_t SlotWords = 3;
+    /// <summary>
+    /// Port-only (Redux HD): a match map's preview, as the map editor asks for it, and in the game's own spelling
+    /// (main/MCPreviewMap.h).
+    /// </summary>
+    constexpr std::string_view PreviewMapSwitch = "--preview-map";
+    constexpr std::string_view PreviewMapGameSwitch = "-previewmap";
+
+    /// <summary>
+    /// A match map's bare name as -matchmap and --preview-map take <paramref name="word"/>: a folder or ".mpk" typed by
+    /// habit is dropped.
+    /// </summary>
+    std::string BareMapName(std::string_view word)
+    {
+        const size_t slash = word.find_last_of("\\/:");
+        std::string_view name = slash == std::string_view::npos ? word : word.substr(slash + 1);
+
+        if (name.size() > MCMatchMapExtension.size() &&
+            MCIEquals(name.substr(name.size() - MCMatchMapExtension.size()), MCMatchMapExtension))
+        {
+            name.remove_suffix(MCMatchMapExtension.size());
+        }
+
+        return std::string(name);
+    }
 
     /// <summary>
     /// How many words after <paramref name="words"/>[<paramref name="at"/>] it takes, as ParseCommandLine reads them,
@@ -545,6 +571,7 @@ auto ParseCommandLine(std::string_view commandLine) -> void
     const std::vector<std::string> words = CommandLineWords(commandLine);
 
     std::optional<std::string_view> networkFile;
+    std::optional<std::string> previewMap;
 
     // A switch's argument: the next word, if there is one.
     for (size_t i = 0; i < words.size(); i++)
@@ -673,18 +700,17 @@ auto ParseCommandLine(std::string_view commandLine) -> void
             // settings are all known, which skips the ready room and goes from "Waiting for Players" to the mech bay.
             if (hasArgument)
             {
-                // The bare name: a folder or ".mpk" typed by habit is dropped.
-                std::string name = words[++i];
-                const size_t slash = name.find_last_of("\\/:");
-                name = slash == std::string::npos ? name : name.substr(slash + 1);
-
-                if (name.size() > 4 && MCIEquals(name.substr(name.size() - 4), ".mpk"))
-                {
-                    name.resize(name.size() - 4);
-                }
-
                 GameConfiguration.Active = true;
-                GameConfiguration.Mission = std::move(name);
+                GameConfiguration.Mission = BareMapName(words[++i]);
+            }
+        }
+        else if (MCIEquals(word, PreviewMapSwitch) || MCIEquals(word, PreviewMapGameSwitch))
+        {
+            // Port-only (Redux HD): "--preview-map <mpk name>" opens a match map as one game with nobody playing,
+            // paused and shown whole (main/MCPreviewMap.h); armed once every word is read.
+            if (hasArgument)
+            {
+                previewMap = BareMapName(words[++i]);
             }
         }
         else if (MCIEquals(word, "-team1rp") || MCIEquals(word, "-team2rp"))
@@ -938,6 +964,19 @@ auto ParseCommandLine(std::string_view commandLine) -> void
 
             i++;
         }
+    }
+
+    // Port-only (Redux HD): a map's preview is one game, nobody's match: a lobby's or a configured match's words go.
+    if (previewMap.has_value())
+    {
+        if (LobbyLaunchArgs.Active || GameConfiguration.Active)
+        {
+            SDL_Log("%s: the lobby's and -matchmap's words are left out", std::string(PreviewMapSwitch).c_str());
+        }
+
+        LobbyLaunchArgs = {};
+        GameConfiguration = {};
+        MCPreviewMap::Arm(*previewMap);
     }
 
     if (LobbyLaunchArgs.Active)

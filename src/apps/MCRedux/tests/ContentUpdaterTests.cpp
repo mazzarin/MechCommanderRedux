@@ -5260,7 +5260,7 @@ TEST_CASE("updater: the fan campaigns' shared HD comes in with the first package
 TEST_CASE("updater: the shared HD's change waits for the next start while the copy has a package the change leaves, "
           "whose campaign could start under its swap")
 {
-    MCHostedRelease release("campaign-shared-later");
+    MCHostedRelease release("campaign-shared-restart");
     const std::filesystem::path& game = release.Game.Path();
     const std::filesystem::path shared = game / "Campaigns" / "HD" / "maps" / "briefing.hda";
     release.SetList(WithSharedHd(
@@ -5309,7 +5309,8 @@ TEST_CASE("updater: the shared HD's change waits for the next start while the co
 
 TEST_CASE(
     "updater: a package needing the shared HD before any is made has nothing more to get; the release that brings "
-    "it brings it to the copy, and one that makes a package need it gets it at the next start")
+    "it brings it to the copy, and one that makes a package need it gets it at the next start, in place at the start "
+    "after (the packages it has could play meanwhile)")
 {
     MCHostedRelease release("campaign-shared-later");
     const std::filesystem::path& game = release.Game.Path();
@@ -5354,7 +5355,8 @@ TEST_CASE(
     CHECK_EQ(Read(shared), std::string("shared map art, v1"));
 
     // Release 4 makes the shared HD needed by neither, release 5 by Prometheus alone: the first start after each takes
-    // it out, then brings it in again, a change of its own once the release is in.
+    // it out, then brings it in again, a change of its own once the release is in, which waits for the start after
+    // (dh42 and Prometheus could start before its swap).
     publish(WithSharedHd(release, release.List, "v1", {}), 4);
     // A release that changes none of the copy's files goes in at the next start by itself.
     const auto inQuietly = [&]
@@ -5369,26 +5371,31 @@ TEST_CASE(
         REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
     };
 
-    inQuietly();
-
+    // The shared HD's change, armed at one start and swapped at the next.
+    const auto sharedHdChanged = [&]
     {
-        MCUpdaterScope scope(release, false);
-        MCUpdater::CheckAtStart();
-        REQUIRE(FramesUntil([&] { return !std::filesystem::exists(shared); }));
-        REQUIRE(FramesUntilIdle());
-        CHECK(!InstalledSets(release).contains("campaigns:hd"));
-        CHECK(!release.Armed());
-    }
+        {
+            MCUpdaterScope scope(release, false);
+            MCUpdater::CheckAtStart();
+            REQUIRE(FramesUntil([&] { return release.Armed(); }));
+            REQUIRE(FramesUntilIdle());
+            CHECK(MCUpdater::CanRestartForCampaigns());
+        }
+
+        REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    };
+
+    inQuietly();
+    CHECK(std::filesystem::exists(shared));
+    sharedHdChanged();
+    CHECK(!std::filesystem::exists(shared));
+    CHECK(!InstalledSets(release).contains("campaigns:hd"));
 
     publish(WithSharedHd(release, release.List, "v2", {Prom}), 5);
     // Release 4's copy needs none of the shared HD: release 5 changes none of its files.
     inQuietly();
     CHECK(!std::filesystem::exists(shared));
-
-    MCUpdaterScope scope(release, false);
-    MCUpdater::CheckAtStart();
-    REQUIRE(FramesUntil([&] { return std::filesystem::exists(shared); }));
-    REQUIRE(FramesUntilIdle());
+    sharedHdChanged();
     CHECK_EQ(Read(shared), std::string("shared map art, v2"));
     CHECK(InstalledSets(release).contains("campaigns:hd"));
     CHECK(!release.Armed());

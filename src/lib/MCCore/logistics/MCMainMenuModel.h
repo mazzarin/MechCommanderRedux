@@ -70,13 +70,15 @@ namespace MCMainMenuModel
 
     /// <summary>
     /// Port-only (SPEC-campaigns.md): where a fan campaign's package is, as CAMPAIGNS shows it (main/MCUpdater.h's
-    /// MCCampaignPackage): got (it plays), not got (GET), downloading (STOP), stopped (RESUME), failed (RETRY), its change
-    /// in at the next start (RESTART), or being taken out (a moment's work).
+    /// MCCampaignPackage): got (it plays), not got (GET), waiting to download (chosen, its download not begun: no
+    /// action), downloading (STOP), stopped (RESUME), failed (RETRY), its change in at the next start (RESTART), or being
+    /// taken out (a moment's work).
     /// </summary>
     enum class MCPackageStage : uint8_t
     {
         Got,
         NotGot,
+        Waiting,
         Downloading,
         Stopped,
         Failed,

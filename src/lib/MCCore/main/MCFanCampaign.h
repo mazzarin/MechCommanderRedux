@@ -7,6 +7,7 @@ struct MCFoundFile;
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -95,11 +96,18 @@ namespace MCFanCampaign
     /// swap in place over the painting (MULTIPLAYER's, SOLO MISSIONS').
     /// </summary>
     /// <returns>Whether the data is <paramref name="id"/>'s now: false for a package the game folder hasn't (removed),
-    /// the log saying why, the data as it was.</returns>
+    /// or whose files the updater is changing (a GET or REMOVE under way, or a REMOVE chosen: MCUpdater's change of sets
+    /// checks the campaign in play as it begins, so one started after could have its files moved out under it), the log
+    /// saying why, the data as it was.</returns>
     bool Change(const std::optional<std::string>& id);
 
-    /// <summary>The change to <paramref name="id"/>'s data (<see cref="Change"/>) as a change of screen's first piece.</summary>
-    MCScreenChange::MCPiece ChangePiece(std::optional<std::string> id);
+    /// <summary>
+    /// The change to <paramref name="id"/>'s data (<see cref="Change"/>) as a change of screen's first piece, the rest of
+    /// its job, <paramref name="then"/>, run after it once the data is <paramref name="id"/>'s; refused, the data as it
+    /// was, <paramref name="refused"/> runs in their place (a load or start left undone, never run in the wrong data).
+    /// </summary>
+    MCScreenChange::MCPiece ChangePiece(std::optional<std::string> id, std::vector<MCScreenChange::MCPiece> then,
+                                        std::function<void()> refused);
 
     /// <summary>
     /// A change's screen dark (its show's first step), or a swap in place done: the game's pictures the screen fading out

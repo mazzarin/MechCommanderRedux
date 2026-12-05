@@ -363,7 +363,30 @@ auto MCSaves::ReadSettings(const std::string& gamePath) -> std::optional<MCSetti
 auto MCSaves::ReadScenarios(std::string_view master, MCOptionalRef<MCFanCampaign::MCReader> reader)
     -> std::vector<MCScenario>
 {
-    return OpenScenarios(master, reader).value_or(std::vector<MCScenario>{});
+    std::vector<MCScenario> scenarios = OpenScenarios(master, reader).value_or(std::vector<MCScenario>{});
+
+    // Port-only (SPEC-campaigns.md): the leading scenarios whose mission file the data hasn't marked, up to the first it
+    // has (one file opened for most campaigns).
+    for (MCScenario& scenario : scenarios)
+    {
+        MCFile file;
+
+        if (OpenIn(file, GamePath(MissionPath, scenario.File, MissionExtension), reader) == 0)
+        {
+            break;
+        }
+
+        scenario.Absent = true;
+    }
+
+    return scenarios;
+}
+
+std::string MCSaves::FirstOf(const std::vector<MCScenario>& scenarios)
+{
+    const auto first = std::ranges::find(scenarios, false, &MCScenario::Absent);
+    // None there (a test's data without mission files): the first listed, as the master names it.
+    return first != scenarios.end() ? first->File : scenarios.empty() ? std::string() : scenarios.front().File;
 }
 
 auto MCSaves::OpenScenarios(std::string_view master, MCOptionalRef<MCFanCampaign::MCReader> reader)
@@ -830,8 +853,7 @@ size_t MCSaves::MissionsOf(MCCampaign campaign)
 
 std::string MCSaves::FirstScenarioOf(MCCampaign campaign)
 {
-    const std::vector<MCScenario>& scenarios = ScenariosOf(campaign);
-    return scenarios.empty() ? std::string() : scenarios.front().File;
+    return FirstOf(ScenariosOf(campaign));
 }
 
 size_t MCSaves::MissionsOf(MCCampaign campaign, const std::optional<std::string>& package)
@@ -841,8 +863,7 @@ size_t MCSaves::MissionsOf(MCCampaign campaign, const std::optional<std::string>
 
 std::string MCSaves::FirstScenarioOf(MCCampaign campaign, const std::optional<std::string>& package)
 {
-    const std::vector<MCScenario>& scenarios = ScenariosOf(campaign, package);
-    return scenarios.empty() ? std::string() : scenarios.front().File;
+    return FirstOf(ScenariosOf(campaign, package));
 }
 
 auto MCSaves::ScenariosOf(MCCampaign campaign, const std::optional<std::string>& package)

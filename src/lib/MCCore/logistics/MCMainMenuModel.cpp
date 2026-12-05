@@ -248,6 +248,14 @@ namespace
         return std::string(FailedText);
     }
 
+    /// <summary><paramref name="entry"/> removing: its row's word, and <paramref name="say"/> on its page.</summary>
+    void FillRemoving(MCMainMenuModel::MCCampaignEntry& entry, std::string_view say)
+    {
+        entry.Stage = MCMainMenuModel::MCPackageStage::Removing;
+        entry.Status = std::string(RemovingRow);
+        entry.Say = std::string(say);
+    }
+
     /// <summary>
     /// <paramref name="entry"/>'s stage and words from the updater's <paramref name="package"/>: none for a package it
     /// doesn't list (a copy without updates, the tests'), which plays, REMOVE not offered.
@@ -273,9 +281,7 @@ namespace
             {
                 if (!shown.Chosen)
                 {
-                    entry.Stage = MCPackageStage::Removing;
-                    entry.Status = std::string(RemovingRow);
-                    entry.Say = std::string(RemovingText);
+                    FillRemoving(entry, RemovingText);
                     return;
                 }
 
@@ -310,6 +316,14 @@ namespace
             }
             default:
                 break;
+        }
+
+        // A REMOVE chosen, waiting for an update's work: removing already, its campaigns not started meanwhile.
+        if (got && !shown.Chosen)
+        {
+            const std::string_view held = HeldText(shown.Hold);
+            FillRemoving(entry, held.empty() ? RemovingText : held);
+            return;
         }
 
         if (!got)
@@ -845,9 +859,11 @@ namespace
         // change of screen through the flow, the main menu fading out live, the briefing fading in. Betty's line and the
         // music's stop at the click; from it, live, the remade briefing's document read and the campaign loaded, a step
         // a frame; the briefing set up once the screen is dark.
-        std::vector<MCScreenChange::MCPiece> job{MCFanCampaign::ChangePiece(std::move(package))};
-        std::ranges::move(MCCampaignMenu::Ahead(), std::back_inserter(job));
-        std::ranges::move(CampaignStartPieces(std::string(campaign), startFile, firstPlanet), std::back_inserter(job));
+        // Refused, the start too (ShowCampaignStarted: the main menu, in the campaign held's data).
+        std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
+        std::ranges::move(CampaignStartPieces(std::string(campaign), startFile, firstPlanet), std::back_inserter(then));
+        std::vector<MCScreenChange::MCPiece> job{
+            MCFanCampaign::ChangePiece(std::move(package), std::move(then), [] { StartRefused = true; })};
         MCScreenFlow::Change(
             "new campaign",
             []

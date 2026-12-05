@@ -5,6 +5,7 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "gameos/MCSoundResource.h"
+#include "gui/MCScreenChange.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFile.h"
 #include "lib/MCReleaseData.h"
@@ -444,6 +445,29 @@ TEST_CASE("fan campaign: the data changes in place, to a package's and back")
 
     REQUIRE(MCFanCampaign::Change(MCFanCampaign::Held()));
     CHECK(GameFile(CampaignMaster) == "the package's campaign");
+
+    // As a change of screen's piece: the rest of its job (a load, a start) once the data has changed, else its refusal
+    // in their place, never the load in the wrong data.
+    bool ran = false;
+    bool refused = false;
+    const auto runPiece = [&](std::optional<std::string> id)
+    {
+        ran = false;
+        refused = false;
+        const MCScreenChange::MCPiece piece =
+            MCFanCampaign::ChangePiece(std::move(id), {{.Run = [&] { ran = true; }}}, [&] { refused = true; });
+        MCScreenChange::RunPieces(std::span(&piece, 1));
+    };
+
+    runPiece(std::string("removed"));
+    CHECK(!ran);
+    CHECK(refused);
+    CHECK(MCFanCampaign::InPlayId() == std::string(Id));
+
+    runPiece(std::nullopt);
+    CHECK(ran);
+    CHECK(!refused);
+    CHECK(!MCFanCampaign::InPlayId().has_value());
 }
 
 /// <summary>

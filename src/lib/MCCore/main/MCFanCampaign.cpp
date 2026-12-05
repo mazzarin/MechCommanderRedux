@@ -9,6 +9,7 @@
 #include "logistics/MCSaves.h"
 #include "main/MCGameContext.h"
 #include "main/MCSystemConfig.h"
+#include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCServices.h"
 #include "platform/MCUtf8Path.h"
@@ -34,6 +35,20 @@ namespace
 
     /// <summary>The change of screen's piece the change of data is (the frame log's part).</summary>
     constexpr std::string_view ChangePart = "campaign.data";
+
+    /// <summary>
+    /// <c>campaign.json</c>'s members the game reads: the package's id, name, version, size and campaigns; a campaign's
+    /// slot, name, authors, credit and missions.
+    /// </summary>
+    constexpr std::string_view IdMember = "id";
+    constexpr std::string_view NameMember = "name";
+    constexpr std::string_view VersionMember = "version";
+    constexpr std::string_view BytesMember = "bytes";
+    constexpr std::string_view CampaignsMember = "campaigns";
+    constexpr std::string_view SlotMember = "slot";
+    constexpr std::string_view AuthorsMember = "authors";
+    constexpr std::string_view CreditMember = "credit";
+    constexpr std::string_view MissionsMember = "missions";
 
     /// <summary>
     /// <c>campaign.json</c>'s members the game reads past the import's own: a campaign's short name, page credit and
@@ -66,6 +81,17 @@ namespace
         return state;
     }
 
+    /// <summary>
+    /// Whether the updater is changing package <paramref name="id"/>'s files (step 2's MCUpdater: a GET or REMOVE under
+    /// way, or a REMOVE chosen and waiting): its campaign isn't started meanwhile.
+    /// </summary>
+    bool UpdaterChanging(std::string_view id)
+    {
+        const std::vector<MCUpdater::MCCampaignPackage>& packages = MCUpdater::CampaignPackages();
+        const auto row = std::ranges::find(packages, id, &MCUpdater::MCCampaignPackage::Id);
+        return row != packages.end() && (row->Stage == MCUpdater::MCStage::Downloading || !row->Chosen);
+    }
+
     /// <summary>A string member <paramref name="name"/> of <paramref name="object"/>; none when it isn't one.</summary>
     std::optional<std::string> StringIn(const nlohmann::json& object, std::string_view name)
     {
@@ -89,8 +115,8 @@ namespace
             return std::nullopt;
         }
 
-        const std::optional<std::string> slot = StringIn(entry, "slot");
-        const std::optional<std::string> name = StringIn(entry, "name");
+        const std::optional<std::string> slot = StringIn(entry, SlotMember);
+        const std::optional<std::string> name = StringIn(entry, NameMember);
 
         if (!slot.has_value() || (*slot != MCFanCampaign::OriginalSlot && *slot != MCFanCampaign::ExpansionSlot) ||
             !name.has_value() || name->empty())
@@ -100,7 +126,7 @@ namespace
 
         std::vector<std::string> authors;
 
-        if (const auto listed = entry.find("authors"); listed != entry.end() && listed->is_array())
+        if (const auto listed = entry.find(AuthorsMember); listed != entry.end() && listed->is_array())
         {
             for (const nlohmann::json& author : *listed)
             {
@@ -114,9 +140,9 @@ namespace
         MCFanCampaign::MCCampaign campaign{.Expansion = *slot == MCFanCampaign::ExpansionSlot,
                                            .Name = *name,
                                            .Credit =
-                                               StringIn(entry, "credit").value_or(MCFanCampaign::CreditOf(authors)),
+                                               StringIn(entry, CreditMember).value_or(MCFanCampaign::CreditOf(authors)),
                                            .Short = StringIn(entry, ShortMember).value_or(*name),
-                                           .Missions = static_cast<size_t>(CountIn(entry, "missions").value_or(0)),
+                                           .Missions = static_cast<size_t>(CountIn(entry, MissionsMember).value_or(0)),
                                            .Summary = StringIn(entry, SummaryMember).value_or(std::string())};
         campaign.PageCredit = StringIn(entry, CreditPageMember).value_or(campaign.Credit);
         return campaign;
@@ -159,21 +185,21 @@ namespace
             return std::unexpected(std::format("its {} isn't a JSON object", MCFanCampaign::Manifest));
         }
 
-        if (StringIn(manifest, "id") != id)
+        if (StringIn(manifest, IdMember) != id)
         {
             return std::unexpected(std::format("its {} doesn't name it", MCFanCampaign::Manifest));
         }
 
-        const std::string name = StringIn(manifest, "name").value_or(std::string(id));
+        const std::string name = StringIn(manifest, NameMember).value_or(std::string(id));
         MCFanCampaign::MCPackage package{.Id = std::string(id),
                                          .Name = name.empty() ? std::string(id) : name,
                                          .Folder = folder,
-                                         .Bytes = CountIn(manifest, "bytes").value_or(0)};
+                                         .Bytes = CountIn(manifest, BytesMember).value_or(0)};
         // A package's record in the user folder (WriteRecord's) gives its title as the package's gave it.
         package.Title = StringIn(manifest, TitleMember)
-                            .value_or(MCFanCampaign::TitleOf(package.Name, StringIn(manifest, "version")));
+                            .value_or(MCFanCampaign::TitleOf(package.Name, StringIn(manifest, VersionMember)));
 
-        if (const auto campaigns = manifest.find("campaigns"); campaigns != manifest.end() && campaigns->is_array())
+        if (const auto campaigns = manifest.find(CampaignsMember); campaigns != manifest.end() && campaigns->is_array())
         {
             for (const nlohmann::json& entry : *campaigns)
             {
@@ -312,19 +338,20 @@ namespace
         for (const MCFanCampaign::MCCampaign& campaign : package->Campaigns)
         {
             campaigns.push_back(
-                {{"slot", std::string(campaign.Expansion ? MCFanCampaign::ExpansionSlot : MCFanCampaign::OriginalSlot)},
-                 {"name", campaign.Name},
+                {{std::string(SlotMember),
+                  std::string(campaign.Expansion ? MCFanCampaign::ExpansionSlot : MCFanCampaign::OriginalSlot)},
+                 {std::string(NameMember), campaign.Name},
                  {std::string(ShortMember), campaign.Short},
-                 {"credit", campaign.Credit},
+                 {std::string(CreditMember), campaign.Credit},
                  {std::string(CreditPageMember), campaign.PageCredit},
-                 {"missions", campaign.Missions}});
+                 {std::string(MissionsMember), campaign.Missions}});
         }
 
         const std::string text = nlohmann::json{
-            {"id", package->Id},
-            {"name", package->Name},
+            {std::string(IdMember), package->Id},
+            {std::string(NameMember), package->Name},
             {std::string(TitleMember), package->Title},
-            {"campaigns",
+            {std::string(CampaignsMember),
              std::move(campaigns)}}.dump(1);
         const std::filesystem::path path = played.Writes / MCFileSystem::FromUtf8(MCFanCampaign::Manifest);
         std::error_code error;
@@ -451,6 +478,12 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
 
     if (id.has_value())
     {
+        if (UpdaterChanging(*id))
+        {
+            SDL_Log("Campaign: the data stays as it is: the updater is changing %s's files", id->c_str());
+            return false;
+        }
+
         auto found = Find(MCFileSystem::GameRoot(), MCFileSystem::UserRoot(), *id);
 
         if (!found)
@@ -493,9 +526,23 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
     return changed;
 }
 
-MCScreenChange::MCPiece MCFanCampaign::ChangePiece(std::optional<std::string> id)
+MCScreenChange::MCPiece MCFanCampaign::ChangePiece(std::optional<std::string> id,
+                                                   std::vector<MCScreenChange::MCPiece> then,
+                                                   std::function<void()> refused)
 {
-    return {.Part = ChangePart, .Run = [id = std::move(id)] { Change(id); }};
+    return {.Part = ChangePart,
+            .Run = [id = std::move(id), then = std::move(then), refused = std::move(refused)]
+            {
+                if (Change(id))
+                {
+                    MCScreenChange::RunNext(then);
+                    return;
+                }
+
+                SDL_Log("Campaign: the change to %s refused; its load or start left undone",
+                        id.has_value() ? id->c_str() : "the game's own data");
+                refused();
+            }};
 }
 
 void MCFanCampaign::Shown()

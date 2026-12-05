@@ -22,6 +22,7 @@
 #include "logistics/MCSettingsModel.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
 #include "main/MCUpdater.h"
@@ -5087,6 +5088,10 @@ TEST_CASE("updater: CAMPAIGNS shows a package through GET, STOP, RESUME and REMO
     CHECK(CampaignRow(Dh42).Removable);
 
     MCMainMenuModel::RemovePackage(std::string(Dh42));
+    // Its change under way: its row removing, its campaign not started meanwhile (the change of sets checks the
+    // campaign in play as it begins).
+    CHECK(CampaignRow(Dh42).Stage == MCPackageStage::Removing);
+    CHECK(!MCFanCampaign::Change(std::string(Dh42)));
     REQUIRE(FramesUntil([] { return !Row(Dh42).Installed; }));
     REQUIRE(FramesUntilIdle());
     CHECK(CampaignRow(Dh42).Stage == MCPackageStage::NotGot);

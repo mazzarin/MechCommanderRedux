@@ -444,7 +444,15 @@ private:
         /// file lists 71 scenarios and plays 30).
         /// </summary>
         bool InCampaign = true;
+        /// <summary>
+        /// Port-only (SPEC-campaigns.md): a leading scenario whose mission file its data hasn't, which no start plays
+        /// (Exodus's and Xenocide's first, placeholders: their start files begin at the next).
+        /// </summary>
+        bool Absent = false;
     };
+
+    /// <summary>The scenario a campaign's first mission plays: its first one its data has; none when it has none.</summary>
+    static std::string FirstOf(const std::vector<MCScenario>& scenarios);
 
     /// <summary>What a scenario's briefing names, read once (the game's data doesn't change while it runs).</summary>
     struct MCNamed

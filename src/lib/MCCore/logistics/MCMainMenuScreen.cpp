@@ -663,9 +663,10 @@ void MCMainMenuScreens::Play(MCRmlScreen& from, std::string name, bool campaign,
     // The save loaded live from the press, a step a frame (after the briefing's document); the briefing set up once dark.
     // Port-only (SPEC-campaigns.md): first the game's data changed to its campaign's.
     MCSavedGameLoad load = MCMainMenuModel::Play(name, campaign);
-    std::vector<MCScreenChange::MCPiece> job{MCFanCampaign::ChangePiece(std::move(package))};
-    std::ranges::move(MCCampaignMenu::Ahead(), std::back_inserter(job));
-    std::ranges::move(load.Job, std::back_inserter(job));
+    // Refused, the load's result stays "not loaded": the screen again, saying so.
+    std::vector<MCScreenChange::MCPiece> then = MCCampaignMenu::Ahead();
+    std::ranges::move(load.Job, std::back_inserter(then));
+    std::vector<MCScreenChange::MCPiece> job{MCFanCampaign::ChangePiece(std::move(package), std::move(then), [] {})};
     MCScreenFlow::Change(
         std::move(change),
         [self, name = std::move(name), result = std::move(load.Result)]

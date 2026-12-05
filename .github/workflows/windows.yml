@@ -247,10 +247,12 @@ jobs:
       # 15 of release 13's first run's 32 minutes.
       # The 64-bit compiler and linker (PreferredToolArchitecture): the 32-bit-hosted ones ran out of memory there
       # linking mc_tests with whole-program optimization (C1002).
-      # A work build whose link refuses MCCore.lib as "corrupt or invalid COFF symbol table" (LNK1235) builds again: in
-      # the MSBuild run that wrote the library, from a cached build, the programs' links can refuse it, though nothing in
-      # it is wrong; the same link in a new MSBuild run takes it (5 Dec: reproduced from HD's build of 22e7f75e, which
-      # then linked in 6 s; Defender is off on the runner). The run again only links.
+      # A work build links in full (LinkIncremental=false): with /DEBUG and without whole-program optimization the
+      # linker would link incrementally, against the cached build's incremental-link state (.ilk), which a library that
+      # gained members can't be read against: "MCCore.lib : fatal error LNK1235: corrupt or invalid COFF symbol table",
+      # nothing in the library wrong (5 Dec: reproduced four times from HD's build of 22e7f75e, MCRedux's link only, a
+      # new MCCore source; the links take seconds either way). Should LNK1235 come again, the build runs again, which
+      # only links, with a warning.
       - name: Build
         shell: pwsh
         run: |
@@ -262,7 +264,7 @@ jobs:
             msbuild src\apps\MCEditor\MCEditor.vcxproj @common $solution "-flp:logfile=msbuild-editor.log;verbosity=normal"
             if ($LASTEXITCODE -ne 0) { throw "MSBuild (MCEditor) failed with exit code $LASTEXITCODE." }
           } else {
-            $work = @('src\MCRedux.slnx') + $common + @('-p:WholeProgramOptimization=false')
+            $work = @('src\MCRedux.slnx') + $common + @('-p:WholeProgramOptimization=false', '-p:LinkIncremental=false')
             msbuild @work "-flp:logfile=msbuild.log;verbosity=normal"
             if ($LASTEXITCODE -ne 0 -and (Select-String -LiteralPath msbuild.log -SimpleMatch 'LNK1235' -Quiet)) {
               Write-Output "::warning::A link refused MCCore.lib (LNK1235): building again, which only links."
@@ -280,7 +282,8 @@ jobs:
 
       # GitHub keeps 10 GB of builds for the repository (about 13 of ours) and drops the least recently used past it,
       # so a branch's older builds would push out other branches' and HD's. Only the build just saved stays for this
-      # branch; a build missing from the list leaves the older ones be. A failure here doesn't fail the run.
+      # branch's compiler (another compiler's stays, while runners alternate between two images); a build missing from
+      # the list leaves the older ones be. A failure here doesn't fail the run.
       - name: Drop the branch's older builds
         if: ${{ success() && !inputs.commit }}
         continue-on-error: true
@@ -288,9 +291,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          KEY_PREFIX: ${{ steps.cache-name.outputs.prefix }}
           KEPT_KEY: ${{ steps.cache-name.outputs.prefix }}${{ env.BUILT_COMMIT }}
         run: |
-          $listed = gh cache list --ref $env:GITHUB_REF --key $env:CACHE_FAMILY --limit 100 --json id,key
+          $listed = gh cache list --ref $env:GITHUB_REF --key $env:KEY_PREFIX --limit 100 --json id,key
           if ($LASTEXITCODE -ne 0) { throw "Couldn't list $env:GITHUB_REF's builds (gh exit code $LASTEXITCODE)." }
           $caches = @($listed | ConvertFrom-Json)
           if (-not ($caches | Where-Object key -eq $env:KEPT_KEY)) { "The build just saved ($env:KEPT_KEY) isn't listed: none dropped."; exit 0 }

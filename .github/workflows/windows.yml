@@ -293,6 +293,13 @@ jobs:
           New-Item -ItemType Directory -Force diag | Out-Null
           Copy-Item $lib.FullName, "$env:RUNNER_TEMP\members.txt", "$env:RUNNER_TEMP\relink.txt" diag
           Get-ChildItem src\build\intermediate\MCCore -Recurse -Filter *.tlog | Copy-Item -Destination diag
+          # The library made again from the same objects (no compile): whether the program links then.
+          Remove-Item $lib.FullName
+          $env:LINK = ''
+          msbuild src\apps\MCRedux\MCRedux.vcxproj -p:Configuration=Release -p:Platform=x64 -p:PreferredToolArchitecture=x64 -p:WholeProgramOptimization=false "-p:SolutionDir=$pwd\src\" -v:normal > "$env:RUNNER_TEMP\relink2.txt" 2>&1
+          "relink with MCCore.lib made again: $LASTEXITCODE, the library $((Get-Item src\build\bin\x64\Release\MCCore.lib -ErrorAction SilentlyContinue).Length) bytes"
+          Select-String -Path "$env:RUNNER_TEMP\relink2.txt" -Pattern 'Lib.exe|ClCompile:|LNK[0-9]{4}|error' | Select-Object -Last 8 | ForEach-Object { $_.Line }
+          Copy-Item "$env:RUNNER_TEMP\relink2.txt" diag
 
       - name: Keep the diagnosis
         if: failure()

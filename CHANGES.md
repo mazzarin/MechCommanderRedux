@@ -238,6 +238,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** **Mission > Weather** sets a mission in clear weather, rain, a downpour, light snow, snow or a
   blizzard. With WEATHER on, the game rains or snows on the mission; in a match whose every player's game has it, the
   weather changes play too. See the [manual](MANUAL.md#a-missions-weather).
+- **Redux HD.** Match maps for Redux HD: the computer's units on Team 1, Team 2 or a third side (coming in at a time,
+  or kept for a script), structures and turrets on any of them, up to 65,536 turrets and 232 units; **Mission > Third
+  Side**, **Time Limit**, **Match Options** and **Preview in Redux HD**; the counts and what the map needs in the status
+  bar. Saving draws the map's briefing map and minimap in Redux HD's look, and the distribution file packs them. See
+  the [manual](MANUAL.md#match-maps-for-redux-hd).
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
 
 ---
@@ -432,6 +437,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   first; never the art, sounds, movies or HD pack. A player whose data differ is named on the session screen and the
   mission isn't loaded, as for a player without the file. A player whose game sends no hash (an older one) is named
   and plays.
+- **Redux HD.** A host that drops out of a match just as the battle updates' numbers come round from 65,535 to 0
+  (about every 44 minutes with 256 units) no longer leaves another player's units standing still for the rest of it: a
+  game that missed the old host's last update takes the new host's (OB-274).
 
 ### Graphics and Text
 

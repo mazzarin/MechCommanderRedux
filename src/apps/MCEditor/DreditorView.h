@@ -462,6 +462,12 @@ protected:
     /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_NEUTRAL).</summary>
     afx_msg void OnUpdateNeutral(CCmdUI* pCmdUI);
 
+    /// <summary>Port-only (Redux HD): handles ON_COMMAND(ID_THIRD_SIDE), a match map's third side.</summary>
+    afx_msg void OnThirdSide();
+
+    /// <summary>Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI(ID_THIRD_SIDE).</summary>
+    afx_msg void OnUpdateThirdSide(CCmdUI* pCmdUI);
+
     /// <summary>Handles ON_COMMAND(ID_UNIT_SETTINGS).</summary>
     afx_msg void OnUnitSettings();
 
@@ -584,6 +590,25 @@ protected:
     /// mission's weather is marked.
     /// </summary>
     afx_msg void OnUpdateMissionWeather(CCmdUI* pCmdUI);
+
+    /// <summary>
+    /// Port-only: handles ON_UPDATE_COMMAND_UI(ID_INDICATOR_SETTING): the status bar names the mission's time of day and
+    /// weather ("DUSK, RAIN"), by their Mission menu items.
+    /// </summary>
+    afx_msg void OnUpdateIndicatorSetting(CCmdUI* pCmdUI);
+
+    /// <summary>
+    /// Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI_RANGE(ID_INDICATOR_UNITS, ID_INDICATOR_NEEDS): a match map's
+    /// counts and needs, blank on a single-player map (the frame keeps its status bar when the view changes, and a
+    /// pane keeps its last text); MultiView shows them.
+    /// </summary>
+    afx_msg void OnUpdateIndicatorMatchOnly(CCmdUI* pCmdUI);
+
+    /// <summary>
+    /// Port-only: shows <paramref name="text"/> in the status bar's pane <paramref name="pCmdUI"/> updates, widening the
+    /// pane to fit it.
+    /// </summary>
+    void showInPane(CCmdUI* pCmdUI, const CString& text);
 
     DECLARE_MESSAGE_MAP()
 };

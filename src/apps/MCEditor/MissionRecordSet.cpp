@@ -31,7 +31,9 @@ MissionRecordSet::MissionRecordSet(DaoDatabase* pDatabase) : DaoRecordset(pDatab
     m_ClanArtillerySensor = 0;
     m_TimeOfDay = 0;
     m_Weather = 0;
-    m_nFields = 28;
+    m_ThirdSide = _T("");
+    m_ThirdSideAlly = 0;
+    m_nFields = 30;
     m_nDefaultType = dbOpenDynaset;
 }
 
@@ -76,4 +78,6 @@ void MissionRecordSet::DoFieldExchange(DaoFieldExchange* pFX)
     DFX_Long(pFX, _T("[ClanArtillerySensor]"), m_ClanArtillerySensor);
     DFX_Long(pFX, _T("[TimeOfDay]"), m_TimeOfDay);
     DFX_Long(pFX, _T("[Weather]"), m_Weather);
+    DFX_Text(pFX, _T("[ThirdSide]"), m_ThirdSide, 255);
+    DFX_Long(pFX, _T("[ThirdSideAlly]"), m_ThirdSideAlly);
 }

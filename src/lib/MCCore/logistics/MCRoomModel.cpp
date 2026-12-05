@@ -25,6 +25,8 @@
 #include "network/MCInternetGame.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMPGameConfiguration.h"
+#include "network/MCMapPacket.h"
+#include "network/MCMapSettings.h"
 #include "network/MCMcoRooms.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
@@ -1110,12 +1112,10 @@ auto MCRoomModel::WatchRoom() -> void
         return;
     }
 
-    // Port-only (Redux HD): a room rolled over to this game (TakeOverRoom). The host's choices were what the room played,
-    // as far as every game in it plays them; this game's own (its command line's) are no longer the room's.
+    // Port-only (Redux HD): a room rolled over to this game (TakeOverRoom), its options taken already: shown again.
     if (std::exchange(TakingOver, false))
     {
         SDL_Log("Session screen: this game hosts the room now (its host has gone), %zu players in it", players.size());
-        game.MatchOptions = game.Played;
         ShowRoomAgain();
         return;
     }
@@ -1639,7 +1639,19 @@ auto MCRoomModel::PlaceBackInSlots() -> void
 
 auto MCRoomModel::TakeOverRoom() -> void
 {
-    // On the room's next look (WatchRoom), once the host's leave is through.
+    // Port-only (Redux HD): the host's choices were what the room played, as far as every game in it plays them; this
+    // game's own (its command line's) are no longer the room's, and what the room played is this host's own now, the
+    // rows another map leaves out starting at it (the room's map gave its starting values already, its host's taking
+    // them, and loads again below). Taken at once: the next frame's tend sends the match options of a game that hosts
+    // (MCMultiPlayer::UpdateMatchOptions), which would send this game's own as the room's before the look below.
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+    {
+        game->MatchOptions = game->Played;
+        game->OwnOptions = game->Played;
+        game->MapOptionsFrom = game->RoomMap.Packet;
+    }
+
+    // Shown again on the room's next look (WatchRoom), once the host's leave is through.
     TakingOver = true;
 }
 
@@ -1938,8 +1950,12 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
 
     std::string text;
     uint32_t value = 0;
-    // Port-only (Redux HD): no map, no needs, until this one's are read.
+    // Port-only (Redux HD): no map, no needs or settings, until this one's are read.
     MultiPlayer()->RoomNeeds = {};
+    MultiPlayer()->RoomMap = {};
+    // Port-only (Redux HD; the workspace's SPEC-editor.md, "The mission's settings"): what the map says of itself beyond
+    // 1998's room (network/MCMapSettings.h), read by every game as it loads the map, a guest's too.
+    MCRoomMap map{.Packet = MissionStem(fileName)};
     int32_t result = packetFile.Open(path);
     Assert(result == 0, static_cast<uint32_t>(result), " Couldn't open .MPK file ");
 
@@ -1992,24 +2008,35 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
 
         // Port-only (SPEC-memory.md's "From the briefing": a match's map at the room's pick): its mission's art held from
         // now, behind the room, as a campaign's from its briefing; START's mech bay keeps it, another map lets go of it.
-        if (const MCFitResult<std::string> mission = iniFile.Read<std::string>("MissionName"); mission.has_value())
+        // Port-only (Redux HD): its mission's own time of day, weather and time limit read (the data check has made every
+        // game's the same): MATCH OPTIONS' MISSION'S names them.
+        if (const MCFitResult<std::string> mission = iniFile.Read<std::string>(MCMissionNameKey); mission.has_value())
         {
             StartMissionHold(*mission);
+            map.Own = MCReadMissionSettings(*mission);
         }
 
         // OB-195 (fixed): the original set the room's time limit only from a file that has one, so a map with none
-        // (Arena, Capture Base, Many Bases, Swamp Rat and others) went on showing the last map's. The room's alone: the
-        // battle's own is its mission's (MCScenario::LoadObjectives' TimeLeft).
+        // (Arena, Capture Base, Many Bases, Swamp Rat and others) went on showing the last map's. Port-only (Redux HD):
+        // the limit shown is the one the battle plays, its mission's own (MCScenario::LoadObjectives' TimeLeft); the room
+        // packet's MissionTime only where this game can't read the mission. Three fan maps' packets have none where
+        // their missions have 20 minutes (GSKothDM, FRONTIER, dejavu), which their scripts end the match at.
         MissionTime.clear();
 
-        if (iniFile.ReadIdULong("MissionTime", value) == 0)
+        if (map.Own.has_value())
         {
-            MissionTime = std::format("{}:{:02}", value / 60, value % 60);
+            MissionTime = MCTimeLimitText(map.Own->Seconds);
+        }
+        else if (iniFile.ReadIdULong(MCMissionTimeKey, value) == 0)
+        {
+            MissionTime = MCTimeLimitText(value);
         }
 
         // Port-only (Redux HD): what the map needs of every game in the room (MCMatchNeedsOf), on a guest too: the
-        // host's door and start check it, and a guest that takes the room over has it.
+        // host's door and start check it, and a guest that takes the room over has it. With what its mission's own
+        // weather and time of day need (MCNeedsOf: rain or snow, night), which a packet needn't say.
         MultiPlayer()->RoomNeeds = MCMatchNeedsOf(iniFile.Read<std::string>(MCMatchNeedsKey).value_or(""));
+        MultiPlayer()->RoomNeeds.Features |= map.Own.has_value() ? MCNeedsOf(*map.Own) : 0;
 
         if (MultiPlayer()->RoomNeeds != MCMatchNeeds{})
         {
@@ -2071,6 +2098,16 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
     if (MultiPlayer()->IsHost != 0)
     {
         LockControls(iniFile.SeekBlock("Lock") == 0);
+    }
+
+    // Port-only (Redux HD): its starting values for the match options; the host's take them when it is another map than
+    // the one they last took (a room shown again, a rematch's, keeps the host's changes), and the tick sends the guests
+    // what the match plays of them (MCMultiPlayer::UpdateMatchOptions).
+    if (result == 0)
+    {
+        map.Options = MCReadMapOptions(iniFile, map.Packet);
+        MultiPlayer()->RoomMap = std::move(map);
+        MultiPlayer()->TakeMapOptions();
     }
 
     iniFile.Close();
@@ -2162,6 +2199,9 @@ auto MCRoomModel::LoadMission(std::string_view fileName) -> void
     SetTeam1RP(0);
     SetTeam2RP(0);
     Description.clear();
+    // Port-only (Redux HD): no map's needs (read before the file failed), and MISSION'S names no mission's own.
+    MultiPlayer()->RoomNeeds = {};
+    MultiPlayer()->RoomMap = {};
 
     // Port-only (Redux HD): a guest holds no mission it couldn't read (its room shows none; a room rolled over to it
     // loads none), not the one its host named before.
@@ -2194,12 +2234,13 @@ auto MCRoomModel::CancelMission() -> void
         seat.Files = MCFileStatus::NotAsked;
     }
 
-    // Port-only (Redux HD): no inquiry stays out for a map called off, and it needs nothing.
+    // Port-only (Redux HD): no inquiry stays out for a map called off, and it needs and says nothing.
     Inquiry = {};
 
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
     {
         game->RoomNeeds = {};
+        game->RoomMap = {};
     }
 }
 
@@ -2291,8 +2332,7 @@ auto MCRoomModel::MapHeldLine() const -> std::string
 
     for (const uint32_t id : lacking)
     {
-        const auto has = game->PlayerFeatures.find(id);
-        missing |= needs.Features & ~(has != game->PlayerFeatures.end() ? has->second : 0);
+        missing |= needs.Features & ~game->FeaturesOf(id);
     }
 
     std::string shown = MCFeaturesShown(missing);

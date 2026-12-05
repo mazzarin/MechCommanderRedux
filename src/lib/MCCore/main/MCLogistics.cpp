@@ -680,6 +680,8 @@ auto MCLogistics::MapPictureAt(const std::string& path) -> std::optional<MCPictu
         return std::nullopt;
     }
 
+    // Port-only: the map's own HD copy, where the pack has none.
+    MCHdArt::NoteMapPicture(path, tga.Pixels, tga.Width, tga.Height);
     return MCPicturePixels{{tga.Pixels.begin(), tga.Pixels.end()}, tga.Width, tga.Height};
 }
 

@@ -16,8 +16,9 @@ namespace
     inline constexpr int32_t ROW_GAP = 6;
     /// <summary>The fields' window style.</summary>
     inline constexpr DWORD FIELD_STYLE = WS_CHILD | WS_VISIBLE;
-    /// <summary>The player's side.</summary>
+    /// <summary>The player's side, and (Redux HD) a match map's third side.</summary>
     inline constexpr int32_t PLAYER_SIDE = 2;
+    inline constexpr int32_t THIRD_SIDE = 3;
     /// <summary>The answer that the orders are to be reset, and that the change was refused.</summary>
     inline constexpr int32_t RESET_ORDERS = -1;
     inline constexpr int32_t REFUSED = 0;
@@ -92,15 +93,47 @@ int32_t UnitOrdersDialog::targetFilter() const
         case BRAIN_GUARD:
         case BRAIN_ESCORT:
         {
-            // A friend's own units.
-            return side == PLAYER_SIDE ? PICK_NOT_ENEMYS : PICK_NOT_PLAYERS;
+            // A friend's own units. Port-only (Redux HD): none of a match map's third side's but its own.
+            switch (side)
+            {
+                case PLAYER_SIDE:
+                {
+                    return PICK_NOT_ENEMYS | PICK_NOT_THIRD;
+                }
+
+                case THIRD_SIDE:
+                {
+                    return PICK_NOT_PLAYERS | PICK_NOT_ENEMYS;
+                }
+
+                default:
+                {
+                    return PICK_NOT_PLAYERS | PICK_NOT_THIRD;
+                }
+            }
         }
 
         case BRAIN_DESTROY:
         case BRAIN_KILL:
         {
-            // Something of the other side that can be destroyed.
-            return (side == PLAYER_SIDE ? PICK_NOT_PLAYERS : PICK_NOT_ENEMYS) | PICK_DESTROYABLE;
+            // Something of another side that can be destroyed.
+            switch (side)
+            {
+                case PLAYER_SIDE:
+                {
+                    return PICK_NOT_PLAYERS | PICK_DESTROYABLE;
+                }
+
+                case THIRD_SIDE:
+                {
+                    return PICK_NOT_THIRD | PICK_DESTROYABLE;
+                }
+
+                default:
+                {
+                    return PICK_NOT_ENEMYS | PICK_DESTROYABLE;
+                }
+            }
         }
 
         default:

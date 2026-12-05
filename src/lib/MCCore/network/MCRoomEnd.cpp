@@ -361,6 +361,9 @@ namespace
         // Set up at once (the picks and the guests' places after it), shown through the flow.
         MCScreenFlow::Land(MCMenuScreens::RoomStack());
         MCMenuScreens::OpenRoom("room again");
+        // Port-only (Redux HD): the match's map gave its starting values to the host's options already: loaded again
+        // with the picks, it leaves them as the host changed them (MCMultiPlayer::TakeMapOptions).
+        game.MapOptionsFrom = room.Picks.Mission;
         GlobalLog()->Room.TakePicks(room.Picks);
         MCLobbyUpdate::KeepPlacesFor(room.Guests);
     }

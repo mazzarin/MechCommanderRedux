@@ -12,6 +12,7 @@
 #include "main/MCGameStrings.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
 #include "object/MCArtilleryType.h"
 #include "object/MCArtilleryChunk.h"
@@ -137,10 +138,45 @@ namespace
     }
 
     /// <summary>
-    /// Draws a contact's sensor range around its dot: red, or white for the home side's alignment, or yellow while
-    /// the sensor is weakened.
+    /// Port-only (Redux HD): whether <paramref name="obj"/> is a match map's third side's: one of its units (its
+    /// commander's, MCForces::RenegadesCommander), whichever team it fights alongside, or what is on its side as both
+    /// teams' enemy (MCRenegadesAlignment). Never outside a match.
     /// </summary>
-    void DrawSensorRange(MCTacticalMap& map, MCGameObject& obj, int32_t xPos, int32_t yPos, int32_t homeAlignment)
+    bool OnThirdSide(MCGameObject& obj)
+    {
+        if (MultiPlayer() == nullptr)
+        {
+            return false;
+        }
+
+        return obj.GetAlignment() == MCRenegadesAlignment ||
+               (IsMoverClass(obj.ObjectClass) && obj.GetCommanderId() == MCForces::RenegadesCommander &&
+                MCMatchHas(MCMatchFeature::Renegades));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the colour <paramref name="obj"/> takes on the map if it is a match map's third side's
+    /// (OnThirdSide): MCTacticalMap::ThirdSideAllyColor on the home side's alignment,
+    /// MCTacticalMap::ThirdSideEnemyColor against it. Nothing for anyone else's, which keep their 1998 colours.
+    /// </summary>
+    std::optional<uint8_t> ThirdSideColor(MCGameObject& obj, int32_t homeAlignment)
+    {
+        if (!OnThirdSide(obj))
+        {
+            return std::nullopt;
+        }
+
+        return obj.GetAlignment() == homeAlignment ? MCTacticalMap::ThirdSideAllyColor
+                                                   : MCTacticalMap::ThirdSideEnemyColor;
+    }
+
+    /// <summary>
+    /// Draws a contact's sensor range around its dot: red, or white for the home side's alignment, or yellow while
+    /// the sensor is weakened. Port-only (Redux HD): a match map's third side's in its colour (ThirdSideColor) once
+    /// <paramref name="identified"/>, as its dot is: an unidentified contact's ring doesn't say whose it is.
+    /// </summary>
+    void DrawSensorRange(MCTacticalMap& map, MCGameObject& obj, int32_t xPos, int32_t yPos, int32_t homeAlignment,
+                         bool identified)
     {
         std::shared_ptr<MCSensorSystem> sensor = static_cast<MCMover&>(obj).SensorSystem.lock();
         float range = -1.0f;
@@ -160,6 +196,11 @@ namespace
         if (obj.GetAlignment() == homeAlignment)
         {
             color = 0x1f;
+        }
+
+        if (const std::optional<uint8_t> third = ThirdSideColor(obj, homeAlignment); identified && third.has_value())
+        {
+            color = *third;
         }
 
         if (sensor->Multiplier < 1.0)
@@ -540,12 +581,14 @@ auto MCTacticalMap::DrawObjects() -> void
             continue;
         }
 
+        // Port-only (Redux HD): a match map's third side's identified in its colour: cyan on the home side, orange
+        // against it.
         const auto [xPos, yPos] = MapPixel(*this, obj->GetPosition());
-        AGEllipseFill(MapPane, xPos, yPos, 2, 2, tagged == 0 ? 10 : 0xcf);
+        AGEllipseFill(MapPane, xPos, yPos, 2, 2, tagged == 0 ? 10 : ThirdSideColor(*obj, homeAlignment).value_or(0xcf));
 
         if (ShowRanges && mover)
         {
-            DrawSensorRange(*this, *(obj.get()), xPos, yPos, homeAlignment);
+            DrawSensorRange(*this, *(obj.get()), xPos, yPos, homeAlignment, tagged != 0);
         }
     }
 
@@ -561,11 +604,11 @@ auto MCTacticalMap::DrawObjects() -> void
         }
 
         const auto [xPos, yPos] = MapPixel(*this, obj->GetPosition());
-        AGEllipseFill(MapPane, xPos, yPos, 2, 2, 0xcf);
+        AGEllipseFill(MapPane, xPos, yPos, 2, 2, ThirdSideColor(*obj, homeAlignment).value_or(0xcf));
 
         if (ShowRanges)
         {
-            DrawSensorRange(*this, *(obj.get()), xPos, yPos, homeAlignment);
+            DrawSensorRange(*this, *(obj.get()), xPos, yPos, homeAlignment, true);
         }
     }
 
@@ -588,8 +631,11 @@ auto MCTacticalMap::DrawObjects() -> void
                 continue;
             }
 
-            const uint8_t color = sensor->Multiplier < 1.0 ? 0xec : 0x1f;
-            const auto [xPos, yPos] = MapPixel(*this, LockObject(sensor->Owner)->GetPosition());
+            // Port-only (Redux HD): a match map's third side's, alongside the home side, in its colour.
+            const std::shared_ptr<MCGameObject> owner = LockObject(sensor->Owner);
+            const uint8_t color =
+                sensor->Multiplier < 1.0 ? 0xec : ThirdSideColor(*owner, homeAlignment).value_or(0x1f);
+            const auto [xPos, yPos] = MapPixel(*this, owner->GetPosition());
             const auto radius = static_cast<int32_t>(range);
             AGEllipseDraw(MapPane, xPos, yPos, radius, radius, color);
         }
@@ -637,7 +683,8 @@ auto MCTacticalMap::DrawObjects() -> void
 
         if (!TacticalInterface()->IsSelected(obj->PartId))
         {
-            AGEllipseFill(MapPane, pixel.first, pixel.second, 2, 2, 0xf);
+            // Port-only (Redux HD): a match map's third side's, alongside the home side, in its colour.
+            AGEllipseFill(MapPane, pixel.first, pixel.second, 2, 2, ThirdSideColor(*obj, homeAlignment).value_or(0xf));
         }
         else
         {

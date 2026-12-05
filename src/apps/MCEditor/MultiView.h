@@ -2,6 +2,8 @@
 
 #include "DreditorView.h"
 
+class MultiMap;
+
 /// <summary>The multiplayer mission view: the map with two teams' objectives, settings and drop zones.</summary>
 /// <remarks>Virtual table 0x004fd108.</remarks>
 class MultiView : public DreditorView
@@ -49,7 +51,10 @@ protected:
     /// <remarks>0x0042b740.</remarks>
     afx_msg void OnFileOpen();
 
-    /// <summary>Edits team 1's settings and dispatch, with the mission's time limit.</summary>
+    /// <summary>
+    /// Edits team 1's settings and dispatch. Redux HD: without the mission's time limit, which Mission > Time Limit
+    /// sets.
+    /// </summary>
     /// <remarks>0x0042b790.</remarks>
     afx_msg void OnMissionSettingsTeam1();
 
@@ -75,6 +80,29 @@ protected:
     /// dispatches but no campaign or warrior file.
     /// </remarks>
     afx_msg void OnFileWriteDistributionFileDpk();
+
+    /// <summary>Port-only (Redux HD): Mission > Third Side: the third side's name and whom it fights.</summary>
+    afx_msg void OnMissionThirdSide();
+    /// <summary>
+    /// Port-only (Redux HD): Mission > Time Limit: the match's time limit, the same figure in its mission and its room
+    /// packet (team 1's settings' time limit, as the original keeps it).
+    /// </summary>
+    afx_msg void OnMissionTimeLimit();
+    /// <summary>Port-only (Redux HD): Mission > Match Options: the values the room's MATCH OPTIONS start at.</summary>
+    afx_msg void OnMissionMatchOptions();
+    /// <summary>
+    /// Port-only (Redux HD): Mission > Preview in Redux HD: saves the map as File > Save does, then opens it in the game
+    /// beside the editor (MCRedux.exe --data GAME --preview-map NAME), paused with the whole map shown.
+    /// </summary>
+    afx_msg void OnMissionPreview();
+    /// <summary>
+    /// Port-only (Redux HD): the status bar's counts of the map's units and turrets and what it needs
+    /// (MCMapStatusOf), each pane by its ID.
+    /// </summary>
+    afx_msg void OnUpdateIndicatorStatus(CCmdUI* pCmdUI);
+
+    /// <summary>The view's map, a match map.</summary>
+    MultiMap& multiMap();
 
     DECLARE_MESSAGE_MAP()
 };

@@ -286,23 +286,30 @@ namespace
         bool operator==(const MCBrainRun&) const = default;
     };
 
-    /// <summary><see cref="ThinkBrains"/>' frames: the brains run, and per frame its length and the brains left waiting.</summary>
+    /// <summary>
+    /// <see cref="ThinkBrains"/>' frames: the brains run, and per frame its length and the brains left waiting, with
+    /// their due times; whether the schedule spread them (a MoreUnits match's).
+    /// </summary>
     struct MCBrainFrames
     {
+        bool Spread = false;
         std::vector<MCBrainRun> Runs;
         std::vector<float> Lengths;
         std::vector<int32_t> Waiting;
+        std::vector<std::vector<float>> WaitingDues;
     };
 
     /// <summary>
     /// <paramref name="pilots"/> pilots, made as a mission's are (each first due in its slot), each asked in that order
     /// every frame, as their updates ask, for <paramref name="frames"/> frames of <paramref name="lengthOf"/>(frame)
     /// seconds; by MCBrainSchedule, or with <paramref name="scheduled"/> false the original's way (each brain runs on
-    /// the frame it falls due). <paramref name="setup"/> may change the pilots' due times first.
+    /// the frame it falls due). <paramref name="setup"/> may change the pilots' due times first. With
+    /// <paramref name="spread"/>, the schedule a MoreUnits match's.
     /// </summary>
     MCBrainFrames ThinkBrains(size_t pilots, int32_t frames, const std::function<float(int32_t)>& lengthOf,
                               bool scheduled,
-                              const std::function<void(std::vector<std::shared_ptr<MCMechWarrior>>&)>& setup = {})
+                              const std::function<void(std::vector<std::shared_ptr<MCMechWarrior>>&)>& setup = {},
+                              bool spread = false)
     {
         std::vector<std::shared_ptr<MCMechWarrior>> made;
 
@@ -316,8 +323,8 @@ namespace
             setup(made);
         }
 
-        MCBrainSchedule schedule;
-        MCBrainFrames result;
+        MCBrainSchedule schedule(spread);
+        MCBrainFrames result{.Spread = spread};
         float time = 0.0f;
 
         for (int32_t frame = 1; frame <= frames; frame++)
@@ -326,6 +333,7 @@ namespace
             // As MCScenario::Update moves the clock on.
             time = time + length;
             int32_t waiting = 0;
+            std::vector<float> waitingDues;
 
             for (size_t i = 0; i < made.size(); i++)
             {
@@ -342,11 +350,13 @@ namespace
                 else if (due <= time)
                 {
                     waiting++;
+                    waitingDues.push_back(due);
                 }
             }
 
             result.Lengths.push_back(length);
             result.Waiting.push_back(waiting);
+            result.WaitingDues.push_back(std::move(waitingDues));
         }
 
         return result;
@@ -354,8 +364,10 @@ namespace
 
     /// <summary>
     /// The schedule's rule over <paramref name="brains"/>: no frame runs two brains when a later frame could (the next
-    /// frame, starting this frame's length on, would be a tick or more after each one's due time), no frame runs none
-    /// while a brain waits, and pilots due together run in their order. With <paramref name="steady"/> (frames all one
+    /// frame, starting this frame's length on, would be a tick or more after each one's due time), but with the spread
+    /// (a MoreUnits match's), when more waited than frames were left before they would be late, at most its share of
+    /// them besides the late (MCBrainSchedule::Share); no frame runs none while a brain waits, and pilots due together
+    /// run in their order. With <paramref name="steady"/> (frames all one
     /// length), no brain that fell due in the run runs a tick or more after its due time. Returns the most brains a
     /// frame ran.
     /// </summary>
@@ -386,13 +398,25 @@ namespace
                 continue;
             }
 
+            // A frame of more than one runs the late only; with the spread, besides them at most its share of the
+            // brains the frame before left waiting.
+            const auto couldWait = [&](const MCBrainRun& run)
+            { return run.Due + LockedFrameLength > run.Time + length; };
+            const auto waited = std::ranges::count_if(found->second, couldWait);
+
+            if (ran > 1 && brains.Spread)
+            {
+                std::vector<float> dues =
+                    frame > 1 ? brains.WaitingDues[static_cast<size_t>(frame - 2)] : std::vector<float>();
+                CHECK(waited <= MCBrainSchedule::Share(found->second.front().Time, length, dues));
+            }
+            else if (ran > 1)
+            {
+                CHECK_EQ(waited, 0);
+            }
+
             for (const MCBrainRun& run : found->second)
             {
-                if (ran > 1)
-                {
-                    CHECK(run.Due + LockedFrameLength <= run.Time + length);
-                }
-
                 if (steady && run.Due >= 0.0f)
                 {
                     CHECK(run.Time < run.Due + LockedFrameLength);
@@ -451,8 +475,9 @@ namespace
 /// the first frame no other brain runs on, or on the last frame before it would be a tick of the original's 15 frames
 /// a second late. At 240 a second, with four pilots in each of the original's ten slots, every frame runs at most one;
 /// at 60, with eight a slot, a slot's last pilots run together on its fourth frame, none later; with frames of mixed
-/// lengths no frame runs two when one could wait. A pilot's brain still runs every 2 s from its due times, as the
-/// original's do: none drifts.
+/// lengths no frame runs two when one could wait. In a match past 64 units (MoreUnits) a frame shares a tick's frames
+/// among more pilots than it has: at 240, with 26 a slot (256 units' pilots, more than a tick's 16 frames), two at most
+/// a frame, none later. A pilot's brain still runs every 2 s from its due times, as the original's do: none drifts.
 /// </summary>
 TEST_CASE("pilot: above 15 frames a second one brain runs a frame, none more than a tick after it falls due")
 {
@@ -484,6 +509,36 @@ TEST_CASE("pilot: above 15 frames a second one brain runs a frame, none more tha
         const MCBrainFrames crowded =
             ThinkBrains(SlotsOfEight, CrowdedRate * ScheduleSeconds, FramesAt(CrowdedRate), true);
         CHECK(CheckBrainFrames(crowded, true) > 1);
+    }
+
+    {
+        // Port-only (Redux HD, MCMatchFeature::MoreUnits): a slot of 26 spreads over its tick's 16 frames, where one
+        // a frame leaves the rest to run together on the tick's last.
+        MCTest::Scope scope("240 a second, 26 a slot");
+        constexpr size_t SlotsOf26 = 260;
+        const MCBrainFrames spread = ThinkBrains(SlotsOf26, FastFrames, FramesAt(FastRate), true, {}, true);
+        CHECK_EQ(CheckBrainFrames(spread, true), 2u);
+        const MCBrainFrames bunched = ThinkBrains(SlotsOf26, FastFrames, FramesAt(FastRate), true);
+        CHECK(CheckBrainFrames(bunched, true) > 2);
+
+        // Where one a frame keeps every brain in its tick, the spread changes nothing: four a slot at 240.
+        CHECK(ThinkBrains(SlotsOfFour, FastFrames, FramesAt(FastRate), true, {}, true).Runs == fast.Runs);
+    }
+
+    {
+        // The share: one a frame while that keeps every waiting brain in its tick, each by its own due time (11 due 5
+        // frames ago have 11 frames left, 4 due a frame ago 15); else the most the first k need.
+        MCTest::Scope scope("the share");
+        constexpr float Length = 1.0f / FastRate;
+        constexpr float Time = 5 * Length;
+        std::vector<float> dues(11, 0.0f);
+        dues.insert(dues.begin(), 4, 4 * Length);
+        CHECK_EQ(MCBrainSchedule::FramesLeft(Time, Length, 0.0f), 11);
+        CHECK_EQ(MCBrainSchedule::FramesLeft(Time, Length, 4 * Length), 15);
+        CHECK_EQ(MCBrainSchedule::Share(Time, Length, dues), 1);
+        dues.push_back(0.0f);
+        CHECK_EQ(MCBrainSchedule::Share(Time, Length, dues), 2);
+        CHECK_EQ(MCBrainSchedule::Share(Time, Length, {}), 1);
     }
 
     {

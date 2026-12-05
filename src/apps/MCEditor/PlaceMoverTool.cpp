@@ -91,7 +91,10 @@ bool PlaceMoverTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys key
 
     highlightedTile = tile;
 
-    if (static_cast<int32_t>(map.movers.size()) < MAX_MOVERS)
+    // Port-only (Redux HD): a match map holds the game's 232 computer units (EditorMap::maxUnits).
+    const int32_t most = map.maxUnits();
+
+    if (static_cast<int32_t>(map.movers.size()) < most)
     {
         return PlaceObjectTool::canApply(map, x, y, keys);
     }
@@ -99,7 +102,7 @@ bool PlaceMoverTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys key
     if (active)
     {
         CString text;
-        text.Format(IDS_A_MAP_MAY_ONLY, MAX_MOVERS);
+        text.Format(IDS_A_MAP_MAY_ONLY, most);
         showError(text);
     }
 

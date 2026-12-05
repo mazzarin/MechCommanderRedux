@@ -439,10 +439,15 @@ TEST_CASE("music: a track's loose FLAC plays in place of its WAV, as a fan campa
 
     Write(fixture.Root / "MUSIC48.WAV", Original());
     CHECK_EQ(MCSoundResource(MCSoundResourceType::Stream, wave).Format.nSamplesPerSec, FlacRate);
-    const std::shared_ptr<MCSoundResource> ahead = MCSoundResource::OpenAhead(wave, std::nullopt);
-    REQUIRE(ahead != nullptr);
-    CHECK_EQ(ahead->Format.nSamplesPerSec, FlacRate);
-    CHECK_EQ(ahead->DurationMs, uint32_t{20});
+
+    // Each stream on the FLAC is closed before the file is written again or removed, which Windows refuses while a
+    // stream holds it open.
+    {
+        const std::shared_ptr<MCSoundResource> ahead = MCSoundResource::OpenAhead(wave, std::nullopt);
+        REQUIRE(ahead != nullptr);
+        CHECK_EQ(ahead->Format.nSamplesPerSec, FlacRate);
+        CHECK_EQ(ahead->DurationMs, uint32_t{20});
+    }
 
     auto broken = Flac();
     broken.resize(broken.size() - 3);
@@ -457,11 +462,14 @@ TEST_CASE("music: a track's loose FLAC plays in place of its WAV, as a fan campa
     Write(fixture.Root / "audio/music/stereo/MUSIC48.flac", SilentFlac());
     MCHdAudio::Forget();
     REQUIRE(MCHdAudio::Music(wave).has_value());
-    MCSoundResource own(MCSoundResourceType::Stream, wave);
-    CHECK_EQ(first(own), FlacFirst);
-    const std::shared_ptr<MCSoundResource> ownAhead = MCSoundResource::OpenAhead(wave, MCHdAudio::Music(wave));
-    REQUIRE(ownAhead != nullptr);
-    CHECK_EQ(first(*ownAhead), FlacFirst);
+    {
+        MCSoundResource own(MCSoundResourceType::Stream, wave);
+        CHECK_EQ(first(own), FlacFirst);
+        const std::shared_ptr<MCSoundResource> ownAhead = MCSoundResource::OpenAhead(wave, MCHdAudio::Music(wave));
+        REQUIRE(ownAhead != nullptr);
+        CHECK_EQ(first(*ownAhead), FlacFirst);
+    }
+
     std::filesystem::remove(flac);
     MCSoundResource hd(MCSoundResourceType::Stream, wave);
     CHECK_EQ(hd.Format.nSamplesPerSec, FlacRate);

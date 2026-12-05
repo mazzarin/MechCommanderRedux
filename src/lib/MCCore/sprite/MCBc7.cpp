@@ -125,6 +125,12 @@ std::vector<uint8_t> MCBc7::Encode(std::span<const uint8_t> rgba, int32_t width,
         {
             ert::reduce_entropy_params rdo;
             rdo.m_lambda = options.RdoLambda;
+
+            if (options.RdoWindow > 0)
+            {
+                rdo.m_lookback_window_size = options.RdoWindow;
+            }
+
             uint32_t modified = 0;
             ert::reduce_entropy(blocks.data() + first * BlockBytes, static_cast<uint32_t>(stripeBlocks),
                                 static_cast<uint32_t>(BlockBytes), static_cast<uint32_t>(BlockBytes), BlockSide,

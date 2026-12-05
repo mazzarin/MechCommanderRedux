@@ -37,6 +37,11 @@ namespace MCBc7
         /// calling thread.
         /// </summary>
         int32_t Stripes = 1;
+        /// <summary>
+        /// The bytes before a block the entropy reduction looks back through for a match (bc7enc_rdo's lookback window):
+        /// smaller is faster and packs a little larger. 0: bc7enc_rdo's own, 256.
+        /// </summary>
+        uint32_t RdoWindow = 0;
     };
 
     /// <summary>Compresses 4x4 RGBA8 pixels (row by row, 64 bytes) into a block, at the fast effort.</summary>

@@ -1739,13 +1739,20 @@ namespace
         CHECK(moved > 0);
         CHECK(fired > 0);
 
-        // More units than 1998's messages number: both games saw those past its 24 move and fire.
+        // More units than 1998's messages number: both games saw those past its 24 move and, but on a third side
+        // alongside a team, fire. Alongside a team (--match-third-side team1, team2) the third side fights only the
+        // other team, whose units its farther ones don't meet before the battle ends: 2 of them moved and none fired in
+        // every such run since more-units met third-side; the enemy and 256-unit runs see them fire.
         if (MultiPlayer()->NumMovers > MCMultiPlayer::MaxMovers1998)
         {
             CHECK(MCComputerWatch::Past1998(Watch.Moved) > 0);
-            CHECK(MCComputerWatch::Past1998(Watch.Fired) > 0);
             CHECK(movedPast > 0);
-            CHECK(firedPast > 0);
+
+            if (const std::optional<MCThirdSideRun> run = ThirdSideRun(); !run.has_value() || !run->Ally.has_value())
+            {
+                CHECK(MCComputerWatch::Past1998(Watch.Fired) > 0);
+                CHECK(firedPast > 0);
+            }
         }
 
         std::map<int32_t, size_t> shotsSeen;

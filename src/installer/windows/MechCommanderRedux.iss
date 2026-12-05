@@ -209,6 +209,8 @@ NotGameFolder=%1 has no {#GameDataFile}, so it isn't a MechCommander Gold folder
 SyncedFolder=OneDrive syncs %1. Choose a folder outside it: the game's files would fill it, and OneDrive would hold them while it syncs.
 DriveFolder=%1 is a whole drive. Choose a folder on it for the game.
 SharedFolder=%1 belongs to Windows, the programs or another account, or holds their folders. Choose a folder of the game's own.
+LinkedFolder=A folder on the way to %1 is a link to elsewhere, or can't be read. Choose another folder.
+FolderUnwritable=Your account can't change %1. Choose a folder it can.
 FolderNotEmpty=%1 holds other files already. Choose an empty folder for the game, or a new one.
 FolderSigns=Setup can't use %1: its name has a percent sign or a quote. Choose another folder.
 FolderProtected=Windows protects %1. Setup will ask Windows to let you change it.
@@ -296,6 +298,9 @@ const
   InvalidFileAttributes = -1;
   ErrorFileNotFound = 2;
   ErrorPathNotFound = 3;
+  // What tells Wine (Proton, Lutris, CrossOver) from Windows: its ntdll alone has wine_get_version.
+  WineLibrary = 'ntdll.dll';
+  WineVersionFunction = 'wine_get_version';
   // The game's exit code once its content is in place (MCRedux --get-content).
   ContentInCode = 0;
   // Where Windows' Vulkan loader finds the drivers it loads (Khronos' Vulkan-Loader, docs/LoaderDriverInterface.md):
@@ -408,6 +413,20 @@ function SetFileAttributesW(FileName: String; Attributes: Longint): Integer;
 // The computer's memory (its dwLength set to its size first).
 function GlobalMemoryStatusEx(var Buffer: TMemoryStatusEx): Integer;
   external 'GlobalMemoryStatusEx@kernel32.dll stdcall';
+// A loaded library by name, and a function of it by name: 0 when there is none.
+function GetModuleHandleW(ModuleName: String): THandle;
+  external 'GetModuleHandleW@kernel32.dll stdcall';
+function GetProcAddress(Module: THandle; ProcName: AnsiString): THandle;
+  external 'GetProcAddress@kernel32.dll stdcall';
+
+// Whether Setup runs under Wine rather than Windows (WineVersionFunction).
+function RunsUnderWine: Boolean;
+var
+  Ntdll: THandle;
+begin
+  Ntdll := GetModuleHandleW(WineLibrary);
+  Result := (Ntdll <> 0) and (GetProcAddress(Ntdll, WineVersionFunction) <> 0);
+end;
 
 // The names of the files the program puts in the game folder: [Files]' and MCX.EXE, the game under its name.
 function ProgramFileNames: TArrayOfString;
@@ -1494,9 +1513,9 @@ begin
   end;
 end;
 
-// Whether Setup may ask Windows to let the player change Folder, with an administrator's rights (Grant), saying why not
-// as FolderRefusal's folders not the game's own: FolderRefusal reads the path's text, and a link on the way to it
-// (LinkOnTheWay) would lead the grant elsewhere, into Windows' folder say.
+// Whether Setup may ask Windows to let the player change Folder, with an administrator's rights (Grant), saying why not:
+// FolderRefusal reads the path's text, and a link on the way to it (LinkOnTheWay) would lead the grant elsewhere, into
+// Windows' folder say.
 // Known: a folder on the way swapped for a link after this look (while Windows' prompt asks) isn't seen. Setup asks only
 // when the player can't change the nearest folder of the way that is there (ExistingFolder: its write test can't be
 // made to fail, CanChange), so the folders Setup makes in it aren't the player's to swap; a folder above that one could
@@ -1507,7 +1526,7 @@ begin
   Result := not LinkOnTheWay(Folder);
 
   if not Result then
-    SuppressibleMsgBox(FmtMessage(CustomMessage('SharedFolder'), [Folder]), mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(FmtMessage(CustomMessage('LinkedFolder'), [Folder]), mbError, MB_OK, IDOK);
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -1549,6 +1568,19 @@ begin
   begin
     SuppressibleMsgBox(FmtMessage(CustomMessage('SyncedFolder'), [Folder]), mbError, MB_OK, IDOK);
     Result := False;
+  end
+  // Under Wine the system's own permissions decide, which Windows' prompt and icacls don't change, and Wine takes a
+  // mount point or a link to a folder for a Windows link (a reparse point), so LinkOnTheWay would refuse every folder on
+  // another drive (5 Dec, the fork's issue 5): the player must be able to change the folder already.
+  else if RunsUnderWine then
+  begin
+    Log(Format('Under Wine: %s is checked by a write test alone, with no grant', [Folder]));
+
+    if not CanMakeIn(ExistingFolder(Folder)) then
+    begin
+      SuppressibleMsgBox(FmtMessage(CustomMessage('FolderUnwritable'), [Folder]), mbError, MB_OK, IDOK);
+      Result := False;
+    end;
   end
   // Run as administrator, Setup can't tell whether the player can change the folder, but for one in the player's own
   // account folder: the game, run as the player, must, to update itself. Otherwise Windows asks only when the player

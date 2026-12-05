@@ -40,7 +40,9 @@ namespace
 
         if (targetType == 0)
         {
-            target = LockObject(MultiPlayer()->MoverRoster[targetId]);
+            // Port-only (Redux HD): a chunk from another machine can name a mover past the roster, which has none (a
+            // MoreUnits chunk's index goes past the roster's slots).
+            target = MultiPlayer()->RosterMover(targetId);
             haveTarget = true;
         }
         else if (targetType == 1 || targetType == 2)

@@ -398,6 +398,7 @@
     <ClCompile Include="tests\fakes\MCMemoryFileSource.cpp" />
     <ClCompile Include="tests\fakes\MCNullAudioDevice.cpp" />
     <ClCompile Include="tests\fakes\MCScriptedRandom.cpp" />
+    <ClCompile Include="tests\FanCampaignTests.cpp" />
     <ClCompile Include="tests\FirstUseTests.cpp" />
     <ClCompile Include="tests\fixtures\MCRetailData.cpp" />
     <ClCompile Include="tests\fixtures\MCTerrainGeometryScope.cpp" />
@@ -440,6 +441,9 @@
     <ClCompile Include="tests\LogisticsTests.cpp" />
     <ClCompile Include="tests\LogisticsViewTests.cpp" />
     <ClCompile Include="tests\MainMenuTests.cpp" />
+    <ClCompile Include="tests\MapEditorTests.cpp" />
+    <ClCompile Include="tests\MapPictureTests.cpp" />
+    <ClCompile Include="tests\MapPreviewTests.cpp" />
     <ClCompile Include="tests\MatchTests.cpp" />
     <ClCompile Include="tests\McoApiTests.cpp" />
     <ClCompile Include="tests\McoInternetTests.cpp" />
@@ -544,6 +548,7 @@
     <ClInclude Include="tests\MCFastFileFixture.h" />
     <ClInclude Include="tests\MCFilePatchFixture.h" />
     <ClInclude Include="tests\MCFileSizeLimit.h" />
+    <ClInclude Include="tests\MCGameFilesFixture.h" />
     <ClInclude Include="tests\MCHdMovieFixture.h" />
     <ClInclude Include="tests\MCInternetSpots.h" />
     <ClInclude Include="tests\MCMenusPictures.h" />

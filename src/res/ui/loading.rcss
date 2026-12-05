@@ -13,6 +13,7 @@
 /* A time limit, one line at its place's right: the mission's beside OBJECTIVES, an objective's beside its first line. */
 .time-limit { flex: 0 0 auto; white-space: nowrap; margin-left: var(--s-12); }
 .obj-line .time-limit { margin-left: var(--inline-gap); line-height: var(--leading-text); }
+.obj-line .tag { flex: 0 0 auto; white-space: nowrap; margin-left: var(--inline-gap); line-height: var(--leading-text); }
 .obj-line { display: flex; flex-direction: row; gap: var(--inline-gap); padding: var(--s-2) 0; font-size: var(--font-text); line-height: var(--leading-text); }
 .obj-line > * { flex: 0 0 auto; }
 .obj-line > .grow { flex: 1 1 0; }

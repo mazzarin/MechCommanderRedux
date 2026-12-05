@@ -291,3 +291,10 @@ std::shared_ptr<MCTacticalInterface> TacticalInterface();
 
 /// <summary>Per-frame callback: updates the mouse state once the mission is past its first turn.</summary>
 void UpdateMouseStateCallback();
+
+/// <summary>
+/// The cursor's owner line for <paramref name="unit"/> in a match (its tag's last line): the name of the network player
+/// whose mover roster holds it, or an empty string; Port-only (Redux HD): the map's third side's name for one of its
+/// units (MCMatchFeature::Renegades), by its commander (MCForces::RenegadesCommander), whichever team it fights alongside.
+/// </summary>
+std::string MCOwnerLineName(MCMover& unit);

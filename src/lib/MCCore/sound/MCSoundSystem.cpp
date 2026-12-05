@@ -393,7 +393,7 @@ void MCSoundSystem::HoldMusicAhead()
 
             if (!track.starts_with("NONE"))
             {
-                if (std::string name = GamePath(SoundPath, track, ".wav"); FileExists(name))
+                if (std::string name = GamePath(SoundPath, track, ".wav"); MCSoundResource::MusicExists(name))
                 {
                     names.push_back(std::move(name));
                 }
@@ -1334,7 +1334,7 @@ int32_t MCSoundSystem::PlayDigitalMusic(int32_t musicId, bool loop)
     // Port-only (the workspace's SPEC-first-use.md: music): the track opened ahead (HoldMusicAhead), when it is.
     std::shared_ptr<MCSoundResource> held = MCMusicAhead::Take(musicName);
 
-    if (held != nullptr || FileExists(musicName))
+    if (held != nullptr || MCSoundResource::MusicExists(musicName))
     {
         const int32_t channel = MUSIC_CHANNEL_A + stream;
 

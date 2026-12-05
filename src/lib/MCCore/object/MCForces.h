@@ -1,5 +1,6 @@
 #pragma once
 
+#include "network/MCMatchFeatures.h"
 #include "object/MCCommander.h"
 #include "object/MCTeam.h"
 
@@ -45,9 +46,10 @@ public:
 
     /// <summary>
     /// The Inner Sphere and clan teams, an allied one when <paramref name="allied"/>, and (Redux HD) the Renegades' when
-    /// <paramref name="renegades"/> (a match whose map needs MCMatchFeature::Renegades).
+    /// <paramref name="renegades"/> (a match whose map needs MCMatchFeature::Renegades) and the map's third side,
+    /// <paramref name="thirdSide"/>, is both teams' enemy: alongside a team, its units join that team.
     /// </summary>
-    explicit MCForces(bool allied, bool renegades = false);
+    explicit MCForces(bool allied, bool renegades = false, MCThirdSide thirdSide = {});
     ~MCForces();
     MCForces(const MCForces&) = delete;
     MCForces& operator=(const MCForces&) = delete;
@@ -69,8 +71,16 @@ public:
     /// <summary>Team <paramref name="id"/> (null when the scenario has no such team).</summary>
     std::shared_ptr<MCTeam> Team(int32_t id) const { return Teams[id]; }
 
-    /// <summary>The teams by id; the allied one is null without an allied team, the Renegades' without them.</summary>
+    /// <summary>
+    /// The teams by id; the allied one is null without an allied team, the Renegades' without them (and with the map's
+    /// third side alongside a team).
+    /// </summary>
     std::array<std::shared_ptr<MCTeam>, NumTeams> Teams;
+    /// <summary>
+    /// Port-only (Redux HD): a match map's third side, as its mission names it and sets its allegiance (the Renegades,
+    /// both teams' enemy, where it says nothing); its units are those of <see cref="RenegadesCommander"/>.
+    /// </summary>
+    MCThirdSide ThirdSide;
     /// <summary>The commanders by id.</summary>
     std::vector<std::shared_ptr<MCCommander>> Commanders;
     /// <summary>The player's team.</summary>
@@ -85,8 +95,21 @@ MCForces& Forces();
 std::shared_ptr<MCTeam> ClanTeam();
 /// <summary>The allied team (null without one).</summary>
 std::shared_ptr<MCTeam> AlliedTeam();
-/// <summary>Port-only (Redux HD): the Renegades' team (null but in a match whose map needs MCMatchFeature::Renegades).</summary>
+/// <summary>
+/// Port-only (Redux HD): the Renegades' team (null but in a match whose map needs MCMatchFeature::Renegades, its third
+/// side both teams' enemy).
+/// </summary>
 std::shared_ptr<MCTeam> RenegadesTeam();
+/// <summary>
+/// Port-only (Redux HD): the side a match map's third side plays on (MCThirdSide::Alignment): MCRenegadesAlignment
+/// without forces.
+/// </summary>
+int32_t ThirdSideAlignment();
+/// <summary>
+/// Port-only (Redux HD): the team a match map's third side's units (a mission part's TeamId 3) join: the Renegades' as
+/// both teams' enemy, its ally's alongside one; null without either.
+/// </summary>
+std::shared_ptr<MCTeam> ThirdSideTeam();
 /// <summary>The Inner Sphere team (null without forces).</summary>
 std::shared_ptr<MCTeam> InnerSphereTeam();
 /// <summary>The player's team (null without forces).</summary>

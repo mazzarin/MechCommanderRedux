@@ -11,6 +11,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFilesAhead.h"
 #include "lib/MCFitIniFile.h"
+#include "mission/MCScenarioObjectives.h"
 #include "ai/MCMoveGeometry.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCDeploy.h"
@@ -599,6 +600,61 @@ auto MCLogistics::BriefingTextFile(std::string_view scenario) -> std::optional<s
     return briefing.has_value() ? std::optional(GamePath(MissionPath, *briefing)) : std::nullopt;
 }
 
+auto MCLogistics::BattleOf(std::string_view scenario) -> std::optional<MCBriefingText::MCBattle>
+{
+    constexpr int32_t NoTimer = -1;
+    MCFitIniFile missionFile;
+
+    if (missionFile.Open(GamePath(MissionPath, scenario, ".fit")) != 0 || missionFile.SeekBlock("Objectives") != 0)
+    {
+        return std::nullopt;
+    }
+
+    MCBriefingText::MCBattle battle;
+
+    if (const int32_t seconds = missionFile.Read<int32_t>("TimeLeft").value_or(NoTimer); seconds > 0)
+    {
+        battle.TimeLimit = MCBriefingText::Clock(seconds);
+    }
+
+    // At most the objectives a mission can have (more fail its load: MCObjectiveList::Load).
+    const auto count = std::min(missionFile.Read<uint32_t>("NumObjectives").value_or(0),
+                                static_cast<uint32_t>(MCObjectiveList::MaxObjectives));
+
+    for (uint32_t at = 0; at < count; ++at)
+    {
+        if (missionFile.SeekBlock(std::format("Objective{}", at)) != 0)
+        {
+            SDL_Log("Menus: mission %.*s's file has no Objective%u block for the briefing",
+                    static_cast<int>(scenario.size()), scenario.data(), at);
+            return std::nullopt;
+        }
+
+        const uint32_t type = missionFile.Read<uint32_t>("Type").value_or(MCScenarioObjective::Unused);
+
+        if (type != MCScenarioObjective::Primary && type != MCScenarioObjective::Secondary)
+        {
+            continue;
+        }
+
+        const auto seconds = static_cast<int32_t>(missionFile.Read<float>("TimeLeft").value_or(NoTimer));
+        battle.Objectives.push_back(
+            MCBriefingText::MCObjective{.Text = missionFile.Read<std::string>("Name").value_or(std::string()),
+                                        .TimeLimit = seconds > 0 ? MCBriefingText::Clock(seconds) : std::string(),
+                                        .Secondary = type == MCScenarioObjective::Secondary});
+    }
+
+    if (missionFile.SeekBlock("Artillery") == 0)
+    {
+        battle.FireSupport = {.SmallArtillery = missionFile.Read<int32_t>("NumSmallStrikes").value_or(0),
+                              .LargeArtillery = missionFile.Read<int32_t>("NumLargeStrikes").value_or(0),
+                              .SensorProbes = missionFile.Read<int32_t>("NumSensorStrikes").value_or(0),
+                              .CameraDrones = missionFile.Read<int32_t>("NumCameraStrikes").value_or(0)};
+    }
+
+    return battle;
+}
+
 auto MCLogistics::BriefingMapOf(std::string_view scenario) -> std::optional<MCPicturePixels>
 {
     const std::optional<std::string> path = BriefingMapFile(scenario);
@@ -624,6 +680,8 @@ auto MCLogistics::MapPictureAt(const std::string& path) -> std::optional<MCPictu
         return std::nullopt;
     }
 
+    // Port-only: the map's own HD copy, where the pack has none.
+    MCHdArt::NoteMapPicture(path, tga.Pixels, tga.Width, tga.Height);
     return MCPicturePixels{{tga.Pixels.begin(), tga.Pixels.end()}, tga.Width, tga.Height};
 }
 

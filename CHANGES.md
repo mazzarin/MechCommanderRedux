@@ -238,6 +238,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** **Mission > Weather** sets a mission in clear weather, rain, a downpour, light snow, snow or a
   blizzard. With WEATHER on, the game rains or snows on the mission; in a match whose every player's game has it, the
   weather changes play too. See the [manual](MANUAL.md#a-missions-weather).
+- **Redux HD.** Match maps for Redux HD: the computer's units on Team 1, Team 2 or a third side (coming in at a time,
+  or kept for a script), structures and turrets on any of them, up to 65,536 turrets and 232 units; **Mission > Third
+  Side**, **Time Limit**, **Match Options** and **Preview in Redux HD**; the counts and what the map needs in the status
+  bar. Saving draws the map's briefing map and minimap in Redux HD's look, and the distribution file packs them. See
+  the [manual](MANUAL.md#match-maps-for-redux-hd).
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
 
 ---
@@ -339,6 +344,16 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A save named tpak0, tpak1 and so on loads. The original made the save's campaign file under its name beside the
   MechWarriors' files, which have those names, so one of them replaced it and the save, said to be saved, didn't load
   (OB-270).
+- A campaign mission whose script is named differently from its mission file passes its results on to the next
+  mission. The original saved a mission's results under its script's name and the campaign looked for them under the
+  mission's, so a fan campaign's copy of a mission that kept the script of the one it copied (X-Ray Remastered's
+  PARedux) lost its salvage and losses, and in Redux the next mission's load found no results and the campaign stopped
+  (OB-273).
+- A campaign mission that gives you a 'Mech with a MechWarrior you already have no longer crashes the next briefing
+  or gives you a second copy: the 'Mech joins your 'Mech bay without a pilot. The original matched the returning
+  MechWarriors by callsign, so the gift overwrote yours when yours was in the force, and the force's pilots each moved
+  one place, the last past the list (OB-275). 1998's campaigns give no MechWarriors; fan campaigns do (Prometheus
+  gives BURNOUT twice).
 - A save file far longer than any the game writes (damaged, or made up) is refused before it's read. The original copied
   the whole file into memory to check it, whatever its length (OB-201).
 - The settings are written beside prefs.cfg and replace it only once they are all on the disk, so a power cut or a full
@@ -422,6 +437,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   first; never the art, sounds, movies or HD pack. A player whose data differ is named on the session screen and the
   mission isn't loaded, as for a player without the file. A player whose game sends no hash (an older one) is named
   and plays.
+- **Redux HD.** A host that drops out of a match just as the battle updates' numbers come round from 65,535 to 0
+  (about every 44 minutes with 256 units) no longer leaves another player's units standing still for the rest of it: a
+  game that missed the old host's last update takes the new host's (OB-274).
 
 ### Graphics and Text
 

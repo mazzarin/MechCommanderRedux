@@ -19,6 +19,12 @@ namespace
     /// <summary>"data".</summary>
     constexpr uint32_t DATA_ID = 0x61746164;
 
+    /// <summary>A stream's file's kind, and its FLAC's in its place (MCSoundResource::FlacInPlaceOf).</summary>
+    constexpr std::string_view WaveKind = ".wav";
+    constexpr std::string_view FlacKind = ".flac";
+
+    constexpr uint64_t MsPerSecond = 1000;
+
     /// <summary>The little-endian 32-bit value at <paramref name="offset"/> of <paramref name="image"/>.</summary>
     /// <summary>The 32-bit value at <paramref name="offset"/> of <paramref name="image"/> (0 past its end).</summary>
     uint32_t ReadU32(std::span<const uint8_t> image, size_t offset)
@@ -73,7 +79,11 @@ MCSoundResource::MCSoundResource(MCSoundResourceType type, std::string_view file
             Fatal(frames.error().Code, frames.error().Message);
         }
 
-        TryHdStream(*frames);
+        // Port-only: a track's own FLAC is music a fan campaign changed, which HD's never stands in for.
+        if (_Flac == nullptr)
+        {
+            TryHdStream(*frames);
+        }
     }
 }
 
@@ -97,7 +107,7 @@ std::shared_ptr<MCSoundResource> MCSoundResource::OpenAhead(std::string_view fil
 
     // As TryHdStream takes the HD music, its end checked here, off the game's thread, rather than through MCHdAudio's
     // record of the ends it checked ahead (the game's thread's).
-    if (hdMusic.has_value())
+    if (hdMusic.has_value() && resource->_Flac == nullptr)
     {
         if (std::unique_ptr<MCFlac> flac = MCFlac::Open(*hdMusic);
             flac != nullptr && MCHdAudio::MatchesLength(*flac, *frames, resource->Format.nSamplesPerSec) &&
@@ -186,8 +196,51 @@ void MCSoundResource::UseHdStream(std::unique_ptr<MCFlac> flac)
     Format = WaveFormatOf(flac->Format());
     // DurationMs stays the original's: the game uses it for music scheduling and fades.
     _Flac = std::move(flac);
-    _Stream->Close();
-    _Stream.reset();
+
+    if (_Stream != nullptr)
+    {
+        _Stream->Close();
+        _Stream.reset();
+    }
+}
+
+std::optional<std::filesystem::path> MCSoundResource::FlacInPlaceOf(std::string_view fileName)
+{
+    const size_t dot = fileName.find_last_of('.');
+
+    if (dot == std::string_view::npos || fileName.size() - dot != WaveKind.size() ||
+        !std::ranges::equal(fileName.substr(dot), WaveKind,
+                            [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; }))
+    {
+        return std::nullopt;
+    }
+
+    std::filesystem::path flac = MCFileSystem::Resolve(std::string(fileName.substr(0, dot)) + std::string(FlacKind));
+    std::error_code error;
+    return std::filesystem::is_regular_file(flac, error) ? std::optional(std::move(flac)) : std::nullopt;
+}
+
+bool MCSoundResource::MusicExists(std::string_view fileName)
+{
+    return FlacInPlaceOf(fileName).has_value() || FileExists(fileName);
+}
+
+std::optional<uint64_t> MCSoundResource::OpenFlacInPlace(const std::filesystem::path& path)
+{
+    std::unique_ptr<MCFlac> flac = MCFlac::Open(path);
+
+    if (flac == nullptr || flac->Frames() == 0 || flac->Format().Rate == 0 || !flac->CheckEnd())
+    {
+        SDL_Log("Music: %s won't play (cut short, or not FLAC); its WAV plays where there is one",
+                MCFileSystem::ToUtf8(path).c_str());
+        return std::nullopt;
+    }
+
+    const uint64_t frames = flac->Frames();
+    Format = WaveFormatOf(flac->Format());
+    DurationMs = static_cast<uint32_t>(frames * MsPerSecond / flac->Format().Rate);
+    _Flac = std::move(flac);
+    return frames;
 }
 
 void MCSoundResource::ReadWaveInfo(std::span<const uint8_t> image)
@@ -336,6 +389,15 @@ void MCSoundResource::Rewind()
 
 auto MCSoundResource::OpenStream() -> std::expected<uint64_t, MCOpenError>
 {
+    // Port-only (Redux HD's fan campaigns): a package's music, as FLAC in place of its WAV.
+    if (const std::optional<std::filesystem::path> flac = FlacInPlaceOf(_FileName))
+    {
+        if (const std::optional<uint64_t> frames = OpenFlacInPlace(*flac))
+        {
+            return *frames;
+        }
+    }
+
     _Stream = std::make_unique<MCFile>();
     MCFile& file = *_Stream;
     const int32_t result = file.Open(_FileName);

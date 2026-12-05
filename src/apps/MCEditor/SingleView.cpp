@@ -197,6 +197,8 @@ void SingleView::OnFileWriteDistributionFileDpk()
         copyMissionFile(name, guid, TERRAIN_FOLDER, extension);
     }
 
+    // Port-only (Redux HD): the map's own pictures, packed with its terrain files.
+    const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
     copyMissionFile(name, guid, WARRIORS_FOLDER, "Params.fit");
 
     // The copies' scripts and FIT files name the copies. The first rewrite lower-cases the name.
@@ -240,6 +242,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
         response.WriteString(TERRAIN_FOLDER + guid + extension);
     }
 
+    response.WriteString(hdPictures);
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
     buildFastFile(RESPONSE_FILE, name + ".fst");

@@ -80,6 +80,13 @@ public:
     int32_t Load(std::string_view missionName);
 
     /// <summary>
+    /// Port-only (Redux HD): a match map's preview (main/MCPreviewMap.h) starts mission <paramref name="missionName"/>
+    /// (data\missions\NAME.fit, as the preview puts it) alone, as a game segment starts its scenario: no movie, no
+    /// logistics, and the game's end after it.
+    /// </summary>
+    void LoadPreview(std::string_view missionName);
+
+    /// <summary>
     /// Reloads the movie and scenario lists from <paramref name="missionName"/> (a new campaign). Port-only (the WIP 15
     /// review): read whole first (<see cref="ReadCampaignLists"/>), so one that doesn't read leaves the lists as they
     /// were, its error logged and given back.
@@ -237,6 +244,14 @@ public:
     /// hold is let go of.
     /// </summary>
     bool KeepsHoldPastEnd() const;
+
+    /// <summary>
+    /// The name a mission's results save takes (<c>&lt;name&gt;.pkk</c>, which the campaign's next load reads:
+    /// MCLogistics' ReadCampaignMission): the campaign's own name for scenario <paramref name="current"/> of
+    /// <paramref name="scenarios"/>, else <paramref name="script"/>, the scenario's script, as the original named it. OB-273
+    /// (fixed).
+    /// </summary>
+    static std::string ResultsName(std::span<const std::string> scenarios, int32_t current, std::string_view script);
 
     /// <summary>Writes the interface window states (zoom, tac map, palette) to <c>windows.fit</c>.</summary>
     static void SaveWindowStatus();

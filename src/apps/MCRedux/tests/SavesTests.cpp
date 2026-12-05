@@ -221,6 +221,37 @@ TEST_CASE(
 }
 
 /// <summary>
+/// Port-only (Redux HD's fan campaigns, 4 Dec): a fan campaign's briefing is named by the starred title under its own
+/// dispatch head ("OP7COM:X-RAY/02PRDN16", "OP1 MIS18", stars or dashes around it), never by the head or a heading
+/// before it; a Clan mission's head with no title under it names it by its operation and number (you: "Operation and
+/// number"). The menus showed "Section 7 OPERATIONS", "OP1 MIS18" and the CLANCOM line as about 180 missions' titles.
+/// </summary>
+TEST_CASE("saves: a fan campaign's briefing is named by the title under its own head, or its operation and number")
+{
+    const MCMissionNames::MCWritten section = MCMissionNames::FromBriefing(
+        "%fm%fc1%c**Section 7 OPERATIONS**%n\r\n%fs%fc4%c--OP7COM: X-RAY/02PRDN16--%n\r\n%fc5%c---------------%n\r\n"
+        "%fc6%c***HOLD THE PASS***%n\r\n%fc21. Destroy the bridge%n\r\n");
+    CHECK(section.Operation.empty());
+    CHECK_EQ(section.Mission, std::string("HOLD THE PASS"));
+
+    const MCMissionNames::MCWritten numbered = MCMissionNames::FromBriefing(
+        "%fm%fc1%c***OP1 MIS18***%n\r\n%fc5%c******%n\r\n%fc6%c***RAID THE DEPOT***%n\r\n");
+    CHECK_EQ(numbered.Mission, std::string("RAID THE DEPOT"));
+
+    const std::string_view clan = "%fm%fc1%c****CLASSIFIED****%n\r\n%fs%fc5%c----------%n\r\n"
+                                  "%fc1%c***CLANCOM:ELISSA IX/01PRDN07***%n%n\r\n\r\n%fc6MISSION OBJECTIVES:%n\r\n"
+                                  "%fc21- Capture HPG Building%n\r\n";
+    CHECK(MCMissionNames::FromBriefing(clan).Operation.empty());
+    CHECK_EQ(MCMissionNames::FromBriefing(clan).Mission, std::string("Elissa IX, mission 7"));
+    CHECK_EQ(MCMissionNames::FromBriefing("%fc1%c***BONDSMAN:X-RAY/01OPMIS02***%n\r\n").Mission,
+             std::string("X-Ray, mission 2"));
+
+    // A head alone is no heading either: a player's briefing with no title is headed by its first centred line.
+    CHECK_EQ(MCMissionNames::Heading("%fm%fc1%c***OP1 MIS18***%n\r\n%fc6%cAMBUSH AT DAWN%n\r\n"),
+             std::string("AMBUSH AT DAWN"));
+}
+
+/// <summary>
 /// Port-only (the WIP 15 review): a briefing's title and headings are read from its lines as it shows them (each to its
 /// %n, MCBriefingText's): a centred title and the line after it in one of the file's lines are two, the title alone
 /// naming it (read at the file's line ends, the next line ran into it). And the one title rule SOLO MISSIONS and the

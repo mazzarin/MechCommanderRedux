@@ -56,6 +56,7 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .objectives-head { flex-wrap: wrap; }
 .time-limit { flex: 0 0 auto; white-space: nowrap; }
 .objective .time-limit { margin-left: var(--s-12); line-height: var(--leading-text); }
+.objective .tag { flex: 0 0 auto; white-space: nowrap; margin-left: var(--s-12); line-height: var(--leading-text); }
 /* A section's name nearer its lines than what's above: 12 over its line, its first paragraph 2 under it (the name's
    baseline 8 over the paragraph's capitals, 17 under the last line above). */
 .section { margin-top: var(--s-12); }

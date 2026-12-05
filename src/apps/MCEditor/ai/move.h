@@ -297,6 +297,17 @@ public:
     /// <see cref="PathFindMap"/>, without freeing it.
     /// </summary>
     GlobalMap();
+
+    /// <summary>The tag of the constructor of a copy for one thread's searches.</summary>
+    struct SearchCopy
+    {
+    };
+
+    /// <summary>
+    /// Port-only: an empty map that a thread of <see cref="calcPathCostTable"/> fills with the areas and doors it
+    /// searches. Unlike <see cref="GlobalMap()"/>, it leaves <see cref="PathFindMap"/> alone.
+    /// </summary>
+    explicit GlobalMap(SearchCopy);
     GlobalMap(const GlobalMap&) = delete;
     GlobalMap& operator=(const GlobalMap&) = delete;
 
@@ -534,8 +545,9 @@ extern float tileColToWorldCoord[MAX_MAP_TILE_WIDTH];
 extern float worldUnitsMapSide;
 /// <summary>When set, the bridges' middle cells are made cheap for the search (GlobalMap::calcLinkCost).</summary>
 extern int ClearBridgeTiles;
-/// <summary>The A* open list both path finders share.</summary>
-extern PriorityQueue* openList;
+/// <summary>The A* open list both path finders share: one a thread (GlobalMap::calcPathCostTable's threads search
+/// with their own).</summary>
+extern thread_local PriorityQueue* openList;
 /// <summary>Never set in the editor.</summary>
 extern int JumpOnBlocked;
 /// <summary>Never set in the editor.</summary>

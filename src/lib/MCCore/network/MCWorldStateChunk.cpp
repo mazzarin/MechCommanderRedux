@@ -187,7 +187,8 @@ bool MCWorldStateChunk::Unpack()
         case PilotKillStat:
         {
             Param2 = rest & 7;
-            // Port-only (Redux HD): six bits, for MCMatchFeature::ManyUnits's movers past 32 (1998's took five).
+            // Port-only (Redux HD): 16 bits, for MCMatchFeature::ManyUnits's movers past 32 and MoreUnits's past 64
+            // (1998's took five; the index is written unmasked, so a smaller roster packs as before).
             Param1 = static_cast<int32_t>((packed >> 7) & MCMultiPlayer::MoverIndexBits);
             break;
         }

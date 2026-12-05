@@ -104,6 +104,11 @@ public:
         int Number = 0;
         /// <summary>An objective's own time limit ("6:00"; empty: none), at its line's right.</summary>
         std::string Limit;
+        /// <summary>
+        /// A secondary objective's tag (MCCampaignMenu::SecondaryTag; empty for the rest), between its words and its time
+        /// limit.
+        /// </summary>
+        std::string Tag;
     };
 
     /// <summary>What a card is: a unit, an open slot (a well), a slot the player can't fill (striped).</summary>
@@ -807,6 +812,8 @@ namespace MCCampaignMenu
     std::optional<size_t> NumberAfter(std::string_view id, std::string_view prefix);
     /// <summary>The eyebrow over a campaign mission's title: its operation and its number in it.</summary>
     inline constexpr std::string_view EyebrowFormat = "{} · Mission {}";
+    /// <summary>Port-only (Redux HD, 4 Dec): the tag of a secondary objective, beside its words.</summary>
+    inline constexpr std::string_view SecondaryTag = "Secondary";
     /// <summary>The operation's video's eyebrow: the operation's number and name.</summary>
     inline constexpr std::string_view VideoEyebrowFormat = "Operation {} · {}";
 

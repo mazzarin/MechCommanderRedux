@@ -73,6 +73,30 @@ protected:
     CString m_strName;
 };
 
+/// <summary>
+/// Port-only: a transaction on a database while it lives, so the writes in it are one commit, the file flushed once,
+/// where each statement was a commit of its own (DAO's autocommit, as the original wrote rows).
+/// </summary>
+class DaoTransaction
+{
+public:
+    /// <summary>Begins a transaction on <paramref name="database"/>, which is open.</summary>
+    /// <remarks>Throws <see cref="DaoException"/> when it can't begin.</remarks>
+    explicit DaoTransaction(DaoDatabase& database);
+    /// <summary>Commits what wasn't committed: the rows written before a failure stay, as each row did before.</summary>
+    ~DaoTransaction();
+    DaoTransaction(const DaoTransaction&) = delete;
+    DaoTransaction& operator=(const DaoTransaction&) = delete;
+
+    /// <summary>Commits the transaction.</summary>
+    /// <remarks>Throws <see cref="DaoException"/> when it can't.</remarks>
+    void Commit();
+
+private:
+    /// <summary>The connection, or null once committed.</summary>
+    sqlite3* m_pConnection;
+};
+
 /// <summary>Converts text in the editor's code page to UTF-8, SQLite's.</summary>
 std::string ToUtf8(const char* text, UINT codePage = CP_ACP);
 /// <summary>Converts UTF-8 text to the editor's code page.</summary>

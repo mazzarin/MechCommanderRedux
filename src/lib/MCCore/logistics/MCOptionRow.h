@@ -21,7 +21,18 @@ struct MCOptionChoice
     int32_t Value = 0;
     /// <summary>Whether it is offered now (none: always).</summary>
     bool (*Offered)() = nullptr;
+    /// <summary>
+    /// Port-only (Redux HD): its name as things stand, asked each time it's shown instead of <see cref="Name"/> (none:
+    /// that): MATCH OPTIONS' MISSION'S naming the mission's own ("MISSION'S: NIGHT").
+    /// </summary>
+    std::string (*NameNow)() = nullptr;
 };
+
+/// <summary>Port-only (Redux HD): <paramref name="choice"/>'s name as it shows now (its NameNow's, else its Name).</summary>
+inline std::string MCChoiceName(const MCOptionChoice& choice)
+{
+    return choice.NameNow != nullptr ? choice.NameNow() : std::string(choice.Name);
+}
 
 /// <summary>A row: an option, or a heading (no key).</summary>
 struct MCOptionRow

@@ -174,6 +174,11 @@ float MCOverlayY(float y);
 /// <summary>Port: the view of the main camera (camera 1), whose screen positions objects keep at index 0, or null.</summary>
 std::shared_ptr<MCViewWindow> MCMainView();
 /// <summary>
+/// Port: whether the views zoom now: not while the game asks or is paused. Port-only (Redux HD): a map's preview's
+/// camera zooms while paused too (main/MCPreviewMap.h).
+/// </summary>
+bool MCViewZooms();
+/// <summary>
 /// Port: screen point (<paramref name="screenX"/>, <paramref name="screenY"/>) in <paramref name="window"/>'s
 /// coordinates: for a camera's view, the point of its world surface under it (through the zoom), as the camera's
 /// projections take it; for other windows, relative to the window's corner.

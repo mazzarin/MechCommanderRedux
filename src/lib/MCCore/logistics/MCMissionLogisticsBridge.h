@@ -27,6 +27,13 @@ namespace MCMissionLogisticsBridge
     int32_t MissionResultsWarriorProfileWriter(std::string_view fileName, MCMechWarrior& warrior);
 
     /// <summary>
+    /// Which of a won mission's gifted pilots (its NotMineYet mechs' pilots, by callsign, in the mission's order) the
+    /// player has already: one of <paramref name="roster"/> (the pilots the mission's start file holds, which its
+    /// results are matched to by callsign) or a gift before it. OB-275 (fixed): such a pilot isn't given again; the gifted mech comes back without one.
+    /// </summary>
+    std::vector<bool> GiftsHadAlready(std::span<const std::string> roster, std::span<const std::string> gifts);
+
+    /// <summary>
     /// Writes the force and inventory from logistics; with <paramref name="skipDeployed"/>, the force's deployed mechs
     /// are left out.
     /// </summary>

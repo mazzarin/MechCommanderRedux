@@ -127,6 +127,7 @@ MCMover::MCMover()
 
 auto MCMover::SetPartId(int32_t newPartId) -> void
 {
+    RefileRangeLocks(newPartId);
     AssignPartId(newPartId);
 
     // The original stored ids under 0x200 before MoverRoster (see getMoverFromPartId).
@@ -945,7 +946,7 @@ auto MCMover::AddWeaponFireChunk(int32_t which, MCWeaponFireChunk& chunk) -> int
     return NumWeaponFireChunks[which];
 }
 
-auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint32_t> packedChunks) -> int32_t
+auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint64_t> packedChunks) -> int32_t
 {
     // The chunks come from the server; those that don't fit are dropped (the original was fatal).
     if (NumWeaponFireChunks[which] + std::ssize(packedChunks) > MaxWeaponFireChunks - 1)
@@ -954,7 +955,7 @@ auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint32_t> packe
             packedChunks.first(static_cast<size_t>(std::max(MaxWeaponFireChunks - 1 - NumWeaponFireChunks[which], 0)));
     }
 
-    for (const uint32_t packed : packedChunks)
+    for (const uint64_t packed : packedChunks)
     {
         WeaponFireChunks[which][NumWeaponFireChunks[which]] = packed;
         NumWeaponFireChunks[which]++;
@@ -968,7 +969,7 @@ auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint32_t> packe
     return NumWeaponFireChunks[which];
 }
 
-auto MCMover::GrabWeaponFireChunks(int32_t which, std::span<uint32_t> packedChunks) -> int32_t
+auto MCMover::GrabWeaponFireChunks(int32_t which, std::span<uint64_t> packedChunks) -> int32_t
 {
     // Port fix (OB-277): the ones left move to the front, to go in the next message. The original only dropped the
     // count, so the ones left were the first ones again: a mover whose shots didn't all fit in a message (ten 12-weapon

@@ -235,6 +235,7 @@
     <ClCompile Include="main\MCArtModes.cpp" />
     <ClCompile Include="main\MCBenchmark.cpp" />
     <ClCompile Include="main\MCErrorReport.cpp" />
+    <ClCompile Include="main\MCFanCampaign.cpp" />
     <ClCompile Include="main\MCForceMessages.cpp" />
     <ClCompile Include="main\MCGameContext.cpp" />
     <ClCompile Include="main\MCGamePaths.cpp" />
@@ -260,6 +261,7 @@
     <ClCompile Include="main\MCMissionGlobals.cpp" />
     <ClCompile Include="main\MCMPPlayerLights.cpp" />
     <ClCompile Include="main\MCPrefs.cpp" />
+    <ClCompile Include="main\MCPreviewMap.cpp" />
     <ClCompile Include="main\MCSystemConfig.cpp" />
     <ClCompile Include="main\MCTelemetry.cpp" />
     <ClCompile Include="main\MCUpdater.cpp" />
@@ -286,7 +288,23 @@
     <ClCompile Include="network\MCInternetLobby.cpp" />
     <ClCompile Include="network\MCIntroNote.cpp" />
     <ClCompile Include="network\MCLobbyUpdate.cpp" />
-    <ClCompile Include="network\MCMatchFeatures.cpp" />
+    <ClCompile Include="network\MCMapNeeds.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="network\MCMapPacket.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="network\MCMapSettings.cpp" />
+    <ClCompile Include="network\MCMapUnits.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="network\MCMatchFeatures.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="network\MCMcoApi.cpp" />
     <ClCompile Include="network\MCMcoBridge.cpp" />
     <ClCompile Include="network\MCMcoContent.cpp" />
@@ -296,6 +314,7 @@
     <ClCompile Include="network\MCMcoSeats.cpp" />
     <ClCompile Include="network\MCMcoSwitch.cpp" />
     <ClCompile Include="network\MCMechHandover.cpp" />
+    <ClCompile Include="network\MCMoreUnitsMessages.cpp" />
     <ClCompile Include="network\MCMPGameConfiguration.cpp" />
     <ClCompile Include="network\MCMultiPlayer.cpp" />
     <ClCompile Include="network\MCMultiPlayerHandlers.cpp" />
@@ -303,6 +322,10 @@
     <ClCompile Include="network\MCRejoinNote.cpp" />
     <ClCompile Include="network\MCRemove.cpp" />
     <ClCompile Include="network\MCRoomEnd.cpp" />
+    <ClCompile Include="network\MCScriptEvents.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="network\MCWideMoverMessages.cpp" />
     <ClCompile Include="network\MCWideTurretMessages.cpp" />
     <ClCompile Include="network\MCWorldStateChunk.cpp" />
@@ -317,6 +340,7 @@
     <ClCompile Include="object\MCBattleMechNetwork.cpp" />
     <ClCompile Include="object\MCBattleMechType.cpp" />
     <ClCompile Include="object\MCBigGameObject.cpp" />
+    <ClCompile Include="object\MCBrainParameters.cpp" />
     <ClCompile Include="object\MCBrainSchedule.cpp" />
     <ClCompile Include="object\MCBuilding.cpp" />
     <ClCompile Include="object\MCBuildingMarines.cpp" />
@@ -479,7 +503,10 @@
     <ClCompile Include="sound\MCSoundSystem.cpp" />
     <ClCompile Include="sprite\MCArmAppearance.cpp" />
     <ClCompile Include="sprite\MCArmAppearanceType.cpp" />
-    <ClCompile Include="sprite\MCBc7.cpp" />
+    <ClCompile Include="sprite\MCBc7.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="sprite\MCElementalActor.cpp" />
     <ClCompile Include="sprite\MCElementalTree.cpp" />
     <ClCompile Include="sprite\MCGVAppearance.cpp" />
@@ -512,6 +539,30 @@
     <ClCompile Include="terrain\MCGroundMesh.cpp" />
     <ClCompile Include="terrain\MCGroundNames.cpp" />
     <ClCompile Include="terrain\MCMapBlockManager.cpp" />
+    <ClCompile Include="terrain\MCMapPictureData.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureFiles.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureLand.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureMarks.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureRaster.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictures.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="terrain\MCTacticalMap.cpp" />
     <ClCompile Include="terrain\MCTacticalMapPages.cpp" />
     <ClCompile Include="terrain\MCTerrain.cpp" />
@@ -767,6 +818,7 @@
     <ClInclude Include="main\MCBenchmark.h" />
     <ClInclude Include="main\MCDropSlot.h" />
     <ClInclude Include="main\MCErrorReport.h" />
+    <ClInclude Include="main\MCFanCampaign.h" />
     <ClInclude Include="main\MCForceMessages.h" />
     <ClInclude Include="main\MCGameContext.h" />
     <ClInclude Include="main\MCGamePaths.h" />
@@ -788,6 +840,7 @@
     <ClInclude Include="main\MCMPPlayerLights.h" />
     <ClInclude Include="main\MCOriginalBugFixes.h" />
     <ClInclude Include="main\MCPrefs.h" />
+    <ClInclude Include="main\MCPreviewMap.h" />
     <ClInclude Include="main\MCSystemConfig.h" />
     <ClInclude Include="main\MCTelemetry.h" />
     <ClInclude Include="main\MCUpdater.h" />
@@ -816,6 +869,10 @@
     <ClInclude Include="network\MCInternetPlace.h" />
     <ClInclude Include="network\MCIntroNote.h" />
     <ClInclude Include="network\MCLobbyUpdate.h" />
+    <ClInclude Include="network\MCMapNeeds.h" />
+    <ClInclude Include="network\MCMapPacket.h" />
+    <ClInclude Include="network\MCMapSettings.h" />
+    <ClInclude Include="network\MCMapUnits.h" />
     <ClInclude Include="network\MCMatchFeatures.h" />
     <ClInclude Include="network\MCMcoApi.h" />
     <ClInclude Include="network\MCMcoBridge.h" />
@@ -826,6 +883,7 @@
     <ClInclude Include="network\MCMcoSeats.h" />
     <ClInclude Include="network\MCMcoSwitch.h" />
     <ClInclude Include="network\MCMechHandover.h" />
+    <ClInclude Include="network\MCMoreUnitsMessages.h" />
     <ClInclude Include="network\MCMPGameConfiguration.h" />
     <ClInclude Include="network\MCMultiPlayer.h" />
     <ClInclude Include="network\MCMultiPlayerHandlers.h" />
@@ -833,6 +891,7 @@
     <ClInclude Include="network\MCRejoinNote.h" />
     <ClInclude Include="network\MCRemove.h" />
     <ClInclude Include="network\MCRoomEnd.h" />
+    <ClInclude Include="network\MCScriptEvents.h" />
     <ClInclude Include="network\MCWideMoverMessages.h" />
     <ClInclude Include="network\MCWideTurretMessages.h" />
     <ClInclude Include="network\MCWorldStateChunk.h" />
@@ -844,6 +903,7 @@
     <ClInclude Include="object\MCBattleMech.h" />
     <ClInclude Include="object\MCBattleMechType.h" />
     <ClInclude Include="object\MCBigGameObject.h" />
+    <ClInclude Include="object\MCBrainParameters.h" />
     <ClInclude Include="object\MCBrainSchedule.h" />
     <ClInclude Include="object\MCBuilding.h" />
     <ClInclude Include="object\MCBuildingMarines.h" />
@@ -999,6 +1059,7 @@
     <ClInclude Include="sprite\MCGVAppearance.h" />
     <ClInclude Include="sprite\MCGVAppearanceType.h" />
     <ClInclude Include="sprite\MCHdArt.h" />
+    <ClInclude Include="sprite\MCHdfFile.h" />
     <ClInclude Include="sprite\MCHdMovie.h" />
     <ClInclude Include="sprite\MCHoldLists.h" />
     <ClInclude Include="sprite\MCInBetween.h" />
@@ -1031,6 +1092,10 @@
     <ClInclude Include="terrain\MCGroundNames.h" />
     <ClInclude Include="terrain\MCGroundNamesKnown.h" />
     <ClInclude Include="terrain\MCMapBlockManager.h" />
+    <ClInclude Include="terrain\MCMapPictureData.h" />
+    <ClInclude Include="terrain\MCMapPictureParts.h" />
+    <ClInclude Include="terrain\MCMapPictureRaster.h" />
+    <ClInclude Include="terrain\MCMapPictures.h" />
     <ClInclude Include="terrain\MCTacticalMap.h" />
     <ClInclude Include="terrain\MCTacticalMapLayout.h" />
     <ClInclude Include="terrain\MCTerrain.h" />
@@ -1370,8 +1435,9 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
   </ItemGroup>
-  <!-- Zstandard 1.5.7 (src\lib\zstd-1.5.7, BSD): its decompressor unpacks the version 2 HD art pack's streams
-       (its README.md). C units outside MCCore, so their own ItemGroup, each object in a folder of its own;
+  <!-- Zstandard 1.5.7 (src\lib\zstd-1.5.7, BSD): its decompressor unpacks the version 2 HD art pack's streams, and
+       its compressor (single-threaded) packs the map pictures the map editor draws (terrain\MCMapPictures.h); its
+       README.md. C units outside MCCore, so their own ItemGroup, each object in a folder of its own;
        src\mac\CMakeLists.txt reads the list from here. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\common\debug.c">
@@ -1447,6 +1513,110 @@
       <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\decompress\zstd_decompress_block.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\fse_compress.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\hist.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\huf_compress.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_compress.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_compress_literals.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_compress_sequences.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_compress_superblock.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_double_fast.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_fast.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_lazy.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_ldm.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_opt.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\compress\zstd_preSplit.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>

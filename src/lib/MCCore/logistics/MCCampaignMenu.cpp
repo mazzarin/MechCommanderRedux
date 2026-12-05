@@ -424,7 +424,7 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.Value("weightTons", _WeightTons);
     model.Value("chatOpen", _ChatOpen);
     model.List("objectives", _Objectives, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
-               std::pair{"limit", &MCLine::Limit});
+               std::pair{"limit", &MCLine::Limit}, std::pair{"tag", &MCLine::Tag});
     model.List("fire", _Fire, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
                std::pair{"limit", &MCLine::Limit});
     model.List("orders", _Orders, std::pair{"text", &MCLine::Text}, std::pair{"num", &MCLine::Number},
@@ -639,9 +639,11 @@ void MCCampaignScreen::ReadBriefing()
 
     for (size_t at = 0; at < read.Objectives.size(); ++at)
     {
-        _Objectives.push_back(MCLine{.Text = read.Objectives[at].Text,
-                                     .Number = static_cast<int>(at + 1),
-                                     .Limit = read.Objectives[at].TimeLimit});
+        _Objectives.push_back(
+            MCLine{.Text = read.Objectives[at].Text,
+                   .Number = static_cast<int>(at + 1),
+                   .Limit = read.Objectives[at].TimeLimit,
+                   .Tag = std::string(read.Objectives[at].Secondary ? MCCampaignMenu::SecondaryTag : "")});
     }
 
     _TimeLimit = read.TimeLimit;
@@ -2473,6 +2475,16 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
     // one rule (the WIP 15 review): its first heading, else its single mission's file's name.
     MCMissionRead read{.Title = MCMissionNames::Title(briefingFile, text, Solo ? MCSaves::SoloOf(MissionName) : ""),
                        .Briefing = MCBriefingText::Read(text)};
+    const bool multiplayer = MultiPlayer() != nullptr;
+
+    // Port-only (Redux HD's fan campaigns, 4 Dec, the user's call): a mission's objectives, time limit and fire support
+    // as its battle has them (MCBriefingText::UseBattle); a match's are its rules' and its sides'.
+    if (const std::optional<MCBriefingText::MCBattle> battle =
+            multiplayer || scenario.empty() ? std::nullopt : MCLogistics::BattleOf(scenario);
+        battle.has_value())
+    {
+        MCBriefingText::UseBattle(read.Briefing, *battle);
+    }
 
     // A few objectives' 1998 words as the menus put them ("Destroy 12 of 12": "Destroy all 12"), as the battle's do.
     for (size_t at = 0; at < read.Briefing.Objectives.size(); ++at)
@@ -2480,8 +2492,6 @@ MCCampaignMenu::MCMissionRead MCCampaignMenu::ReadMission()
         std::string& words = read.Briefing.Objectives[at].Text;
         words = MCMissionNames::Objective(briefingFile, static_cast<int32_t>(at + 1), words);
     }
-
-    const bool multiplayer = MultiPlayer() != nullptr;
 
     // A match's side briefing: its starred title in sentence case (the app's names are the campaigns').
     if (multiplayer)

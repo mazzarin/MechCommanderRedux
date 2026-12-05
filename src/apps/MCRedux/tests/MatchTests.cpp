@@ -201,32 +201,6 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): <paramref name="text"/> with the value of its <c>st</c> key <paramref name="key"/> (the first
-    /// line naming it) made <paramref name="value"/>.
-    /// </summary>
-    std::string WithFitText(std::string text, std::string_view key, std::string_view value)
-    {
-        const size_t line = text.find(std::format("st {}", key));
-        REQUIRE(line != std::string::npos);
-        const size_t open = text.find('"', line);
-        const size_t close = open != std::string::npos ? text.find('"', open + 1) : std::string::npos;
-        REQUIRE(close != std::string::npos);
-        text.replace(open + 1, close - open - 1, value);
-        return text;
-    }
-
-    /// <summary>Port-only (Redux HD): the value of <paramref name="text"/>'s <c>st</c> key <paramref name="key"/>.</summary>
-    std::string FitText(std::string_view text, std::string_view key)
-    {
-        const size_t line = text.find(std::format("st {}", key));
-        REQUIRE(line != std::string_view::npos);
-        const size_t open = text.find('"', line);
-        const size_t close = open != std::string_view::npos ? text.find('"', open + 1) : std::string_view::npos;
-        REQUIRE(close != std::string_view::npos);
-        return std::string(text.substr(open + 1, close - open - 1));
-    }
-
-    /// <summary>
     /// Port-only (Redux HD): a third side's map the test makes in this game's user folder from a map's own
     /// (<paramref name="from"/>, read as the game reads it): its mission with the [Teams] block naming the side and, alongside
     /// a team, its ally (the keys the map editor writes); its room packet naming that mission, needing AlliedSide too
@@ -248,36 +222,18 @@ namespace
             , _Mission{GamePath(MissionPath, ThirdSideMapName, ".fit")}
         {
             // The room packet's packets, the first naming the made mission and what the map needs.
-            MCPacketFile room;
-            REQUIRE_EQ(room.Open(GamePath(SavePath, from, ".mpk")), 0);
-            std::vector<std::vector<uint8_t>> packets;
-
-            for (int32_t packet = 0; packet < room.GetNumPackets(); ++packet)
-            {
-                REQUIRE_EQ(room.SeekPacket(packet), 0);
-                std::vector<uint8_t>& bytes = packets.emplace_back(static_cast<size_t>(room.GetPacketSize()));
-                REQUIRE_EQ(room.ReadPacket(packet, bytes), static_cast<int32_t>(bytes.size()));
-            }
-
-            room.Close();
-            REQUIRE(!packets.empty());
-            std::string text(packets.front().begin(), packets.front().end());
-            const std::string mission = FitText(text, "MissionName");
-            text = WithFitText(std::move(text), "MissionName", ThirdSideMapName);
-            const std::string needs = FitText(text, MCMatchNeedsKey);
-            text = WithFitText(std::move(text), MCMatchNeedsKey,
-                               run.Ally.has_value() ? std::format("{} AlliedSide", needs) : needs);
-            packets.front().assign(text.begin(), text.end());
-            MCPacketFile made;
-            REQUIRE_EQ(made.Create(_Room.Path), 0);
-            made.Reserve(static_cast<int32_t>(packets.size()));
-
-            for (size_t packet = 0; packet < packets.size(); ++packet)
-            {
-                made.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
-            }
-
-            REQUIRE_EQ(made.Finish(), 0);
+            std::string mission;
+            std::string needs;
+            MCTestGame::CopyRoomPacket(GamePath(SavePath, from, ".mpk"), _Room.Path,
+                                       [&](std::string text)
+                                       {
+                                           mission = MCTestGame::FitText(text, "MissionName");
+                                           text = MCTestGame::WithFitText(std::move(text), "MissionName",
+                                                                          ThirdSideMapName);
+                                           needs = MCTestGame::FitText(text, MCMatchNeedsKey);
+                                           needs = run.Ally.has_value() ? std::format("{} AlliedSide", needs) : needs;
+                                           return MCTestGame::WithFitText(std::move(text), MCMatchNeedsKey, needs);
+                                       });
 
             // The mission, its [Teams] block naming the side and its ally.
             MCFile source;
@@ -304,10 +260,9 @@ namespace
             REQUIRE_EQ(written.Write(std::span(reinterpret_cast<const uint8_t*>(fit.data()), fit.size())),
                        static_cast<int32_t>(fit.size()));
             written.Close();
-            std::cout << std::format("  made {} from {}'s mission {}: the third side \"{}\"{}; needs \"{}\"\n",
-                                     ThirdSideMapName, from, mission, run.Name,
-                                     run.Ally.has_value() ? std::format(" alongside team {}", *run.Ally + 1) : "",
-                                     FitText(text, MCMatchNeedsKey));
+            std::cout << std::format(
+                "  made {} from {}'s mission {}: the third side \"{}\"{}; needs \"{}\"\n", ThirdSideMapName, from,
+                mission, run.Name, run.Ally.has_value() ? std::format(" alongside team {}", *run.Ally + 1) : "", needs);
         }
 
         MCThirdSideMap(const MCThirdSideMap&) = delete;

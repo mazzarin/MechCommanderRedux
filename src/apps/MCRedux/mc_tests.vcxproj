@@ -438,6 +438,7 @@
     <ClCompile Include="tests\MainMenuTests.cpp" />
     <ClCompile Include="tests\MapEditorTests.cpp" />
     <ClCompile Include="tests\MapPictureTests.cpp" />
+    <ClCompile Include="tests\MapPreviewTests.cpp" />
     <ClCompile Include="tests\MatchTests.cpp" />
     <ClCompile Include="tests\McoApiTests.cpp" />
     <ClCompile Include="tests\McoInternetTests.cpp" />

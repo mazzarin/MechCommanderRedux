@@ -4114,7 +4114,7 @@ TEST_CASE_ISOLATED("game: HD OPTIONS says a failed HD art download in a player's
            true);
     REQUIRE(ScreenFramesUntil(MCStage::Failed));
     ScreenFrames();
-    CHECK_EQ(Line(*prefs, HdPackRow), "The download failed. Get tries again.");
+    CHECK_EQ(Line(*prefs, HdPackRow), "The download failed. Please try again.");
     CHECK_EQ(HdPackButton(*prefs), "Get");
 }
 

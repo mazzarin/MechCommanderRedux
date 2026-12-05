@@ -25,7 +25,8 @@ UnitRecord::UnitRecord(DaoDatabase* pDatabase) : DaoRecordset(pDatabase)
     m_CreateDelay = 0.0;
     m_Building = _T("");
     m_Captureable = FALSE;
-    m_nFields = 22;
+    m_EntryTime = 0;
+    m_nFields = 23;
     m_nDefaultType = dbOpenDynaset;
 }
 
@@ -64,4 +65,5 @@ void UnitRecord::DoFieldExchange(DaoFieldExchange* pFX)
     DFX_Double(pFX, _T("[CreateDelay]"), m_CreateDelay);
     DFX_Text(pFX, _T("[Building]"), m_Building, 255);
     DFX_Bool(pFX, _T("[Captureable]"), m_Captureable);
+    DFX_Long(pFX, _T("[EntryTime]"), m_EntryTime);
 }

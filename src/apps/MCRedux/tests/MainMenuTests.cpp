@@ -734,6 +734,16 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Retry");
     CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Not enough space: 127.9 MB needed, 40.0 MB free.");
     CheckFrames(*display, "campaigns_no_space", {0xe4b12cc2, 0x39cd0fb7, 0xd48a125b});
+    // Chosen, its download not begun behind an update's: waiting, no action.
+    xenocide.Stage = MCUpdater::MCStage::None;
+    xenocide.Failure = MCUpdateWork::MCFailureKind::Other;
+    xenocide.Hold = MCUpdater::MCHdHold::UpdateDownloading;
+    MCMainMenuModel::SetPackagesForTests(std::vector{xenocide});
+    screen.SetUp(false);
+    SettleWindow();
+    CHECK(!MCRemadeTest::Visible(screen, "main"));
+    CHECK_EQ(MCRemadeTest::Words(screen, "page-say"), "Waiting for the update to download.");
+    CheckFrames(*display, "campaigns_waiting", {0xf375a599, 0xf0c5352c, 0xa192adec});
     MCMainMenuModel::SetPackagesForTests(std::nullopt);
     screen.SetUp(false);
     SettleWindow();

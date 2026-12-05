@@ -764,7 +764,7 @@ TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each
     CHECK(own.Removable);
     CHECK_EQ(ListedCampaign("Raid").Size, gotSize);
 
-    // Downloading, stopped, failed for space, waiting for an update.
+    // Downloading, stopped, failed for space, then chosen with its download not begun.
     other.Chosen = true;
     other.Stage = MCStage::Downloading;
     other.Received = 52'000'000;
@@ -795,12 +795,32 @@ TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each
     CHECK(elsewhere.SayFailed);
     CHECK_EQ(elsewhere.Meter, -1.0);
 
+    // Chosen, its download not begun (a GET behind an update's work, a package an update queued for every copy):
+    // waiting, never GET again; the update's work it waits for, else that it downloads next.
     other.Stage = MCStage::None;
+    other.Stopped = false;
+    other.Failure = MCUpdateWork::MCFailureKind::Other;
     other.Hold = MCUpdater::MCHdHold::UpdateDownloading;
     standIn.Set({other, got});
     elsewhere = ListedCampaign("Elsewhere");
-    CHECK(elsewhere.Stage == MCPackageStage::NotGot);
+    CHECK(elsewhere.Stage == MCPackageStage::Waiting);
+    CHECK_EQ(elsewhere.Rest(), std::string("19 missions · Waiting to download"));
     CHECK_EQ(elsewhere.Say, std::string("Waiting for the update to download."));
+    CHECK(!elsewhere.SayFailed);
+    CHECK_EQ(elsewhere.Meter, -1.0);
+
+    other.Hold = MCUpdater::MCHdHold::None;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::Waiting);
+    CHECK_EQ(elsewhere.Say, std::string("It downloads next."));
+
+    // Not chosen (never got, or REMOVE made): GET, its size to download.
+    other.Chosen = false;
+    standIn.Set({other, got});
+    elsewhere = ListedCampaign("Elsewhere");
+    CHECK(elsewhere.Stage == MCPackageStage::NotGot);
+    CHECK_EQ(elsewhere.Line(), std::format("Someone · 19 missions · {} to download", otherSize));
 
     // REMOVE on the package in play, its campaign held: the game's own data first, none held.
     REQUIRE(MCFanCampaign::Change(std::string(Id)));

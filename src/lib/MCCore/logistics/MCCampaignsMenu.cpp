@@ -69,6 +69,7 @@ namespace
                 return MCCampaignsMenu::RetryWord;
             case MCPackageStage::NextStart:
                 return MCUpdater::CanRestartForCampaigns() ? MCCampaignsMenu::RestartWord : std::string_view();
+            case MCPackageStage::Waiting:
             case MCPackageStage::Removing:
                 break;
         }
@@ -256,7 +257,9 @@ void MCCampaignsScreen::ShowPick()
     _PagePlayed = picked.has_value() && got ? picked->get().Played : std::string();
     _PageMissions =
         picked.has_value() && picked->get().Missions > 0 ? std::to_string(picked->get().Missions) : std::string();
-    _PageSize = picked.has_value() && (got || stage == MCPackageStage::NotGot) ? picked->get().Size : std::string();
+    _PageSize = picked.has_value() && (got || stage == MCPackageStage::NotGot || stage == MCPackageStage::Waiting)
+                    ? picked->get().Size
+                    : std::string();
     _Removable = picked.has_value() && picked->get().Removable;
     _PageSay = picked.has_value() ? picked->get().Say : std::string();
     _SayFailed = picked.has_value() && picked->get().SayFailed;
@@ -347,6 +350,7 @@ void MCCampaignsScreen::PressMain()
                 break;
             }
             case MCPackageStage::Got:
+            case MCPackageStage::Waiting:
             case MCPackageStage::Removing:
                 break;
         }

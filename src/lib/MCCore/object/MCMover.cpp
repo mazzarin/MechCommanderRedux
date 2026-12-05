@@ -970,10 +970,22 @@ auto MCMover::AddWeaponFireChunks(int32_t which, std::span<const uint32_t> packe
 
 auto MCMover::GrabWeaponFireChunks(int32_t which, std::span<uint32_t> packedChunks) -> int32_t
 {
-    // The count drops by those taken, but the ones left are the first ones again (as the original left them).
+    // Port fix (OB-277): the ones left move to the front, to go in the next message. The original only dropped the
+    // count, so the ones left were the first ones again: a mover whose shots didn't all fit in a message (ten 12-weapon
+    // 'Mechs firing together fill one) sent its first shots twice and its last never, and the other players' games
+    // replayed the wrong weapons, their ammunition and recycling drifting.
     const int32_t numChunks = NumWeaponFireChunks[which];
     const int32_t numGrabbed = std::min(static_cast<int32_t>(packedChunks.size()), numChunks);
-    std::copy_n(WeaponFireChunks[which].begin(), numGrabbed, packedChunks.begin());
+
+    // No room, or none queued: nothing moves (a copy onto itself isn't allowed).
+    if (numGrabbed == 0)
+    {
+        return 0;
+    }
+
+    const auto queued = WeaponFireChunks[which].begin();
+    std::copy_n(queued, numGrabbed, packedChunks.begin());
+    std::copy(queued + numGrabbed, queued + numChunks, queued);
     NumWeaponFireChunks[which] = numChunks - numGrabbed;
     return numGrabbed;
 }

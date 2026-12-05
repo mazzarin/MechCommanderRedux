@@ -309,6 +309,9 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         }
 
         map->scenarioMap->write(&datFile);
+        // Port: closed here, not at the end of the block, so the map's own Redux HD pictures (writeHdPictures, below)
+        // can read it: the file is opened unshared.
+        datFile.Close();
 
         if (map->globalMap != nullptr)
         {

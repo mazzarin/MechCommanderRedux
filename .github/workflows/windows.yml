@@ -120,8 +120,9 @@ jobs:
           "MSVC $tools"
           "prefix=windows-build-msvc-$tools-" >> $env:GITHUB_OUTPUT
 
+      # Diagnostic branch only (never merged): a full build, no cache, to tell the merged code's LNK1235 from the cache's.
       - name: Restore the last build
-        if: ${{ !inputs.commit }}
+        if: ${{ false }}
         id: restore
         uses: actions/cache/restore@v4
         with:
@@ -180,6 +181,27 @@ jobs:
             msbuild src\MCRedux.slnx @common -p:WholeProgramOptimization=false "-flp:logfile=msbuild.log;verbosity=normal"
             if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
           }
+
+      # Diagnostic branch only: on a failed link, MCCore.lib's size and index and each MCCore object's symbol table.
+      - name: Diagnose the link
+        if: failure()
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $tools = (Get-Content -Raw "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
+          $dumpbin = "$vs\VC\Tools\MSVC\$tools\bin\HostX64\x64\dumpbin.exe"
+          $lib = Get-Item src\build\bin\x64\Release\MCCore.lib
+          "MCCore.lib: $($lib.Length) bytes"
+          $objs = @(Get-ChildItem src\build\intermediate\MCCore -Recurse -Filter *.obj)
+          "$($objs.Count) objects, $(($objs | Measure-Object Length -Sum).Sum) bytes; the largest:"
+          $objs | Sort-Object Length -Descending | Select-Object -First 10 | ForEach-Object { "  $($_.Length) $($_.FullName)" }
+          foreach ($o in $objs) {
+            $bad = & $dumpbin /nologo /headers $o.FullName 2>&1 | Select-String -Pattern 'LNK[0-9]|corrupt|invalid' | Select-Object -First 2
+            if ($bad) { "BAD $($o.FullName): $bad" }
+          }
+          & $dumpbin /nologo /linkermember:2 $lib.FullName 2>&1 | Select-Object -First 12
+          & $dumpbin /nologo /archivemembers $lib.FullName 2>&1 | Select-String -Pattern 'LNK[0-9]|corrupt|invalid' | Select-Object -First 5
 
       - name: Save the build
         if: ${{ success() && !inputs.commit }}

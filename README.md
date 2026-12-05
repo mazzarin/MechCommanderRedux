@@ -7,7 +7,7 @@ It's still MechCommander Gold: the original's campaigns, missions and rules, reb
 [MechCommander Redux](https://github.com/RevenantBob/MechCommanderRedux), with more than a hundred of the original's
 bugs fixed.
 
-Every new look is an option, and ORIGINAL in Preferences puts the old one back.
+Every new look is an option, so don't worry if you want that old school feel. You can have it + still benefit from the underlying upgrades.
 
 ## What Redux HD Adds
 

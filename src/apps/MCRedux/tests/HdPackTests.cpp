@@ -229,6 +229,37 @@ TEST_CASE("hd art: BC7 blocks decode close to the pixels encoded, padding exactl
 }
 
 /// <summary>
+/// BC7 in stripes (MCBc7Options::Stripes, the map pictures' packing on several threads): without the entropy
+/// reduction the blocks are those of one pass; with it each stripe is reduced on its own, the same blocks at every
+/// call, as close to the pixels as one pass's. More stripes than block rows are as many as there are rows.
+/// </summary>
+TEST_CASE("hd art: BC7 in stripes encodes the blocks of one pass, entropy-reduced a stripe at a time")
+{
+    constexpr int32_t Width = 157;
+    constexpr int32_t Height = 131;
+    constexpr int32_t Stripes = 7;
+    constexpr float Lambda = 0.5f;
+    const std::vector<uint8_t> picture = SpriteLike(Width, Height);
+    const std::vector<uint8_t> onePass = MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, 0.0f});
+    CHECK(MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, 0.0f, Stripes}) == onePass);
+
+    const std::vector<uint8_t> reduced = MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda});
+    const std::vector<uint8_t> striped = MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, Stripes});
+    CHECK(MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, Stripes}) == striped);
+    CHECK_EQ(striped.size(), onePass.size());
+    const double reducedPsnr = Psnr(picture, MCBc7::Decode(reduced, Width, Height));
+    const double stripedPsnr = Psnr(picture, MCBc7::Decode(striped, Width, Height));
+    std::cout << std::format("  BC7 PSNR {:.2f} dB reduced in one pass, {:.2f} dB in {} stripes\n", reducedPsnr,
+                             stripedPsnr, Stripes);
+    CHECK(stripedPsnr >= MinimumPsnr);
+    CHECK(std::abs(stripedPsnr - reducedPsnr) < 0.5);
+
+    const int32_t blockRows = MCBc7::Padded(Height) / MCBc7::BlockSide;
+    CHECK(MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, blockRows * 2}) ==
+          MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, blockRows}));
+}
+
+/// <summary>
 /// A frame file (.hdf) reads back as written: its colours as BC7 within the floor, its indices exactly; one made for
 /// another shape size, cut short or not a frame file is refused.
 /// </summary>

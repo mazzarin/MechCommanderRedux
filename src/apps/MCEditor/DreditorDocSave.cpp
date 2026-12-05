@@ -185,9 +185,17 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission)
     }
 
     part.emplace("mission rows");
-    if (withMission && !map->saveMission(database, name))
+    if (withMission)
     {
-        return false;
+        // Port: the mission's rows in one transaction (DaoTransaction).
+        DaoTransaction rows(database);
+
+        if (!map->saveMission(database, name))
+        {
+            return false;
+        }
+
+        rows.Commit();
     }
 
     // Original behaviour: a save to the working files leaves the document unmodified too.

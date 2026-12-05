@@ -75,9 +75,12 @@ namespace MCMapPictures
         constexpr std::string_view Null = "null";
         /// <summary>The briefing map's darkened corners (render.combined: vignette 0.25).</summary>
         constexpr double BriefingVignette = 0.25;
-        /// <summary>The pack's BC7 (--hd-compress: the most effort, entropy reduction 0.5) and zstd level (the pack's
-        /// streams').</summary>
-        constexpr MCBc7::MCBc7Options PackedBc7 = {MCBc7::MaxEffort, 0.5f};
+        /// <summary>The stripes a picture is packed in, each on a thread: a fixed count, so the files are the same on
+        /// every machine.</summary>
+        constexpr int32_t PackedStripes = 16;
+        /// <summary>The pack's BC7 (--hd-compress: the most effort, entropy reduction 0.5), in stripes, and zstd level
+        /// (the pack's streams').</summary>
+        constexpr MCBc7::MCBc7Options PackedBc7 = {MCBc7::MaxEffort, 0.5f, PackedStripes};
         constexpr int32_t PackedLevel = 19;
         constexpr uint8_t Opaque = 255;
         /// <summary>A drawn picture's index picture: R the original's index, G that it has one (R8G8).</summary>

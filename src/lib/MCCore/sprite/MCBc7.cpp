@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <mutex>
+#include <thread>
 
 // bc7enc_rdo (src/lib/bc7enc_rdo): the encoder, the decoder and the entropy reduction.
 #include "bc7decomp.h"
@@ -97,29 +99,63 @@ std::vector<uint8_t> MCBc7::Encode(std::span<const uint8_t> rgba, int32_t width,
     std::vector<uint8_t> blocks(count * BlockBytes);
     std::vector<uint8_t> pixels(count * BlockPixelBytes);
     const bc7enc_compress_block_params params = EncoderParams(options.Effort);
+    const int32_t stripes = std::clamp(options.Stripes, 1, std::max(rows, 1));
 
-    for (int32_t by = 0; by < rows; by++)
+    // Stripe s: its block rows encoded, then entropy-reduced on their own (each stripe's bytes only its own).
+    const auto encodeStripe = [&](int32_t stripe)
     {
-        for (int32_t bx = 0; bx < columns; bx++)
+        const int32_t firstRow = rows * stripe / stripes;
+        const int32_t endRow = rows * (stripe + 1) / stripes;
+
+        for (int32_t by = firstRow; by < endRow; by++)
         {
-            const size_t index = static_cast<size_t>(by) * columns + bx;
-            const std::array<uint8_t, BlockPixelBytes> block = BlockPixelsOf(rgba, width, height, bx, by);
-            std::ranges::copy(block, pixels.begin() + static_cast<ptrdiff_t>(index * BlockPixelBytes));
-            bc7enc_compress_block(blocks.data() + index * BlockBytes, block.data(), &params);
+            for (int32_t bx = 0; bx < columns; bx++)
+            {
+                const size_t index = static_cast<size_t>(by) * columns + bx;
+                const std::array<uint8_t, BlockPixelBytes> block = BlockPixelsOf(rgba, width, height, bx, by);
+                std::ranges::copy(block, pixels.begin() + static_cast<ptrdiff_t>(index * BlockPixelBytes));
+                bc7enc_compress_block(blocks.data() + index * BlockBytes, block.data(), &params);
+            }
         }
-    }
 
-    if (options.RdoLambda > 0.0f && count > 0)
+        const size_t first = static_cast<size_t>(firstRow) * columns;
+        const size_t stripeBlocks = static_cast<size_t>(endRow - firstRow) * columns;
+
+        if (options.RdoLambda > 0.0f && stripeBlocks > 0)
+        {
+            ert::reduce_entropy_params rdo;
+            rdo.m_lambda = options.RdoLambda;
+            uint32_t modified = 0;
+            ert::reduce_entropy(blocks.data() + first * BlockBytes, static_cast<uint32_t>(stripeBlocks),
+                                static_cast<uint32_t>(BlockBytes), static_cast<uint32_t>(BlockBytes), BlockSide,
+                                BlockSide, Channels,
+                                reinterpret_cast<const ert::color_rgba*>(pixels.data() + first * BlockPixelBytes), rdo,
+                                modified, UnpackForRdo, nullptr);
+        }
+    };
+
+    // The stripes taken in turn by the calling thread and up to one helper a stripe more, as many as the machine runs.
+    std::atomic<int32_t> next = 0;
+    const auto takeStripes = [&]
     {
-        ert::reduce_entropy_params rdo;
-        rdo.m_lambda = options.RdoLambda;
-        uint32_t modified = 0;
-        ert::reduce_entropy(blocks.data(), static_cast<uint32_t>(count), static_cast<uint32_t>(BlockBytes),
-                            static_cast<uint32_t>(BlockBytes), BlockSide, BlockSide, Channels,
-                            reinterpret_cast<const ert::color_rgba*>(pixels.data()), rdo, modified, UnpackForRdo,
-                            nullptr);
+        for (int32_t stripe = next++; stripe < stripes; stripe = next++)
+        {
+            encodeStripe(stripe);
+        }
+    };
+
+    const int32_t helpers =
+        std::min(stripes, static_cast<int32_t>(std::max(std::thread::hardware_concurrency(), 1u))) - 1;
+    std::vector<std::jthread> threads;
+    threads.reserve(static_cast<size_t>(helpers));
+
+    for (int32_t helper = 0; helper < helpers; helper++)
+    {
+        threads.emplace_back(takeStripes);
     }
 
+    takeStripes();
+    threads.clear();
     return blocks;
 }
 

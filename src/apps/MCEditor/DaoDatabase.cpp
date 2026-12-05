@@ -444,3 +444,37 @@ sqlite3* DaoDatabase::GetHandle() const
 {
     return m_pConnection;
 }
+
+DaoTransaction::DaoTransaction(DaoDatabase& database) : m_pConnection(database.GetHandle())
+{
+    if (CString error; m_pConnection == nullptr || !execute(m_pConnection, "BEGIN;", error))
+    {
+        const int code = m_pConnection != nullptr ? sqlite3_errcode(m_pConnection) : 0;
+        m_pConnection = nullptr;
+        ThrowDaoException(error.IsEmpty() ? CString("The database isn't open.") : error, code);
+    }
+}
+
+DaoTransaction::~DaoTransaction()
+{
+    // Left by a return or a throw before Commit: what was written is kept, as each row was before. The throw that left
+    // reports the failure; a commit that fails here too is rolled back, its message for the debugger.
+    if (CString error; m_pConnection != nullptr && !execute(m_pConnection, "COMMIT;", error))
+    {
+        TRACE("The mission database's transaction couldn't be committed: %s\n", static_cast<LPCTSTR>(error));
+        sqlite3_exec(m_pConnection, "ROLLBACK;", nullptr, nullptr, nullptr);
+    }
+}
+
+void DaoTransaction::Commit()
+{
+    sqlite3* const connection = m_pConnection;
+    m_pConnection = nullptr;
+
+    if (CString error; connection != nullptr && !execute(connection, "COMMIT;", error))
+    {
+        const int code = sqlite3_errcode(connection);
+        sqlite3_exec(connection, "ROLLBACK;", nullptr, nullptr, nullptr);
+        ThrowDaoException(error, code);
+    }
+}

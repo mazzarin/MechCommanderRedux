@@ -764,8 +764,8 @@ namespace
     /// <summary>
     /// Whether <paramref name="change"/> goes in at once: it adds or takes out fan campaigns' packages alone, none the one
     /// in play, and every file it moves is in one of their folders; with the shared fan HD, which every fan campaign
-    /// draws from, only while none plays. Any other (one that also mends a file of another set, or changes the HD pack)
-    /// goes in at the next start.
+    /// draws from, only while none plays nor can start before the swap. Any other (one that also mends a file of another
+    /// set, or changes the HD pack) goes in at the next start.
     /// </summary>
     bool GoesInNow(const MCOffer& change, const MCInPlace& inPlace)
     {
@@ -779,7 +779,15 @@ namespace
         {
             if (set == MCContentList::CampaignsHdSet)
             {
-                if (inPlace.InPlay)
+                // The change reads the campaign in play as it starts, and CAMPAIGNS starts none of the packages in it: so
+                // none plays, and every package the copy has is in the change (one it leaves could start meanwhile).
+                const auto leftPlayable = [&](const std::string& installed)
+                {
+                    return MCContentList::CampaignOf(installed) && !MCContentList::IsCampaignHdSet(installed) &&
+                           !std::ranges::binary_search(changed, installed);
+                };
+
+                if (inPlace.InPlay || std::ranges::any_of(inPlace.Installed, leftPlayable))
                 {
                     return false;
                 }

@@ -5257,6 +5257,56 @@ TEST_CASE("updater: the fan campaigns' shared HD comes in with the first package
     CHECK(Row(Prom).Stage == MCStage::None);
 }
 
+TEST_CASE("updater: the shared HD's change waits for the next start while the copy has a package the change leaves, "
+          "whose campaign could start under its swap")
+{
+    MCHostedRelease release("campaign-shared-later");
+    const std::filesystem::path& game = release.Game.Path();
+    const std::filesystem::path shared = game / "Campaigns" / "HD" / "maps" / "briefing.hda";
+    release.SetList(WithSharedHd(
+        release, WithPackage(release, WithPackage(release, release.List, Dh42, "v1"), Prom, "v1"), "v1", {Dh42}));
+    UpdateToRelease2(release);
+    const MCContentUpdater::MCSets withProm = {"campaign:prom", "campaign:prom:hd", "game", "hd"};
+    const MCContentUpdater::MCSets withBoth = {
+        "campaign:dh42", "campaign:dh42:hd", "campaign:prom", "campaign:prom:hd", "campaigns:hd", "game", "hd"};
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        // Prometheus needs none of it: in at once.
+        MCUpdater::GetCampaign(Prom);
+        REQUIRE(FramesUntil([] { return Row(Prom).Installed; }));
+        REQUIRE(FramesUntilIdle());
+        CHECK(InstalledSets(release) == withProm);
+
+        // dh42 brings it, Prometheus could start meanwhile.
+        MCUpdater::GetCampaign(Dh42);
+        REQUIRE(FramesUntil([] { return Row(Dh42).Stage == MCStage::Ready; }));
+        CHECK(!Row(Dh42).Installed);
+        CHECK(MCUpdater::CanRestartForCampaigns());
+        CHECK(release.Armed());
+        CHECK(!std::filesystem::exists(shared));
+    }
+
+    REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    CHECK_EQ(Read(shared), std::string("shared map art, v1"));
+    CHECK(InstalledSets(release) == withBoth);
+
+    // dh42 removed takes it out, Prometheus kept: at the next start too.
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::RemoveCampaign(Dh42);
+        REQUIRE(FramesUntil([] { return Row(Dh42).Stage == MCStage::Ready; }));
+        CHECK(Row(Dh42).Installed);
+        CHECK(std::filesystem::exists(shared));
+    }
+
+    REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
+    CHECK(!std::filesystem::exists(shared));
+    CHECK(InstalledSets(release) == withProm);
+}
+
 TEST_CASE(
     "updater: a package needing the shared HD before any is made has nothing more to get; the release that brings "
     "it brings it to the copy, and one that makes a package need it gets it at the next start")

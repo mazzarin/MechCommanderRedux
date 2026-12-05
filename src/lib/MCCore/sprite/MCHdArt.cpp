@@ -10000,16 +10000,37 @@ namespace
     /// <summary>The pieces of the game folder's files the load read (MCHdArt::KeepFilePieces), beside its list.</summary>
     constexpr std::string_view LearnedPiecesSuffix = ".files.txt";
 
-    std::filesystem::path LearnedListPath(std::string_view mission, std::string_view suffix = LearnedListSuffix)
+    /// <summary>
+    /// <paramref name="mission"/>'s list's file name: the mission in lower case, then <paramref name="suffix"/>.
+    /// </summary>
+    std::filesystem::path ListName(std::string_view mission, std::string_view suffix)
     {
         std::string name(mission);
         std::ranges::transform(name, name.begin(),
                                [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+        return MCFileSystem::FromUtf8(name + std::string(suffix));
+    }
+
+    std::filesystem::path LearnedListPath(std::string_view mission, std::string_view suffix = LearnedListSuffix)
+    {
         // Port-only (SPEC-campaigns.md's "HD"): a fan campaign's in its writes' folder (the user folder's
         // Campaigns\<id>), as its missions may share a name with the game's own or another campaign's.
         const std::filesystem::path& campaign = MCFileSystem::CampaignWriteRoot();
         return (campaign.empty() ? MCFileSystem::UserRoot() : campaign) / LearnedListsFolder /
-               MCFileSystem::FromUtf8(name + std::string(suffix));
+               ListName(mission, suffix);
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md's "Its read-ahead lists"): <paramref name="mission"/>'s list as the fan campaign's
+    /// package ships it (its own LearnedListsFolder, recorded with HD as a player's load learns it), for a first play;
+    /// none outside a fan campaign.
+    /// </summary>
+    std::optional<std::filesystem::path> ShippedListPath(std::string_view mission,
+                                                         std::string_view suffix = LearnedListSuffix)
+    {
+        const std::filesystem::path& campaign = MCFileSystem::CampaignRoot();
+        return campaign.empty() ? std::nullopt
+                                : std::optional(campaign / LearnedListsFolder / ListName(mission, suffix));
     }
 
     /// <summary>
@@ -10054,11 +10075,13 @@ namespace
         }
     }
 
-    /// <summary>The list <paramref name="mission"/>'s last load learned, a folder a line; none when it has none.</summary>
-    std::vector<std::filesystem::path> LearnedFolders(std::string_view mission)
+    /// <summary>
+    /// The list at <paramref name="path"/> (a load's, learned or shipped), a folder a line; none when none is there.
+    /// </summary>
+    std::vector<std::filesystem::path> ListFolders(const std::filesystem::path& path)
     {
         std::vector<std::filesystem::path> folders;
-        std::ifstream file(LearnedListPath(mission), std::ios::binary);
+        std::ifstream file(path, std::ios::binary);
 
         for (std::string line; std::getline(file, line);)
         {
@@ -10077,22 +10100,38 @@ namespace
 
         return folders;
     }
+
+    /// <summary>
+    /// The pieces of the game folder's files the list at <paramref name="path"/> names; none when none is there.
+    /// </summary>
+    std::vector<MCFilesAhead::MCFilePiece> PiecesAt(const std::filesystem::path& path)
+    {
+        std::ifstream file(path, std::ios::binary);
+
+        if (!file)
+        {
+            return {};
+        }
+
+        const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+        return MCFilesAhead::PiecesOfText(text);
+    }
 }
 
 std::vector<std::filesystem::path> MCHdArt::BriefingFolders(std::string_view mission)
 {
     // The mission's last load's list first: a mod's or another mission without a list in the program's table, or a
     // stock one a mod changed.
-    if (std::vector<std::filesystem::path> learned = LearnedFolders(mission); !learned.empty())
+    if (std::vector<std::filesystem::path> learned = ListFolders(LearnedListPath(mission)); !learned.empty())
     {
         return learned;
     }
 
-    // Port-only (SPEC-campaigns.md's "HD"): the program's table is the game's own missions'; a fan campaign's mission of
-    // the same name may load other files and art, so it learns its own.
-    if (!MCFileSystem::CampaignRoot().empty())
+    // Port-only (SPEC-campaigns.md's "Its read-ahead lists"): the program's table is the game's own missions'; a fan
+    // campaign's mission of the same name may load other files and art, so its package's list, as shipped.
+    if (const std::optional<std::filesystem::path> shipped = ShippedListPath(mission); shipped.has_value())
     {
-        return {};
+        return ListFolders(*shipped);
     }
 
     const auto found = std::ranges::find_if(MCHoldLists::Missions, [mission](const MCHoldLists::Mission& listed)
@@ -10128,22 +10167,25 @@ void MCHdArt::KeepHoldList(std::string_view mission, std::span<const std::string
 std::vector<MCFilesAhead::MCFilePiece> MCHdArt::MissionFilePieces(std::string_view mission)
 {
     // The mission's last load's first, as its list's (BriefingFolders).
-    if (std::ifstream file(LearnedListPath(mission, LearnedPiecesSuffix), std::ios::binary); file)
+    if (std::vector<MCFilesAhead::MCFilePiece> learned = PiecesAt(LearnedListPath(mission, LearnedPiecesSuffix));
+        !learned.empty())
     {
-        const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+        return learned;
+    }
 
-        if (std::vector<MCFilesAhead::MCFilePiece> learned = MCFilesAhead::PiecesOfText(text); !learned.empty())
-        {
-            return learned;
-        }
+    // Port-only: as BriefingFolders, a fan campaign's mission its package's (its files are the package's over the
+    // game's).
+    if (const std::optional<std::filesystem::path> shipped = ShippedListPath(mission, LearnedPiecesSuffix);
+        shipped.has_value())
+    {
+        return PiecesAt(*shipped);
     }
 
     const auto found = std::ranges::find_if(MCHoldLists::Missions, [mission](const MCHoldLists::Mission& listed)
                                             { return MCIEquals(listed.Name, mission); });
     std::vector<MCFilesAhead::MCFilePiece> pieces;
 
-    // Port-only: as BriefingFolders, a fan campaign's mission learns its own (its files are the package's over the game's).
-    if (found == MCHoldLists::Missions.end() || !MCFileSystem::CampaignRoot().empty())
+    if (found == MCHoldLists::Missions.end())
     {
         return pieces;
     }

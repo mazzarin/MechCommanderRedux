@@ -8426,7 +8426,8 @@ namespace
 /// use (a picture, a numbered folder, a movie), a picture in the fan campaigns' shared HD between them, and the pack's
 /// folders of art its package changed (its hd-unmade.txt) have no frames there, so the original's pixels draw; a folder
 /// its HD has draws from it. Out of the campaign (a change found at the next frame) the pack's draw again. Its missions'
-/// hold lists are its own, in its writes' folder.
+/// hold lists are its own, in its writes' folder, else its package's as shipped (SPEC-campaigns.md's "Its read-ahead
+/// lists"), never the program's.
 /// </summary>
 TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its package changed draws as the original")
 {
@@ -8513,11 +8514,24 @@ TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its packag
     CHECK(MCHdArt::FindMovie("intro.smk") == pack / "movies" / "INTRO.ivf");
     CHECK(MCHdArt::FindMovie("NEW01") == campaignHd / "movies" / "NEW01.ivf");
 
-    // Its hold lists: in its writes' folder, the program's (the game's own missions') not its.
+    // Its hold lists: in its writes' folder, the program's (the game's own missions') not its; else its package's, as
+    // shipped for a first play (SPEC-campaigns.md's "Its read-ahead lists"), a learned one first.
+    constexpr std::string_view ShippedMission = "fan0103";
+    const std::vector<MCFilesAhead::MCFilePiece> shippedPieces = {
+        {.File = "Campaigns/fan/data/missions/fan0103.fit", .Offset = 0, .Bytes = 64}};
+    std::filesystem::create_directories(package / "hold-lists");
+    std::ofstream(package / "hold-lists" / "mis0101.txt", std::ios::binary) << appearance(Added).generic_string();
+    // A Windows line end, and a line outside the pack, left out.
+    std::ofstream(package / "hold-lists" / "fan0103.txt", std::ios::binary)
+        << appearance(Added).generic_string() << "\r\n../objects/shapes90/38\n";
+    std::ofstream(package / "hold-lists" / "fan0103.files.txt", std::ios::binary)
+        << MCFilesAhead::PiecesText(shippedPieces);
     const std::array<std::string, 1> held = {appearance(Kept).generic_string()};
     MCHdArt::KeepHoldList("MIS0101", held);
     CHECK(std::filesystem::is_regular_file(writes / "hold-lists" / "mis0101.txt"));
     CHECK(MCHdArt::BriefingFolders("mis0101") == std::vector<std::filesystem::path>{appearance(Kept)});
+    CHECK(MCHdArt::BriefingFolders("FAN0103") == std::vector<std::filesystem::path>{appearance(Added)});
+    CHECK(MCHdArt::MissionFilePieces(ShippedMission) == shippedPieces);
     CHECK(MCHdArt::BriefingFolders("mis0102").empty());
     CHECK(MCHdArt::MissionFilePieces("mis0102").empty());
 
@@ -8531,13 +8545,15 @@ TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its packag
     CHECK(MCHdArt::FindMovie("pilot01a") == pack / "movies" / "PILOT01A.ivf");
     CHECK(!MCHdArt::BriefingFolders("mis0102").empty());
     CHECK(!MCHdArt::MissionFilePieces("mis0102").empty());
+    CHECK(MCHdArt::BriefingFolders(ShippedMission).empty());
+    CHECK(MCHdArt::MissionFilePieces(ShippedMission).empty());
 }
 
 /// <summary>
-/// Port-only (SPEC-campaigns.md's "HD"): the HD of the fan campaigns installed by default comes with the pack, in its
-/// campaigns folder: their shared pictures, looked for before the pack's whether or not one plays (CAMPAIGNS shows
-/// theirs), and a package's own art (a numbered folder, a movie) in the folder named by its id, which a package with HD
-/// of its own (an add-on's) comes before.
+/// Port-only (SPEC-campaigns.md's "HD"): the shared HD of the fan campaigns installed by default comes with the pack, in
+/// its campaigns folder's HD: their pictures, looked for before the pack's whether or not one plays (CAMPAIGNS shows
+/// theirs), a package's own HD first while it plays. A package's own art (a numbered folder, a movie) is only ever its
+/// package's: a folder of the pack's named as a package is no package's HD.
 /// </summary>
 TEST_CASE("hd art: the default fan campaigns' shared HD comes with the pack, a package's own HD only from its package")
 {

@@ -1538,8 +1538,9 @@ namespace MCHdArt
     /// <paramref name="mission"/>'s load hands the hold, but those of the player's lance: the list its last load learned
     /// (<see cref="KeepHoldList"/>, in the user folder), else the program's (sprite/MCHoldLists.h, worked out from
     /// <see cref="LoadFolders"/>); none for a mission with neither (a mod's first play), which fills at its load. In a fan
-    /// campaign, its own learned list only (kept in its writes' folder, MCFileSystem::CampaignWriteRoot): its missions may
-    /// share a name with the game's.
+    /// campaign, its own learned list (kept in its writes' folder, MCFileSystem::CampaignWriteRoot), else its package's
+    /// (its <c>hold-lists</c> folder, recorded with HD as a load learns one: SPEC-campaigns.md's "Its read-ahead
+    /// lists"), never the program's: its missions may share a name with the game's.
     /// </summary>
     std::vector<std::filesystem::path> BriefingFolders(std::string_view mission);
 
@@ -1589,8 +1590,8 @@ namespace MCHdArt
     /// <summary>
     /// Port-only (SPEC-memory.md's "From the briefing"): the pieces of the game folder's files <paramref name="mission"/>'s
     /// load reads from the disk (MCFilesAhead::NotedPieces), its briefing's to read ahead: those its last load learned
-    /// (<see cref="KeepFilePieces"/>), else the program's (sprite/MCHoldLists.h); none for a mission with neither. HD
-    /// art or none.
+    /// (<see cref="KeepFilePieces"/>), else the program's (sprite/MCHoldLists.h), a fan campaign's its package's as
+    /// <see cref="BriefingFolders"/>; none for a mission with neither. HD art or none.
     /// </summary>
     std::vector<MCFilesAhead::MCFilePiece> MissionFilePieces(std::string_view mission);
 

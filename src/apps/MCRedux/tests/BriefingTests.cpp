@@ -12,6 +12,7 @@
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCScreenChange.h"
 #include "lib/MCFile.h"
+#include "lib/MCFirstUse.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCCampaignsMenu.h"
@@ -2242,6 +2243,49 @@ TEST_CASE("tool: --briefing-json prints what the remade BRIEFING shows of each b
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// With <c>--campaign-first-uses &lt;file&gt;</c>, the first uses the game's thread made in mission
+    /// <paramref name="mission"/>'s play (lib/MCFirstUse.h; a wait on HD art's readers is a read late) appended to the
+    /// file, a line each: the data in play, the mission, the frame, the kind, its milliseconds, its bytes and what;
+    /// their count by kind to the output. Without it, none taken.
+    /// </summary>
+    void ReportFirstUses(std::string_view label, std::string_view mission)
+    {
+        const std::optional<std::string_view> out = MCTest::Option("campaign-first-uses");
+
+        if (!out.has_value())
+        {
+            return;
+        }
+
+        const std::vector<MCFirstUse> uses = MCFirstUses::Take();
+        std::ofstream file(MCFileSystem::FromUtf8(*out), std::ios::app);
+        REQUIRE(file.good());
+        std::map<std::string_view, size_t> kinds;
+        double ms = 0.0;
+
+        for (const MCFirstUse& use : uses)
+        {
+            file << std::format("{}\t{}\t{}\t{}\t{:.3f}\t{}\t{}\n", DataInPlay(), mission, use.Frame,
+                                MCFirstUses::KindName(use.Kind), use.Ms, use.Bytes, use.What);
+            ++kinds[MCFirstUses::KindName(use.Kind)];
+            ms += use.Ms;
+        }
+
+        std::string counts;
+
+        for (const auto& [kind, count] : kinds)
+        {
+            counts += std::format(", {} {}", count, kind);
+        }
+
+        std::cout << std::format("  {}: {} first uses in play ({:.1f} ms){}, {} past the list\n", label, uses.size(),
+                                 ms, counts, MCFirstUses::Dropped());
+    }
+}
+
 /// <summary>
 /// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-walk original|expansion</c> starts that slot's
 /// NEW CAMPAIGN from the main menu and plays its missions in turn, as a player does: each briefing's READY AREA units
@@ -2254,7 +2298,10 @@ TEST_CASE("tool: --briefing-json prints what the remade BRIEFING shows of each b
 /// briefing is saved as SAVE GAME saves it. With <c>--campaign &lt;id&gt;</c>, a fan campaign's package plays
 /// (main/MCFanCampaign.h). A briefing whose force is all lost (the walk's minute of attacks
 /// against a mission's whole garrison) gets the campaign's starting force back the same way, and says so. With
-/// <c>--shots &lt;folder&gt;</c>, each briefing's picture is saved there.
+/// <c>--shots &lt;folder&gt;</c>, each briefing's picture is saved there. With
+/// <c>--campaign-first-uses &lt;file&gt;</c>, each mission's first uses in play (SPEC-first-use.md's guard) are
+/// appended there and counted, a mission's first play (SPEC-campaigns.md's "Its read-ahead lists": its package's lists,
+/// a fresh user folder) showing whether any read is late.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
 {
@@ -2347,6 +2394,7 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         PrintScenario(label);
         const bool last = Mission()->CurrentScenario >= static_cast<int32_t>(Mission()->LastScenario);
         const bool played = PlayFor(seconds, label);
+        ReportFirstUses(label, mission);
         REQUIRE(WinToResults());
         std::cout << std::format("  {}: {}, won\n", label,
                                  played ? std::format("played {} s", seconds) : std::string("ended by its script"));

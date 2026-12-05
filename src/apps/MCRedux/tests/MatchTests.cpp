@@ -1107,20 +1107,25 @@ namespace
         MCTacticalMap& map = *TacticalMap();
         const MCPane kept = map.MapPane;
         const bool ranges = map.ShowRanges;
-        const auto drawnWith = [&map, &kept](bool rings)
+        // The minimap's objects as drawn: with or without the sensors' rings, and with or without the objectives'
+        // markers, which the dots are drawn over (an unseen unit leaves its pixel to a marker under it).
+        const auto drawnWith = [&map, &kept](bool rings, bool markers)
         {
             const std::shared_ptr<MCWindow> canvas = MCWindow::Make(kept.X1 + 1, kept.Y1 + 1);
             const bool shown = map.ShowRanges;
+            const bool lit = MCTacticalMap::MarkersLit;
             map.ShowRanges = rings;
+            MCTacticalMap::MarkersLit = lit && markers;
             map.MapPane = MCPane{canvas, kept.X0, kept.Y0, kept.X1, kept.Y1};
             map.DrawObjects();
             map.MapPane = kept;
             map.ShowRanges = shown;
+            MCTacticalMap::MarkersLit = lit;
             return canvas;
         };
 
-        const std::shared_ptr<MCWindow> drawn = drawnWith(ranges);
-        const std::shared_ptr<MCWindow> dotsOnly = drawnWith(false);
+        const std::shared_ptr<MCWindow> drawn = drawnWith(ranges, true);
+        const std::shared_ptr<MCWindow> dotsOnly = drawnWith(false, false);
         const auto colored = [](const MCWindow& canvas, uint8_t color)
         { return static_cast<size_t>(std::ranges::count(canvas.Bytes(), color)); };
         const auto pixelOf = [&map](MCGameObject& object)
@@ -1196,9 +1201,9 @@ namespace
                 continue;
             }
 
-            MCTest::Scope scope(
-                std::format("{}: unit {}'s dot at {},{}", when, unit->PartId, pixel.first, pixel.second));
             const uint8_t color = dotAt(pixel);
+            MCTest::Scope scope(std::format("{}: unit {}'s dot at {},{}, colour {:#04x}", when, unit->PartId,
+                                            pixel.first, pixel.second, color));
 
             if (!OnThirdSide(*unit))
             {

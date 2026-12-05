@@ -2401,7 +2401,7 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     std::vector<std::string> bay;
     PrintStore(label);
     PrintRoster(label, bay);
-    size_t deployed = CrewAndDeploy(label);
+    size_t deployed = MCRemadeTest::CrewAndDeploy(label);
 
     if (deployed == 0)
     {
@@ -2410,7 +2410,7 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
         REQUIRE(logistics->WarriorList->AddWarrior(SoloStandInPilot, false) >= 0);
         std::cout << std::format("  {}: no units to deploy, {} and {} given as a player would buy them\n", label,
                                  SoloStandInMech, SoloStandInPilot);
-        deployed = CrewAndDeploy(label);
+        deployed = MCRemadeTest::CrewAndDeploy(label);
     }
 
     std::cout << std::format("  {}: {} units deployed, {} tons of {}\n", label, deployed, CurDeployTonnage,

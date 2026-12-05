@@ -31,6 +31,13 @@ namespace
     /// <summary>The folders the mission's files are in, from the editor's current folder.</summary>
     const char* const MISSIONS_FOLDER = "data\\missions\\";
     const char* const TERRAIN_FOLDER = "data\\terrain\\";
+    /// <summary>
+    /// Port-only (Redux HD): the folder of a match map's orders file, which its units' [Warriors] block names
+    /// (BrainParameterFile), and the file's suffix after the mission's name, as the save writes it (MissionSave.cpp).
+    /// </summary>
+    const char* const WARRIORS_FOLDER = "data\\missions\\warriors\\";
+    const char* const ORDERS_FILE_SUFFIX = "Params";
+    const char* const ORDERS_FILE_EXTENSION = ".fit";
     /// <summary>The teams' dispatches: the Clans' (team 2) and the Inner Sphere's (team 1), before the mission's name.</summary>
     const char* const CLAN_TEXT_PREFIX = "data\\missions\\C";
     const char* const IS_TEXT_PREFIX = "data\\missions\\IS";
@@ -371,8 +378,11 @@ void MultiView::OnFileWriteDistributionFileDpk()
         copyMissionFile(name, guid, TERRAIN_FOLDER, extension);
     }
 
-    // Port-only (Redux HD): the map's own pictures, packed with its terrain files.
+    // Port-only (Redux HD): the map's own pictures, packed with its terrain files; and its units' orders, which a map
+    // with units has (every game of its match reads them: the match stops on a mission naming a file it lacks).
     const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
+    const CString ordersSuffix = CString(ORDERS_FILE_SUFFIX) + ORDERS_FILE_EXTENSION;
+    const bool orders = copyMissionFile(name, guid, WARRIORS_FOLDER, ordersSuffix);
 
     // The copies' script and FIT file name the copies. The first rewrite lower-cases the name.
     CStringArray lines;
@@ -390,6 +400,12 @@ void MultiView::OnFileWriteDistributionFileDpk()
     lines.Add("st ISBriefingFile = \"IS" + name + ".TXT\"");
     lines.Add("st ClanBriefingFile = \"C" + name + ".TXT\"");
     lines.Add("st MapFile = \"" + name + "\"");
+
+    if (orders)
+    {
+        lines.Add("st BrainParameterFile = \"" + name + ORDERS_FILE_SUFFIX);
+    }
+
     rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".FIT", lines);
 
     CStdioFile response;
@@ -410,15 +426,22 @@ void MultiView::OnFileWriteDistributionFileDpk()
         response.WriteString(TERRAIN_FOLDER + guid + extension);
     }
 
+    response.WriteString(hdPictures);
+
+    if (orders)
+    {
+        response.WriteString(WARRIORS_FOLDER + guid + ordersSuffix + "\n");
+    }
+
     // The list ends with an empty line.
-    response.WriteString(hdPictures + "\n");
+    response.WriteString("\n");
     response.Close();
     buildFastFile(RESPONSE_FILE, name + ".fst");
 
-    // The copies go, from the missions and terrain folders.
+    // The copies go, from the missions, warriors and terrain folders.
     const CString copies = "*" + guid + "*.*";
 
-    for (const char* subfolder : {"data\\missions", "..\\terrain"})
+    for (const char* subfolder : {"data\\missions", "warriors", "..\\..\\terrain"})
     {
         _chdir(subfolder);
         CFileFind find;

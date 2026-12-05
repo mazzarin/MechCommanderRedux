@@ -58,6 +58,9 @@ namespace
     constexpr std::string_view SharpArchiveName = "sharp.hda";
     /// <summary>The folders a picture is looked for in, in order.</summary>
     constexpr std::array<std::string_view, 2> PictureFolders = {PictureFolder, MapFolder};
+    /// <summary>Port-only: the pack's folders whose frames are named by hashes (the rest by numbers).</summary>
+    constexpr std::array<std::string_view, 5> HashedFolders = {PictureFolder, MapFolder, MCHdArt::TerrainFolder,
+                                                               MCHdArt::OverlayFolder, ReliefFolder};
     constexpr std::string_view PaletteFile = "palette.rgb";
     /// <summary>The pack's folder of movies' HD frames, and their extension (MCHdArt::FindMovie).</summary>
     constexpr std::string_view MovieFolder = "movies";
@@ -1684,6 +1687,32 @@ namespace
                !std::ranges::contains(state.ManifestFolders, key);
     }
 
+    /// <summary>Port-only: where a folder's frames are found (ResolvedFolder).</summary>
+    struct ResolvedFrames
+    {
+        std::filesystem::path Path;
+        std::filesystem::path Root;
+        bool Unmade = false;
+    };
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md's "HD"): where the pack's <paramref name="folder"/> (relative to it) has its frames
+    /// found, as far as State::Folders knows it (never opening anything: callable with ReadAhead::Lock held); one it
+    /// doesn't know is the pack's.
+    /// </summary>
+    ResolvedFrames KnownFolder(const State& state, const std::filesystem::path& folder)
+    {
+        const std::filesystem::path path = MCHdArt::PackFolder() / folder;
+
+        if (const auto known = state.FolderIndices.find(KeyOfPath(path)); known != state.FolderIndices.end())
+        {
+            const FrameFolder& found = state.Folders.at(known->second);
+            return {found.Path, found.Root, found.Unmade};
+        }
+
+        return {path, MCHdArt::PackFolder(), false};
+    }
+
     /// <summary>
     /// Port-only (MCHdArt::MechTakenOff): the bytes unpacked (UnpackedKept) of the archives handed the hold that only
     /// mechs taken off need: an archive standing for a folder of theirs (the nearest of its folders that has one, as
@@ -1691,7 +1720,7 @@ namespace
     /// when the mechs placed or the archives handed change; a mech's archives found in a few lookups each, so swapping
     /// mechs costs a frame little. The game's thread's; call with ReadAhead::Lock held.
     /// </summary>
-    uint64_t TakenOffBytes(State& state, const std::filesystem::path& pack)
+    uint64_t TakenOffBytes(State& state)
     {
         const HoldQueue& holding = state.Ahead.Holding;
 
@@ -1722,7 +1751,11 @@ namespace
 
         for (const std::filesystem::path* folder : off)
         {
-            for (std::filesystem::path at = pack / *folder; at.has_relative_path() && at != pack; at = at.parent_path())
+            // Port-only (SPEC-campaigns.md's "HD"): as its archives were opened ahead (AskArchiveOpens).
+            const auto [start, root, unmade] = KnownFolder(state, *folder);
+
+            for (std::filesystem::path at = start; !unmade && at.has_relative_path() && at != root;
+                 at = at.parent_path())
             {
                 // The game's thread's archives, or one the readers opened that it hasn't taken yet; a folder without
                 // one of its own passed for those above it.
@@ -1747,7 +1780,7 @@ namespace
                     continue;
                 }
 
-                const std::string name = at.lexically_relative(pack).generic_string();
+                const std::string name = at.lexically_relative(root).generic_string();
 
                 if (holding.Handed.contains(archive) && counted.insert(archive.get()).second &&
                     std::ranges::none_of(needed, [&name](std::string_view listed) { return Under(listed, name); }))
@@ -2484,6 +2517,24 @@ namespace
 
         const std::filesystem::path path = found.Path;
         return ArchiveFor(path);
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md's "HD"): where the pack's <paramref name="folder"/> (relative to it) has its frames
+    /// found, as its lookups find them (FolderAt): a folder of pictures or the ground, named by hashes, is the pack's (a
+    /// picture is looked for in each pack in turn); a numbered one, added to State::Folders so that KnownFolder knows it,
+    /// may be a fan campaign's HD's or unmade. Never with ReadAhead::Lock held (it may open an archive).
+    /// </summary>
+    ResolvedFrames ResolvedFolder(State& state, const std::filesystem::path& folder)
+    {
+        const std::string first = folder.empty() ? std::string() : MCFileSystem::ToUtf8(*folder.begin());
+
+        if (!std::ranges::contains(HashedFolders, first))
+        {
+            FolderIndex(MCHdArt::PackFolder() / folder, Naming::Number);
+        }
+
+        return KnownFolder(state, folder);
     }
 
     /// <summary>
@@ -6507,16 +6558,29 @@ namespace
         const std::filesystem::path pack = MCHdArt::PackFolder();
         // Read before the readers' lock: the first time, it reads the file.
         const std::shared_ptr<const MCZstd::Dictionaries> dictionaries = PackDictionaries();
+        // Port-only (SPEC-campaigns.md's "HD"): each folder where its frames are found (FolderAt), before the lock (an
+        // archive opened finding it is held, under the lock): a fan campaign's HD's, or none for its unmade art.
+        std::vector<std::pair<std::filesystem::path, std::filesystem::path>> walks;
+        walks.reserve(folders.size());
+
+        for (const std::filesystem::path& folder : folders)
+        {
+            if (const auto [path, root, unmade] = ResolvedFolder(state, folder); !unmade)
+            {
+                walks.emplace_back(path, root);
+            }
+        }
+
         ReadAhead& ahead = state.Ahead;
         std::scoped_lock lock(ahead.Lock);
         bool asked = false;
 
-        for (const std::filesystem::path& folder : folders)
+        for (const auto& [start, root] : walks)
         {
             // The folders ArchiveOf looks in, nearest first, up to one whose archive is found or asked for already.
             ArchiveOpen open{{}, ahead.Generation, dictionaries};
 
-            for (std::filesystem::path at = pack / folder; at.has_relative_path() && at != pack; at = at.parent_path())
+            for (std::filesystem::path at = start; at.has_relative_path() && at != root; at = at.parent_path())
             {
                 if (const auto known = state.Archives.find(KeyOfPath(at)); known != state.Archives.end())
                 {
@@ -8545,7 +8609,7 @@ namespace
             opening = std::ranges::any_of(ahead.Opening, [&ahead](const auto& open)
                                           { return open.second == ahead.Holding.Generation; });
             // A mech taken off in the mech bay is the mission's no more (MCHdArt::MechTakenOff).
-            mission = Less(ahead.Holding.HandedGpuBytes, TakenOffBytes(state, pack));
+            mission = Less(ahead.Holding.HandedGpuBytes, TakenOffBytes(state));
             ground = ahead.Holding.GroundGpuBytes;
             fillDone = GpuFillDone(state);
         }
@@ -8656,7 +8720,7 @@ namespace
 
                 std::scoped_lock lock(ahead.Lock);
 
-                if (OpensFor(ahead, frames.Path, pack))
+                if (OpensFor(ahead, frames.Path, frames.Root))
                 {
                     return Next::Wait;
                 }
@@ -9635,7 +9699,10 @@ MCHdArt::MissionManifest MCHdArt::Manifest()
     for (const auto& [archive, pieces] : taken)
     {
         const MCFastFile& file = *archive->File;
-        std::filesystem::path folder = archive->Path.lexically_relative(pack);
+        // Port-only (SPEC-campaigns.md's "HD"): a fan campaign's HD's archive is listed by the folder it stands for in
+        // the pack, as the pack's is (ResolvedFolder finds it again).
+        const bool campaign = state.CampaignHd.has_value() && InsideOf(archive->Path, *state.CampaignHd).has_value();
+        std::filesystem::path folder = archive->Path.lexically_relative(campaign ? *state.CampaignHd : pack);
         folder.replace_extension();
         ManifestEntry entry{.Folder = folder};
 

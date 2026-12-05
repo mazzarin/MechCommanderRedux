@@ -1,8 +1,11 @@
 #pragma once
 
 #include <array>
+#include <vector>
 
 #include "EditorMap.h"
+#include "network/MCMapNeeds.h"
+#include "network/MCMapPacket.h"
 
 // The multiplayer map (0x00468c60-0x0046a640, virtual table 0x00502224). Its source file name wasn't kept; the names
 // are the port's. Team 1 is side 2 (the Inner Sphere, the NewMissions row's plain artillery and the "is" dispatch),
@@ -45,8 +48,9 @@ public:
     /// <remarks>0x004691b0.</remarks>
     bool saveMission(DaoDatabase& database, CString& name) override;
     /// <summary>
-    /// Checks each team has an objective and three drop zones, then the mission's size
-    /// (<see cref="EditorMap::checkMissionSize"/>).
+    /// Checks each team has an objective and three drop zones, then (Redux HD) the game's limits on a match map
+    /// (MCMapPastLimits), then the mission's size (<see cref="EditorMap::checkMissionSize"/>), 1998's budgets, for a map
+    /// that needs nothing of Redux HD.
     /// </summary>
     /// <remarks>0x00468de0.</remarks>
     bool checkMission(DaoDatabase& database, const CString& name) override;
@@ -58,7 +62,7 @@ public:
     /// <returns>Whether the mission is in the database.</returns>
     /// <remarks>0x00469660.</remarks>
     bool loadMission(DaoDatabase& database, const CString& name) override;
-    /// <returns>64.</returns>
+    /// <returns>Redux HD's turrets a match, 65,536 (MCMapLimit::Turrets); 64 in the original.</returns>
     /// <remarks>0x00468d50.</remarks>
     int32_t maxTurrets() override;
     /// <returns>6.</returns>
@@ -71,6 +75,8 @@ public:
     /// Writes the save game Data\Savegame\&lt;<paramref name="saveName"/> or <paramref name="name"/>&gt;.mpk, a
     /// packet file made by hand: Teditor\MPK.txt filled with the names, the time limit and the teams' resource points
     /// as the second packet, the description as the third, and in place of a signature the sum of every byte after it.
+    /// Port-only (Redux HD): the room packet's keys go in the second packet (MCRoomPacketWithKeys): what the map needs,
+    /// its time limit and its match options.
     /// </summary>
     /// <returns>false when MPK.txt or the save doesn't open.</returns>
     /// <remarks>0x0046a0b0.</remarks>
@@ -80,4 +86,21 @@ public:
     std::array<MissionSettings, MULTI_TEAMS> teams;
     /// <summary>Team 2's dispatch (+0x7154); team 1's is <see cref="EditorMap::missionText"/>.</summary>
     MissionText clanText;
+
+    /// <summary>
+    /// Port-only (Redux HD): what the map holds that its needs and limits are worked out from (MCMapNeedsOf,
+    /// MCMapPastLimits, MCMapStatusOf).
+    /// </summary>
+    MCMapContents contents() const;
+
+    /// <summary>
+    /// Port-only (Redux HD): the third side (Mission > Third Side), its NewMissions row's ThirdSide and ThirdSideAlly
+    /// (EditorThirdSide.h).
+    /// </summary>
+    MCThirdSide thirdSide;
+    /// <summary>
+    /// Port-only (Redux HD): the rows of the room's MATCH OPTIONS the map starts at values of its own (Mission > Match
+    /// Options), kept in its room packet's [MatchOptions]; the rest start at the host's.
+    /// </summary>
+    std::vector<MCMapOptionValue> matchOptions;
 };

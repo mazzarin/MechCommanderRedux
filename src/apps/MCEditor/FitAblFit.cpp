@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "EditorThirdSide.h"
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
 
@@ -179,6 +180,17 @@ namespace
     {
         const COleVariant value = mission[column];
         return Vb::IsNull(value) ? unset : Vb::CLng(value);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): a match mission's third side, its port columns ThirdSide and ThirdSideAlly
+    /// (EditorThirdSide.h); Renegades, both teams' enemy, where they are Null.
+    /// </summary>
+    MCThirdSide thirdSideOf(FitAblRecordset& mission)
+    {
+        const COleVariant name = mission["ThirdSide"];
+        return ThirdSideOfColumns(Vb::IsNull(name) ? "" : static_cast<LPCTSTR>(Vb::CStr(name)),
+                                  portValue(mission, "ThirdSideAlly", THIRD_SIDE_ALLY_NONE));
     }
 }
 
@@ -509,6 +521,14 @@ bool FitAbl::writeFitFile(short missionId)
     {
         fit.Line("[Teams]");
         fit.Line("b AlliedTeam = FALSE");
+
+        // Port-only (Redux HD): the third side's name and whom it fights, where they aren't the Renegades as both
+        // teams' enemy (MCThirdSideLines; the game reads them with MCReadThirdSide).
+        for (const std::string& line : MCThirdSideLines(thirdSideOf(mission)))
+        {
+            fit.Line(line.c_str());
+        }
+
         fit.Line();
     }
 

@@ -29,13 +29,18 @@ inline constexpr std::array<std::string_view, 2> MCOnOffWords = {"on", "off"};
 /// <summary>The most skilled pilot's values, as -matchpilot takes them, the most skilled (the original's) first.</summary>
 inline constexpr std::array<std::string_view, 4> MCPilotWords = {"elite", "veteran", "regular", "green"};
 
-/// <summary>A MATCH OPTIONS row a map can start at a value of its own: its key, its launcher flag, the values it takes.</summary>
+/// <summary>
+/// A MATCH OPTIONS row a map can start at a value of its own: its key, its launcher flag, the values it takes and its
+/// name in the room.
+/// </summary>
 struct MCMapOptionKey
 {
     /// <summary>Its key in [MatchOptions], its flag's word after "-match" ("Sensors" for -matchsensors).</summary>
     std::string_view Key;
     std::string_view Flag;
     std::span<const std::string_view> Values;
+    /// <summary>Its row's name in MATCH OPTIONS (MCOptionCapabilities' and WeaponFamilies'), as the editor shows it.</summary>
+    std::string_view Label;
 };
 
 /// <summary>
@@ -43,23 +48,24 @@ struct MCMapOptionKey
 /// the most skilled pilot and each weapon family's. The weather and time of day are its mission's own ([Environment]).
 /// </summary>
 inline constexpr std::array MCMapOptionKeys = {
-    MCMapOptionKey{.Key = "Braking", .Flag = MatchBrakingFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Artillery", .Flag = MatchArtilleryFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Probes", .Flag = MatchProbesFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Sensors", .Flag = MatchSensorsFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Mines", .Flag = MatchMinesFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Pilot", .Flag = MatchPilotFlag, .Values = MCPilotWords},
-    MCMapOptionKey{.Key = "Lrms", .Flag = MatchLrmsFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Srms", .Flag = MatchSrmsFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Thunderbolts", .Flag = MatchThunderboltsFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Ppcs", .Flag = MatchPpcsFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Lasers", .Flag = MatchLasersFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "PulseLasers", .Flag = MatchPulseLasersFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Flamers", .Flag = MatchFlamersFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Autocannons", .Flag = MatchAutocannonsFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "Gauss", .Flag = MatchGaussFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "MachineGuns", .Flag = MatchMachineGunsFlag, .Values = MCOnOffWords},
-    MCMapOptionKey{.Key = "LongToms", .Flag = MatchLongTomsFlag, .Values = MCOnOffWords},
+    MCMapOptionKey{.Key = "Braking", .Flag = MatchBrakingFlag, .Values = MCOnOffWords, .Label = "BRAKING"},
+    MCMapOptionKey{.Key = "Artillery", .Flag = MatchArtilleryFlag, .Values = MCOnOffWords, .Label = "ARTILLERY"},
+    MCMapOptionKey{.Key = "Probes", .Flag = MatchProbesFlag, .Values = MCOnOffWords, .Label = "PROBES"},
+    MCMapOptionKey{.Key = "Sensors", .Flag = MatchSensorsFlag, .Values = MCOnOffWords, .Label = "SENSORS"},
+    MCMapOptionKey{.Key = "Mines", .Flag = MatchMinesFlag, .Values = MCOnOffWords, .Label = "MINES"},
+    MCMapOptionKey{.Key = "Pilot", .Flag = MatchPilotFlag, .Values = MCPilotWords, .Label = "MOST SKILLED PILOT"},
+    MCMapOptionKey{.Key = "Lrms", .Flag = MatchLrmsFlag, .Values = MCOnOffWords, .Label = "LRMS"},
+    MCMapOptionKey{.Key = "Srms", .Flag = MatchSrmsFlag, .Values = MCOnOffWords, .Label = "SRMS"},
+    MCMapOptionKey{
+        .Key = "Thunderbolts", .Flag = MatchThunderboltsFlag, .Values = MCOnOffWords, .Label = "THUNDERBOLTS"},
+    MCMapOptionKey{.Key = "Ppcs", .Flag = MatchPpcsFlag, .Values = MCOnOffWords, .Label = "PPCS"},
+    MCMapOptionKey{.Key = "Lasers", .Flag = MatchLasersFlag, .Values = MCOnOffWords, .Label = "LASERS"},
+    MCMapOptionKey{.Key = "PulseLasers", .Flag = MatchPulseLasersFlag, .Values = MCOnOffWords, .Label = "PULSE LASERS"},
+    MCMapOptionKey{.Key = "Flamers", .Flag = MatchFlamersFlag, .Values = MCOnOffWords, .Label = "FLAMERS"},
+    MCMapOptionKey{.Key = "Autocannons", .Flag = MatchAutocannonsFlag, .Values = MCOnOffWords, .Label = "AUTOCANNONS"},
+    MCMapOptionKey{.Key = "Gauss", .Flag = MatchGaussFlag, .Values = MCOnOffWords, .Label = "GAUSS RIFLES"},
+    MCMapOptionKey{.Key = "MachineGuns", .Flag = MatchMachineGunsFlag, .Values = MCOnOffWords, .Label = "MACHINE GUNS"},
+    MCMapOptionKey{.Key = "LongToms", .Flag = MatchLongTomsFlag, .Values = MCOnOffWords, .Label = "LONG TOMS"},
 };
 
 /// <summary>The row whose key is <paramref name="key"/>, whatever its capitals; none for none.</summary>
@@ -105,3 +111,10 @@ std::string MCMapOptionsText(const MCMapPacketKeys& keys);
 /// (<see cref="MCMapOptionsText"/>) before FITend in place of any it had. The rest stays as it is, byte for byte.
 /// </summary>
 std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys& keys);
+
+/// <summary>
+/// The rows the room packet's text <paramref name="packet"/> starts at values of its own ([MatchOptions], as
+/// <see cref="MCMapOptionsText"/> writes it), in its order and the table's spelling: what the map editor shows the map
+/// maker again. A key or value MCMapOptionKeys doesn't have is left out, as is a key given again.
+/// </summary>
+std::vector<MCMapOptionValue> MCMapOptionsOfPacket(std::string_view packet);

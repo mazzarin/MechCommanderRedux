@@ -15,10 +15,15 @@ namespace
     /// <summary>The status bar's control ID: the seventh control-bar ID, not MFC's AFX_IDW_STATUS_BAR.</summary>
     constexpr UINT STATUS_BAR_ID = AFX_IDW_CONTROLBAR_FIRST + 6;
 
-    /// <summary>The status bar's panes: the menu prompt, then the cursor's map coordinates and selection.</summary>
+    /// <summary>
+    /// The status bar's panes: the menu prompt, then the cursor's map coordinates and selection; then (port-only) the
+    /// mission's time of day and weather, and (Redux HD) a match map's units, turrets and what it needs, blank on a
+    /// single-player map.
+    /// </summary>
     constexpr UINT INDICATORS[] = {
-        ID_SEPARATOR,        ID_INDICATOR_X,     ID_INDICATOR_Y,     ID_INDICATOR_Z,    ID_INDICATOR_BLOCK,
-        ID_INDICATOR_VERTEX, ID_INDICATOR_DELTA, ID_INDICATOR_RANGE, ID_INDICATOR_AREA,
+        ID_SEPARATOR,        ID_INDICATOR_X,       ID_INDICATOR_Y,     ID_INDICATOR_Z,    ID_INDICATOR_BLOCK,
+        ID_INDICATOR_VERTEX, ID_INDICATOR_DELTA,   ID_INDICATOR_RANGE, ID_INDICATOR_AREA, ID_INDICATOR_SETTING,
+        ID_INDICATOR_UNITS,  ID_INDICATOR_TURRETS, ID_INDICATOR_NEEDS,
     };
 
     /// <summary>The tool bars' control ids: the main and standard bars and the Map Features palette.</summary>

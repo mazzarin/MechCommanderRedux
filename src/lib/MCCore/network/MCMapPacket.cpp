@@ -193,3 +193,54 @@ std::string MCRoomPacketWithKeys(std::string_view packet, const MCMapPacketKeys&
 
     return text;
 }
+
+std::vector<MCMapOptionValue> MCMapOptionsOfPacket(std::string_view packet)
+{
+    std::vector<MCMapOptionValue> options;
+    std::string_view block;
+
+    for (size_t at = 0; at < packet.size();)
+    {
+        const size_t end = std::min(packet.find('\n', at), packet.size());
+        const std::string_view line = packet.substr(at, end - at);
+        at = end + 1;
+
+        if (const std::optional<std::string_view> heading = HeadingOf(line); heading.has_value())
+        {
+            block = *heading;
+            continue;
+        }
+
+        if (!SameWord(block, MCMapOptionsBlock))
+        {
+            continue;
+        }
+
+        // st Sensors = "off": the row in the table's spelling, the value one of its own.
+        const std::optional<MCMapOptionKey> key = MCMapOptionKeyNamed(KeyOf(line));
+        const size_t equals = line.find('=');
+
+        if (!key.has_value() || equals == std::string_view::npos ||
+            std::ranges::contains(options, key->Key, &MCMapOptionValue::Key))
+        {
+            continue;
+        }
+
+        std::string_view value = Trimmed(line.substr(equals + 1));
+
+        if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+        {
+            value = value.substr(1, value.size() - 2);
+        }
+
+        const auto known =
+            std::ranges::find_if(key->Values, [value](std::string_view word) { return SameWord(word, value); });
+
+        if (known != key->Values.end())
+        {
+            options.push_back({std::string(key->Key), std::string(*known)});
+        }
+    }
+
+    return options;
+}

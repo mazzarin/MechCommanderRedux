@@ -8,6 +8,7 @@
 #include "logistics/MCDeploy.h"
 #include "main/MCGameContext.h"
 #include "main/MCMatchComputerUnits.h"
+#include "main/MCWeaponBans.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMapSettings.h"
@@ -264,6 +265,13 @@ TEST_CASE("map editor: a match map's room packet carries its needs, time limit a
     CHECK_EQ(read.Team2Points, 300000u);
     CHECK_EQ(read.Description, std::string("A third side, in the rain.\r\n"));
 
+    // The editor reads the starting values back from the packet it saved, as the map maker set them.
+    CHECK((MCMapOptionsOfPacket(text) == keys.Options));
+    CHECK((MCMapOptionsOfPacket("[MatchOptions]\r\nst SENSORS = \"Off\"\r\nst Sensors = \"on\"\r\nst Fog = \"on\"\r\n"
+                                "st Pilot = \"ace\"\r\n[Planet]\r\nst Lrms = \"off\"\r\nFITend") ==
+           std::vector<MCMapOptionValue>{{"Sensors", "off"}}));
+    CHECK(MCMapOptionsOfPacket(filled).empty());
+
     // Saved again with other keys: the old ones gone, none twice; no limit, no needs, no starting values.
     CHECK_EQ(MCRoomPacketWithKeys(text, keys), text);
     const std::string plain = MCRoomPacketWithKeys(text, MCMapPacketKeys{});
@@ -303,6 +311,27 @@ TEST_CASE("map editor: the install's room packet template takes a map's keys and
     CHECK(read.Seconds == std::optional<uint32_t>(TwentyMinutes));
     CHECK((read.Options == MCMapOptions{.Set = MCMatchRule::NoArtillery, .Rules = MCMatchRule::NoArtillery}));
     CHECK_EQ(read.Description, std::string("Night falls."));
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-editor.md's "What the map maker sees", step 5): the editor's Match Options names each row
+/// as the room's MATCH OPTIONS does, in its order: BRAKING to MOST SKILLED PILOT, then each weapon family's.
+/// </summary>
+TEST_CASE("map editor: Match Options names each row as the room does")
+{
+    constexpr auto firstRow = static_cast<size_t>(MCMatchOption::Braking);
+    constexpr size_t rowsBeforeWeapons = static_cast<size_t>(MCMatchOption::Weapons) - firstRow;
+    REQUIRE_EQ(MCMapOptionKeys.size(), rowsBeforeWeapons + WeaponFamilies.size());
+
+    for (size_t row = 0; row < rowsBeforeWeapons; row++)
+    {
+        CHECK_EQ(MCMapOptionKeys[row].Label, MCOptionCapabilities[firstRow + row].Name);
+    }
+
+    for (size_t family = 0; family < WeaponFamilies.size(); family++)
+    {
+        CHECK_EQ(MCMapOptionKeys[rowsBeforeWeapons + family].Label, WeaponFamilies[family].Label);
+    }
 }
 
 /// <summary>

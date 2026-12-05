@@ -839,6 +839,7 @@ bool DreditorDoc::loadLibraries()
         return false;
     }
 
+    objectTypesPath = objectPath;
     const CString tilesFile = dataPath + "Teditor\\Tiles.csv";
     const CString idsFile = dataPath + "Teditor\\TedIds.csv";
     tileLibraryInstance.init(tile90Path, tilePath, tilesFile);

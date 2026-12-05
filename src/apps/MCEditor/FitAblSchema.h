@@ -39,13 +39,14 @@ struct FitAblPortColumn
 };
 
 /// <summary>The number of columns in <see cref="FITABL_PORT_COLUMNS"/>.</summary>
-inline constexpr size_t FITABL_PORT_COLUMN_COUNT = 2;
+inline constexpr size_t FITABL_PORT_COLUMN_COUNT = 4;
 
 /// <summary>The SQL that creates the mission database's tables and indexes.</summary>
 extern const char FITABL_SCHEMA[];
 /// <summary>
-/// The port's own columns: NewMissions' TimeOfDay (MissionTimeOfDay.h) and Weather (MissionWeather.h). Not in
-/// FITABL_SCHEMA, which is FitAbl.mdb's: DaoDatabase::Open adds them.
+/// The port's own columns: NewMissions' TimeOfDay (MissionTimeOfDay.h) and Weather (MissionWeather.h), and (Redux HD) a
+/// match map's third side: its name, ThirdSide (empty for Renegades), and whom it fights alongside, ThirdSideAlly
+/// (EditorThirdSide.h). Not in FITABL_SCHEMA, which is FitAbl.mdb's: DaoDatabase::Open adds them.
 /// </summary>
 extern const std::array<FitAblPortColumn, FITABL_PORT_COLUMN_COUNT> FITABL_PORT_COLUMNS;
 /// <summary>The tables, parents before the tables whose foreign keys refer to them.</summary>

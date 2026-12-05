@@ -85,6 +85,7 @@
     <ClCompile Include="DropZoneRecord.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
+    <ClCompile Include="EditorHdPictures.cpp" />
     <ClCompile Include="EditorMap.cpp" />
     <ClCompile Include="EditorMapEdit.cpp" />
     <ClCompile Include="EditorMapSave.cpp" />
@@ -121,6 +122,7 @@
     <ClCompile Include="MapFeaturesBar.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
+    <ClCompile Include="MatchMapDialogs.cpp" />
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
     <ClCompile Include="MissionEditorDialog.cpp" />
@@ -198,10 +200,12 @@
     <ClInclude Include="DropZoneRecord.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
+    <ClInclude Include="EditorHdPictures.h" />
     <ClInclude Include="EditorMap.h" />
     <ClInclude Include="EditorObject.h" />
     <ClInclude Include="EditorPalette.h" />
     <ClInclude Include="EditorSetupDialog.h" />
+    <ClInclude Include="EditorThirdSide.h" />
     <ClInclude Include="EditorTile.h" />
     <ClInclude Include="EditorTool.h" />
     <ClInclude Include="EditorUtil.h" />
@@ -228,6 +232,7 @@
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapOverlay.h" />
     <ClInclude Include="MapPickTool.h" />
+    <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
     <ClInclude Include="MissionEditorDialog.h" />
@@ -330,11 +335,31 @@
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\update\MCUpdateLock.h" />
   </ItemGroup>
+  <!-- A match map's needs, limits and status words, its room packet's keys and its feature words
+       (network/MCMapNeeds.h, MCMapPacket.h, MCMatchFeatures.h), shared from MCCore, which the editor doesn't link. Plain
+       C++, without the precompiled header. -->
+  <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCMapNeeds.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCMapPacket.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCMatchFeatures.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCMapNeeds.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCMapPacket.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCMatchFeatures.h" />
+  </ItemGroup>
   <!-- The map pictures' drawing (terrain/MCMapPictures.h: the Redux HD briefing map and minimap a saved map carries),
        shared from MCCore, which the editor doesn't link, with what it packs with: the BC7 wrapper and bc7enc_rdo, and
        zstd's compressor with the common files it needs. Plain C++ and C, without the precompiled header. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)MCCore\terrain\MCMapPictureData.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\terrain\MCMapPictureFiles.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\terrain\MCMapPictureLand.cpp">

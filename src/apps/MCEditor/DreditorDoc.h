@@ -133,6 +133,11 @@ public:
     UINT templateCapacity = 0;
     /// <summary>The game folder (<see cref="EditorDataPath"/>), ending with a backslash.</summary>
     CString dataPath;
+    /// <summary>
+    /// Port-only (Redux HD): the game's object types (Object2.pak, as <see cref="loadLibraries"/> found it), which the
+    /// save's Redux HD pictures place the map's objects by (EditorHdPictures.h).
+    /// </summary>
+    CString objectTypesPath;
     /// <summary>The working files' path without extension, set by <see cref="workingPath"/> (+0x74).</summary>
     CString workingName;
 
@@ -173,6 +178,12 @@ public:
     /// </summary>
     /// <remarks>Part of 0x0044b560 (0x0044bb4d-0x0044bc63).</remarks>
     void warnStuckMovers();
+    /// <summary>
+    /// Port-only (Redux HD): draws the map's own Redux HD briefing map and minimap beside its 1998 pictures, from the
+    /// files the save has just written beside <paramref name="base"/> (EditorHdPictures.h), saying so in the status bar;
+    /// a warning names what kept them from being drawn.
+    /// </summary>
+    void writeHdPictures(const CString& base);
     /// <summary>Saves the map and its mission under <paramref name="lpszPathName"/>, which becomes the document's path.</summary>
     /// <remarks>0x00448670 (virtual table slot 30).</remarks>
     BOOL OnSaveDocument(LPCTSTR lpszPathName) override;
@@ -182,6 +193,13 @@ public:
     /// </summary>
     /// <remarks>0x0044d6b0 (virtual table slot 38).</remarks>
     BOOL DoSave(LPCTSTR lpszPathName, BOOL bReplace = TRUE) override;
+    /// <summary>
+    /// File > Save: checks the mission (EditorMap::checkMission), then saves it under the document's path or, for a
+    /// map not yet saved, the name <see cref="SaveDialog"/> asks for.
+    /// </summary>
+    /// <returns>Port-only: whether it was saved (Mission > Preview in Redux HD opens it only then).</returns>
+    /// <remarks>The body of OnFileSave (ON_COMMAND(ID_FILE_SAVE)).</remarks>
+    bool saveChecked();
     /// <summary>The game's System.cfg, opened by the first <see cref="loadLibraries"/> and kept open.</summary>
     CFile systemConfig;
     /// <summary>

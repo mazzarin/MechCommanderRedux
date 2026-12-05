@@ -31,6 +31,7 @@
     <ClCompile Include="DropZoneRecord.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
+    <ClCompile Include="EditorHdPictures.cpp" />
     <ClCompile Include="EditorMap.cpp" />
     <ClCompile Include="EditorMapEdit.cpp" />
     <ClCompile Include="EditorMapSave.cpp" />
@@ -83,6 +84,7 @@
     <ClCompile Include="MapFeaturesBar.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
+    <ClCompile Include="MatchMapDialogs.cpp" />
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
     <ClCompile Include="MissionEditorDialog.cpp" />
@@ -170,10 +172,12 @@
     <ClInclude Include="DropZoneRecord.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
+    <ClInclude Include="EditorHdPictures.h" />
     <ClInclude Include="EditorMap.h" />
     <ClInclude Include="EditorObject.h" />
     <ClInclude Include="EditorPalette.h" />
     <ClInclude Include="EditorSetupDialog.h" />
+    <ClInclude Include="EditorThirdSide.h" />
     <ClInclude Include="EditorTile.h" />
     <ClInclude Include="EditorTool.h" />
     <ClInclude Include="EditorUtil.h" />
@@ -218,6 +222,7 @@
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapOverlay.h" />
     <ClInclude Include="MapPickTool.h" />
+    <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
     <ClInclude Include="MissionEditorDialog.h" />

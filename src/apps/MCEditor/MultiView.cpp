@@ -3,6 +3,7 @@
 #include "DreditorDoc.h"
 #include "DistributionFile.h"
 #include "EditorObject.h"
+#include "MatchMapDialogs.h"
 #include "MissionDescriptionDialog.h"
 #include "MultiMap.h"
 #include "ObjectivesTeamDialog.h"
@@ -41,6 +42,9 @@ namespace
     const char* const MISSION_EXTENSIONS[] = {"_VAR.ABI", "_STR.ABI", "_MP.ABI", "_INIT.ABI", "_LOP.ABI"};
     const char* const TERRAIN_EXTENSIONS[] = {".BDG", ".DAT", ".ELV", ".FIT",    ".GMM",
                                               ".OBJ", ".PRE", ".TGA", ".LOG.TGA"};
+    /// <summary>Port-only (Redux HD): the game beside the editor, and how the preview starts it.</summary>
+    const char* const GAME_PROGRAM = "MCRedux.exe";
+    const char* const PREVIEW_COMMAND = "\"%s\" --data \"%s\" --preview-map \"%s\"";
 }
 
 IMPLEMENT_DYNCREATE(MultiView, DreditorView)
@@ -79,7 +83,119 @@ ON_COMMAND(ID_MISSION_SETTINGS_TEAM_2, &MultiView::OnMissionSettingsTeam2)
 ON_COMMAND(ID_MISSION_DROP_ZONES_TEAM_2, &MultiView::OnMissionDropZonesTeam2)
 ON_COMMAND(ID_MISSION_DESCRIPTION, &MultiView::OnMissionDescription)
 ON_COMMAND(ID_FILE_WRITE_DISTRIBUTION_FILE_DPK, &MultiView::OnFileWriteDistributionFileDpk)
+ON_COMMAND(ID_MISSION_THIRD_SIDE, &MultiView::OnMissionThirdSide)
+ON_COMMAND(ID_MISSION_TIME_LIMIT, &MultiView::OnMissionTimeLimit)
+ON_COMMAND(ID_MISSION_MATCH_OPTIONS, &MultiView::OnMissionMatchOptions)
+ON_COMMAND(ID_MISSION_PREVIEW, &MultiView::OnMissionPreview)
+ON_UPDATE_COMMAND_UI_RANGE(ID_INDICATOR_UNITS, ID_INDICATOR_NEEDS, &MultiView::OnUpdateIndicatorStatus)
 END_MESSAGE_MAP()
+
+MultiMap& MultiView::multiMap()
+{
+    return static_cast<MultiMap&>(*map());
+}
+
+void MultiView::OnMissionThirdSide()
+{
+    MultiMap& match = multiMap();
+    ThirdSideDialog dialog(match.thirdSide, this);
+
+    if (dialog.DoModal() == IDOK && dialog.side != match.thirdSide)
+    {
+        match.thirdSide = dialog.side;
+        m_pDocument->SetModifiedFlag(TRUE);
+    }
+}
+
+void MultiView::OnMissionTimeLimit()
+{
+    MultiMap& match = multiMap();
+    MissionSettings settings = match.team1Settings();
+    TimeLimitDialog dialog(settings.timeLimit, this);
+
+    if (dialog.DoModal() == IDOK && dialog.seconds() != settings.timeLimit)
+    {
+        settings.timeLimit = dialog.seconds();
+        match.setTeam1Settings(settings);
+        m_pDocument->SetModifiedFlag(TRUE);
+    }
+}
+
+void MultiView::OnMissionMatchOptions()
+{
+    MultiMap& match = multiMap();
+    MatchOptionsDialog dialog(match.matchOptions, this);
+
+    if (dialog.DoModal() == IDOK && dialog.options != match.matchOptions)
+    {
+        match.matchOptions = dialog.options;
+        m_pDocument->SetModifiedFlag(TRUE);
+    }
+}
+
+void MultiView::OnMissionPreview()
+{
+    auto* const document = static_cast<DreditorDoc*>(m_pDocument);
+
+    if (!document->saveChecked())
+    {
+        return;
+    }
+
+    // The mission's name: the saved map's file name without its folder and extension.
+    CString name = document->GetPathName();
+    name = name.Mid(name.ReverseFind('\\') + 1);
+
+    if (const int dot = name.ReverseFind('.'); dot != -1)
+    {
+        name = name.Left(dot);
+    }
+
+    char editorPath[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, editorPath, MAX_PATH);
+    CString folder = editorPath;
+    folder = folder.Left(folder.ReverseFind('\\') + 1);
+    const CString game = folder + GAME_PROGRAM;
+    CString command;
+    command.Format(PREVIEW_COMMAND, static_cast<LPCTSTR>(game), static_cast<LPCTSTR>(EditorDataPath()),
+                   static_cast<LPCTSTR>(name));
+    STARTUPINFOA startup = {};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process = {};
+
+    if (!CreateProcessA(nullptr, command.GetBuffer(), nullptr, nullptr, FALSE, 0, nullptr, folder, &startup, &process))
+    {
+        command.ReleaseBuffer();
+        CString message;
+        message.Format(IDS_PREVIEW_NOT_STARTED, static_cast<LPCTSTR>(game));
+        CString caption;
+        caption.LoadString(IDS_MCEDITOR);
+        MessageBox(message, caption, MB_ICONERROR);
+        return;
+    }
+
+    command.ReleaseBuffer();
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+}
+
+void MultiView::OnUpdateIndicatorStatus(CCmdUI* pCmdUI)
+{
+    const MCMapStatus status = MCMapStatusOf(multiMap().contents());
+
+    switch (pCmdUI->m_nID)
+    {
+        case ID_INDICATOR_UNITS:
+            showInPane(pCmdUI, status.Units.c_str());
+            break;
+        case ID_INDICATOR_TURRETS:
+            showInPane(pCmdUI, status.Turrets.c_str());
+            break;
+        default:
+            showInPane(pCmdUI, status.Needs.c_str());
+            break;
+    }
+}
 
 void MultiView::openObjectives(bool team2)
 {
@@ -122,13 +238,14 @@ void MultiView::OnFileOpen()
 
 void MultiView::OnMissionSettingsTeam1()
 {
-    auto& multiMap = static_cast<MultiMap&>(*map());
-    MissionSettings settings = multiMap.team1Settings();
-    SettingsPlayerDialog dialog(multiMap.missionText, settings, true, IDS_SETTINGS_TEAM_1, this, true);
+    MultiMap& match = multiMap();
+    MissionSettings settings = match.team1Settings();
+    // Redux HD: the mission's time limit is Mission > Time Limit's.
+    SettingsPlayerDialog dialog(match.missionText, settings, true, IDS_SETTINGS_TEAM_1, this, false);
 
     if (dialog.DoModal() == IDOK)
     {
-        multiMap.setTeam1Settings(settings);
+        match.setTeam1Settings(settings);
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
@@ -136,13 +253,13 @@ void MultiView::OnMissionSettingsTeam1()
 void MultiView::OnMissionSettingsTeam2()
 {
     // Team 2's dialog has no time limit: the mission's is team 1's.
-    auto& multiMap = static_cast<MultiMap&>(*map());
-    MissionSettings settings = multiMap.team2Settings();
-    SettingsPlayerDialog dialog(multiMap.clanText, settings, true, IDS_SETTINGS_TEAM_2, this, false);
+    MultiMap& match = multiMap();
+    MissionSettings settings = match.team2Settings();
+    SettingsPlayerDialog dialog(match.clanText, settings, true, IDS_SETTINGS_TEAM_2, this, false);
 
     if (dialog.DoModal() == IDOK)
     {
-        multiMap.setTeam2Settings(settings);
+        match.setTeam2Settings(settings);
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
@@ -254,6 +371,9 @@ void MultiView::OnFileWriteDistributionFileDpk()
         copyMissionFile(name, guid, TERRAIN_FOLDER, extension);
     }
 
+    // Port-only (Redux HD): the map's own pictures, packed with its terrain files.
+    const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
+
     // The copies' script and FIT file name the copies. The first rewrite lower-cases the name.
     CStringArray lines;
     lines.SetSize(0);
@@ -285,11 +405,13 @@ void MultiView::OnFileWriteDistributionFileDpk()
     }
 
     for (const char* extension :
-         {".BDG\n", ".DAT\n", ".ELV\n", ".FIT\n", ".GMM\n", ".OBJ\n", ".PRE\n", ".TGA\n", ".LOG.TGA\n\n"})
+         {".BDG\n", ".DAT\n", ".ELV\n", ".FIT\n", ".GMM\n", ".OBJ\n", ".PRE\n", ".TGA\n", ".LOG.TGA\n"})
     {
         response.WriteString(TERRAIN_FOLDER + guid + extension);
     }
 
+    // The list ends with an empty line.
+    response.WriteString(hdPictures + "\n");
     response.Close();
     buildFastFile(RESPONSE_FILE, name + ".fst");
 
@@ -319,7 +441,7 @@ void MultiView::OnFileWriteDistributionFileDpk()
     response.WriteString("data\\savegame\\" + name + ".MPK\n");
     response.WriteString(name + ".FST\n\n");
     response.Close();
-    static_cast<MultiMap&>(*map()).writeSave(name, guid);
+    multiMap().writeSave(name, guid);
     _chdir("data\\savegame");
     CFile::Rename(name + ".MPK", SAVE_HOLDER);
     CFile::Rename(guid + ".MPK", name + ".MPK");

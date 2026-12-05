@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <future>
 #include <memory>
 #include <optional>
 #include <span>
@@ -44,6 +45,13 @@ namespace MCMapPictures
         constexpr int32_t ElvBlockSide = 20;
         constexpr size_t ElvTileBytes = 8;
         constexpr size_t ElvElevationAt = 0;
+        /// <summary>A picture drawn and packed: its file's bytes and what the drawing left out.</summary>
+        struct MCDrawnFile
+        {
+            std::vector<uint8_t> File;
+            std::vector<std::string> Notes;
+        };
+
         constexpr size_t ElvTextureAt = 4;
         constexpr size_t ElvOverlayAt = 6;
         /// <summary>The tile table's fields (teditor/Tiles.csv): a row's least, a mixed overlay's sides' first and how
@@ -610,39 +618,47 @@ namespace MCMapPictures
             return std::unexpected(std::format("the 1998 tactical picture: {}", tactical.error()));
         }
 
+        // Each picture drawn and packed on a thread of its own (the drawing reads only what it's given; the BC7
+        // encoder's tables are made once, behind a once flag): the save waits for the longer, not both.
         const MCRgbPicture tacticalColours = ColoursOf(*tactical);
-        const std::expected<MCDrawn, std::string> briefingMap =
-            DrawBriefingMap(map, tiles, ColoursOf(*briefing), tacticalColours);
-
-        if (!briefingMap)
+        const auto drawnAndPacked = [](std::expected<MCDrawn, std::string> drawn, const MCIndexedPicture& original,
+                                       std::string_view name) -> std::expected<MCDrawnFile, std::string>
         {
-            return std::unexpected(std::format("the briefing map: {}", briefingMap.error()));
-        }
+            if (!drawn)
+            {
+                return std::unexpected(std::format("the {}: {}", name, drawn.error()));
+            }
 
-        const std::expected<MCDrawn, std::string> minimap = DrawMinimap(map, tiles, tacticalColours);
+            std::expected<std::vector<uint8_t>, std::string> file = PackedPicture(drawn->Picture, original);
 
-        if (!minimap)
-        {
-            return std::unexpected(std::format("the minimap: {}", minimap.error()));
-        }
+            if (!file)
+            {
+                return std::unexpected(std::format("the {}: {}", name, file.error()));
+            }
 
-        std::expected<std::vector<uint8_t>, std::string> briefingFile = PackedPicture(briefingMap->Picture, *briefing);
+            return MCDrawnFile{.File = std::move(*file), .Notes = std::move(drawn->Notes)};
+        };
+
+        std::future<std::expected<MCDrawnFile, std::string>> minimapDrawing =
+            std::async(std::launch::async,
+                       [&] { return drawnAndPacked(DrawMinimap(map, tiles, tacticalColours), *tactical, "minimap"); });
+        std::expected<MCDrawnFile, std::string> briefingFile = drawnAndPacked(
+            DrawBriefingMap(map, tiles, ColoursOf(*briefing), tacticalColours), *briefing, "briefing map");
+        std::expected<MCDrawnFile, std::string> minimapFile = minimapDrawing.get();
 
         if (!briefingFile)
         {
-            return std::unexpected(std::format("the briefing map: {}", briefingFile.error()));
+            return std::unexpected(briefingFile.error());
         }
-
-        std::expected<std::vector<uint8_t>, std::string> minimapFile = PackedPicture(minimap->Picture, *tactical);
 
         if (!minimapFile)
         {
-            return std::unexpected(std::format("the minimap: {}", minimapFile.error()));
+            return std::unexpected(minimapFile.error());
         }
 
-        MCOwnPictures pictures{.BriefingMap = std::move(*briefingFile), .Minimap = std::move(*minimapFile)};
-        pictures.Notes = briefingMap->Notes;
-        pictures.Notes.insert(pictures.Notes.end(), minimap->Notes.begin(), minimap->Notes.end());
+        MCOwnPictures pictures{.BriefingMap = std::move(briefingFile->File), .Minimap = std::move(minimapFile->File)};
+        pictures.Notes = std::move(briefingFile->Notes);
+        pictures.Notes.insert(pictures.Notes.end(), minimapFile->Notes.begin(), minimapFile->Notes.end());
         return pictures;
     }
 

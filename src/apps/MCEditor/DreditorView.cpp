@@ -185,6 +185,20 @@ namespace
         return MissionTimeOfDayOf(static_cast<long>(id - ID_MISSION_TIME_OF_DAY_DAY));
     }
 
+    /// <summary>
+    /// Port-only: the Mission menu command <paramref name="id"/>'s short name (its prompt's tool tip, "Light Snow") in
+    /// capitals, as the status bar names a mission's setting.
+    /// </summary>
+    CString commandName(UINT id)
+    {
+        CString prompt;
+        prompt.LoadString(id);
+        CString name;
+        AfxExtractSubString(name, prompt, 1, '\n');
+        name.MakeUpper();
+        return name;
+    }
+
     /// <summary>Port-only: the weather a Mission > Weather command, <paramref name="id"/>, sets: clear for another.</summary>
     const MissionWeather& weatherCommanded(UINT id)
     {
@@ -958,6 +972,7 @@ ON_UPDATE_COMMAND_UI_RANGE(ID_MISSION_TIME_OF_DAY_DAY, ID_MISSION_TIME_OF_DAY_NI
 ON_COMMAND_RANGE(MISSION_WEATHER_FIRST_COMMAND, MISSION_WEATHER_LAST_COMMAND, &DreditorView::OnMissionWeather)
 ON_UPDATE_COMMAND_UI_RANGE(MISSION_WEATHER_FIRST_COMMAND, MISSION_WEATHER_LAST_COMMAND,
                            &DreditorView::OnUpdateMissionWeather)
+ON_UPDATE_COMMAND_UI(ID_INDICATOR_SETTING, &DreditorView::OnUpdateIndicatorSetting)
 END_MESSAGE_MAP()
 
 void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
@@ -2885,4 +2900,39 @@ void DreditorView::OnMissionWeather(UINT nID)
 void DreditorView::OnUpdateMissionWeather(CCmdUI* pCmdUI)
 {
     pCmdUI->SetRadio(map()->weather == weatherCommanded(pCmdUI->m_nID).value ? TRUE : FALSE);
+}
+
+void DreditorView::OnUpdateIndicatorSetting(CCmdUI* pCmdUI)
+{
+    const EditorMap& editorMap = *map();
+    const auto weather = std::ranges::find(MISSION_WEATHERS, editorMap.weather, &MissionWeather::value);
+    const UINT weatherCommand = weather != MISSION_WEATHERS.end() ? weather->command : MISSION_WEATHER_FIRST_COMMAND;
+    showInPane(pCmdUI, commandName(ID_MISSION_TIME_OF_DAY_DAY + static_cast<UINT>(editorMap.timeOfDay)) + ", " +
+                           commandName(weatherCommand));
+}
+
+void DreditorView::showInPane(CCmdUI* pCmdUI, const CString& text)
+{
+    pCmdUI->Enable(TRUE);
+    pCmdUI->SetText(text);
+
+    if (statusBar == nullptr || statusBar->m_hWnd == nullptr)
+    {
+        return;
+    }
+
+    const int pane = statusBar->CommandToIndex(pCmdUI->m_nID);
+    CClientDC dc(statusBar);
+    CFont* const oldFont = dc.SelectObject(statusBar->GetFont());
+    const int width = dc.GetTextExtent(text).cx;
+    dc.SelectObject(oldFont);
+    UINT id = 0;
+    UINT style = 0;
+    int paneWidth = 0;
+    statusBar->GetPaneInfo(pane, id, style, paneWidth);
+
+    if (width > paneWidth)
+    {
+        statusBar->SetPaneInfo(pane, id, style, width);
+    }
 }

@@ -69,6 +69,9 @@
 #define IDD_TACTICAL_MAP_DIALOG               2000
 #define IDD_YES_NO_DIALOG                     2001
 #define IDD_EDITOR_SETUP_DIALOG               2002
+#define IDD_THIRD_SIDE_DIALOG                 2100
+#define IDD_TIME_LIMIT_DIALOG                 2110
+#define IDD_MATCH_OPTIONS_DIALOG              2120
 
 // Dialog controls
 #define IDC_VARIANT_A                  10
@@ -149,6 +152,13 @@
 #define IDC_EDITOR_SETUP_TEXT          2003
 #define IDC_EDITOR_SOURCE              2004
 #define IDC_EDITOR_BROWSE              2005
+#define IDC_THIRD_SIDE_NAME            2101
+#define IDC_THIRD_SIDE_BOTH            2102
+#define IDC_THIRD_SIDE_TEAM_1          2103
+#define IDC_THIRD_SIDE_TEAM_2          2104
+#define IDC_TIME_LIMIT                 2111
+#define IDC_MATCH_OPTION_FIRST         2121
+#define IDC_MATCH_OPTION_LABEL_FIRST   2141
 
 // Commands
 #define ID_TOOLS_SELECT                            1200
@@ -247,6 +257,10 @@
 #define ID_MISSION_WEATHER_LIGHT_SNOW              32896
 #define ID_MISSION_WEATHER_SNOW                    32897
 #define ID_MISSION_WEATHER_BLIZZARD                32898
+#define ID_MISSION_THIRD_SIDE                      32900
+#define ID_MISSION_TIME_LIMIT                      32901
+#define ID_MISSION_MATCH_OPTIONS                   32902
+#define ID_MISSION_PREVIEW                         32903
 
 // Strings
 #define IDS_MECHCOMMANDER                                          1
@@ -286,6 +300,11 @@
 #define ID_INDICATOR_DELTA                                         108
 #define ID_INDICATOR_RANGE                                         109
 #define ID_INDICATOR_AREA                                          110
+#define IDS_PREVIEW_NOT_STARTED                                    2180
+#define ID_INDICATOR_SETTING                                       2190
+#define ID_INDICATOR_UNITS                                         2191
+#define ID_INDICATOR_TURRETS                                       2192
+#define ID_INDICATOR_NEEDS                                         2193
 #define IDS_TAB_TERRAINS                                           111
 #define IDS_TAB_OVERLAYS                                           112
 #define IDS_TAB_FORCE                                              113

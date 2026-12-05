@@ -7,14 +7,21 @@
 #include "TileLibrary.h"
 #include "resource.h"
 #include "EditorFiles.h"
+#include "EditorThirdSide.h"
+#include "MissionWeather.h"
 
+#include <algorithm>
 #include <fstream>
 #include <io.h>
+#include <iterator>
+#include <string>
 
 namespace
 {
-    /// <summary>The multiplayer mission's most turrets, drop zones and players.</summary>
-    inline constexpr int32_t MULTI_MAX_TURRETS = 0x40;
+    /// <summary>
+    /// The multiplayer mission's most drop zones and players. Its most turrets are Redux HD's (MCMapLimit::Turrets):
+    /// 64 in the original, past which a map needs Redux HD (MCMatchFeature::ManyTurrets).
+    /// </summary>
     inline constexpr int32_t MULTI_MAX_DROP_ZONES = 6;
     inline constexpr int32_t MULTI_MAX_PLAYERS = 6;
     /// <summary>The drop zones each team needs.</summary>
@@ -23,10 +30,16 @@ namespace
     inline constexpr int32_t TEAM1_SIDE = 2;
     /// <summary>The side of the second objective a new map gets.</summary>
     inline constexpr int32_t TEAM2_SIDE = 1;
+    /// <summary>Port-only (Redux HD): the side of the third side's units, structures and turrets.</summary>
+    inline constexpr int32_t THIRD_SIDE_OBJECTS = 3;
+    /// <summary>Port-only (Redux HD): what goes between the lines of a message naming several problems.</summary>
+    const char* const MESSAGE_LINE_BREAK = "\n";
     /// <summary>The tile set string offset of the GTiles set (whose missions are on Garotte).</summary>
     inline constexpr int32_t GTILES_OFFSET = 0x32;
     /// <summary>The map side (in tiles, less one) from which a mission counts as large.</summary>
     inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
+    /// <summary>The line that ends the save's text.</summary>
+    const char* const FIT_END = "FITend";
     /// <summary>The longest line read from the save.</summary>
     inline constexpr std::streamsize SAVE_LINE_SIZE = 0x400;
     /// <summary>The longest description read by its packet's offsets; a longer one is read to the end of the file.</summary>
@@ -104,7 +117,7 @@ void MultiMap::setTeam2Settings(const MissionSettings& settings)
 
 int32_t MultiMap::maxTurrets()
 {
-    return MULTI_MAX_TURRETS;
+    return MCMapLimit::Turrets;
 }
 
 int32_t MultiMap::maxDropZones()
@@ -155,7 +168,47 @@ bool MultiMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unus
         return refuse(IDS_YOU_MUST_ASSIGN_THREE, team1Zones, team2Zones);
     }
 
-    return checkMissionSize();
+    // Port-only (Redux HD): the game's limits on a match map, a line each; then 1998's budgets hold a map that needs
+    // nothing of Redux HD, as the original's held every map, and a map that needs anything drops them.
+    const MCMapContents map = contents();
+    const std::vector<std::string> pastLimits = MCMapPastLimits(map);
+
+    if (!pastLimits.empty())
+    {
+        std::string message;
+
+        for (const std::string& line : pastLimits)
+        {
+            message += (message.empty() ? "" : MESSAGE_LINE_BREAK) + line;
+        }
+
+        CString caption;
+        caption.LoadString(IDS_MCEDITOR);
+        MessageBoxA(nullptr, message.c_str(), caption, MB_OK);
+        return false;
+    }
+
+    return MCMapNeedsOf(map) != 0 || checkMissionSize();
+}
+
+MCMapContents MultiMap::contents() const
+{
+    const auto onThirdSide = [](const EditorObject* object) { return object->side == THIRD_SIDE_OBJECTS; };
+    MCMapContents map;
+    map.Turrets = turretCount;
+    map.ThirdSideBuildings = static_cast<int32_t>(std::ranges::count_if(objects, onThirdSide));
+    map.Units = static_cast<int32_t>(movers.size());
+    map.ThirdSideUnits = static_cast<int32_t>(std::ranges::count_if(movers, onThirdSide));
+    map.ThirdSideAlly = thirdSide.Ally;
+    map.ClearWeather = weather == MISSION_WEATHER_CLEAR;
+    map.Night = timeOfDay == MissionTimeOfDay::Night;
+
+    for (const EditorObject* zone : dropZones)
+    {
+        map.DropZones[zone->side == TEAM1_SIDE ? 0 : 1]++;
+    }
+
+    return map;
 }
 
 bool MultiMap::saveMission(DaoDatabase& database, CString& name)
@@ -202,6 +255,8 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name)
     mission.m_Planet = tileSetStringOffset == GTILES_OFFSET ? "Garotte" : "PortArthur";
     mission.m_TimeOfDay = static_cast<long>(timeOfDay);
     mission.m_Weather = weather;
+    mission.m_ThirdSide = ThirdSideNameColumn(thirdSide).c_str();
+    mission.m_ThirdSideAlly = ThirdSideAllyColumn(thirdSide);
     mission.Update();
     mission.FindLast(filter);
     const long missionId = mission.m_MissionID;
@@ -236,9 +291,31 @@ bool MultiMap::writeSave(const CString& name, const char* saveName)
     // EB-130: the planet's Setting is whether a function's address is set, not its result, so always 1 (Garotte).
     constexpr long PLANET_SETTING = 1;
     const MissionSettings& team1 = teams[0];
-    std::fprintf(file, save->data(), static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(gameName),
-                 static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(gameName),
-                 team1.timeLimit, team1.resourcePoints, team1.resourcePoints, teams[1].resourcePoints, PLANET_SETTING);
+    const auto fill = [&](char* text, size_t size)
+    {
+        return std::snprintf(text, size, save->data(), static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(gameName),
+                             static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(gameName),
+                             team1.timeLimit, team1.resourcePoints, team1.resourcePoints, teams[1].resourcePoints,
+                             PLANET_SETTING);
+    };
+
+    // Port-only (Redux HD): the template is filled in memory, then the room packet's keys go in (what the map needs,
+    // its time limit, its match options), the rest of its text byte for byte as the original writes it.
+    const int filledSize = fill(nullptr, 0);
+    std::string filled(static_cast<size_t>(std::max(filledSize, 0)), '\0');
+
+    if (filledSize > 0)
+    {
+        fill(filled.data(), filled.size() + 1);
+    }
+
+    MCMapPacketKeys keys;
+    keys.Needs = MCNeedsWords(MCMapNeedsOf(contents()));
+    keys.MissionTime =
+        team1.timeLimit > 0 ? std::optional<uint32_t>(static_cast<uint32_t>(team1.timeLimit)) : std::nullopt;
+    keys.Options = matchOptions;
+    const std::string packet = MCRoomPacketWithKeys(filled, keys);
+    std::fwrite(packet.data(), 1, packet.size(), file);
     std::fflush(file);
 
     // The description follows the text as the third packet.
@@ -310,6 +387,7 @@ bool MultiMap::loadMission(DaoDatabase& database, const CString& name)
     team2.artillerySmall = mission.m_ClanArtillerySmall;
     timeOfDay = MissionTimeOfDayOf(mission.m_TimeOfDay);
     weather = MissionWeatherOf(mission.m_Weather).value;
+    thirdSide = ThirdSideOfColumns(mission.m_ThirdSide, mission.m_ThirdSideAlly);
     const long missionId = mission.m_MissionID;
     mission.Close();
     const CString savePath = dataPath() + "\\Data\\Savegame\\" + name + ".mpk";
@@ -338,11 +416,18 @@ bool MultiMap::loadMission(DaoDatabase& database, const CString& name)
                 team1.timeLimit = trailingNumber(line);
             }
 
-            if (std::strstr(line, "FITend") != nullptr)
+            if (std::strstr(line, FIT_END) != nullptr)
             {
                 break;
             }
         }
+    }
+
+    // Port-only (Redux HD): the rows the map starts at values of its own, its save's [MatchOptions].
+    {
+        std::ifstream save(static_cast<LPCTSTR>(savePath), std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(save)), std::istreambuf_iterator<char>());
+        matchOptions = MCMapOptionsOfPacket(std::string_view(text).substr(0, text.find(FIT_END)));
     }
 
     // The description: the third packet, by the offsets of the third and fourth.

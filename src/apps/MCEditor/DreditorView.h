@@ -585,5 +585,17 @@ protected:
     /// </summary>
     afx_msg void OnUpdateMissionWeather(CCmdUI* pCmdUI);
 
+    /// <summary>
+    /// Port-only: handles ON_UPDATE_COMMAND_UI(ID_INDICATOR_SETTING): the status bar names the mission's time of day and
+    /// weather ("DUSK, RAIN"), by their Mission menu items.
+    /// </summary>
+    afx_msg void OnUpdateIndicatorSetting(CCmdUI* pCmdUI);
+
+    /// <summary>
+    /// Port-only: shows <paramref name="text"/> in the status bar's pane <paramref name="pCmdUI"/> updates, widening the
+    /// pane to fit it.
+    /// </summary>
+    void showInPane(CCmdUI* pCmdUI, const CString& text);
+
     DECLARE_MESSAGE_MAP()
 };

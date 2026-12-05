@@ -793,12 +793,13 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): the minimap as this game draws it now (MCTacticalMap::DrawObjects onto canvases of the map's
-    /// pane, as the frame draws it on the MFD), <paramref name="when"/>. The dots, drawn without the sensor rings (a home
-    /// sensor's ring may cross a contact's dot, as in 1998): the third side's units' in its colour where they fight
-    /// alongside this player's team, and otherwise unseen, an unidentified contact's yellow or its colour; nobody else's
-    /// in its colour. Units within a few pixels of another side's dot are left out (the last drawn covers the rest).
-    /// With the rings: alongside this player's team, the third side's rings in its colour too; as contacts, none in it
-    /// while none is identified. On a map without a third side, nothing in it. With --shots, the window as the player sees it then, and both canvases.
+    /// pane, as the frame draws it on the MFD), <paramref name="when"/>. The dots, drawn without the sensor rings (a
+    /// home sensor's ring may cross a contact's dot, as in 1998): the third side's units' in its ally colour where they
+    /// fight alongside this player's team, and otherwise unseen, an unidentified contact's yellow or its enemy colour;
+    /// nobody else's in either, nor the third side's in the other. Units within a few pixels of another side's dot are
+    /// left out (the last drawn covers the rest). With the rings: alongside this player's team, the third side's rings
+    /// in its colour too; as contacts, none in it while none is identified. On a map without a third side, nothing in
+    /// either. With --shots, the window as the player sees it then, and both canvases.
     /// </summary>
     void CheckThirdSideDots(std::string_view when)
     {
@@ -832,8 +833,8 @@ namespace
 
         const std::shared_ptr<MCWindow> drawn = drawnWith(ranges);
         const std::shared_ptr<MCWindow> dotsOnly = drawnWith(false);
-        const auto colored = [](const MCWindow& canvas)
-        { return static_cast<size_t>(std::ranges::count(canvas.Bytes(), MCTacticalMap::ThirdSideColor)); };
+        const auto colored = [](const MCWindow& canvas, uint8_t color)
+        { return static_cast<size_t>(std::ranges::count(canvas.Bytes(), color)); };
         const auto pixelOf = [&map](MCGameObject& object)
         {
             MCVector3D at(object.GetPosition().X, object.GetPosition().Y, 0.0f);
@@ -855,7 +856,8 @@ namespace
 
         if (!ThirdSideShown.has_value())
         {
-            CHECK_EQ(colored(*drawn), 0u);
+            CHECK_EQ(colored(*drawn, MCTacticalMap::ThirdSideAllyColor), 0u);
+            CHECK_EQ(colored(*drawn, MCTacticalMap::ThirdSideEnemyColor), 0u);
             return;
         }
 
@@ -884,6 +886,9 @@ namespace
         }
 
         const bool alongside = ThirdSideTeam() == HomeTeam();
+        // Cyan where it fights alongside this player's team, orange where it fights it; never the other.
+        const uint8_t expected = alongside ? MCTacticalMap::ThirdSideAllyColor : MCTacticalMap::ThirdSideEnemyColor;
+        const uint8_t other = alongside ? MCTacticalMap::ThirdSideEnemyColor : MCTacticalMap::ThirdSideAllyColor;
         size_t thirdSide = 0;
         size_t seen = 0;
 
@@ -909,38 +914,39 @@ namespace
 
             if (!OnThirdSide(*unit))
             {
-                CHECK(color != MCTacticalMap::ThirdSideColor);
+                CHECK((color != MCTacticalMap::ThirdSideAllyColor && color != MCTacticalMap::ThirdSideEnemyColor));
                 continue;
             }
 
             ++thirdSide;
-            seen += color == MCTacticalMap::ThirdSideColor ? 1 : 0;
+            seen += color == expected ? 1 : 0;
 
             if (alongside)
             {
-                CHECK_EQ(color, MCTacticalMap::ThirdSideColor);
+                CHECK_EQ(color, expected);
             }
             else
             {
-                CHECK((color == 0 || color == UnidentifiedColor || color == MCTacticalMap::ThirdSideColor));
+                CHECK((color == 0 || color == UnidentifiedColor || color == expected));
             }
         }
 
         std::cout << std::format(
             "  {}'s minimap {}: {} of the third side's {} dots apart in its colour ({}); {} pixels "
             "in it, {} with the rings\n",
-            PlayerName(), when, seen, thirdSide, alongside ? "alongside" : "as contacts", colored(*dotsOnly),
-            colored(*drawn));
+            PlayerName(), when, seen, thirdSide, alongside ? "alongside" : "as contacts", colored(*dotsOnly, expected),
+            colored(*drawn, expected));
+        CHECK_EQ(colored(*drawn, other), 0u);
 
         if (alongside)
         {
             CHECK(thirdSide > 0);
-            CHECK(!ranges || colored(*drawn) > colored(*dotsOnly));
+            CHECK(!ranges || colored(*drawn, expected) > colored(*dotsOnly, expected));
         }
-        else if (colored(*dotsOnly) == 0)
+        else if (colored(*dotsOnly, expected) == 0)
         {
             // None identified: their rings say nothing of whose they are either.
-            CHECK_EQ(colored(*drawn), 0u);
+            CHECK_EQ(colored(*drawn, expected), 0u);
         }
 
         // --shots: both canvases (their palette indices, a byte a pixel at the window's own coordinates), which tell a

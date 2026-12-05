@@ -165,11 +165,19 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): the colour of a match map's third side's dots and sensor rings on the map (SPEC-editor.md,
-    /// "The third side"), whichever team it fights alongside: the palette's cyan (0, 180, 224), apart from the home
+    /// "The third side") where it fights alongside the home side: the palette's cyan (0, 180, 224), apart from the home
     /// side's green, an enemy's red, an unidentified contact's yellow and the rings' white and red. Nothing takes it on a
-    /// map without a third side, so 1998's maps look as they did; an unidentified contact stays yellow, whoever's.
+    /// map without a third side, so 1998's maps look as they did.
     /// </summary>
-    static constexpr uint8_t ThirdSideColor = 0xe4;
+    static constexpr uint8_t ThirdSideAllyColor = 0xe4;
+
+    /// <summary>
+    /// Port-only (Redux HD): the colour of a match map's third side's dots and sensor rings on the map where it fights
+    /// the home side (both teams' enemy, or alongside the other team): the palette's deep orange (244, 116, 0), apart
+    /// from an enemy's red and an unidentified contact's yellow (cyan read as a friend). An unidentified contact stays
+    /// yellow, whoever's.
+    /// </summary>
+    static constexpr uint8_t ThirdSideEnemyColor = 0xf5;
 
     /// <summary>
     /// Port: the map page's per-frame state, which the original updated as it drew the page: the mission timer's

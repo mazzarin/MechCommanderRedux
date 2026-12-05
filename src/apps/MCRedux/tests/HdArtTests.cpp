@@ -8825,17 +8825,6 @@ namespace
     }
 
     /// <summary>
-    /// The picture tools' start: mission <c>--mission &lt;n&gt;</c> (default 1) drawn by the GPU in a window of
-    /// <c>--window &lt;w&gt;x&lt;h&gt;</c> (default 3024x1890, a Retina MacBook's pixels) with the UI 720 lines tall, and
-    /// HD art on with the pack at
-    /// <paramref name="pack"/> (into <paramref name="hdArt"/>; its ground read and uploaded up front, as a mission's load does)
-    /// unless <c>--hd-original 1</c>, and HD lighting as <c>--hd-lighting</c> asks (<see cref="LightingFromOptions"/>),
-    /// at the time of day <c>--hd-time-of-day</c> sets (<see cref="TimeOfDayFromOptions"/>), the other HD options as
-    /// their flags ask (<see cref="FootprintsFromOptions"/>, <see cref="TurnsFromOptions"/>...).
-    /// </summary>
-    /// <param name="defaultMission">The mission without --mission (else 1).</param>
-    /// <returns>Whether the pictures are the original's (<c>--hd-original</c>).</returns>
-    /// <summary>
     /// Port-only (SPEC-campaigns.md's "HD"): a fan campaign's (--campaign) first mission as a player starts it: NEW
     /// CAMPAIGN, its force crewed and carried into the drop as the campaign walk does (a fan campaign's force may start
     /// as spares, or outweigh the drop), BEGIN MISSION.
@@ -8858,6 +8847,18 @@ namespace
         REQUIRE(MCTestGame::CampaignScenarioStarts());
     }
 
+    /// <summary>
+    /// The picture tools' start: mission <c>--mission &lt;n&gt;</c> (default 1), or with <c>--campaign</c> the fan
+    /// campaign's first mission (<see cref="StartFanCampaignMission"/>), drawn by the GPU in a window of
+    /// <c>--window &lt;w&gt;x&lt;h&gt;</c> (default 3024x1890, a Retina MacBook's pixels) with the UI 720 lines tall, and
+    /// HD art on with the pack at
+    /// <paramref name="pack"/> (into <paramref name="hdArt"/>; its ground read and uploaded up front, as a mission's load does)
+    /// unless <c>--hd-original 1</c>, and HD lighting as <c>--hd-lighting</c> asks (<see cref="LightingFromOptions"/>),
+    /// at the time of day <c>--hd-time-of-day</c> sets (<see cref="TimeOfDayFromOptions"/>), the other HD options as
+    /// their flags ask (<see cref="FootprintsFromOptions"/>, <see cref="TurnsFromOptions"/>...).
+    /// </summary>
+    /// <param name="defaultMission">The mission without --mission (else 1).</param>
+    /// <returns>Whether the pictures are the original's (<c>--hd-original</c>).</returns>
     bool StartPictures(std::string_view pack, std::optional<MCHdArtOn>& hdArt,
                        std::optional<int32_t> defaultMission = std::nullopt)
     {

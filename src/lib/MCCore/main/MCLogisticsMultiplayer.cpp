@@ -152,8 +152,12 @@ namespace
             return *this;
         }
 
-        /// <summary>Writes the text to <paramref name="fileName"/>, silently doing nothing when it can't be created.</summary>
-        void WriteFile(std::string_view fileName) const
+        /// <summary>
+        /// Writes the text to <paramref name="fileName"/>, doing nothing when it can't be created (the original's start
+        /// file: silently).
+        /// </summary>
+        /// <returns>Whether it was written.</returns>
+        bool WriteFile(std::string_view fileName) const
         {
             std::string text;
             text.reserve(_Text.size() + _Text.size() / 16);
@@ -172,16 +176,51 @@ namespace
 
             if (file.Create(fileName) != 0)
             {
-                return;
+                return false;
             }
 
-            file.Write(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
+            const int32_t written = file.Write(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
             file.Close();
+            return std::cmp_equal(written, text.size());
         }
 
     private:
         std::string _Text;
     };
+
+    /// <summary>
+    /// Port-only (Redux HD): what a match's start file's own brain parameter file is named after it (its computer units'
+    /// orders), as the map editor names a mission's (<c>&lt;mission&gt;Params</c>).
+    /// </summary>
+    constexpr std::string_view StartOrdersSuffix = "Params";
+
+    /// <summary>
+    /// Port-only (Redux HD): writes <paramref name="orders"/> (MCComputerUnitsText::Orders) as start file
+    /// <paramref name="startFile"/>'s own brain parameter file beside it in the temporary save folder, where the
+    /// scenario's load finds it (MCScenario::LoadWarriors); its name for the start file's [Warriors] block, none when
+    /// there are no orders or it can't be written (logged: the units play without their orders).
+    /// </summary>
+    std::optional<std::string> WriteStartOrders(std::string_view startFile, std::string_view orders)
+    {
+        if (orders.empty())
+        {
+            return std::nullopt;
+        }
+
+        std::string name = std::format("{}{}", startFile, StartOrdersSuffix);
+        const std::string path = GamePath(SaveTempPath, name, ".fit");
+        MCTextStream file;
+        file << "FITini\n" << orders << "FITend\n";
+
+        if (!file.WriteFile(path))
+        {
+            SDL_Log("MCLogistics: could not write %s, the match's computer units' orders: they play without them",
+                    path.c_str());
+            return std::nullopt;
+        }
+
+        return name;
+    }
 }
 
 auto MCLogistics::InitializeMultiplayer() -> void
@@ -836,16 +875,22 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     // player's game has) has them after the players', on every machine alike, so the rosters number them alike.
     const int32_t playersEnd = partNumber;
     MCComputerUnitsText computerUnits;
+    std::optional<std::string> ordersFile;
 
     if ((MultiPlayer()->Played.Features & MCMatchFeature::ComputerUnits) != 0)
     {
         const MCComputerUnits units = MCReadComputerUnits(file);
         computerUnits = MCWriteComputerUnits(units, partNumber, numWarriors + 1, static_cast<uint32_t>(controlType));
         out << computerUnits.Warriors << computerUnits.Parts;
+        // Their orders, under their pilots' numbers here, in a file of the start file's own.
+        ordersFile = WriteStartOrders(startFile, computerUnits.Orders);
         partNumber += static_cast<int32_t>(units.Units.size());
         numWarriors += static_cast<int32_t>(units.Units.size());
-        SDL_Log("MCLogistics: the match's start file carries its map's %zu computer units, parts %d to %d",
-                units.Units.size(), playersEnd, partNumber - 1);
+        SDL_Log("MCLogistics: the match's start file carries its map's %zu computer units, parts %d to %d, %zu with "
+                "orders",
+                units.Units.size(), playersEnd, partNumber - 1,
+                static_cast<size_t>(std::ranges::count_if(units.Units, [](const MCComputerUnit& unit)
+                                                          { return unit.Orders.has_value(); })));
     }
 
     out << "[Parts]" << '\n';
@@ -853,7 +898,14 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     out << "b AlliedTeam = False" << '\n';
     out << "[Warriors]\n";
     out << "ul NumWarriors = " << numWarriors << '\n';
-    out << "uc CaptureChance = 0\n\n";
+    out << "uc CaptureChance = 0\n";
+
+    if (ordersFile.has_value())
+    {
+        out << "st BrainParameterFile = \"" << *ordersFile << "\"\n";
+    }
+
+    out << '\n';
 
     // A group per commander and lance: the numbers of the parts that follow each other with the same commander,
     // split at every four slots (the next group of the same commander counts up).

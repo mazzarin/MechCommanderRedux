@@ -3,11 +3,13 @@
 // Port-only (Redux HD): a match map's computer units (MCMatchFeature::ComputerUnits): its mission's parts that aren't
 // stand-ins for the player's force, with their pilots and groups, which every machine's start file carries after the
 // players' units (MCLogistics::PrepareMultiplayerScenario), each side's under its computer commander
-// (MCForces::ComputerCommander). The server runs them, by their own brains, as it runs every unit of a match; the other
-// games see them move by its updates. Read and written here, apart from the game, so the tests take them apart.
+// (MCForces::ComputerCommander). The server runs them, by their own brains and orders, as it runs every unit of a
+// match; the other games see them move by its updates. Read and written here, apart from the game, so the tests take
+// them apart.
 
 #include "mission/MCScenarioPart.h"
 #include "network/MCMatchFeatures.h"
+#include "object/MCBrainParameters.h"
 
 class MCFitIniFile;
 
@@ -19,6 +21,11 @@ struct MCComputerUnit
     /// <summary>Its pilot's profile and brain, as the mission's warrior has them.</summary>
     std::string Profile;
     std::string Brain;
+    /// <summary>
+    /// Its pilot's orders, its section of the mission's brain parameter file (as far as the mission's load reads it);
+    /// none where the mission gives it none.
+    /// </summary>
+    std::optional<MCBrainParameters> Orders;
     /// <summary>
     /// The side it fights for (MCComputerUnits::TeamIds): 0 the Inner Sphere, 1 the Clans (an allied unit fights for the
     /// Inner Sphere), 2 the Renegades (MCMatchFeature::Renegades: the mission's TeamId 3).
@@ -45,8 +52,9 @@ struct MCComputerUnits
 
 /// <summary>
 /// Port-only (Redux HD): the computer units of <paramref name="mission"/> (a match map's mission file): its parts but
-/// those marked PlayerPart, their warriors and groups. A part or warrior the mission lacks, or a pilot it doesn't
-/// have, is fatal, as the mission's load would find it.
+/// those marked PlayerPart, their warriors with their orders (the [Warriors] block's BrainParameterFile, in
+/// WarriorPath, as the mission's load reads it), and groups. A part or warrior the mission lacks, a pilot it doesn't
+/// have, or a brain parameter file it names that the game hasn't, is fatal, as the mission's load would find it.
 /// </summary>
 MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission);
 
@@ -68,12 +76,18 @@ struct MCComputerUnitsText
     std::string Parts;
     /// <summary>A group block of each side's computer commander's groups.</summary>
     std::string Groups;
+    /// <summary>
+    /// Their pilots' orders: the sections of a brain parameter file (no FITini or FITend), each unit's that has orders
+    /// under its pilot's number in the start file; empty where none has.
+    /// </summary>
+    std::string Orders;
 };
 
 /// <summary>
 /// Port-only (Redux HD): the start file's blocks for <paramref name="units"/>: their parts numbered from
 /// <paramref name="firstPart"/> on, each under its side's computer commander with <paramref name="controlType"/> (the
-/// server's 2, the others' 3), their pilots from <paramref name="firstWarrior"/> on, and their groups.
+/// server's 2, the others' 3), their pilots from <paramref name="firstWarrior"/> on with their orders under those
+/// numbers, and their groups.
 /// </summary>
 MCComputerUnitsText MCWriteComputerUnits(const MCComputerUnits& units, int32_t firstPart, int32_t firstWarrior,
                                          uint32_t controlType);

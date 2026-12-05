@@ -1048,11 +1048,18 @@ namespace
             return;
         }
 
-        if (HdInChange)
+        // Nothing to change: the record is read again, as another copy may have made the change (else an update put
+        // aside for it would be put aside again for good).
+        const auto installed = MCInstalled::Read(*MakeDisk(), Content->GameFolder);
+
+        if (!installed)
         {
-            Hd.Stage = MCStage::None;
+            SDL_Log("Updater: the record after a change of sets with nothing to do can't be read: %s",
+                    installed.error().c_str());
         }
 
+        const MCInstalled::MCRecord record = installed.value_or(Record);
+        ReadHd(record);
         Changed();
         LookAfterChange();
     }

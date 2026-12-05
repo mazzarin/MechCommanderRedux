@@ -5096,6 +5096,40 @@ TEST_CASE("updater: GET with an update shown gets the package from the release i
     CHECK_EQ(package->Version, std::string("v2"));
 }
 
+TEST_CASE("updater: a package chosen that the release installed doesn't list holds no update back: its choice is "
+          "recorded, and the update found is shown, not put aside for it again and again")
+{
+    MCHostedRelease release("campaign-unlisted");
+    const std::filesystem::path& game = release.Game.Path();
+    ToReleaseWithPackages(release);
+    // sets.json written by hand, or by a copy of another release: a package this one never had.
+    const MCContentUpdater::MCSets withUnlisted = {"campaign:gone", "game", "hd"};
+    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), game, withUnlisted).has_value());
+    MCContentList::MCList three = release.List;
+    three.Release = 3;
+    const std::string mission = "release three";
+    const std::string zip = StoredZip({{"data/missions/three.fit", mission}});
+    Write(release.Host.Path() / "update-3.zip", zip);
+    three.Zips.push_back({"update-3.zip", zip.size(), MCSha256::Of(zip)});
+    three.Files.push_back({.Path = "data/missions/three.fit",
+                           .Set = "game",
+                           .Size = mission.size(),
+                           .Sha256 = MCSha256::Of(mission),
+                           .Zip = "update-3.zip"});
+    release.SetList(std::move(three), 2, 3);
+
+    MCUpdaterScope scope(release, false);
+    CheckUntilFound(scope, std::nullopt);
+    CHECK(!FramesUntil([] { return Stage() != MCStage::Found || MCUpdater::Working(); }, std::chrono::seconds(1)));
+    CHECK(Stage() == MCStage::Found);
+    CHECK(!Row(Dh42).Chosen);
+    const auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    CHECK(record->Sets.contains("campaign:gone"));
+    CHECK(std::ranges::none_of(MCUpdater::CampaignPackages(),
+                               [](const MCUpdater::MCCampaignPackage& row) { return row.Id == "gone"; }));
+}
+
 TEST_CASE("updater: a package's download that can't reach the host fails as Unreachable on its row alone; GET tries "
           "again (RETRY)")
 {

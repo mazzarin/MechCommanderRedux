@@ -12,18 +12,18 @@ only the characters on a keyboard. The release script takes the entry under the 
 
 ## 0.8.2
 
-- Starbase, a new match map: both teams race through a renegade Clan starbase to its landing pad, take the air
-  control tower and hold it when time runs out, against each other and the garrison.
-- Two more of 1998's unreleased match maps: Over the Top and Clan Field Base.
-- Community maps by Ronin-Prime: Bear Trap, Green Beautiful Valley, Hyperpulse Strike, Master of the Island and a new
-  version of Deja Vu.
-- A match's results show every pilot on 1998's pilot cards, your side then the enemy's.
+- We've found a Star League cache and unearthed three multiplayer missions never released before: Starbase, Over the
+  Top and Clan Field Base. Consider them beta tests.
+- Starbase is the biggest multiplayer map ever released: both teams race through a renegade Clan starbase to its landing
+  pad, take the air control tower and hold it when time runs out, against each other and the garrison.
+- Updated some multiplayer maps at the request of their creator.
+- Cleaned up the match results page.
 - Units given a long move no longer stop partway.
-- Fewer stutters in HD.
+- Performance optimizations.
 - Fix for the cursor's colours after a movie.
 - Multiplayer fixes.
 
-- Three of 1998's unreleased match maps: Achilles, Big Base Tango and Backwoods Deathmatch.
+- Three of 1998's unreleased multiplayer maps: Achilles, Big Base Tango and Backwoods Deathmatch.
 - Improved scrolling (including touch)
 - Alt+Enter switches full screen on every screen.
 - Fix for the cursor in Original Cinema.

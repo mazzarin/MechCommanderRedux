@@ -108,15 +108,24 @@ namespace
     }
 }
 
-std::expected<MCContentRemoval::MCRemoved, std::string> MCContentRemoval::Remove(
-    MCUpdateDisk& disk, const std::filesystem::path& gameFolder, std::chrono::milliseconds wait)
+namespace
+{
+    /// <summary>Removal stopped for <paramref name="reason"/>, no copy running in its way.</summary>
+    std::unexpected<MCContentRemoval::MCRemovalError> Unremoved(std::string reason)
+    {
+        return std::unexpected(MCContentRemoval::MCRemovalError{.Reason = std::move(reason)});
+    }
+}
+
+std::expected<MCContentRemoval::MCRemoved, MCContentRemoval::MCRemovalError> MCContentRemoval::Remove(
+    MCUpdateDisk& disk, const std::filesystem::path& gameFolder, std::chrono::milliseconds wait, MCRunningCopies copies)
 {
     const std::filesystem::path update = gameFolder / MCFileSystem::FromUtf8(MCContentSwap::UpdateFolder);
     const auto hasUpdate = IsThere(disk, update);
 
     if (!hasUpdate)
     {
-        return std::unexpected(hasUpdate.error());
+        return Unremoved(hasUpdate.error());
     }
 
     if (!*hasUpdate)
@@ -128,25 +137,43 @@ std::expected<MCContentRemoval::MCRemoved, std::string> MCContentRemoval::Remove
 
     if (lock == nullptr)
     {
-        return std::unexpected(std::format("the game's lock in {} can't be opened", MCFileSystem::ToUtf8(update)));
+        return Unremoved(std::format("the game's lock in {} can't be opened", MCFileSystem::ToUtf8(update)));
     }
 
-    if (!lock->ExclusiveBy(std::chrono::steady_clock::now() + wait))
+    const bool anyway = copies == MCRunningCopies::RemoveAnyway;
+
+    // Removed anyway, running copies get one look, no wait.
+    if (!lock->ExclusiveBy(std::chrono::steady_clock::now() + (anyway ? std::chrono::milliseconds(0) : wait)))
     {
-        return std::unexpected(std::format("a copy of the game is running from {}: close it, then try again",
-                                           MCFileSystem::ToUtf8(gameFolder)));
+        const std::string running =
+            std::format("a copy of the game is running from {}", MCFileSystem::ToUtf8(gameFolder));
+
+        if (!anyway)
+        {
+            return std::unexpected(
+                MCRemovalError{.Reason = std::format("{}: close it, then try again", running), .CopyRunning = true});
+        }
+
+        // Held shared, no other copy is swapping or removing (they hold it exclusive): only those are never removed
+        // from under.
+        if (!lock->TryShared())
+        {
+            return Unremoved(std::format("{}, putting an update in place: close it, then try again", running));
+        }
+
+        SDL_Log("Removing the content: %s; removed anyway, as the player chose", running.c_str());
     }
 
     if (const std::string unfinished = FinishUnderWay(disk, gameFolder); !unfinished.empty())
     {
-        return std::unexpected(unfinished);
+        return Unremoved(unfinished);
     }
 
     const auto record = MCInstalled::Read(disk, gameFolder);
 
     if (!record)
     {
-        return std::unexpected(record.error());
+        return Unremoved(record.error());
     }
 
     MCRemoved removed;
@@ -206,7 +233,7 @@ std::expected<MCContentRemoval::MCRemoved, std::string> MCContentRemoval::Remove
 
     if (!failed.empty())
     {
-        return std::unexpected(failed);
+        return Unremoved(failed);
     }
 
     return removed;

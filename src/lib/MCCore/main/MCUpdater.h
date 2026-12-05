@@ -146,6 +146,11 @@ namespace MCUpdater
         bool Stopping = false;
         /// <summary>The update shown brings the change (it was planned with the choice).</summary>
         bool WithUpdate = false;
+        /// <summary>
+        /// The change was ready, but this start couldn't put it in: another copy of the game was running from the folder
+        /// (MCUpdater::NoteCopyRunningAtStart). It waits, ready, for a start with that copy closed.
+        /// </summary>
+        bool CopyRunning = false;
         MCHdHold Hold = MCHdHold::None;
     };
 
@@ -291,6 +296,12 @@ namespace MCUpdater
     /// </summary>
     void SetCanStartAgain(bool can);
     bool CanStartAgain();
+
+    /// <summary>
+    /// The start left a change it was to put in for a later start, as another copy of the game was running from the
+    /// folder: said before the content's updater is set (SetContent), HD OPTIONS shows the change waiting and why.
+    /// </summary>
+    void NoteCopyRunningAtStart();
 
     /// <summary>The HD pack (HD OPTIONS' HD PACK row).</summary>
     const MCHdPack& HdPack();

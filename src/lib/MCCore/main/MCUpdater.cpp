@@ -130,6 +130,8 @@ namespace
     std::unique_ptr<MCUpdateLock> StagingLock;
     /// <summary>The HD pack as HD OPTIONS shows it.</summary>
     MCUpdater::MCHdPack Hd;
+    /// <summary>This run's start left its change for a later one, another copy running (MCUpdater::NoteCopyRunningAtStart).</summary>
+    bool CopyRanAtStart = false;
     /// <summary>
     /// The copy's record, read once as the content's updater is set: nothing changes it until the next start's swap,
     /// so HD OPTIONS never reads it again on the main thread.
@@ -263,7 +265,8 @@ namespace
               .Chosen = wanted.contains(MCContentList::HdSet),
               .TwoX = Record.Sets.contains(MCContentList::Hd2xSet),
               .TwoXChosen = wanted.contains(MCContentList::Hd2xSet),
-              .PlayerPicked = PickedOn(*disk) == MCContentUpdater::MCPicked::Player};
+              .PlayerPicked = PickedOn(*disk) == MCContentUpdater::MCPicked::Player,
+              .CopyRunning = CopyRanAtStart};
 
         if (const auto bytes = Record.SetBytes.find(MCContentList::HdSet); bytes != Record.SetBytes.end())
         {
@@ -569,6 +572,7 @@ namespace
     void StartSetsChange()
     {
         Hd.Stopping = false;
+        Hd.CopyRunning = false;
         Hd.Error.clear();
         Hd.Received = 0;
         Hd.Expected = 0;
@@ -652,6 +656,17 @@ namespace
 
         if (Hd.Managed && HdChangeWanted() && Hd.Stage != MCStage::Failed)
         {
+            // Already staged and armed, the start having left it (another copy running, say): it waits for a start
+            // that puts it in, not for another download.
+            if (const auto waiting = MCContentSwap::Waiting(*MakeDisk(), Content->GameFolder); waiting && *waiting)
+            {
+                SDL_Log("Updater: the HD pack's change waits for the next start%s",
+                        Hd.CopyRunning ? ", another copy of the game running" : "");
+                Step = MCStep::SetsArmed;
+                Hd.Stage = MCStage::Ready;
+                return;
+            }
+
             StartSetsChange();
         }
     }
@@ -1021,6 +1036,7 @@ auto MCUpdater::SetContent(const MCContentUpdater::MCSetup& setup, MCSourceMaker
 auto MCUpdater::ClearContent() -> void
 {
     ResetContent();
+    CopyRanAtStart = false;
     Content.reset();
     MakeSource = nullptr;
     Current = {};
@@ -1212,6 +1228,13 @@ auto MCUpdater::SetCanStartAgain(bool can) -> void
 auto MCUpdater::CanStartAgain() -> bool
 {
     return StartsAgain;
+}
+
+auto MCUpdater::NoteCopyRunningAtStart() -> void
+{
+    CopyRanAtStart = true;
+    Hd.CopyRunning = true;
+    Changed();
 }
 
 auto MCUpdater::Available() -> bool

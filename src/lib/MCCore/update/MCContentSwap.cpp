@@ -40,6 +40,7 @@ namespace
     constexpr std::string_view TooLateError = "the swap took longer than a lobby's start allows";
     constexpr std::string_view RepairUnfinishedError = "a repair stopped before it was done";
     constexpr std::string_view AnotherSwappingError = "another copy of the game is putting an update in place";
+    constexpr std::string_view CopyRunningError = "another copy of the game is running";
     constexpr std::string_view PutBackFailed = "something else is in its place, or it can't move";
 
     /// <summary>What's at a move's path.</summary>
@@ -1308,7 +1309,7 @@ MCContentSwap::MCResult MCContentSwap::RunAtStart(MCUpdateDisk& disk, const std:
         }
         else if (!*midway)
         {
-            result = {MCOutcome::PutBack, "another copy of the game is running"};
+            result = {.Outcome = MCOutcome::PutBack, .Error = std::string(CopyRunningError), .CopyRunning = true};
         }
         else if (gameLock.ExclusiveBy(until))
         {

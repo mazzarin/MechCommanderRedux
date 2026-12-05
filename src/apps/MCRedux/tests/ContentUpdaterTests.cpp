@@ -2665,18 +2665,44 @@ TEST_CASE("content removal: the uninstaller's removal takes what updates placed,
     CHECK(record->Files.at("DATA/MISSIONS/NEW.FIT").Placed);
     CHECK(record->Files.at("DATA/CHANGED.FIT").Placed);
 
-    // A copy of the game running: removal waits for it, then gives up, removing nothing.
+    // A copy of the game running: removal waits for it, then gives up, removing nothing, and says a copy runs.
     {
         const std::unique_ptr<MCUpdateLock> running = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
         REQUIRE(running != nullptr);
         REQUIRE(running->TryShared());
         const auto held = MCContentRemoval::Remove(*disk, game, std::chrono::milliseconds(200));
         REQUIRE(!held.has_value());
-        CHECK(held.error().find("running") != std::string::npos);
+        CHECK(held.error().Reason.find("running") != std::string::npos);
+        CHECK(held.error().CopyRunning);
         CHECK(std::filesystem::exists(game / "data" / "missions" / "new.fit"));
     }
 
-    const auto removed = MCContentRemoval::Remove(*disk, game);
+    // One swapping or removing (the lock held exclusive) is never removed from under, even when asked.
+    {
+        const std::unique_ptr<MCUpdateLock> swapping = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+        REQUIRE(swapping != nullptr);
+        REQUIRE(swapping->TryExclusive());
+        const auto held = MCContentRemoval::Remove(*disk, game, std::chrono::milliseconds(200),
+                                                   MCContentRemoval::MCRunningCopies::RemoveAnyway);
+        REQUIRE(!held.has_value());
+        CHECK(held.error().Reason.find("update") != std::string::npos);
+        CHECK(!held.error().CopyRunning);
+        CHECK(std::filesystem::exists(game / "data" / "missions" / "new.fit"));
+    }
+
+    // Asked to remove anyway (under Wine, a copy left running out of sight in another prefix), it goes from under one
+    // only running, with no wait. Windows keeps a folder whose file another copy holds open, so there it has let go.
+    std::unique_ptr<MCUpdateLock> running = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(running != nullptr);
+    REQUIRE(running->TryShared());
+#ifdef _WIN32
+    running.reset();
+#endif
+    const auto before = std::chrono::steady_clock::now();
+    const auto removed =
+        MCContentRemoval::Remove(*disk, game, std::chrono::minutes(1), MCContentRemoval::MCRunningCopies::RemoveAnyway);
+    CHECK(std::chrono::steady_clock::now() - before < std::chrono::seconds(30));
+    running.reset();
     REQUIRE(removed.has_value());
     CHECK_EQ(removed->Removed, size_t{2});
     CHECK_EQ(removed->Kept, size_t{1});
@@ -2775,6 +2801,64 @@ TEST_CASE("updater: HD OPTIONS' choice takes HD out at the next start, and a lat
     REQUIRE(MCContentSwap::Run(*MakeDisk(), game).Outcome == MCContentSwap::MCOutcome::Swapped);
     CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
     CHECK(InstalledSets(release) == WithHd);
+}
+
+TEST_CASE("updater: HD gotten while another copy runs: RESTART leaves it for a later start, and HD OPTIONS says why")
+{
+    MCHostedRelease release("updater-hd-held");
+    const std::filesystem::path& game = release.Game.Path();
+    UpdateToRelease2(release);
+    ChangeSets(release, WithoutHd);
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::ChooseHd(true);
+        REQUIRE(FramesUntil([] { return MCUpdater::HdPack().Stage == MCStage::Ready; }));
+        CHECK(release.Armed());
+    }
+
+    // RESTART, another copy still running (one left out of sight in another Wine prefix, say): the start can't put HD
+    // in, and leaves it for a later one.
+    const std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(other != nullptr);
+    REQUIRE(other->TryShared());
+    const std::unique_ptr<MCUpdateLock> started = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(started != nullptr);
+    const MCContentSwap::MCResult held =
+        MCContentSwap::RunAtStart(*MakeDisk(), game, *started, RunningBuild, std::chrono::steady_clock::now());
+    CHECK(held.Outcome == MCContentSwap::MCOutcome::PutBack);
+    CHECK(held.CopyRunning);
+
+    // The started copy's updater shows the change waiting, ready, and why; it downloads nothing again (which failed:
+    // "an update waits for the game's next start").
+    MCUpdater::NoteCopyRunningAtStart();
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(MCUpdater::HdPack().Stage == MCStage::Ready);
+        CHECK(MCUpdater::HdPack().Hold == MCUpdater::MCHdHold::NextStart);
+        CHECK(MCUpdater::HdPack().CopyRunning);
+        CHECK(MCUpdater::HdPack().Error.empty());
+        CHECK(release.Armed());
+    }
+
+    // That copy closed, the next start puts HD in, and nothing is said of a copy running.
+    started->Release();
+    other->Release();
+    CHECK(MCContentSwap::RunAtStart(*MakeDisk(), game, *started, RunningBuild).Outcome ==
+          MCContentSwap::MCOutcome::Swapped);
+    CHECK(Read(game / "HD" / "terrain.hda") == Terrain());
+
+    {
+        MCUpdaterScope scope(release, false);
+        CHECK(MCUpdater::HdPack().Installed);
+        CHECK(!MCUpdater::HdPack().CopyRunning);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(MCUpdater::HdPack().Stage == MCStage::None);
+    }
 }
 
 TEST_CASE("updater: HD's choice changed while it downloads stops the download for the new choice; back to what's "
@@ -4116,6 +4200,39 @@ TEST_CASE_ISOLATED("game: HD OPTIONS says a failed HD art download in a player's
     ScreenFrames();
     CHECK_EQ(Line(*prefs, HdPackRow), "The download failed. Please try again.");
     CHECK_EQ(HdPackButton(*prefs), "Get");
+}
+
+/// <summary>
+/// HD that a start couldn't put in, another copy of the game running from the folder (one left out of sight in another
+/// Wine prefix: the fork's issue 5), says so, with RESTART to try again: it said the download failed, and GET failed
+/// again, the change being ready already.
+/// </summary>
+TEST_CASE_ISOLATED("game: HD OPTIONS says another copy of the game kept HD out at the start, RESTART trying again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCHostedRelease release("hd-options-copy-running");
+    UpdateToRelease2(release);
+    ChangeSets(release, WithoutHd);
+
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::ChooseHd(true);
+        REQUIRE(FramesUntil([] { return MCUpdater::HdPack().Stage == MCStage::Ready; }));
+    }
+
+    MCUpdater::NoteCopyRunningAtStart();
+    MCUpdaterScope scope(release, false);
+    REQUIRE(MCTestGame::StartLogistics());
+    const std::shared_ptr<MCPrefsScreen> prefs = OpenHdOptions();
+    REQUIRE(ScreenFramesUntil(MCStage::Ready));
+    ScreenFrames();
+    CHECK(release.Armed());
+    CHECK_EQ(Line(*prefs, HdPackRow), "Another copy of the game is running. Close it, then restart.");
+    CHECK_EQ(HdPackButton(*prefs), "Restart");
 }
 
 TEST_CASE_ISOLATED("game: HD OPTIONS' REMOVE asks first, then RESTART takes HD out")

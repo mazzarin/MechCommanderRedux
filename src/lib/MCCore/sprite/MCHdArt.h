@@ -880,8 +880,8 @@ namespace MCHdArt
     /// Port-only (SPEC-menus.md: a screen fades in once its pictures are in): whether the readers have yet to read the
     /// HD copy of the picture whose pixels hash to <paramref name="hash"/> (<see cref="PictureHash"/>) that
     /// <see cref="ReadPicturesAhead"/> asked for: asked and not read, being read, or a batch of asks not yet looked at.
-    /// Once not, FindPicture finds it without a read (<see cref="KeepReadAhead"/> keeps it), or the pack lacks it. The
-    /// game's thread's.
+    /// Once not, FindPicture finds it without a read (<see cref="KeepReadAhead"/> keeps it), or the pack lacks it. A
+    /// map's own HD copy being read (<see cref="NoteMapPicture"/>) is too. The game's thread's.
     /// </summary>
     bool PictureBeingRead(uint64_t hash);
 
@@ -945,13 +945,14 @@ namespace MCHdArt
     void KeepPicture(std::span<const uint8_t> pixels, int32_t width, int32_t height, Frame&& frame);
 
     /// <summary>
-    /// Port-only (the workspace's SPEC-editor.md: the new-style briefing map and minimap): notes that the map picture at
-    /// game path <paramref name="path"/> (a map's <c>NAME.log.tga</c> or <c>NAME.tga</c>), with
+    /// Port-only (the workspace's SPEC-editor.md: the new-style briefing map and minimap): notes that the map picture
+    /// at game path <paramref name="path"/> (a map's <c>NAME.log.tga</c> or <c>NAME.tga</c>), with
     /// <paramref name="pixels"/>, may have the map's own HD copy beside it, which the map editor draws at each save
-    /// (terrain/MCMapPictures.h: <c>NAME.log.hd</c>, <c>NAME.tga.hd</c>, loose or in the map's archive). Where the pack has
-    /// no HD copy of the picture, FindPicture finds the map's own: the pack's win. With HD art on it is read now (a load's
-    /// or a screen's set-up), so its first draw reads nothing; a pack changed reads it again at its draw. The game's
-    /// thread's.
+    /// (terrain/MCMapPictures.h: <c>NAME.log.hd</c>, <c>NAME.tga.hd</c>, loose or in the map's archive). Where the pack
+    /// has no HD copy of the picture, FindPicture finds the map's own: the pack's win. With HD art on it is read from
+    /// now off the game's thread (a load's or a screen's set-up; <see cref="PictureBeingRead"/> says so meanwhile), so
+    /// its first draw reads nothing (waiting for the read's end if it comes first); a pack changed reads it again at
+    /// its draw. The game's thread's.
     /// </summary>
     void NoteMapPicture(std::string_view path, std::span<const uint8_t> pixels, int32_t width, int32_t height);
 
@@ -1250,10 +1251,10 @@ namespace MCHdArt
     ReaderSettings GetReaderSettings();
 
     /// <summary>
-    /// Port-only: stops the readers for good and waits for them to end, each once the read in its hands is done; none
-    /// start after, so what's asked for ahead is left to the game's thread. The quit's, before the process's statics go:
-    /// the readers would otherwise run on until the art's own state goes, among the last, and use what went before it
-    /// (the archives' held streams).
+    /// Port-only: stops the readers (and the maps' own pictures' reads) for good and waits for them to end, each once
+    /// the read in its hands is done; none start after, so what's asked for ahead is left to the game's thread. The
+    /// quit's, before the process's statics go: the readers would otherwise run on until the art's own state goes,
+    /// among the last, and use what went before it (the archives' held streams).
     /// </summary>
     void StopReaders();
 

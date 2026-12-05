@@ -643,8 +643,9 @@ namespace
 
 /// <summary>
 /// A map picture the pack has no HD copy of shows the map's own (MCHdArt::NoteMapPicture: NAME.log.hd for a briefing
-/// map, NAME.tga.hd for a minimap), read as it is noted; one the pack has shows the pack's. A picture with no own file,
-/// or a bad one, has none; with HD art off, none; a pack set again reads the own one again at its draw.
+/// map, NAME.tga.hd for a minimap), read off the game's thread as it is noted; one the pack has shows the pack's. A
+/// picture with no own file, or a bad one, has none; with HD art off, none; a pack set again reads the own one again at
+/// its draw.
 /// </summary>
 TEST_CASE("map pictures: the game shows a map's own HD pictures where the pack has none")
 {
@@ -706,6 +707,50 @@ TEST_CASE("map pictures: the game shows a map's own HD pictures where the pack h
     const std::shared_ptr<const MCHdArt::Frame> again = MCHdArt::FindPicture(briefing, OwnWidth, OwnHeight);
     REQUIRE(again != nullptr);
     CHECK(ShowsColour(*again, OwnColour));
+
+    GHdArt = previous;
+    MCHdArt::SetPackFolder({});
+}
+
+/// <summary>
+/// A map's own HD picture is read off the game's thread from its note (MCHdArt::NoteMapPicture), said to be being read
+/// until then (MCHdArt::PictureBeingRead, which the menus' read-ahead waits on), and kept by the next keep of what was
+/// read ahead: its draw reads nothing, so it shows with its file gone.
+/// </summary>
+TEST_CASE("map pictures: a map's own HD picture is read ahead from its note, before its draw")
+{
+    constexpr std::chrono::seconds MostWait{10};
+    constexpr uint8_t FirstIndex = 211;
+    const MCScratchFolder scratch("mc_map_pictures", "read ahead");
+    const std::filesystem::path terrain = scratch.Path() / "terrain";
+    std::filesystem::create_directories(terrain);
+    const std::vector<uint8_t> briefing = PicturePixels(FirstIndex);
+    WriteOwnPicture(terrain / "own.log.hd", briefing, OwnColour);
+    // A pack without the map's picture.
+    WritePack(scratch.Path() / "pack", PicturePixels(1), PackColour);
+
+    const int previous = GHdArt;
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(scratch.Path() / "pack");
+    const uint64_t hash = MCHdArt::PictureHash(briefing, OwnWidth, OwnHeight);
+    MCHdArt::NoteMapPicture(MCFileSystem::ToUtf8(terrain / "own.log.tga"), briefing, OwnWidth, OwnHeight);
+    const auto until = std::chrono::steady_clock::now() + MostWait;
+
+    while (MCHdArt::PictureBeingRead(hash) && std::chrono::steady_clock::now() < until)
+    {
+        SDL_Delay(1);
+    }
+
+    CHECK(!MCHdArt::PictureBeingRead(hash));
+    MCHdArt::KeepReadAhead();
+    std::filesystem::remove(terrain / "own.log.hd");
+    const std::shared_ptr<const MCHdArt::Frame> own = MCHdArt::FindPicture(briefing, OwnWidth, OwnHeight);
+    CHECK(own != nullptr);
+
+    if (own != nullptr)
+    {
+        CHECK(ShowsColour(*own, OwnColour));
+    }
 
     GHdArt = previous;
     MCHdArt::SetPackFolder({});

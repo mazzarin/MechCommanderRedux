@@ -207,7 +207,7 @@ namespace
 
     /// <summary>
     /// Port-only: a map's picture just read, noted for the map's own HD copy (which the pack's lack of one leaves to
-    /// show). The game's thread.
+    /// show), which is read from now off the game's thread. The game's thread.
     /// </summary>
     void NoteIfMapPicture(std::string_view source, const std::string& path, const MCArtPicture& picture)
     {
@@ -1497,6 +1497,13 @@ namespace
         {
             const auto now = std::chrono::steady_clock::now();
 
+            // A map's own HD copy, where the pack has none, read meanwhile off the game's thread (and waited for
+            // below).
+            if (!part->Asked)
+            {
+                NoteIfMapPicture(part->Source, part->GamePath, part->Picture);
+            }
+
             // Finishing: found now, read here if it must be (asking the readers first would only wait on them).
             if (!part->Asked && !finishing)
             {
@@ -1510,8 +1517,6 @@ namespace
             {
                 return false;
             }
-
-            NoteIfMapPicture(part->Source, part->GamePath, part->Picture);
 
             if (const std::optional<std::pair<MCHdShape, std::span<const uint8_t>>> found = FindHd(part->Picture);
                 found.has_value())

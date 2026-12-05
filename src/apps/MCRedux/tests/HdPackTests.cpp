@@ -8400,3 +8400,135 @@ TEST_CASE("tool: --hold-lists-table writes the missions' hold lists as the table
     std::cout << std::format("  {} missions, {} folders, {} files' pieces of {} files, to {}\n", missions.size(),
                              folders.size(), pieceCount, files.size(), MCFileSystem::ToUtf8(out));
 }
+
+namespace
+{
+    /// <summary>Puts the game's own data and pack back as a test of a fan campaign's HD ends, whether or not it passed.</summary>
+    struct MCCampaignHdRestore
+    {
+        int Previous = GHdArt;
+
+        MCCampaignHdRestore(const MCCampaignHdRestore&) = delete;
+        MCCampaignHdRestore& operator=(const MCCampaignHdRestore&) = delete;
+        MCCampaignHdRestore() = default;
+
+        ~MCCampaignHdRestore()
+        {
+            MCFileSystem::SetCampaignRoots({}, {});
+            GHdArt = Previous;
+            MCHdArt::SetPackFolder({});
+        }
+    };
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md's "HD"): while a fan campaign is in play, its package's HD is searched before the pack in
+/// use (a picture, a numbered folder, a movie), a picture in the fan campaigns' shared HD between them, and the pack's
+/// folders of art its package changed (its hd-unmade.txt) have no frames there, so the original's pixels draw; a folder
+/// its HD has draws from it. Out of the campaign (a change found at the next frame) the pack's draw again. Its missions'
+/// hold lists are its own, in its writes' folder.
+/// </summary>
+TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its package changed draws as the original")
+{
+    constexpr int32_t Width = AheadWidth;
+    constexpr int32_t Height = AheadHeight;
+    constexpr uint8_t PackSeed = 1;
+    constexpr uint8_t CampaignSeed = 2;
+    constexpr uint8_t SharedSeed = 3;
+    // Pictures: the pack's alone, the campaign's own over the shared HD's and the pack's, the shared HD's over the pack's.
+    constexpr uint8_t Pictures = 3;
+    // An appearance the package changed, one it left the game's, and one only its HD has.
+    constexpr int32_t Changed = 37;
+    constexpr int32_t Kept = 38;
+    constexpr int32_t Added = 39;
+    const ScratchFolder scratch("campaign-hd");
+    const std::filesystem::path pack = scratch.Path() / "HD";
+    const std::filesystem::path package = scratch.Path() / "Campaigns" / "fan";
+    const std::filesystem::path writes = scratch.Path() / "user" / "Campaigns" / "fan";
+    const std::filesystem::path campaignHd = package / "HD";
+    const std::filesystem::path sharedHd = package.parent_path() / "HD";
+    const auto appearance = [](int32_t number)
+    { return std::filesystem::path("objects") / "shapes90" / std::to_string(number) / "0"; };
+
+    // Three pictures in the pack's archive: the campaign's own of the second, the shared HD's of the second and third.
+    std::vector<std::vector<uint8_t>> pixels;
+    std::vector<std::string> names;
+
+    for (uint8_t picture = 0; picture < Pictures; ++picture)
+    {
+        std::vector<uint8_t>& shown = pixels.emplace_back(static_cast<size_t>(Width) * Height);
+        std::ranges::generate(shown, [&, at = 0]() mutable { return static_cast<uint8_t>(picture * Width + at++); });
+        names.push_back(MCHdArt::PictureName(MCHdArt::PictureHash(shown, Width, Height)) + ".hdf");
+    }
+
+    std::filesystem::create_directories(pack / "movies");
+    std::filesystem::create_directories(campaignHd / "menus");
+    std::filesystem::create_directories(campaignHd / "movies");
+    std::filesystem::create_directories(sharedHd / "menus");
+    WriteBytes(pack / "menus.hda",
+               BuildArchive({Raw(names[0], AheadFile({0, 0}, PackSeed)), Raw(names[1], AheadFile({1, 0}, PackSeed)),
+                             Raw(names[2], AheadFile({2, 0}, PackSeed))}));
+    WriteBytes(campaignHd / "menus" / names[1], AheadFile({1, 0}, CampaignSeed));
+    WriteBytes(sharedHd / "menus" / names[1], AheadFile({1, 0}, SharedSeed));
+    WriteBytes(sharedHd / "menus" / names[2], AheadFile({2, 0}, SharedSeed));
+
+    for (const int32_t number : {Changed, Kept})
+    {
+        std::filesystem::create_directories(pack / appearance(number));
+        WriteBytes(pack / appearance(number) / "0.hdf", AheadFile({0, 0}, PackSeed));
+    }
+
+    std::filesystem::create_directories(campaignHd / appearance(Added));
+    WriteBytes(campaignHd / appearance(Added) / "0.hdf", AheadFile({0, 0}, CampaignSeed));
+    const std::array<uint8_t, 1> movie = {1};
+    WriteBytes(pack / "movies" / "PILOT01A.ivf", movie);
+    WriteBytes(pack / "movies" / "INTRO.ivf", movie);
+    WriteBytes(campaignHd / "movies" / "NEW01.ivf", movie);
+    // A note, a Windows line end, and a line outside the pack, left out.
+    std::ofstream(package / "hd-unmade.txt", std::ios::binary)
+        << "# made by the import\nobjects/shapes90/37\r\nmovies/PILOT01A.ivf\n../objects/shapes90/38\n";
+
+    const MCCampaignHdRestore restore;
+    GHdArt = 1;
+    MCFileSystem::SetCampaignRoots(package, writes);
+    MCHdArt::SetPackFolder(pack);
+
+    const auto same = [](const std::shared_ptr<const MCHdArt::Frame>& found, const std::vector<uint8_t>& file)
+    {
+        REQUIRE(found != nullptr);
+        const auto decoded = MCHdArt::DecodeHdf(file, Width, Height);
+        REQUIRE(decoded.has_value());
+        CHECK(SameFrame(*found, *decoded));
+    };
+
+    const auto frameOf = [&](int32_t number) { return MCHdArt::FindInFolder(appearance(number), 0, Width, Height); };
+
+    same(MCHdArt::FindPicture(pixels[0], Width, Height), AheadFile({0, 0}, PackSeed));
+    same(MCHdArt::FindPicture(pixels[1], Width, Height), AheadFile({1, 0}, CampaignSeed));
+    same(MCHdArt::FindPicture(pixels[2], Width, Height), AheadFile({2, 0}, SharedSeed));
+    CHECK(frameOf(Changed) == nullptr);
+    same(frameOf(Kept), AheadFile({0, 0}, PackSeed));
+    same(frameOf(Added), AheadFile({0, 0}, CampaignSeed));
+    CHECK(!MCHdArt::FindMovie("data\\movies\\pilot01a.smk").has_value());
+    CHECK(MCHdArt::FindMovie("intro.smk") == pack / "movies" / "INTRO.ivf");
+    CHECK(MCHdArt::FindMovie("NEW01") == campaignHd / "movies" / "NEW01.ivf");
+
+    // Its hold lists: in its writes' folder, the program's (the game's own missions') not its.
+    const std::array<std::string, 1> held = {appearance(Kept).generic_string()};
+    MCHdArt::KeepHoldList("MIS0101", held);
+    CHECK(std::filesystem::is_regular_file(writes / "hold-lists" / "mis0101.txt"));
+    CHECK(MCHdArt::BriefingFolders("mis0101") == std::vector<std::filesystem::path>{appearance(Kept)});
+    CHECK(MCHdArt::BriefingFolders("mis0102").empty());
+    CHECK(MCHdArt::MissionFilePieces("mis0102").empty());
+
+    // Out of the campaign, found at the next frame: the pack's again, and the program's lists.
+    MCFileSystem::SetCampaignRoots({}, {});
+    MCHdArt::NextFrame(false);
+    same(MCHdArt::FindPicture(pixels[1], Width, Height), AheadFile({1, 0}, PackSeed));
+    same(MCHdArt::FindPicture(pixels[2], Width, Height), AheadFile({2, 0}, PackSeed));
+    same(frameOf(Changed), AheadFile({0, 0}, PackSeed));
+    CHECK(frameOf(Added) == nullptr);
+    CHECK(MCHdArt::FindMovie("pilot01a") == pack / "movies" / "PILOT01A.ivf");
+    CHECK(!MCHdArt::BriefingFolders("mis0102").empty());
+    CHECK(!MCHdArt::MissionFilePieces("mis0102").empty());
+}

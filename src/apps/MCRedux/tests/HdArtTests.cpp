@@ -8825,7 +8825,31 @@ namespace
     }
 
     /// <summary>
-    /// The picture tools' start: mission <c>--mission &lt;n&gt;</c> (default 1) drawn by the GPU in a window of
+    /// Port-only (SPEC-campaigns.md's "HD"): a fan campaign's (--campaign) first mission as a player starts it: NEW
+    /// CAMPAIGN, its force crewed and carried into the drop as the campaign walk does (a fan campaign's force may start
+    /// as spares, or outweigh the drop), BEGIN MISSION.
+    /// </summary>
+    void StartFanCampaignMission()
+    {
+        // Two seconds settle a screen change's wipe.
+        constexpr int32_t SettleFrames = 30;
+        REQUIRE(MCTestGame::StartLogistics());
+        MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
+
+        for (int32_t frame = 0; frame < SettleFrames; frame++)
+        {
+            MCTestGame::RunFrame(MCRemadeTest::FrameSeconds);
+        }
+
+        REQUIRE(MCRemadeTest::CrewAndDeploy("the campaign's first mission") > 0);
+        MCTestGame::ParkCursor();
+        REQUIRE(MCRemadeTest::Press(MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing), "begin"));
+        REQUIRE(MCTestGame::CampaignScenarioStarts());
+    }
+
+    /// <summary>
+    /// The picture tools' start: mission <c>--mission &lt;n&gt;</c> (default 1), or with <c>--campaign</c> the fan
+    /// campaign's first mission (<see cref="StartFanCampaignMission"/>), drawn by the GPU in a window of
     /// <c>--window &lt;w&gt;x&lt;h&gt;</c> (default 3024x1890, a Retina MacBook's pixels) with the UI 720 lines tall, and
     /// HD art on with the pack at
     /// <paramref name="pack"/> (into <paramref name="hdArt"/>; its ground read and uploaded up front, as a mission's load does)
@@ -8848,7 +8872,18 @@ namespace
         }
 
         MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
-        REQUIRE(MCTestGame::StartMission(mission));
+
+        // Port-only (SPEC-campaigns.md's "HD"): in a fan campaign (--campaign), its first mission as a player starts it
+        // (NEW CAMPAIGN, BEGIN MISSION): played as a game segment (-mission), a fan mission has no force of the player's.
+        if (MCTest::Option("campaign").has_value())
+        {
+            StartFanCampaignMission();
+        }
+        else
+        {
+            REQUIRE(MCTestGame::StartMission(mission));
+        }
+
         REQUIRE(MCRenderer::GpuDrawing() == MCGpuDrawing::On);
 
         int32_t width = 3024;

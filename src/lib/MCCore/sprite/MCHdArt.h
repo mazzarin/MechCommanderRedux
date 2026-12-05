@@ -671,6 +671,13 @@ namespace MCHdArt
                                       int32_t step = 0);
 
     /// <summary>
+    /// Port-only: <see cref="Find"/>'s frame (HD art on), or none when the shape table starting at
+    /// <paramref name="table"/> isn't attached (or its owner is gone): one look in the attached tables a draw.
+    /// </summary>
+    std::optional<std::shared_ptr<const Frame>> FindAttached(std::span<const uint8_t> table, int32_t frame,
+                                                             int32_t width, int32_t height, int32_t step = 0);
+
+    /// <summary>
     /// Port-only (SPEC-memory.md's one copy of a frame's colours): <paramref name="frame"/>'s colours: its own when it
     /// holds them (a movie's, a tool's), else the cache's, read again when the cache let go of them (as a first draw reads
     /// a frame, on this thread). Empty when the pack no longer gives them. Valid until the cache next changes.

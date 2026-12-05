@@ -208,32 +208,6 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): <paramref name="text"/> with the value of its <c>st</c> key <paramref name="key"/> (the first
-    /// line naming it) made <paramref name="value"/>.
-    /// </summary>
-    std::string WithFitText(std::string text, std::string_view key, std::string_view value)
-    {
-        const size_t line = text.find(std::format("st {}", key));
-        REQUIRE(line != std::string::npos);
-        const size_t open = text.find('"', line);
-        const size_t close = open != std::string::npos ? text.find('"', open + 1) : std::string::npos;
-        REQUIRE(close != std::string::npos);
-        text.replace(open + 1, close - open - 1, value);
-        return text;
-    }
-
-    /// <summary>Port-only (Redux HD): the value of <paramref name="text"/>'s <c>st</c> key <paramref name="key"/>.</summary>
-    std::string FitText(std::string_view text, std::string_view key)
-    {
-        const size_t line = text.find(std::format("st {}", key));
-        REQUIRE(line != std::string_view::npos);
-        const size_t open = text.find('"', line);
-        const size_t close = open != std::string_view::npos ? text.find('"', open + 1) : std::string_view::npos;
-        REQUIRE(close != std::string_view::npos);
-        return std::string(text.substr(open + 1, close - open - 1));
-    }
-
-    /// <summary>
     /// Port-only (Redux HD): the orders the third side's map gives its first unit in play, as the map editor saves a
     /// unit's orders: the editor's patrol brain, and its section of the map's brain parameter file (named after the map,
     /// as the editor names it): the engage radius, run, the tactic and move and fire in cells 2, 9, 28 and 31, a path
@@ -330,26 +304,51 @@ namespace
             , _Mission{GamePath(MissionPath, ThirdSideMapName, ".fit")}
             , _Orders{GamePath(WarriorPath, OrdersFileName(), ".fit")}
         {
-            // The room packet's packets, the first naming the made mission.
-            MCPacketFile room;
-            REQUIRE_EQ(room.Open(GamePath(SavePath, from, ".mpk")), 0);
-            std::vector<std::vector<uint8_t>> packets;
+            // The room packet, its first packet naming the made mission (written first) with the keys of what the
+            // mission holds.
+            std::string mission;
+            MCComputerUnit patrol;
+            MCMapContents contents;
+            MCMapPacketKeys keys;
+            MCTestGame::CopyRoomPacket(
+                GamePath(SavePath, from, ".mpk"), _Room.Path,
+                [&](std::string text)
+                {
+                    mission = MCTestGame::FitText(text, MCMissionNameKey);
+                    const MCMatchNeeds fromNeeds = MCMatchNeedsOf(MCTestGame::FitText(text, MCMatchNeedsKey));
+                    REQUIRE(fromNeeds.Playable());
+                    patrol = MakeMission(mission, run);
+                    MCFitIniFile made;
+                    REQUIRE_EQ(made.Open(_Mission.Path), 0);
+                    contents = ThirdSideMapContents(made, run.Ally, fromNeeds.Features);
+                    keys = {.Needs = MCNeedsWords(MCMapNeedsOf(contents)),
+                            .MissionTime = MCMissionSettingsOf(made).Seconds};
+                    made.Close();
+                    return MCRoomPacketWithKeys(
+                        MCTestGame::WithFitText(std::move(text), MCMissionNameKey, ThirdSideMapName), keys);
+                });
+            std::cout << std::format("  made {} from {}'s mission {}: the third side \"{}\"{}; {} units, {} on the "
+                                     "third side; needs \"{}\"\n",
+                                     ThirdSideMapName, from, mission, run.Name,
+                                     run.Ally.has_value() ? std::format(" alongside team {}", *run.Ally + 1) : "",
+                                     contents.Units, contents.ThirdSideUnits, keys.Needs);
+            std::cout << std::format(
+                "  its pilot {}'s unit ({}) at ({:.0f}, {:.0f}) on patrol {:.0f} east, its orders in {}\n",
+                patrol.Part.Pilot, patrol.Part.ProfileName, patrol.Part.Position[0], patrol.Part.Position[1],
+                PatrolReach, _Orders.Path);
+        }
 
-            for (int32_t packet = 0; packet < room.GetNumPackets(); ++packet)
-            {
-                REQUIRE_EQ(room.SeekPacket(packet), 0);
-                std::vector<uint8_t>& bytes = packets.emplace_back(static_cast<size_t>(room.GetPacketSize()));
-                REQUIRE_EQ(room.ReadPacket(packet, bytes), static_cast<int32_t>(bytes.size()));
-            }
+        MCThirdSideMap(const MCThirdSideMap&) = delete;
+        MCThirdSideMap& operator=(const MCThirdSideMap&) = delete;
 
-            room.Close();
-            REQUIRE(!packets.empty());
-            std::string text(packets.front().begin(), packets.front().end());
-            const std::string mission = FitText(text, "MissionName");
-            text = WithFitText(std::move(text), "MissionName", ThirdSideMapName);
-            const MCMatchNeeds fromNeeds = MCMatchNeedsOf(FitText(text, MCMatchNeedsKey));
-            REQUIRE(fromNeeds.Playable());
-
+    private:
+        /// <summary>
+        /// Writes the map's mission, made from <paramref name="mission"/>'s: its [Teams] block with the third side's
+        /// lines, its first unit in play on patrol (its pilot's brain the editor's, its orders in the map's own file).
+        /// </summary>
+        /// <returns>The unit on patrol.</returns>
+        MCComputerUnit MakeMission(std::string_view mission, const MCThirdSideRun& run) const
+        {
             // The mission, its [Teams] block with the third side's lines.
             MCFile source;
             REQUIRE_EQ(source.Open(GamePath(MissionPath, mission, ".fit")), 0);
@@ -398,41 +397,9 @@ namespace
             REQUIRE_EQ(written.Write(std::span(reinterpret_cast<const uint8_t*>(fit.data()), fit.size())),
                        static_cast<int32_t>(fit.size()));
             written.Close();
-
-            // The room packet's keys, from what the made mission holds.
-            MCFitIniFile made;
-            REQUIRE_EQ(made.Open(_Mission.Path), 0);
-            const MCMapContents contents = ThirdSideMapContents(made, run.Ally, fromNeeds.Features);
-            const MCMapPacketKeys keys{.Needs = MCNeedsWords(MCMapNeedsOf(contents)),
-                                       .MissionTime = MCMissionSettingsOf(made).Seconds};
-            made.Close();
-            text = MCRoomPacketWithKeys(text, keys);
-            packets.front().assign(text.begin(), text.end());
-            MCPacketFile madeRoom;
-            REQUIRE_EQ(madeRoom.Create(_Room.Path), 0);
-            madeRoom.Reserve(static_cast<int32_t>(packets.size()));
-
-            for (size_t packet = 0; packet < packets.size(); ++packet)
-            {
-                madeRoom.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
-            }
-
-            REQUIRE_EQ(madeRoom.Finish(), 0);
-            std::cout << std::format("  made {} from {}'s mission {}: the third side \"{}\"{}; {} units, {} on the "
-                                     "third side; needs \"{}\"\n",
-                                     ThirdSideMapName, from, mission, run.Name,
-                                     run.Ally.has_value() ? std::format(" alongside team {}", *run.Ally + 1) : "",
-                                     contents.Units, contents.ThirdSideUnits, keys.Needs);
-            std::cout << std::format(
-                "  its pilot {}'s unit ({}) at ({:.0f}, {:.0f}) on patrol {:.0f} east, its orders in {}\n",
-                patrol->Part.Pilot, patrol->Part.ProfileName, patrol->Part.Position[0], patrol->Part.Position[1],
-                PatrolReach, _Orders.Path);
+            return *patrol;
         }
 
-        MCThirdSideMap(const MCThirdSideMap&) = delete;
-        MCThirdSideMap& operator=(const MCThirdSideMap&) = delete;
-
-    private:
         /// <summary>The map's brain parameter file, named after it, as the editor names a mission's.</summary>
         static std::string OrdersFileName() { return std::format("{}{}", ThirdSideMapName, OrdersFileSuffix); }
 

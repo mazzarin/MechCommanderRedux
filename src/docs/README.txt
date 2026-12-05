@@ -43,6 +43,8 @@ Options:
     -mission <n>          Starts mission segment n directly, skipping logistics
     -load <file>          Loads a saved game
     -benchmark [words]    Measures how smoothly the game runs, then quits (below)
+    --preview-map <name>  Opens multiplayer map <name> as the map editor's Preview does:
+                          paused, the whole map and its units shown; ABORT MISSION quits
 
 Saves and preferences go to %APPDATA%\MechCommander Redux\ unless --user is given, so
 they never touch the game folder.

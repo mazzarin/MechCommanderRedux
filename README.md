@@ -207,6 +207,7 @@ MCRedux.exe [-d|--data <install folder>] [--user <save folder>] [game options]
 | `-d`, `--data <folder>`    | Your MechCommander Gold installation (the folder containing `SYSTEM.CFG`) |
 | `--user <folder>`          | Where saves, preferences and temporary files go                          |
 | `-h`, `--help`             | Shows the list of options                                                |
+| `--preview-map <name>`     | **Redux HD.** Opens the multiplayer map `<name>` (`.mpk`, without folder or extension) as the map editor's Preview does: one game with nobody playing, paused once it starts, the whole map shown with every unit, the camera free to scroll and zoom. RESUME lets the computer's units play; ABORT MISSION (or Enter while paused) quits, with no results. The game folder's copy of the map is read over the save folder's. |
 
 The original game's own options are passed through unchanged:
 

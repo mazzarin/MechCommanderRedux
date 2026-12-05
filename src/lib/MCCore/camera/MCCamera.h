@@ -221,6 +221,13 @@ std::shared_ptr<MCCamera> Eye();
 /// </summary>
 MCOptionalRef<MCCamera> EyeRef();
 
+/// <summary>
+/// Port-only (Redux HD): <see cref="Eye"/> let go of any unit it follows and set on the ground at
+/// (<paramref name="x"/>, <paramref name="y"/>), in world units from the map's middle: the benchmark's pan
+/// (main/MCBenchmark.h), a map's preview (main/MCPreviewMap.h). Nothing while there is no eye.
+/// </summary>
+void MCSetEyeOnGround(float x, float y);
+
 /// <summary>"SwoopyCamOff": when set, cameras don't swoop to their target.</summary>
 extern bool LeaveSwoopyOff;
 /// <summary>

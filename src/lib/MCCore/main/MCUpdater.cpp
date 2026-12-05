@@ -572,6 +572,8 @@ namespace
     void StartSetsChange()
     {
         Hd.Stopping = false;
+        // A new change: what the start said of another copy is past (ReadHd reads it again).
+        CopyRanAtStart = false;
         Hd.CopyRunning = false;
         Hd.Error.clear();
         Hd.Received = 0;
@@ -656,12 +658,12 @@ namespace
 
         if (Hd.Managed && HdChangeWanted() && Hd.Stage != MCStage::Failed)
         {
-            // Already staged and armed, the start having left it (another copy running, say): it waits for a start
-            // that puts it in, not for another download.
-            if (const auto waiting = MCContentSwap::Waiting(*MakeDisk(), Content->GameFolder); waiting && *waiting)
+            // Already staged and armed, the start having left it as another copy was running: it waits for a start
+            // with that copy closed, not for another download.
+            if (const auto waiting = MCContentSwap::Waiting(*MakeDisk(), Content->GameFolder);
+                Hd.CopyRunning && waiting && *waiting)
             {
-                SDL_Log("Updater: the HD pack's change waits for the next start%s",
-                        Hd.CopyRunning ? ", another copy of the game running" : "");
+                SDL_Log("Updater: the HD pack's change waits for the next start, another copy of the game running");
                 Step = MCStep::SetsArmed;
                 Hd.Stage = MCStage::Ready;
                 return;

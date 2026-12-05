@@ -2502,24 +2502,6 @@ namespace
     }
 
     /// <summary>
-    /// Port-only: the archive standing for the pack's <paramref name="folder"/> itself (relative to it: FolderOf's,
-    /// MechArchiveFolder's) as its frames are found (FolderAt): a fan campaign's HD's first; none for art its package
-    /// changed and its HD hasn't made.
-    /// </summary>
-    std::shared_ptr<MCHdArchive> ArchiveStandingFor(const std::filesystem::path& folder)
-    {
-        const FrameFolder& found = TheState().Folders.at(FolderIndex(MCHdArt::PackFolder() / folder, Naming::Number));
-
-        if (found.Unmade)
-        {
-            return nullptr;
-        }
-
-        const std::filesystem::path path = found.Path;
-        return ArchiveFor(path);
-    }
-
-    /// <summary>
     /// Port-only (SPEC-campaigns.md's "HD"): where the pack's <paramref name="folder"/> (relative to it) has its frames
     /// found, as its lookups find them (FolderAt): a folder of pictures or the ground, named by hashes, is the pack's (a
     /// picture is looked for in each pack in turn); a numbered one, added to State::Folders so that KnownFolder knows it,
@@ -2535,6 +2517,17 @@ namespace
         }
 
         return KnownFolder(state, folder);
+    }
+
+    /// <summary>
+    /// Port-only: the archive standing for the pack's <paramref name="folder"/> itself (relative to it: FolderOf's,
+    /// MechArchiveFolder's, the ground's) as its frames are found (ResolvedFolder): a fan campaign's HD's first; none for
+    /// art its package changed and its HD hasn't made.
+    /// </summary>
+    std::shared_ptr<MCHdArchive> ArchiveStandingFor(const std::filesystem::path& folder)
+    {
+        const auto [path, root, unmade] = ResolvedFolder(TheState(), folder);
+        return unmade ? nullptr : ArchiveFor(path);
     }
 
     /// <summary>

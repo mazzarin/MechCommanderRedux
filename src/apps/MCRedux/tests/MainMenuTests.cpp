@@ -638,19 +638,19 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
 
     // A save: CONTINUE, naming where it opens.
     SaveFirstMission();
-    CHECK_EQ(Panel(MCMainPanel::Main).ContinueLine(), "Original campaign · Operation 1, mission 1");
+    CHECK_EQ(Panel(MCMainPanel::Main).ContinueLine(), "Original campaign · Operation 1, Mission 1");
     CHECK(Visible(MCMainPanel::Main, "continue"));
-    CheckFrames(*display, "main_menu_continue", {0x69ff01cc, 0x9cf511a4, 0xabff78be});
+    CheckFrames(*display, "main_menu_continue", {0x2bb9e009, 0x2d084ea4, 0x51f925f7});
 
     // Between missions (from the briefing): RETURN TO GAME leads, naming the mission; SAVE GAME after LOAD GAME.
     NewCampaign();
     RunWhileChanging();
     BackFromBriefing();
-    CHECK_EQ(Words(MCMainPanel::Main, "return-line"), "Original campaign · Operation 1, mission 1");
+    CHECK_EQ(Words(MCMainPanel::Main, "return-line"), "Original campaign · Operation 1, Mission 1");
     CHECK(Visible(MCMainPanel::Main, "return"));
     CHECK(Visible(MCMainPanel::Main, "save"));
     CHECK(!Visible(MCMainPanel::Main, "continue"));
-    CheckFrames(*display, "main_menu_between", {0x8d5505ee, 0x3246fed0, 0x28ac75bf});
+    CheckFrames(*display, "main_menu_between", {0x7d1c0330, 0xf876484f, 0x0daf09a4});
     GlobalLog()->CurrentMission = -1;
     Panel(MCMainPanel::Main).Refresh();
     SettleWindow();
@@ -666,7 +666,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(campaigns[0].Group, "MechCommander Gold");
     CHECK(campaigns[0].Heads);
     CHECK_EQ(campaigns[0].Name, "MechCommander");
-    CHECK_EQ(campaigns[0].Line, "FASA Interactive · 30 missions · Operation 1, mission 1");
+    CHECK_EQ(campaigns[0].Line, "FASA Interactive · 30 missions · Operation 1, Mission 1");
     CHECK(!campaigns[1].Heads);
     CHECK_EQ(campaigns[1].Name, "Desperate Measures");
     CHECK_EQ(campaigns[1].Line, "FASA Interactive · 12 missions · Not started");
@@ -677,7 +677,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:mis0101");
-    CheckFrames(*display, "campaigns", {0xde2d6a15, 0x75ae33d1, 0xee273811});
+    CheckFrames(*display, "campaigns", {0xe317cde7, 0xe2dc188c, 0x270c8383});
     screen.Pick(1);
     SettleWindow();
     CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Desperate Measures");
@@ -685,7 +685,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK(!MCRemadeTest::Visible(screen, "load-saves"));
     CHECK(!MCRemadeTest::Visible(screen, "new"));
     CHECK_EQ(screen.PictureSource(), "map:MCX0101");
-    CheckFrames(*display, "campaigns_new", {0xdc64e48b, 0x86ebc4e6, 0x2ac8e464});
+    CheckFrames(*display, "campaigns_new", {0x77c296c3, 0x397bdeb3, 0x434d9bb1});
     // BACK: the main menu again.
     ClickCampaigns("back");
     REQUIRE(OnMainMenu());
@@ -732,7 +732,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     // QUIT's question over the main menu.
     Click(MCMainPanel::Main, "quit");
     REQUIRE(QuitQuestion() != nullptr);
-    CheckFrames(*display, "main_menu_quit", {0xaf86270b, 0x7cff1fd3, 0x11193e49});
+    CheckFrames(*display, "main_menu_quit", {0xe8088a49, 0xa8976d9f, 0xbe77741c});
     Press(SDL_SCANCODE_ESCAPE);
     CHECK(QuitQuestion() == nullptr);
     CHECK(OnMainMenu());

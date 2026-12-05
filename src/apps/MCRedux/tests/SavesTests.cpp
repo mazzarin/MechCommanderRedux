@@ -964,7 +964,7 @@ TEST_CASE_ISOLATED("game: the main menu shows the saves as known, then one put i
     main.Refresh();
     REQUIRE(LookTakenIn());
     MCTestGame::RunFrame(FlowFrame);
-    const std::string first = "Original campaign · Operation 1, mission 1";
+    const std::string first = "Original campaign · Operation 1, Mission 1";
     CHECK_EQ(main.ContinueLine(), first);
 
     // Put in, the main menu shown again: CONTINUE as known, the saves looked at off the game's thread.
@@ -985,7 +985,7 @@ TEST_CASE_ISOLATED("game: the main menu shows the saves as known, then one put i
 
     MCTestGame::RunFrame(FlowFrame);
     CHECK(!MCSaves::Game().Looking());
-    CHECK_EQ(main.ContinueLine(), "Original campaign · Operation 1, mission 2");
+    CHECK_EQ(main.ContinueLine(), "Original campaign · Operation 1, Mission 2");
     const MCMainMenuModel::MCCampaignList campaigns = MCMainMenuModel::Campaigns();
     REQUIRE(!campaigns.Campaigns.empty());
     CHECK_EQ(campaigns.Campaigns[0].Latest, std::string(Later));
@@ -1169,7 +1169,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME, its DELETE question and SAVE GAME draw the 
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
         {"load", {0x0ecd4154, 0x9a1ea64d, 0x127ea482}},
-        {"delete", {0x48c1f918, 0xe5fbd6b2, 0xe5901b43}},
+        {"delete", {0x071b5f91, 0x61aa6558, 0xa29fdaa9}},
         {"save", {0x87193fe8, 0x9d88c4cf, 0x94b9fa16}},
     }};
 
@@ -1193,7 +1193,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME, its DELETE question and SAVE GAME draw the 
     REQUIRE(screen.Dialog());
     CHECK(screen.Dialog()->Shown());
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::DeleteQuestion));
-    CHECK_EQ(screen.Dialog()->Saying().First, std::string("Operation 1, mission 1: Liberate work camps."));
+    CHECK_EQ(screen.Dialog()->Saying().First, std::string("Operation 1, Mission 1: Liberate work camps."));
     CHECK_EQ(screen.Dialog()->Saying().Second, std::string("Saved after the mission, today at 11:00."));
     drawEach(Drawn[1]);
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
@@ -1476,7 +1476,7 @@ TEST_CASE_ISOLATED("game: LOAD GAME's DELETE asks first, then deletes the save a
     REQUIRE(screen.Dialog());
     CHECK(screen.Dialog()->Shown());
     CHECK_EQ(screen.Dialog()->Saying().Question, std::string(MCSavesMenu::DeleteQuestion));
-    CHECK_EQ(screen.Dialog()->Saying().First, std::string("Operation 1, mission 1: Liberate work camps."));
+    CHECK_EQ(screen.Dialog()->Saying().First, std::string("Operation 1, Mission 1: Liberate work camps."));
     CHECK(screen.Dialog()->Saying().Second.starts_with("Saved as Kaio, second try, "));
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     CHECK(!screen.Dialog()->Shown());

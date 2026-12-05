@@ -98,7 +98,7 @@ namespace
         return "Named";
     }
 
-    /// <summary>What a save is, in DELETE's question: "Operation 2, mission 3: Destroy enemy convoy."</summary>
+    /// <summary>What a save is, in DELETE's question: "Operation 2, Mission 3: Destroy enemy convoy."</summary>
     std::string WhatText(const MCSaves::MCSave& save)
     {
         if (!save.Read)
@@ -106,7 +106,7 @@ namespace
             return save.Name + ".";
         }
 
-        return std::format("Operation {}, mission {}: {}.", save.Operation, save.Mission, save.MissionName);
+        return std::format("Operation {}, Mission {}: {}.", save.Operation, save.Mission, save.MissionName);
     }
 
     /// <summary>When it was saved, in a sentence: "Saved before the mission, today at 21:52."</summary>

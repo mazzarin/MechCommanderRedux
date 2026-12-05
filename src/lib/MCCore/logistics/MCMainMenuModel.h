@@ -20,13 +20,13 @@ namespace MCMainMenuModel
     {
         /// <summary>RETURN TO GAME: between missions (a campaign's or a single mission's briefing behind the menu).</summary>
         bool Returns = false;
-        /// <summary>Where it returns: "Original campaign · Operation 1, mission 1", "Solo mission".</summary>
+        /// <summary>Where it returns: "Original campaign · Operation 1, Mission 1", "Solo mission".</summary>
         std::string ReturnLine;
         /// <summary>SAVE GAME: between a campaign's missions (1998's SAVE, not after a single mission's).</summary>
         bool Saves = false;
         /// <summary>The save CONTINUE plays, the latest (none: no CONTINUE; between missions RETURN TO GAME leads).</summary>
         std::string Latest;
-        /// <summary>Where CONTINUE opens: "Original campaign · Operation 2, mission 3".</summary>
+        /// <summary>Where CONTINUE opens: "Original campaign · Operation 2, Mission 3".</summary>
         std::string ContinueLine;
         /// <summary>SOLO MISSIONS: the game has single missions.</summary>
         bool Solo = false;
@@ -56,7 +56,7 @@ namespace MCMainMenuModel
         std::string Authors;
         /// <summary>Its missions (its master mission file's scenarios); 0 when its data can't be read.</summary>
         size_t Missions = 0;
-        /// <summary>Where the player is: the mission its latest save opens on ("Operation 2, mission 3"), or "Not started".</summary>
+        /// <summary>Where the player is: the mission its latest save opens on ("Operation 2, Mission 3"), or "Not started".</summary>
         std::string Played;
         /// <summary>The save its CONTINUE plays, its latest; empty: not started (NEW CAMPAIGN its main action).</summary>
         std::string Latest;
@@ -68,7 +68,7 @@ namespace MCMainMenuModel
         /// <summary>The game's campaign it plays: LOAD's saves, NEW CAMPAIGN's start.</summary>
         MCSaves::MCCampaign Campaign = MCSaves::MCCampaign::Original;
 
-        /// <summary>Its row's line: "FASA Interactive · 30 missions · Operation 2, mission 3".</summary>
+        /// <summary>Its row's line: "FASA Interactive · 30 missions · Operation 2, Mission 3".</summary>
         std::string Line() const;
     };
 

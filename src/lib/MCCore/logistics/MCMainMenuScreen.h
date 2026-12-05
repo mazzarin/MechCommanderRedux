@@ -44,7 +44,7 @@ public:
     /// <summary>Picks row <paramref name="row"/>, as a click does.</summary>
     void Pick(int row);
 
-    /// <summary>The main menu's CONTINUE line ("Original campaign · Operation 2, mission 3"); empty without a save.</summary>
+    /// <summary>The main menu's CONTINUE line ("Original campaign · Operation 2, Mission 3"); empty without a save.</summary>
     const std::string& ContinueLine() const { return _ContinueLine; }
     /// <summary>MULTIPLAYER's INTERNET line ("58 players online"), and whether it says there's no network.</summary>
     const std::string& OnlineLine() const { return _Online; }

@@ -1465,7 +1465,7 @@ TEST_CASE_ISOLATED(
     MCSaves& saves = MCSaves::Game();
     REQUIRE(saves.Latest().has_value());
     CHECK_EQ(saves.Latest()->get().Name, std::string(GoodSave));
-    CHECK_EQ(MCTestGuest::Panel(MCMainPanel::Main).ContinueLine(), "Original campaign · Operation 1, mission 1");
+    CHECK_EQ(MCTestGuest::Panel(MCMainPanel::Main).ContinueLine(), "Original campaign · Operation 1, Mission 1");
 
     for (const std::string& name : damaged)
     {
@@ -1479,7 +1479,7 @@ TEST_CASE_ISOLATED(
     const MCMainMenuModel::MCCampaignList campaigns = MCMainMenuModel::Campaigns();
     REQUIRE_EQ(campaigns.Campaigns.size(), size_t{2});
     CHECK_EQ(campaigns.Campaigns[0].Name, "MechCommander");
-    CHECK_EQ(campaigns.Campaigns[0].Played, "Operation 1, mission 1");
+    CHECK_EQ(campaigns.Campaigns[0].Played, "Operation 1, Mission 1");
     CHECK_EQ(campaigns.Campaigns[0].Latest, std::string(GoodSave));
     CHECK_EQ(campaigns.Campaigns[1].Name, "Desperate Measures");
     CHECK_EQ(campaigns.Campaigns[1].Played, std::string(MCMainMenuModel::NotStarted));

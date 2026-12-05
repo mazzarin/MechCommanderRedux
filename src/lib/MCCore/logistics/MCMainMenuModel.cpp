@@ -30,7 +30,7 @@ namespace
 {
     using MCCampaign = MCSaves::MCCampaign;
 
-    constexpr std::string_view StandsFormat = "Operation {}, mission {}";
+    constexpr std::string_view StandsFormat = "Operation {}, Mission {}";
     constexpr std::string_view LineFormat = "{} · {}";
     /// <summary>UPDATE for the HD art a program installed alone came for, which names no release to update to.</summary>
     constexpr std::string_view BareUpdate = "Update";
@@ -75,7 +75,7 @@ namespace
         return std::format(StandsFormat, operation, mission);
     }
 
-    /// <summary>Where a save opens, as CONTINUE names it: "Original campaign · Operation 2, mission 3".</summary>
+    /// <summary>Where a save opens, as CONTINUE names it: "Original campaign · Operation 2, Mission 3".</summary>
     std::string OpensAt(const MCSaves::MCSave& save)
     {
         return std::format(LineFormat, MCSaves::CampaignName(save.Campaign),

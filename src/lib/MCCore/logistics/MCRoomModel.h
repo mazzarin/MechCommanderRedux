@@ -194,7 +194,7 @@ public:
     uint32_t PingUntil = 0;
     /// <summary>The room still pings.</summary>
     bool Pinging = false;
-    /// <summary>Port-only (Redux HD): the room has rolled over to this game, whose next look takes it (TakeOverRoom).</summary>
+    /// <summary>Port-only (Redux HD): the room has rolled over to this game, whose next look shows it again (TakeOverRoom).</summary>
     bool TakingOver = false;
     /// <summary>
     /// Port-only (the personal build): the host's guests whose game was up (they had pinged) when they were last shown

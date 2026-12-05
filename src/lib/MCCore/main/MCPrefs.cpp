@@ -6,6 +6,7 @@
 #include "lib/MCFitIniFile.h"
 #include "main/MCArtModes.h"
 #include "main/MCBenchmark.h"
+#include "main/MCPreviewMap.h"
 #include "main/MCHdSettings.h"
 #include "main/MCSystemConfig.h"
 #include "platform/MCFileSystem.h"
@@ -284,6 +285,13 @@ uint64_t SavePrefs()
     if (MCBenchmark::Running())
     {
         SDL_Log("SavePrefs: a benchmark is running; the settings aren't saved");
+        return 0;
+    }
+
+    // Port-only (Redux HD): nor is a map's preview's anything to keep (main/MCPreviewMap.h).
+    if (MCPreviewMap::Running())
+    {
+        SDL_Log("SavePrefs: a map's preview is running; the settings aren't saved");
         return 0;
     }
 

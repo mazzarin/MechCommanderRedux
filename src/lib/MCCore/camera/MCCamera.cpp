@@ -15,6 +15,7 @@
 #include "iface/MCTouchpadNotice.h"
 #include "main/MCGamePaths.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCPreviewMap.h"
 #include "mission/MCScenario.h"
 #include "object/MCBattleMech.h"
 #include "platform/MCFrameLog.h"
@@ -833,8 +834,9 @@ auto MCCamera::Render() -> void
     const auto overlayHalfHeight = static_cast<float>(overlayPane.Y1 - overlayPane.Y0) * 0.5f;
 
     // Port-only: the pause menu's own veil and name stand for them while it shows (logistics/MCPauseScreen.h), and the
-    // touchpad notice says why the battle waits (iface/MCTouchpadNotice.h).
-    if (GamePaused != 0 && !MCPauseScreen::Shows() && !MCTouchpadNotice::Shows())
+    // touchpad notice says why the battle waits (iface/MCTouchpadNotice.h). Port-only (Redux HD): a map's preview is
+    // paused to be looked at (main/MCPreviewMap.h).
+    if (GamePaused != 0 && !MCPauseScreen::Shows() && !MCTouchpadNotice::Shows() && !MCPreviewMap::Running())
     {
         DarkenScreen();
 

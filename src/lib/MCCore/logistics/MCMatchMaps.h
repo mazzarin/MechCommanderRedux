@@ -33,7 +33,10 @@ struct MCMatchMap
     std::string MapFile;
     int32_t Team1Points = 0;
     int32_t Team2Points = 0;
-    /// <summary>Its time limit in seconds (MissionTime); none for none.</summary>
+    /// <summary>
+    /// Its time limit in seconds: its mission's own, which the battle plays (TimeLeft), else its room packet's
+    /// (MissionTime) where its mission can't be read; none for none.
+    /// </summary>
     std::optional<uint32_t> Seconds;
     /// <summary>Its description's lines (packet 1), an empty line between paragraphs.</summary>
     std::vector<std::string> Description;

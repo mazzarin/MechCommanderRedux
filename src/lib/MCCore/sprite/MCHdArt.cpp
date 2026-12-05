@@ -1,11 +1,14 @@
 #include "stdafx.h"
 #include "sprite/MCHdArt.h"
 #include "lib/MCFastFile.h"
+#include "lib/MCFile.h"
+#include "lib/MCFilesAhead.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCFirstUse.h"
 #include "lib/MCInflate.h"
 #include "lib/MCOptionalRef.h"
 #include "lib/MCZstd.h"
+#include "main/MCGameContext.h"
 #include "platform/MCAllocator.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
@@ -14,20 +17,25 @@
 #include "platform/MCSdlHandle.h"
 #include "platform/MCThreadPriority.h"
 #include "sprite/MCBc7.h"
+#include "sprite/MCHdfFile.h"
 #include "sprite/MCHoldLists.h"
 #include "sprite/MCOpeningLists.h"
 #include "sprite/MCInBetween.h"
 #include "sprite/MCShape.h"
 #include "sprite/MCSpriteMath.h"
 #include "sprite/MCPackRecords.h"
+#include "terrain/MCMapPictures.h"
 #include "vfx/MCVfxClip.h"
 #include "vfx/MCVfxFunctions.h"
+#include "zstd.h"
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <expected>
 #include <fstream>
+#include <future>
 #include <map>
 #include <numeric>
 #include <set>
@@ -237,18 +245,14 @@ namespace
     /// pack's highest is 735).
     /// </summary>
     constexpr int32_t MostArchivedPackets = 1024;
-    constexpr std::array<uint8_t, 4> HdfMagic = {'M', 'C', 'H', 'D'};
-    constexpr uint32_t HdfVersion = 1;
-    /// <summary>
-    /// A version 2 pack's frame (MCHdArt::Frame::Marked): the same layout, its green saying what each pixel is.
-    /// </summary>
-    constexpr uint32_t HdfMarkedVersion = 2;
-    constexpr uint32_t HdfBc7 = 1;
-    /// <summary>The colour format of a frame holding its blended pixels (MCHdArt::Frame::Blended).</summary>
-    constexpr uint32_t HdfBc7Blended = 2;
-    /// <summary>The colour format of a frame of BC5 blocks (MCHdArt::ColorFormat::Bc5: a relief map).</summary>
-    constexpr uint32_t HdfBc5 = 3;
-    constexpr size_t HdfHeaderBytes = 16;
+    // The frame file's layout (sprite/MCHdfFile.h).
+    constexpr std::array<uint8_t, 4> HdfMagic = MCHdfFile::Magic;
+    constexpr uint32_t HdfVersion = MCHdfFile::Version;
+    constexpr uint32_t HdfMarkedVersion = MCHdfFile::MarkedVersion;
+    constexpr uint32_t HdfBc7 = MCHdfFile::Bc7;
+    constexpr uint32_t HdfBc7Blended = MCHdfFile::Bc7Blended;
+    constexpr uint32_t HdfBc5 = MCHdfFile::Bc5;
+    constexpr size_t HdfHeaderBytes = MCHdfFile::HeaderBytes;
     constexpr size_t MaxHdfBytes = 64u * 1024u * 1024u;
     using MCHdArt::HasIndex;
     /// <summary>Shapes attached between sweeps of those that are gone.</summary>
@@ -392,6 +396,29 @@ namespace
         /// (MCHdArt::LetGoHold) or the pack changes.
         /// </summary>
         bool ForMission = false;
+    };
+
+    /// <summary>
+    /// Port-only (unit-cost): the slots a draw's frame is remembered in (<see cref="Remembered"/>): 4096, for the few
+    /// hundred tables and frames a 256-unit battle draws in a frame.
+    /// </summary>
+    constexpr int RememberedBits = 12;
+
+    /// <summary>
+    /// Port-only (unit-cost): a frame drawn, remembered by its table's address (or, <c>ByHash</c>, its table's hash) and
+    /// its number with the sequence it was found by and its record in the cache, so a draw of it again (98% of a
+    /// battle's: the same frame of a unit, or of another unit like it, earlier in the frame or in the one before) skips
+    /// the looks in the attached tables, the folders and the cache. Good while State::Changes is <c>Changes</c>: no
+    /// table has been attached, detached or let go since, nor the cache emptied (a record stays in it till then).
+    /// </summary>
+    struct Remembered
+    {
+        uint64_t Table = 0;
+        uint64_t Name = 0;
+        bool ByHash = false;
+        uint64_t Changes = 0;
+        MCOptionalRef<const Sequence> Found;
+        MCOptionalRef<Cached> Entry;
     };
 
     /// <summary>
@@ -875,6 +902,29 @@ namespace
         InRoom,
     };
 
+    /// <summary>
+    /// Port-only: what a read of a map's own HD picture off the game's thread found (MCHdArt::NoteMapPicture): the
+    /// frame, or what is wrong with its file (none: no file); or left to the game's thread, where MCFile must read the
+    /// file itself (MCFilesAhead::ReadOnAnyThread's none).
+    /// </summary>
+    struct MapPictureRead
+    {
+        std::optional<std::expected<MCHdArt::Frame, std::string>> Read;
+        bool LeftHere = false;
+    };
+
+    /// <summary>
+    /// Port-only: a map's own HD picture being read off the game's thread: its file, the game whose files it reads
+    /// (held here too, and let go of after the read's end, so the read never lets go of a game last), and the read's
+    /// result.
+    /// </summary>
+    struct MapPictureReading
+    {
+        std::string File;
+        std::shared_ptr<MCGameContext> Context;
+        std::future<MapPictureRead> Result;
+    };
+
     struct State
     {
         /// <summary>The folder set (empty: the default), and whether the folder in use exists (unknown: not looked).</summary>
@@ -895,8 +945,17 @@ namespace
         bool UnmadeListed = false;
         /// <summary>The pack's sharp.hda, once looked for (MCHdArt::SharpArchive).</summary>
         std::optional<std::optional<std::filesystem::path>> Sharp;
+        /// <summary>
+        /// The tables attached. Port-only (unit-cost): State::Drawn holds references to these: whatever assigns, erases
+        /// or clears one counts State::Changes.
+        /// </summary>
         std::unordered_map<MCAddressKey, Sequence> Sequences;
         size_t Attached = 0;
+        /// <summary>
+        /// Port-only (unit-cost): counts each change that can end a remembered draw (Remembered): a table attached,
+        /// detached or let go, the cache emptied. From 1, so an empty slot never matches.
+        /// </summary>
+        uint64_t Changes = 1;
         /// <summary>The folders frames were looked up in, and each one's index there.</summary>
         std::vector<FrameFolder> Folders;
         std::unordered_map<PathKey, uint32_t> FolderIndices;
@@ -977,7 +1036,13 @@ namespace
         uint64_t PlacedCounted = 0;
         size_t PlacedHanded = 0;
         uint64_t TakenOffGpuBytes = 0;
+        /// <summary>
+        /// The frames' records, never erased one by one (Drop empties a record). Port-only (unit-cost): State::Drawn
+        /// holds references to these: whatever erases or clears one counts State::Changes.
+        /// </summary>
         std::unordered_map<FrameKey, Cached, FrameKeyHash> Frames;
+        /// <summary>Port-only (unit-cost): the frames drawn, remembered (Remembered).</summary>
+        std::array<Remembered, size_t{1} << RememberedBits> Drawn{};
         /// <summary>The keys of the frames held (those in Frames with one), least recently used first.</summary>
         std::list<FrameKey> Order;
         /// <summary>
@@ -1174,8 +1239,24 @@ namespace
         std::map<std::pair<MCAddressKey, int32_t>,
                  std::pair<MCHdArt::LineArtSet, std::vector<MCSharpLines::MCDrawnLoop>>>
             LineArtFrames;
-        /// <summary>The pictures the game made of the pack's (MCHdArt::KeepPicture), by their pixels' hash.</summary>
+        /// <summary>
+        /// The pictures the game made of the pack's (MCHdArt::KeepPicture), and the maps' own HD pictures read
+        /// (MCHdArt::NoteMapPicture), by their pixels' hash.
+        /// </summary>
         std::unordered_map<uint64_t, std::shared_ptr<const MCHdArt::Frame>> KeptPictures;
+        /// <summary>
+        /// Port-only: the maps' own HD pictures' files noted (MCHdArt::NoteMapPicture), by their 1998 pictures' hashes:
+        /// kept whatever the pack, so that one changed finds them again; one with no file, or a bad one, is dropped.
+        /// </summary>
+        std::unordered_map<uint64_t, std::string> MapPictureFiles;
+        /// <summary>Port-only: the maps' own pictures in KeptPictures, the earliest read first (MostMapPictures).</summary>
+        std::deque<uint64_t> MapPicturesKept;
+        /// <summary>
+        /// Port-only: the maps' own HD pictures being read off the game's thread as they were noted, by their 1998
+        /// pictures' hashes (MCHdArt::NoteMapPicture), until the game's thread keeps them (KeepReadAhead) or a draw
+        /// does.
+        /// </summary>
+        std::unordered_map<uint64_t, MapPictureReading> MapPicturesReading;
         /// <summary>Port-only: the frames kept for the mission's end (Cached::ForMission, MCHdArt::KeepForMission).</summary>
         std::vector<FrameKey> ForMission;
         /// <summary>
@@ -1303,14 +1384,6 @@ namespace
         }
 
         return value;
-    }
-
-    void WriteLittle(std::vector<uint8_t>& bytes, uint32_t value, size_t size)
-    {
-        for (size_t i = 0; i < size; i++)
-        {
-            bytes.push_back(static_cast<uint8_t>(value >> (8 * i)));
-        }
     }
 
     /// <summary>The whole file at <paramref name="path"/>, up to <paramref name="limit"/> bytes, or what went wrong.</summary>
@@ -5629,16 +5702,11 @@ std::vector<uint8_t> MCHdArt::EncodeHdf(const Frame& frame, const MCBc7::MCBc7Op
     const std::vector<uint8_t> blocks = frame.Format != ColorFormat::Rgba8
                                             ? frame.Colors
                                             : MCBc7::Encode(frame.Colors, frame.Width, frame.Height, options);
-    std::vector<uint8_t> bytes(HdfMagic.begin(), HdfMagic.end());
-    WriteLittle(bytes, frame.Marked ? HdfMarkedVersion : HdfVersion, 2);
-    WriteLittle(bytes, frame.Format == ColorFormat::Bc5 ? HdfBc5 : (frame.Blended ? HdfBc7Blended : HdfBc7), 1);
-    WriteLittle(bytes, static_cast<uint32_t>(frame.Scale), 1);
-    WriteLittle(bytes, static_cast<uint32_t>(frame.OriginalWidth()), 2);
-    WriteLittle(bytes, static_cast<uint32_t>(frame.OriginalHeight()), 2);
-    WriteLittle(bytes, static_cast<uint32_t>(blocks.size()), 4);
-    bytes.insert(bytes.end(), blocks.begin(), blocks.end());
-    bytes.insert(bytes.end(), frame.Indices.begin(), frame.Indices.end());
-    return bytes;
+    return MCHdfFile::Bytes({frame.Marked ? HdfMarkedVersion : HdfVersion,
+                             frame.Format == ColorFormat::Bc5 ? HdfBc5 : (frame.Blended ? HdfBc7Blended : HdfBc7),
+                             static_cast<uint32_t>(frame.Scale), static_cast<uint32_t>(frame.OriginalWidth()),
+                             static_cast<uint32_t>(frame.OriginalHeight())},
+                            blocks, frame.Indices);
 }
 
 auto MCHdArt::DecodeHdf(std::span<const uint8_t> bytes, int32_t width, int32_t height)
@@ -5896,6 +5964,7 @@ void MCHdArt::SetPackFolder(const std::filesystem::path& folder)
     state.SpritesMatch.reset();
     state.Listed.reset();
     state.Sequences.clear();
+    ++state.Changes;
 
     for (const auto& kept : state.Frames)
     {
@@ -5927,6 +5996,9 @@ void MCHdArt::SetPackFolder(const std::filesystem::path& folder)
 
     state.Archives.clear();
     state.KeptPictures.clear();
+    state.MapPicturesKept.clear();
+    // Waited for: a map picture's read takes a few milliseconds. Its file stays noted, read again at its draw.
+    state.MapPicturesReading.clear();
     // Port-only: their frames went with the cache's (MCHdArt::KeepForMission).
     state.ForMission.clear();
     state.Neighbours.clear();
@@ -6234,6 +6306,7 @@ namespace
         }
 
         state.Sequences[MCAddressKey::OfData(table)] = Sequence{owner, index, keepsEdges, stripped};
+        ++state.Changes;
     }
 
     /// <summary>
@@ -6538,7 +6611,9 @@ void MCHdArt::VisitShape(std::span<const uint8_t> table, int32_t frame,
 
 void MCHdArt::Detach(std::span<const uint8_t> table)
 {
-    TheState().Sequences.erase(MCAddressKey::OfData(table));
+    State& state = TheState();
+    state.Sequences.erase(MCAddressKey::OfData(table));
+    ++state.Changes;
 }
 
 std::filesystem::path MCHdArt::FolderOf(const ObjectShapeKey& key)
@@ -6762,6 +6837,108 @@ void MCHdArt::Attach(std::span<const uint8_t> table, const std::shared_ptr<const
     AttachTo(table, owner, FolderOf(key), true);
 }
 
+namespace
+{
+    /// <summary>Port-only (unit-cost): the slot a draw's frame is remembered in (State::Drawn).</summary>
+    Remembered& DrawnSlot(State& state, uint64_t table, uint64_t name)
+    {
+        constexpr uint64_t Spread = 0x9e3779b97f4a7c15ull;
+        constexpr uint64_t Mix = 0xbf58476d1ce4e5b9ull;
+        return state.Drawn[static_cast<size_t>(((table ^ (name * Spread)) * Mix) >> (64 - RememberedBits))];
+    }
+
+    /// <summary>
+    /// Port-only (unit-cost): the frame <paramref name="drawn"/> remembers for this table and number, touched as Cache
+    /// touches a kept frame drawn before (asked for in this frame, last in the order); null when the slot holds another,
+    /// a change ended it, or its record's frame isn't kept and drawn (then the whole look, as before).
+    /// </summary>
+    std::shared_ptr<const MCHdArt::Frame> Recall(State& state, const Remembered& drawn, uint64_t table, uint64_t name,
+                                                 bool byHash)
+    {
+        if (drawn.Changes != state.Changes || drawn.Table != table || drawn.Name != name || drawn.ByHash != byHash ||
+            !drawn.Entry.has_value() || (drawn.Found.has_value() && drawn.Found->get().Owner.expired()))
+        {
+            return nullptr;
+        }
+
+        Cached& cached = drawn.Entry->get();
+
+        if (cached.Frame == nullptr || cached.Undrawn)
+        {
+            return nullptr;
+        }
+
+        cached.LastFrame = state.Frame;
+        state.Order.splice(state.Order.end(), state.Order, cached.InOrder);
+        return cached.Frame;
+    }
+
+    /// <summary>
+    /// Port-only (unit-cost): remembers <paramref name="key"/>'s record for this table and number, as found when the
+    /// changes counted were <paramref name="changes"/> (a change since leaves it unmatched).
+    /// </summary>
+    void Remember(State& state, Remembered& drawn, uint64_t table, uint64_t name, bool byHash, uint64_t changes,
+                  MCOptionalRef<const Sequence> found, const FrameKey& key)
+    {
+        const auto entry = state.Frames.find(key);
+        drawn = entry == state.Frames.end() ? Remembered{}
+                                            : Remembered{.Table = table,
+                                                         .Name = name,
+                                                         .ByHash = byHash,
+                                                         .Changes = changes,
+                                                         .Found = found,
+                                                         .Entry = entry->second};
+    }
+
+    /// <summary>
+    /// Port-only (unit-cost): MCHdArt::FindAttached's look, which lets go of a table whose owner has gone when
+    /// <paramref name="letGoDead"/> (MCHdArt::Find's way).
+    /// </summary>
+    std::optional<std::shared_ptr<const MCHdArt::Frame>> LookAttached(std::span<const uint8_t> table, int32_t frame,
+                                                                      int32_t width, int32_t height, int32_t step,
+                                                                      bool letGoDead)
+    {
+        State& state = TheState();
+        const auto address = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(table.data()));
+        const uint64_t name = NumberedKey(frame, step);
+        Remembered& drawn = DrawnSlot(state, address, name);
+
+        // Port-only (unit-cost): a frame drawn before from this table, while its owner lives.
+        if (std::shared_ptr<const MCHdArt::Frame> recalled = Recall(state, drawn, address, name, false);
+            recalled != nullptr)
+        {
+            return recalled;
+        }
+
+        const auto found = state.Sequences.find(MCAddressKey::OfData(table));
+
+        if (found == state.Sequences.end())
+        {
+            return std::nullopt;
+        }
+
+        // The bytes at the address may be another shape's now (its owner gone). Find lets go of it, as it did; HdShape's
+        // look leaves it for Attach's sweep, as AttachedFolder's did, since KeepsFrameEdges still reads it.
+        if (found->second.Owner.expired())
+        {
+            if (letGoDead)
+            {
+                state.Sequences.erase(found);
+                ++state.Changes;
+            }
+
+            return std::nullopt;
+        }
+
+        const uint64_t changes = state.Changes;
+        const Sequence& sequence = found->second;
+        const FrameKey key{sequence.Folder, name};
+        std::shared_ptr<const MCHdArt::Frame> cached = Cache(key, width, height, FramesIn(table));
+        Remember(state, drawn, address, name, false, changes, sequence, key);
+        return cached;
+    }
+}
+
 std::shared_ptr<const MCHdArt::Frame> MCHdArt::Find(std::span<const uint8_t> table, int32_t frame, int32_t width,
                                                     int32_t height, int32_t step)
 {
@@ -6770,22 +6947,14 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::Find(std::span<const uint8_t> tab
         return nullptr;
     }
 
-    State& state = TheState();
-    const auto found = state.Sequences.find(MCAddressKey::OfData(table));
+    return LookAttached(table, frame, width, height, step, true).value_or(nullptr);
+}
 
-    if (found == state.Sequences.end())
-    {
-        return nullptr;
-    }
-
-    // The bytes at the address may be another shape's now (its owner gone).
-    if (found->second.Owner.expired())
-    {
-        state.Sequences.erase(found);
-        return nullptr;
-    }
-
-    return Cache(FrameKey{found->second.Folder, NumberedKey(frame, step)}, width, height, FramesIn(table));
+std::optional<std::shared_ptr<const MCHdArt::Frame>> MCHdArt::FindAttached(std::span<const uint8_t> table,
+                                                                           int32_t frame, int32_t width, int32_t height,
+                                                                           int32_t step)
+{
+    return LookAttached(table, frame, width, height, step, false);
 }
 
 std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindInFolder(const std::filesystem::path& folder, int32_t frame,
@@ -6858,6 +7027,278 @@ std::string MCHdArt::PictureName(uint64_t hash)
     return HashName(hash);
 }
 
+namespace
+{
+    /// <summary>
+    /// The most maps' own pictures kept read (MCHdArt::NoteMapPicture) apart from the cache, the earliest read going
+    /// first: CHOOSE MAP's pictures, browsed, with the minimap and briefing map of the map played, at a few MB each.
+    /// </summary>
+    constexpr size_t MostMapPictures = 16;
+
+    /// <summary>Whether the pack has an HD copy of picture <paramref name="hash"/> (PictureFolders').</summary>
+    bool PackHoldsPicture(uint64_t hash)
+    {
+        const std::string name = HashName(hash);
+        return std::ranges::any_of(PictureFolders,
+                                   [&](std::string_view folder)
+                                   {
+                                       const uint32_t index = FolderIndex(MCHdArt::PackFolder() / folder, Naming::Hash);
+                                       return HoldsFrame(TheState().Folders.at(index), name);
+                                   });
+    }
+
+    /// <summary>What a map's own HD picture's problems are logged as (the file after them).</summary>
+    constexpr std::string_view OwnPicture = "a map's own picture";
+
+    /// <summary>A map's own HD picture's file of <paramref name="size"/> bytes too large to be one, said so.</summary>
+    std::string TooLargeMapPicture(size_t size)
+    {
+        return std::format("{} is too large ({} bytes)", OwnPicture, size);
+    }
+
+    /// <summary>
+    /// The map's own HD picture in its file's <paramref name="packed"/> bytes (terrain/MCMapPictures.h's PackedPicture,
+    /// a frame file packed by zstd with no dictionary) for a picture of <paramref name="width"/> x
+    /// <paramref name="height"/>, or what is wrong with them. Any thread.
+    /// </summary>
+    std::expected<MCHdArt::Frame, std::string> UnpackMapPicture(std::span<const uint8_t> packed, int32_t width,
+                                                                int32_t height)
+    {
+        if (packed.size() > MaxHdfBytes)
+        {
+            return std::unexpected(TooLargeMapPicture(packed.size()));
+        }
+
+        // Checked before unpacking, so a bad file can't make the game unpack a huge picture.
+        const unsigned long long unpacked = ZSTD_getFrameContentSize(packed.data(), packed.size());
+
+        if (unpacked == ZSTD_CONTENTSIZE_UNKNOWN || unpacked == ZSTD_CONTENTSIZE_ERROR || unpacked > MaxHdfBytes)
+        {
+            return std::unexpected(std::format("{} isn't packed", OwnPicture));
+        }
+
+        const std::expected<std::vector<uint8_t>, std::string> bytes =
+            MCZstd::Unpack(packed, static_cast<size_t>(unpacked));
+
+        if (!bytes)
+        {
+            return std::unexpected(std::format("{} doesn't unpack: {}", OwnPicture, bytes.error()));
+        }
+
+        std::expected<MCHdArt::Frame, std::string> frame = MCHdArt::DecodeHdf(*bytes, width, height);
+        return frame ? std::move(frame) : std::unexpected(std::format("{}: {}", OwnPicture, frame.error()));
+    }
+
+    /// <summary>
+    /// The map's own HD picture in the game's file <paramref name="file"/> (loose or in an archive), read on the game's
+    /// thread, for a picture of <paramref name="width"/> x <paramref name="height"/>: none when there is no such file
+    /// (a map the map editor hasn't saved), else the frame or what is wrong with the file.
+    /// </summary>
+    std::optional<std::expected<MCHdArt::Frame, std::string>> ReadMapPicture(const std::string& file, int32_t width,
+                                                                             int32_t height)
+    {
+        MCFile read;
+
+        if (read.Open(file) != 0)
+        {
+            return std::nullopt;
+        }
+
+        const size_t size = read.FileSize();
+
+        if (size > MaxHdfBytes)
+        {
+            read.Close();
+            return std::unexpected(TooLargeMapPicture(size));
+        }
+
+        std::vector<uint8_t> packed(size);
+        const int32_t got = read.Read(packed);
+        read.Close();
+
+        if (got < 0 || static_cast<size_t>(got) != size)
+        {
+            return std::unexpected(std::format("{} can't be read", OwnPicture));
+        }
+
+        return UnpackMapPicture(packed, width, height);
+    }
+
+    /// <summary>
+    /// The map's own HD picture in <paramref name="file"/>, read on the calling thread (any) as MCFile would read it,
+    /// from <paramref name="context"/>'s files (the game's, kept open by the caller): left to the game's thread where
+    /// MCFile must read it itself.
+    /// </summary>
+    MapPictureRead ReadMapPictureOffThread(const std::string& file, int32_t width, int32_t height,
+                                           MCGameContext& context)
+    {
+        try
+        {
+            const std::optional<MCFilesAhead::MCAheadFile> read =
+                MCFilesAhead::ReadOnAnyThread(file, context.FastFiles());
+
+            if (!read.has_value())
+            {
+                return MapPictureRead{.LeftHere = true};
+            }
+
+            return read->Found ? MapPictureRead{.Read = UnpackMapPicture(read->Bytes, width, height)}
+                               : MapPictureRead{};
+        }
+        catch (const std::exception& error)
+        {
+            return MapPictureRead{
+                .Read = std::unexpected(std::format("{} couldn't be read: {}", OwnPicture, error.what()))};
+        }
+    }
+
+    /// <summary>
+    /// Picture <paramref name="hash"/>'s own HD copy, from <paramref name="read"/> of its noted file
+    /// <paramref name="file"/>: kept with KeptPictures (the last MostMapPictures); null when there was no file or a bad
+    /// one (logged once), whose note is then dropped.
+    /// </summary>
+    std::shared_ptr<const MCHdArt::Frame> KeepMapPictureRead(
+        uint64_t hash, const std::string& file, std::optional<std::expected<MCHdArt::Frame, std::string>> read)
+    {
+        State& state = TheState();
+
+        if (!read.has_value() || !*read)
+        {
+            if (read.has_value())
+            {
+                LogOnce(file, read->error());
+            }
+
+            state.MapPictureFiles.erase(hash);
+            return nullptr;
+        }
+
+        auto kept = std::make_shared<MCHdArt::Frame>(std::move(**read));
+        kept->Id = MCHdArt::NewFrameId();
+        state.KeptPictures.insert_or_assign(hash, kept);
+        state.MapPicturesKept.push_back(hash);
+
+        while (state.MapPicturesKept.size() > MostMapPictures)
+        {
+            state.KeptPictures.erase(state.MapPicturesKept.front());
+            state.MapPicturesKept.pop_front();
+        }
+
+        return kept;
+    }
+
+    /// <summary>
+    /// The map's own HD picture of the picture <paramref name="hash"/> names (<paramref name="width"/> x
+    /// <paramref name="height"/>), read now on the game's thread from the file MCHdArt::NoteMapPicture noted, as
+    /// KeepMapPictureRead keeps it; null when none was noted.
+    /// </summary>
+    std::shared_ptr<const MCHdArt::Frame> KeepMapPicture(uint64_t hash, int32_t width, int32_t height)
+    {
+        const auto noted = TheState().MapPictureFiles.find(hash);
+
+        if (noted == TheState().MapPictureFiles.end())
+        {
+            return nullptr;
+        }
+
+        const std::string file = noted->second;
+        return KeepMapPictureRead(hash, file, ReadMapPicture(file, width, height));
+    }
+
+    /// <summary>
+    /// Starts reading picture <paramref name="hash"/>'s noted own file off the game's thread (MapPicturesReading), for
+    /// a picture of <paramref name="width"/> x <paramref name="height"/>, unless the readers are stopped (or it can't
+    /// be: then it's read at its draw).
+    /// </summary>
+    void ReadMapPictureAhead(uint64_t hash, int32_t width, int32_t height)
+    {
+        State& state = TheState();
+
+        // None start once the readers are stopped (MCHdArt::StopReaders, the quit's): read at its draw, if any.
+        {
+            const std::scoped_lock lock(state.Ahead.Lock);
+
+            if (state.Ahead.Stopped)
+            {
+                return;
+            }
+        }
+
+        // Its archives stay open while it reads; with no game, it's read at its draw.
+        std::shared_ptr<MCGameContext> context = MCGameContext::CurrentShared();
+
+        if (context == nullptr)
+        {
+            return;
+        }
+
+        std::string file = state.MapPictureFiles.at(hash);
+
+        try
+        {
+            std::future<MapPictureRead> result =
+                std::async(std::launch::async, [file, width, height, context]
+                           { return ReadMapPictureOffThread(file, width, height, *context); });
+            state.MapPicturesReading.insert_or_assign(
+                hash, MapPictureReading{std::move(file), std::move(context), std::move(result)});
+        }
+        catch (const std::system_error& error)
+        {
+            SDL_Log("HD art: %s %s isn't read ahead (read at its draw): %s", OwnPicture.data(), file.c_str(),
+                    error.what());
+        }
+    }
+
+    /// <summary>Whether <paramref name="reading"/>'s read has finished.</summary>
+    bool ReadDone(const MapPictureReading& reading)
+    {
+        return reading.Result.wait_for(std::chrono::seconds::zero()) == std::future_status::ready;
+    }
+
+    /// <summary>
+    /// Picture <paramref name="hash"/>'s own HD copy read off the game's thread, taken once read (waited for when
+    /// <paramref name="wait"/>) and kept as KeepMapPictureRead keeps it; null when it isn't being read, isn't read yet,
+    /// had no file or a bad one, or was left to the game's thread (its note kept, for KeepMapPicture).
+    /// </summary>
+    std::shared_ptr<const MCHdArt::Frame> TakeMapPictureRead(uint64_t hash, bool wait)
+    {
+        State& state = TheState();
+        const auto reading = state.MapPicturesReading.find(hash);
+
+        if (reading == state.MapPicturesReading.end() || (!wait && !ReadDone(reading->second)))
+        {
+            return nullptr;
+        }
+
+        MapPictureRead read = reading->second.Result.get();
+        const std::string file = std::move(reading->second.File);
+        state.MapPicturesReading.erase(reading);
+        return read.LeftHere ? nullptr : KeepMapPictureRead(hash, file, std::move(read.Read));
+    }
+
+    /// <summary>
+    /// The maps' own HD pictures read off the game's thread since the last look, kept (the game's thread).
+    /// </summary>
+    void KeepMapPicturesRead()
+    {
+        State& state = TheState();
+        std::vector<uint64_t> done;
+
+        for (const auto& [hash, reading] : state.MapPicturesReading)
+        {
+            if (ReadDone(reading))
+            {
+                done.push_back(hash);
+            }
+        }
+
+        for (const uint64_t hash : done)
+        {
+            static_cast<void>(TakeMapPictureRead(hash, false));
+        }
+    }
+}
+
 std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindPicture(std::span<const uint8_t> pixels, int32_t width,
                                                            int32_t height)
 {
@@ -6873,7 +7314,48 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindPicture(std::span<const uint8
         return kept->second;
     }
 
-    return Cache(FrameKey{PictureFolderOf(hash), hash}, width, height);
+    // Port-only: the pack's copy, else the map's own (NoteMapPicture): read off the game's thread as it was noted (its
+    // read's end waited for), or read here where it couldn't be, or once a pack changed.
+    if (std::shared_ptr<const Frame> frame = Cache(FrameKey{PictureFolderOf(hash), hash}, width, height);
+        frame != nullptr)
+    {
+        return frame;
+    }
+
+    std::shared_ptr<const Frame> own = TakeMapPictureRead(hash, true);
+    return own != nullptr ? own : KeepMapPicture(hash, width, height);
+}
+
+void MCHdArt::NoteMapPicture(std::string_view path, std::span<const uint8_t> pixels, int32_t width, int32_t height)
+{
+    std::string own = MCMapPictures::OwnPictureFile(path);
+
+    if (own.empty() || width <= 0 || height <= 0)
+    {
+        return;
+    }
+
+    const uint64_t hash = PictureHash(pixels, width, height);
+    State& state = TheState();
+
+    if (const auto [noted, added] = state.MapPictureFiles.try_emplace(hash, own); !added && noted->second != own)
+    {
+        // Another map whose 1998 picture is the same: its own file shows now, not the one read for the first (whose
+        // read, if it's still going, is waited for and dropped).
+        noted->second = std::move(own);
+        state.MapPicturesReading.erase(hash);
+
+        if (std::erase(state.MapPicturesKept, hash) != 0)
+        {
+            state.KeptPictures.erase(hash);
+        }
+    }
+
+    if (Active() && !state.KeptPictures.contains(hash) && !state.MapPicturesReading.contains(hash) &&
+        !PackHoldsPicture(hash))
+    {
+        ReadMapPictureAhead(hash, width, height);
+    }
 }
 
 namespace
@@ -7036,6 +7518,13 @@ bool MCHdArt::PictureBeingRead(uint64_t hash)
     if (!Active())
     {
         return false;
+    }
+
+    // Port-only: a map's own HD copy being read off the game's thread (NoteMapPicture).
+    if (const auto reading = TheState().MapPicturesReading.find(hash);
+        reading != TheState().MapPicturesReading.end() && !ReadDone(reading->second))
+    {
+        return true;
     }
 
     const FrameKey key{PictureFolderOf(hash), hash};
@@ -7226,6 +7715,8 @@ void MCHdArt::KeepReadAhead()
 {
     State& state = TheState();
     std::vector<std::pair<FrameKey, std::shared_ptr<Frame>>> read;
+    // Port-only: the maps' own HD pictures read off the game's thread (NoteMapPicture).
+    KeepMapPicturesRead();
 
     {
         ReadAhead& ahead = state.Ahead;
@@ -7793,7 +8284,21 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindShape(uint64_t hash, int32_t 
         return nullptr;
     }
 
-    return Cache(FrameKey{ShapeTableFolderIndex(hash), NumberedKey(frame, step)}, width, height, frames);
+    State& state = TheState();
+    const uint64_t name = NumberedKey(frame, step);
+    Remembered& drawn = DrawnSlot(state, hash, name);
+
+    // Port-only (unit-cost): a frame drawn before from a table of these bytes.
+    if (std::shared_ptr<const Frame> recalled = Recall(state, drawn, hash, name, true); recalled != nullptr)
+    {
+        return recalled;
+    }
+
+    const uint64_t changes = state.Changes;
+    const FrameKey key{ShapeTableFolderIndex(hash), name};
+    std::shared_ptr<const Frame> cached = Cache(key, width, height, frames);
+    Remember(state, drawn, hash, name, true, changes, std::nullopt, key);
+    return cached;
 }
 
 void MCHdArt::ReadShapesAhead(std::span<const ShapeAhead> shapes, ReadAs as)
@@ -8169,8 +8674,9 @@ void MCHdArt::StopReaders()
         stopping = TakeReaders(ahead);
     }
 
-    // Each ends once the read or open in its hands is done.
+    // Each ends once the read or open in its hands is done; port-only, as do the maps' own pictures' reads.
     stopping.clear();
+    TheState().MapPicturesReading.clear();
 }
 
 size_t MCHdArt::ReaderReads()

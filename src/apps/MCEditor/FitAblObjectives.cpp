@@ -888,7 +888,7 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
                     short messageCode = addMultiplayerEvent(line, true);
                     line = success;
                     messageCode = addMultiplayerEvent(line, false);
-                    line = "sendMessage(" + Vb::CStr(messageCode) + ",0);";
+                    line = sendEventCall(messageCode, "0") + ";";
                     script.Tab(INNER_COLUMN).Line(line);
                     script.Tab(INNER_COLUMN).Line("handlemessage;");
                 }
@@ -921,7 +921,7 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
             {
                 short messageCode = addMultiplayerEvent("SetObjectiveStatus(" + objectiveText + ",FAILED);", true);
                 messageCode = addMultiplayerEvent("Objective_" + objectiveText + "_Decided = TRUE;", false);
-                script.Line("sendMessage(" + Vb::CStr(messageCode) + ",0);");
+                script.Line(sendEventCall(messageCode, "0") + ";");
                 script.Line("handleMessage;");
             }
             else

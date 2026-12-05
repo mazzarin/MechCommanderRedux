@@ -3,6 +3,11 @@
 #include "DaoDatabase.h"
 #include "DaoRecordset.h"
 #include "VbRuntime.h"
+#include "network/MCScriptEvents.h"
+
+#include <vector>
+
+struct MCMissionUnit;
 
 // FitAbl.dll's WriteFitAbl class (VB6, FASA Interactive 1999, version 99.03.0002), translated to C++: writes a
 // mission's .FIT file and its ABL scripts (.ABL and the _VAR, _INIT, _STR, _LOP and _MP include files) from the
@@ -99,11 +104,19 @@ private:
     void closeMultiplayerInclude();
     /// <summary>
     /// Adds the line <paramref name="code"/> to handleMessage: with <paramref name="newCase"/>, as the first line of
-    /// a new case (ending the last one), unless the cases are used up.
+    /// a new event (ending the last one); an event past the room there is (MCScriptEvents::MaxEvents) is left out,
+    /// its lines with it.
     /// </summary>
-    /// <returns>The number of the case it went to (the message code that runs it).</returns>
-    /// <remarks>0x11027710.</remarks>
+    /// <returns>The event it went to (from 1; 0 left out), for <see cref="sendEventCall"/>.</returns>
+    /// <remarks>0x11027710. Port change (Redux HD): 1998's stopped at 249 cases, with a box for each event past them,
+    /// whose lines went into the last case but their first (the fan map ARTYLAND's 24 past it run as one); past code
+    /// 239 events share codes (MCScriptEventCases).</remarks>
     short addMultiplayerEvent(const CString& code, bool newCase);
+    /// <summary>
+    /// Port-only (Redux HD): the call that sends <paramref name="event"/> (from addMultiplayerEvent) with
+    /// <paramref name="param"/>, an expression of -128 to 127, without its ";" (MCScriptEventSend).
+    /// </summary>
+    static CString sendEventCall(short event, const CString& param);
     /// <summary>Opens the _VAR (#3) and _INIT (#4) include files and writes their headers.</summary>
     /// <remarks>0x11027930.</remarks>
     void openVariableIncludes();
@@ -163,6 +176,27 @@ private:
     /// </summary>
     /// <remarks>0x1105cc20.</remarks>
     short assignmentIndex(long uniqueEntry);
+    /// <summary>
+    /// Port-only (Redux HD): mission <paramref name="missionId"/>'s units into <paramref name="units"/>, in the order
+    /// the .FIT lists them (its rows by Alignment descending, force group and role; 1998's trains left out), with what
+    /// their rows name looked up as the single-player parts' (FitAblUnits.cpp).
+    /// </summary>
+    /// <returns>False, after a message, when a row names a pilot, mech or vehicle the database hasn't.</returns>
+    bool readMissionUnits(short missionId, std::vector<MCMissionUnit>& units);
+    /// <summary>
+    /// Port-only (Redux HD): writes a match map's computer units to the .FIT after its [Campaign] block
+    /// (MCMatchUnitsText), their orders in the warriors' file <paramref name="brainParameterFile"/>; nothing when it has
+    /// none.
+    /// </summary>
+    /// <returns>False, after a message, when they can't be written (a group past 12, a row naming nothing).</returns>
+    bool writeMatchUnits(short missionId, const COleVariant& brainParameterFile);
+    /// <summary>
+    /// Port-only (Redux HD): writes to the script the checks that bring in the units that come in at a time
+    /// (objectCreate of their part ids, MCUnitPartIds), a flag a time; in a match (<paramref name="match"/>, in the
+    /// server's code) through handleMessage, so every game creates them.
+    /// </summary>
+    /// <returns>False, after a message, when the units can't be read.</returns>
+    bool writeUnitEntries(short missionId, bool match);
 
     /// <summary>The mission's NewMissions row (open while the script is written).</summary>
     std::unique_ptr<FitAblRecordset> mission;
@@ -171,9 +205,11 @@ private:
     std::unique_ptr<FitAblRecordset> actions;
     /// <summary>The MissionAssignments table.</summary>
     std::unique_ptr<FitAblRecordset> assignments;
-    /// <summary>The handleMessage cases written so far, and the most there can be.</summary>
-    short multiplayerCases = 0;
-    short multiplayerCaseLimit = 0;
+    /// <summary>handleMessage's events written so far, and the one being written (0 left out).</summary>
+    MCScriptEventCases multiplayerCases;
+    short multiplayerEvent = 0;
+    /// <summary>Whether the mission is a match's, whose events handleMessage runs (else none are written).</summary>
+    bool matchScript = false;
     /// <summary>The number of actions of the objective being written.</summary>
     short actionCount = 0;
     /// <summary>The Inner Sphere's primary objectives (a variant) and the Clan's.</summary>

@@ -75,6 +75,11 @@ public:
     std::vector<uint8_t> FadePalettes;
     /// <summary>FIT "NumBitmapHazeLevels": fade tables per haze set.</summary>
     int32_t NumBitmapHazeLevels = 0;
+    /// <summary>
+    /// Port-only: the palette FIT's name, as <see cref="Create"/> was given it (a mission's PaletteSystem: "palette", the
+    /// expansion's "palettex"), for the map pictures' colours (terrain/MCMapPictures.h's MCMapData::Palette).
+    /// </summary>
+    std::string Name;
 };
 
 /// <summary>The palette the game shows (set from the interface's start to the end of the game).</summary>

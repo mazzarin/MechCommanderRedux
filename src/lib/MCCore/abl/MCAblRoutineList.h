@@ -216,8 +216,9 @@ MCAblTypeId ExecHbOrderTest(MCAblRuntime& abl);
 MCAblTypeId ExecHbPlaySmacker(MCAblRuntime& abl);
 /// <summary>
 /// ABL objectchangesides (106): objectChangeSides(part, side) puts a part on side 1 (the Inner Sphere), -1 (the Clans)
-/// or 0 (no side). Port-only (Redux HD): or 3, the Renegades' side (MCRenegadesAlignment), on a match map that needs
-/// RogueTurrets: its turrets fire on both teams, and both attack them.
+/// or 0 (no side). Port-only (Redux HD): or 3, the map's third side (MCRenegadesAlignment), on a match map that needs
+/// RogueTurrets or Renegades: as both teams' enemy its turrets fire on both teams, and both attack them; alongside a
+/// team (MCMatchFeature::AlliedSide), it's that team's side.
 /// </summary>
 void ExecHbObjectChangeSides(MCAblRuntime& abl);
 

@@ -694,9 +694,9 @@ auto MCTurret::AddWeaponFireChunk(int32_t which, MCWeaponFireChunk& chunk) -> in
     return static_cast<int32_t>(WeaponFireChunks[which].size());
 }
 
-auto MCTurret::AddWeaponFireChunks(int32_t which, std::span<const uint32_t> packedChunks) -> int32_t
+auto MCTurret::AddWeaponFireChunks(int32_t which, std::span<const uint64_t> packedChunks) -> int32_t
 {
-    for (const uint32_t packed : packedChunks)
+    for (const uint64_t packed : packedChunks)
     {
         WeaponFireChunks[which].push_back(packed);
         // Unpacked into a scratch chunk (the result isn't kept).
@@ -709,9 +709,9 @@ auto MCTurret::AddWeaponFireChunks(int32_t which, std::span<const uint32_t> pack
     return static_cast<int32_t>(WeaponFireChunks[which].size());
 }
 
-auto MCTurret::GrabWeaponFireChunks(int32_t which, std::span<uint32_t> packedChunks) -> int32_t
+auto MCTurret::GrabWeaponFireChunks(int32_t which, std::span<uint64_t> packedChunks) -> int32_t
 {
-    const std::vector<uint32_t>& chunks = WeaponFireChunks[which];
+    const std::vector<uint64_t>& chunks = WeaponFireChunks[which];
     const size_t numGrabbed = std::min(chunks.size(), packedChunks.size());
     std::copy_n(chunks.begin(), numGrabbed, packedChunks.begin());
     return static_cast<int32_t>(numGrabbed);

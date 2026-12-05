@@ -31,6 +31,8 @@ namespace
     /// <summary>The sides an object can be on.</summary>
     inline constexpr int32_t ENEMY_SIDE = 1;
     inline constexpr int32_t PLAYER_SIDE = 2;
+    /// <summary>Port-only (Redux HD): a match map's third side (MCMapSide::Third).</summary>
+    inline constexpr int32_t THIRD_SIDE = 3;
     /// <summary>No object id.</summary>
     inline constexpr uint32_t NO_ID = 0xffffffff;
 
@@ -333,6 +335,11 @@ bool MapPickTool::passesFilter(const EditorObject* object) const
     }
 
     if ((filter & PICK_NOT_ENEMYS) != 0 && object->side == ENEMY_SIDE)
+    {
+        return false;
+    }
+
+    if ((filter & PICK_NOT_THIRD) != 0 && object->side == THIRD_SIDE)
     {
         return false;
     }

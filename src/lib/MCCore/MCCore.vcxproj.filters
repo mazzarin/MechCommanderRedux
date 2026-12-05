@@ -714,6 +714,9 @@
     <ClCompile Include="main\MCPrefs.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCPreviewMap.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCSystemConfig.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -790,6 +793,18 @@
     <ClCompile Include="network\MCLobbyUpdate.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMapNeeds.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMapPacket.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMapSettings.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMapUnits.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMatchFeatures.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -820,6 +835,9 @@
     <ClCompile Include="network\MCMechHandover.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMoreUnitsMessages.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMPGameConfiguration.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -839,6 +857,9 @@
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCRoomEnd.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCScriptEvents.cpp">
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCWideMoverMessages.cpp">
@@ -881,6 +902,9 @@
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCBigGameObject.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
+    <ClCompile Include="object\MCBrainParameters.cpp">
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCBrainSchedule.cpp">
@@ -1413,6 +1437,24 @@
       <Filter>terrain</Filter>
     </ClCompile>
     <ClCompile Include="terrain\MCMapBlockManager.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureData.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureFiles.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureLand.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureMarks.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictureRaster.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCMapPictures.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
     <ClCompile Include="terrain\MCTacticalMap.cpp">
@@ -2212,6 +2254,9 @@
     <ClInclude Include="main\MCPrefs.h">
       <Filter>main</Filter>
     </ClInclude>
+    <ClInclude Include="main\MCPreviewMap.h">
+      <Filter>main</Filter>
+    </ClInclude>
     <ClInclude Include="main\MCSystemConfig.h">
       <Filter>main</Filter>
     </ClInclude>
@@ -2292,6 +2337,18 @@
     <ClInclude Include="network\MCLobbyUpdate.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCMapNeeds.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMapPacket.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMapSettings.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMapUnits.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCMatchFeatures.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2322,6 +2379,9 @@
     <ClInclude Include="network\MCMechHandover.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCMoreUnitsMessages.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCMPGameConfiguration.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2341,6 +2401,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCRoomEnd.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCScriptEvents.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCWideMoverMessages.h">
@@ -2374,6 +2437,9 @@
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCBigGameObject.h">
+      <Filter>object</Filter>
+    </ClInclude>
+    <ClInclude Include="object\MCBrainParameters.h">
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCBrainSchedule.h">
@@ -2841,6 +2907,9 @@
     <ClInclude Include="sprite\MCHdArt.h">
       <Filter>sprite</Filter>
     </ClInclude>
+    <ClInclude Include="sprite\MCHdfFile.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
     <ClInclude Include="sprite\MCHdMovie.h">
       <Filter>sprite</Filter>
     </ClInclude>
@@ -2931,6 +3000,18 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCMapBlockManager.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMapPictureData.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMapPictureParts.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMapPictureRaster.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCMapPictures.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCTacticalMap.h">

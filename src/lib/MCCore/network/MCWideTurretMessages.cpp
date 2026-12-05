@@ -2,57 +2,70 @@
 #include "network/MCWideTurretMessages.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "network/MCMoreUnitsMessages.h"
+#include "lib/MCFatal.h"
+#include <climits>
 #include <cstring>
 #include <limits>
 
 namespace
 {
-    constexpr size_t ChunkSize = sizeof(uint32_t);
-
-    /// <summary>Appends <paramref name="value"/>'s bytes to <paramref name="bytes"/>.</summary>
-    template <class T> void Append(std::vector<uint8_t>& bytes, const T& value)
-    {
-        static_assert(std::is_trivially_copyable_v<T>);
-        const size_t at = bytes.size();
-        bytes.resize(at + sizeof(T));
-        std::memcpy(bytes.data() + at, &value, sizeof(T));
-    }
-
-    /// <summary>A wide turret weapon fire message being filled: its entries and their chunks.</summary>
+    /// <summary>A fire message being filled: its entries and their chunks.</summary>
     struct MCFirePage
     {
+        MCMPMessageType Type = MCMPMessageType::WideTurretFire;
+        size_t ChunkBytes = sizeof(uint32_t);
         std::vector<MCMPWideTurretFireEntry> Entries;
-        std::vector<uint32_t> Chunks;
+        std::vector<uint64_t> Chunks;
 
         /// <summary>The chunks another entry could bring and still fit a message.</summary>
         size_t ChunksFree() const
         {
             const size_t used = sizeof(MCMPWideTurretFireMessage) +
-                                (Entries.size() + 1) * sizeof(MCMPWideTurretFireEntry) + Chunks.size() * ChunkSize;
-            return used < MCMultiPlayer::MaxWireMessage ? (MCMultiPlayer::MaxWireMessage - used) / ChunkSize : 0;
+                                (Entries.size() + 1) * sizeof(MCMPWideTurretFireEntry) + Chunks.size() * ChunkBytes;
+            return used < MCMultiPlayer::MaxWireMessage ? (MCMultiPlayer::MaxWireMessage - used) / ChunkBytes : 0;
         }
 
         std::vector<uint8_t> Message() const
         {
             MCMPWideTurretFireMessage head;
-            head.Header = GuaranteedHeader(MCMPMessageType::WideTurretFire);
+            head.Header = GuaranteedHeader(Type);
             head.Count = static_cast<uint16_t>(Entries.size());
             std::vector<uint8_t> bytes;
-            Append(bytes, head);
+            AppendLinkupMessage(bytes, head);
 
             for (const MCMPWideTurretFireEntry& entry : Entries)
             {
-                Append(bytes, entry);
+                AppendLinkupMessage(bytes, entry);
             }
 
-            for (const uint32_t chunk : Chunks)
+            // Each chunk's low bytes, little-endian: its word, then (a MoreUnits match's) its index's rest.
+            for (const uint64_t chunk : Chunks)
             {
-                Append(bytes, chunk);
+                Assert(ChunkBytes == sizeof(uint64_t) || chunk >> (ChunkBytes * CHAR_BIT) == 0,
+                       static_cast<int32_t>(Type), " MCFireMessages: a chunk wider than its message's ");
+                const size_t at = bytes.size();
+                bytes.resize(at + ChunkBytes);
+                std::memcpy(bytes.data() + at, &chunk, ChunkBytes);
             }
 
             return bytes;
         }
     };
+}
+
+size_t MCFireChunkBytes(MCMPMessageType type)
+{
+    switch (type)
+    {
+        case MCMPMessageType::WideTurretFire:
+            return sizeof(uint32_t);
+        case MCMPMessageType::MoreUnitsMoverFire:
+        case MCMPMessageType::MoreUnitsTurretFire:
+            return MCMoreUnitsChunkBytes;
+        default:
+            return 0;
+    }
 }
 
 std::vector<std::vector<uint8_t>> MCWideTurretUpdates(uint16_t sequence, std::span<const uint8_t> targets)
@@ -67,7 +80,7 @@ std::vector<std::vector<uint8_t>> MCWideTurretUpdates(uint16_t sequence, std::sp
         head.Sequence = sequence++;
         head.First = static_cast<uint16_t>(first);
         std::vector<uint8_t> bytes;
-        Append(bytes, head);
+        AppendLinkupMessage(bytes, head);
         const std::span<const uint8_t> these = targets.subspan(first, std::min(perMessage, targets.size() - first));
         bytes.insert(bytes.end(), these.begin(), these.end());
         messages.push_back(std::move(bytes));
@@ -89,14 +102,16 @@ std::optional<MCWideTurretUpdate> MCReadWideTurretUpdate(std::span<const uint8_t
                               .Targets = message.subspan(sizeof(MCMPWideTurretUpdateMessage))};
 }
 
-std::vector<std::vector<uint8_t>> MCWideTurretFires(std::span<const MCTurretFire> fire)
+std::vector<std::vector<uint8_t>> MCFireMessages(MCMPMessageType type, std::span<const MCUnitFire> fire)
 {
     std::vector<std::vector<uint8_t>> messages;
-    MCFirePage page;
+    const MCFirePage empty{.Type = type, .ChunkBytes = MCFireChunkBytes(type)};
+    Assert(empty.ChunkBytes != 0, static_cast<int32_t>(type), " MCFireMessages: not a fire message's type ");
+    MCFirePage page = empty;
 
-    for (const MCTurretFire& turret : fire)
+    for (const MCUnitFire& unit : fire)
     {
-        std::span<const uint32_t> left = turret.Chunks;
+        std::span<const uint64_t> left = unit.Chunks;
 
         while (!left.empty())
         {
@@ -105,12 +120,12 @@ std::vector<std::vector<uint8_t>> MCWideTurretFires(std::span<const MCTurretFire
             if (fits == 0)
             {
                 messages.push_back(page.Message());
-                page = {};
+                page = empty;
                 continue;
             }
 
-            const std::span<const uint32_t> these = left.first(std::min(fits, left.size()));
-            page.Entries.push_back({.Index = turret.Index, .Chunks = static_cast<uint8_t>(these.size())});
+            const std::span<const uint64_t> these = left.first(std::min(fits, left.size()));
+            page.Entries.push_back({.Index = unit.Index, .Chunks = static_cast<uint8_t>(these.size())});
             page.Chunks.insert(page.Chunks.end(), these.begin(), these.end());
             left = left.subspan(these.size());
         }
@@ -124,42 +139,45 @@ std::vector<std::vector<uint8_t>> MCWideTurretFires(std::span<const MCTurretFire
     return messages;
 }
 
-std::optional<std::vector<MCTurretFire>> MCReadWideTurretFire(std::span<const uint8_t> message)
+std::optional<std::vector<MCUnitFire>> MCReadFireMessage(std::span<const uint8_t> message)
 {
     if (message.size() < sizeof(MCMPWideTurretFireMessage))
     {
         return std::nullopt;
     }
 
-    const size_t count = ReadLinkupMessage<MCMPWideTurretFireMessage>(message).Count;
-    const size_t entriesEnd = sizeof(MCMPWideTurretFireMessage) + count * sizeof(MCMPWideTurretFireEntry);
+    const auto head = ReadLinkupMessage<MCMPWideTurretFireMessage>(message);
+    const size_t chunkBytes = MCFireChunkBytes(static_cast<MCMPMessageType>(head.Header & FIMSG_TYPE_MASK));
+    const size_t entriesEnd = sizeof(MCMPWideTurretFireMessage) + head.Count * sizeof(MCMPWideTurretFireEntry);
 
-    if (message.size() < entriesEnd)
+    if (chunkBytes == 0 || message.size() < entriesEnd)
     {
         return std::nullopt;
     }
 
-    std::vector<MCTurretFire> fire;
+    std::vector<MCUnitFire> fire;
     size_t chunkAt = entriesEnd;
 
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = 0; i < head.Count; ++i)
     {
         const auto entry = ReadLinkupMessage<MCMPWideTurretFireEntry>(
             message.subspan(sizeof(MCMPWideTurretFireMessage) + i * sizeof(MCMPWideTurretFireEntry)));
 
-        if (message.size() < chunkAt + entry.Chunks * ChunkSize)
+        if (message.size() < chunkAt + entry.Chunks * chunkBytes)
         {
             return std::nullopt;
         }
 
-        MCTurretFire turret{.Index = entry.Index};
+        MCUnitFire unit{.Index = entry.Index};
 
-        for (size_t chunk = 0; chunk < entry.Chunks; ++chunk, chunkAt += ChunkSize)
+        for (size_t chunk = 0; chunk < entry.Chunks; ++chunk, chunkAt += chunkBytes)
         {
-            turret.Chunks.push_back(ReadLinkupMessage<uint32_t>(message.subspan(chunkAt)));
+            uint64_t packed = 0;
+            std::memcpy(&packed, message.data() + chunkAt, chunkBytes);
+            unit.Chunks.push_back(packed);
         }
 
-        fire.push_back(std::move(turret));
+        fire.push_back(std::move(unit));
     }
 
     return fire;

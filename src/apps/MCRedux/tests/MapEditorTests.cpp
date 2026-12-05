@@ -7,6 +7,7 @@
 #include "lib/MCPacketFile.h"
 #include "logistics/MCDeploy.h"
 #include "main/MCGameContext.h"
+#include "main/MCGamePaths.h"
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCWeaponBans.h"
 #include "network/MCMapNeeds.h"
@@ -14,6 +15,7 @@
 #include "network/MCMapSettings.h"
 #include "network/MCMapUnits.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCBrainParameters.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCMover.h"
@@ -538,15 +540,29 @@ TEST_CASE("map editor: a match map's computer units read back and numbered as th
         fit += c == '\n' ? std::string("\r\n") : std::string(1, c);
     }
 
+    // Its orders file (the warriors folder's, as the editor's save writes it): orders for the second warrior only, the
+    // third side's unit coming in at 3:00.
+    constexpr int32_t OrderedWarrior = 2;
+    const MCBrainParameters orders{.Cells = {{.Cell = 2, .Value = 300.0f}}, .Statics = {}};
     MCTestContextScope scope;
     MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
     files.AddFile("data\\missions\\zzunits.fit", fit);
+    files.AddFile(GamePath(WarriorPath, "zzeditParams", ".fit"),
+                  std::format("FITini\r\n{}FITend\r\n", MCBrainParametersText(orders, OrderedWarrior)));
     MCFitIniFile mission;
     REQUIRE_EQ(mission.Open("data\\missions\\zzunits.fit"), 0);
     REQUIRE_EQ(mission.SeekBlock("Warriors"), 0);
     CHECK_EQ(mission.Read<std::string>("BrainParameterFile").value_or(""), std::string("zzeditParams"));
     const MCComputerUnits read = MCReadComputerUnits(mission);
     REQUIRE_EQ(read.Units.size(), units.size());
+
+    // The orders reach the unit the editor numbered that warrior, and no other.
+    for (const MCComputerUnit& got : read.Units)
+    {
+        CHECK_EQ(got.Orders.has_value(), static_cast<int32_t>(got.Part.Pilot) == OrderedWarrior);
+    }
+
+    CHECK(read.Units[OrderedWarrior - 1].Orders == std::optional<MCBrainParameters>(orders));
     constexpr std::array<int32_t, 3> GameSides = {2, 0, 1};
 
     for (size_t index = 0; index < units.size(); index++)

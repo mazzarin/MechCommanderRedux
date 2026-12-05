@@ -7,6 +7,7 @@
 #include "sprite/MCSceneLights.h"
 #include "sprite/MCWeather.h"
 
+#include <format>
 #include <limits>
 
 namespace
@@ -51,17 +52,54 @@ namespace
     }
 
     constexpr std::string_view MissionOwnName = "MISSION'S";
-    constexpr std::array WeatherChoices = {Choice{MissionOwnName, MissionOwn},
+    /// <summary>Port-only (Redux HD): MISSION'S with what the room's map's mission has ("MISSION'S: NIGHT").</summary>
+    constexpr std::string_view MissionOwnFormat = "{}: {}";
+
+    /// <summary>
+    /// Port-only (Redux HD): the MISSION'S choice's name with the room's map's mission's own (<paramref name="own"/>'s
+    /// choice of <paramref name="choices"/>, by name); MISSION'S alone without a map, or a mission this game can't read.
+    /// </summary>
+    template <typename Kind, size_t Count>
+    std::string MissionOwnNamed(const std::array<Choice, Count>& choices, Kind MCMissionSettings::* own)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (game == nullptr || !game->RoomMap.Own.has_value())
+        {
+            return std::string(MissionOwnName);
+        }
+
+        const int32_t value = static_cast<int32_t>((*game->RoomMap.Own).*own);
+        const auto named = std::ranges::find(choices, value, &Choice::Value);
+        return named != choices.end() ? std::format(MissionOwnFormat, MissionOwnName, named->Name)
+                                      : std::string(MissionOwnName);
+    }
+
+    std::string MissionWeatherName();
+    std::string MissionTimeName();
+
+    constexpr std::array WeatherChoices = {Choice{MissionOwnName, MissionOwn, nullptr, MissionWeatherName},
                                            ChoiceOf<MCMatchOption::Weather, MCWeatherKind::Clear>("CLEAR"),
                                            ChoiceOf<MCMatchOption::Weather, MCWeatherKind::Rain>("RAIN"),
                                            ChoiceOf<MCMatchOption::Weather, MCWeatherKind::Downpour>("DOWNPOUR"),
                                            ChoiceOf<MCMatchOption::Weather, MCWeatherKind::LightSnow>("LIGHT SNOW"),
                                            ChoiceOf<MCMatchOption::Weather, MCWeatherKind::Snow>("SNOW"),
                                            ChoiceOf<MCMatchOption::Weather, MCWeatherKind::Blizzard>("BLIZZARD")};
-    constexpr std::array TimeChoices = {Choice{MissionOwnName, MissionOwn},
+    constexpr std::array TimeChoices = {Choice{MissionOwnName, MissionOwn, nullptr, MissionTimeName},
                                         ChoiceOf<MCMatchOption::TimeOfDay, MCTimeOfDay::Day>("DAY"),
                                         ChoiceOf<MCMatchOption::TimeOfDay, MCTimeOfDay::Dusk>("DUSK"),
                                         ChoiceOf<MCMatchOption::TimeOfDay, MCTimeOfDay::Night>("NIGHT")};
+
+    std::string MissionWeatherName()
+    {
+        return MissionOwnNamed(WeatherChoices, &MCMissionSettings::Weather);
+    }
+
+    std::string MissionTimeName()
+    {
+        return MissionOwnNamed(TimeChoices, &MCMissionSettings::TimeOfDay);
+    }
+
     constexpr std::array OffOn = {Choice{"OFF", 0}, Choice{"ON", 1}};
     /// <summary>The ranks in the game's own words, the most skilled (any pilot, the original's) first.</summary>
     constexpr std::array PilotChoices = {Choice{"ELITE", static_cast<int32_t>(MCPilotRank::Elite)},
@@ -71,9 +109,12 @@ namespace
 
     /// <summary>
     /// The host's change of one option (<paramref name="change"/> of its match options and its game): into its options,
-    /// and what the match plays of them to every guest. A guest's list changes nothing.
+    /// and what the match plays of them to every guest. A guest's list changes nothing. Port-only (Redux HD): and into
+    /// its own (MCMultiPlayer::OwnOptions), the option's <paramref name="rules"/> (MCMatchRule bits; none for the
+    /// weather's and time of day's, which no map starts) and its weather and time of day: the rows another map leaves
+    /// out start at them.
     /// </summary>
-    template <typename Change> void HostChanges(Change change)
+    template <typename Change> void HostChanges(uint32_t rules, Change change)
     {
         const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
 
@@ -83,6 +124,11 @@ namespace
         }
 
         change(game->MatchOptions, *game);
+        const MCMapOptions chosen{.Set = rules,
+                                  .Rules = game->MatchOptions.Rules.value_or(MCMatchRule::BrakingFromPrefs) & rules};
+        game->OwnOptions = MCMapOptionsOver(game->OwnOptions, chosen);
+        game->OwnOptions.Weather = game->MatchOptions.Weather;
+        game->OwnOptions.TimeOfDay = game->MatchOptions.TimeOfDay;
         game->SendMatchOptions();
     }
 
@@ -94,13 +140,13 @@ namespace
 
     void WeatherChanged(int32_t value)
     {
-        HostChanges([value](MCMatchOptions& options, const MCMultiPlayer&)
+        HostChanges(0, [value](MCMatchOptions& options, const MCMultiPlayer&)
                     { options.Weather = ChosenOf<MCWeatherKind>(value); });
     }
 
     void TimeChanged(int32_t value)
     {
-        HostChanges([value](MCMatchOptions& options, const MCMultiPlayer&)
+        HostChanges(0, [value](MCMatchOptions& options, const MCMultiPlayer&)
                     { options.TimeOfDay = ChosenOf<MCTimeOfDay>(value); });
     }
 
@@ -110,22 +156,23 @@ namespace
     /// </summary>
     template <uint32_t Rule, bool OnPlays> void RuleChanged(int32_t value)
     {
-        HostChanges(
-            [value](MCMatchOptions& options, const MCMultiPlayer& game)
-            {
-                const bool plays = (value != 0) == OnPlays;
-                options.Rules = (game.WantedRules() & ~Rule) | (plays ? Rule : 0);
-            });
+        constexpr uint32_t covered = Rule == MCMatchRule::MechBraking ? MCMatchRule::BrakingChoice : Rule;
+        HostChanges(covered,
+                    [value](MCMatchOptions& options, const MCMultiPlayer& game)
+                    {
+                        const bool plays = (value != 0) == OnPlays;
+                        options.Rules = (game.WantedRules() & ~Rule) | (plays ? Rule : 0);
+                    });
     }
 
     void PilotChanged(int32_t value)
     {
-        HostChanges(
-            [value](MCMatchOptions& options, const MCMultiPlayer& game)
-            {
-                options.Rules =
-                    (game.WantedRules() & ~MCMatchRule::PilotRanks) | MCPilotRankRules(static_cast<MCPilotRank>(value));
-            });
+        HostChanges(MCMatchRule::PilotRanks,
+                    [value](MCMatchOptions& options, const MCMultiPlayer& game)
+                    {
+                        options.Rules = (game.WantedRules() & ~MCMatchRule::PilotRanks) |
+                                        MCPilotRankRules(static_cast<MCPilotRank>(value));
+                    });
     }
 
     /// <summary>A row's value (1 ON, 0 OFF) for an option played by <paramref name="rule"/> in <paramref name="rules"/>.</summary>
@@ -282,6 +329,10 @@ auto MatchOptionsKey() -> std::vector<uint32_t>
     inputs.push_back(played.TimeOfDay.has_value() ? static_cast<uint32_t>(*played.TimeOfDay) : Unset);
     inputs.push_back(played.Rules.has_value() ? 1 : 0);
     inputs.push_back(played.Rules.value_or(0));
+    // Port-only (Redux HD): the room's map's mission's own, which MISSION'S names.
+    const std::optional<MCMissionSettings>& own = game->RoomMap.Own;
+    inputs.push_back(own.has_value() ? static_cast<uint32_t>(own->Weather) : Unset);
+    inputs.push_back(own.has_value() ? static_cast<uint32_t>(own->TimeOfDay) : Unset);
     inputs.push_back(static_cast<uint32_t>(game->PlayerRules.size()));
 
     for (const auto& [id, rules] : game->PlayerRules)

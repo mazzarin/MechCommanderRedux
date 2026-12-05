@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "network/MCMPGameConfiguration.h"
+#include "network/MCMapPacket.h"
+#include "network/MCMapSettings.h"
 #include <algorithm>
 #include <format>
 #include <optional>
@@ -40,8 +42,13 @@ namespace
         int32_t Team2Points = 0;
         /// <summary>A locked mission fixes the tech bases (team 1 Inner Sphere, team 2 Clan).</summary>
         bool Locked = false;
-        /// <summary>Port-only (Redux HD): what its map needs of every game (MCMatchNeedsOf).</summary>
+        /// <summary>
+        /// Port-only (Redux HD): what its map needs of every game (MCMatchNeedsOf), with what its mission's weather and
+        /// time of day need (MCNeedsOf).
+        /// </summary>
         MCMatchNeeds Needs;
+        /// <summary>Port-only (Redux HD): its starting values for the match's options (its [MatchOptions]).</summary>
+        MCMapOptions Options;
     };
 
     /// <summary>
@@ -61,6 +68,15 @@ namespace
 
         MissionInfo info;
         info.Needs = MCMatchNeedsOf(iniFile.Read<std::string>(MCMatchNeedsKey).value_or(""));
+
+        // Port-only (Redux HD): and what its mission's own weather and time of day need, as a room works them out.
+        if (const MCFitResult<std::string> mission = iniFile.Read<std::string>(MCMissionNameKey); mission.has_value())
+        {
+            if (const std::optional<MCMissionSettings> own = MCReadMissionSettings(*mission); own.has_value())
+            {
+                info.Needs.Features |= MCNeedsOf(*own);
+            }
+        }
 
         if (iniFile.SeekBlock("ResourcePoints") != 0)
         {
@@ -97,6 +113,7 @@ namespace
         }
 
         info.Locked = iniFile.SeekBlock("Lock") == 0;
+        info.Options = MCReadMapOptions(iniFile, path);
         iniFile.Close();
         return info;
     }
@@ -297,6 +314,21 @@ namespace
     }
 }
 
+uint32_t MPMatchOptionRules(std::string_view flag)
+{
+    if (const std::optional<uint32_t> ban = BanOf(flag); ban.has_value())
+    {
+        return *ban;
+    }
+
+    if (MCIEquals(flag, MatchPilotFlag))
+    {
+        return MCMatchRule::PilotRanks;
+    }
+
+    return MCIEquals(flag, MatchBrakingFlag) ? MCMatchRule::BrakingChoice : 0;
+}
+
 bool MPIsMatchOptionFlag(std::string_view word)
 {
     return MCIEquals(word, MatchWeatherFlag) || MCIEquals(word, MatchTimeFlag) || MCIEquals(word, MatchBrakingFlag) ||
@@ -490,6 +522,9 @@ void MPBeginConfiguredMatch()
     // Port-only (Redux HD): what the map needs of every game, which the door checks from now; a match whose players'
     // games lack it is left to the host's room, which holds its start and says whom it waits for.
     game->RoomNeeds = info->Needs;
+    // Port-only (Redux HD): the match's options start at the map's own values, a flag given winning (its rows the
+    // command line's); StartMatch sends what every game plays of them.
+    game->MatchOptions = MCMapOptionsOver(game->MatchOptions, info->Options, GameConfiguration.OptionsGiven);
 
     if (!info->Needs.Playable())
     {

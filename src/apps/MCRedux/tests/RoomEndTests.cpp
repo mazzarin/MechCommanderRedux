@@ -673,9 +673,9 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // word, the players' rules' (50) and the match options' (49) tails; before them, 0xf321f48773a2a874 and
     // 0xecc081f9d7177017; with the host's features 0x3, before ComputerUnits and ManyUnits, 0xaad620479d71051b and
     // 0x17ec5604676edc05; with 0xf, before Renegades, 0xc7f922d142df74de and 0x7d198e68b84a95bb; with 0x1f, before
-    // MoreUnits and AlliedSide, 0x6fc04f3b78e69d51 and 0xcc4d6819022e5c29; with 0x3f, MoreUnits alone,
-    // 0xe74ee902099ffb03 and 0x227ea185d3cc7781; with 0x5f, AlliedSide alone, 0xa13cbf6d7dc2f1cd and
-    // 0x01df8e011f831ce9).
+    // MoreUnits, AlliedSide, WeatherPlay and NightLights, 0x6fc04f3b78e69d51 and 0xcc4d6819022e5c29; with 0x3f, MoreUnits
+    // alone, 0xe74ee902099ffb03 and 0x227ea185d3cc7781; with 0x5f, AlliedSide alone, 0xa13cbf6d7dc2f1cd and
+    // 0x01df8e011f831ce9; with 0x19f, WeatherPlay and NightLights alone, 0x80738711ae059b0a and 0xb8b7c2d2672df943).
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};

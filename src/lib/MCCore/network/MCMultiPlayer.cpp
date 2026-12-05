@@ -593,6 +593,9 @@ int32_t MCMultiPlayer::CreateSession(std::string_view sessionName, std::string_v
     IsHost = true;
     ServerID = SessionManager->MyPlayer()->Id;
     HostID = ServerID;
+    // Port-only (Redux HD): a room hosted afresh takes the starting values of the first map it loads, whichever map the
+    // last room had (a rematch's room says its map's were taken: MCRoomEnd's OpenAgain).
+    MapOptionsFrom.clear();
     SessionManager->CreateGroup(AllPlayerGroupID, AllPlayerGroupName, {}, 0);
     SessionManager->CreateGroup(InnerSphereGroupID, InnerSphereGroupName, {}, 0);
     SessionManager->CreateGroup(ClanGroupID, ClanGroupName, {}, 0);
@@ -754,6 +757,30 @@ void MCSetMatchFeaturesInForce(uint32_t features)
 bool MCMatchHas(uint32_t features)
 {
     return (FeaturesInForce() & features) == features;
+}
+
+namespace
+{
+    /// <summary>Port-only (Redux HD): a feature a game has by a rule it plays by (MCFeaturesHad).</summary>
+    struct MCFeatureByRule
+    {
+        uint32_t Feature = 0;
+        uint32_t Rule = 0;
+    };
+
+    constexpr std::array FeaturesByRule = {
+        MCFeatureByRule{.Feature = MCMatchFeature::WeatherPlay, .Rule = MCMatchRule::WeatherPlay},
+        MCFeatureByRule{.Feature = MCMatchFeature::NightLights, .Rule = MCMatchRule::NightLights}};
+}
+
+uint32_t MCFeaturesHad(uint32_t features, uint32_t rules)
+{
+    for (const MCFeatureByRule& byRule : FeaturesByRule)
+    {
+        features |= (rules & byRule.Rule) == byRule.Rule ? byRule.Feature : 0;
+    }
+
+    return features;
 }
 
 std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32_t> players,
@@ -1045,7 +1072,7 @@ namespace
     {
         const std::string named = MCNamedInSentence(
             rows, [](const std::string&) { return true; }, [](const std::string& row) { return row; });
-        const bool singular = rows.size() == 1 && !MCIsFeatureRow(rows.front());
+        const bool singular = rows.size() == 1 && !MCIsPluralRow(rows.front());
         return std::format(RefusedLineFormat, name, named, singular ? OneRowNeeds : RowsNeed,
                            card.has_value() ? NewerReduxHdNeeded : ReduxHdNeeded);
     }
@@ -1246,7 +1273,37 @@ std::vector<uint32_t> MCMultiPlayer::PlayersWithout(uint32_t rule) const
 
 std::vector<uint32_t> MCMultiPlayer::PlayersLacking(uint32_t features) const
 {
-    return MCPlayersLacking(features, OtherPlayers(*SessionManager), PlayerFeatures);
+    const std::vector<uint32_t> players = OtherPlayers(*SessionManager);
+    std::map<uint32_t, uint32_t> had;
+
+    for (const uint32_t player : players)
+    {
+        had[player] = FeaturesOf(player);
+    }
+
+    return MCPlayersLacking(features, players, had);
+}
+
+uint32_t MCMultiPlayer::FeaturesOf(uint32_t playerId) const
+{
+    const auto features = PlayerFeatures.find(playerId);
+    const auto rules = PlayerRules.find(playerId);
+    return MCFeaturesHad(features != PlayerFeatures.end() ? features->second : 0,
+                         rules != PlayerRules.end() ? rules->second : 0);
+}
+
+bool MCMultiPlayer::TakeMapOptions()
+{
+    if (!IsHost || RoomMap.Packet.empty() || MCIEquals(RoomMap.Packet, MapOptionsFrom))
+    {
+        return false;
+    }
+
+    MapOptionsFrom = RoomMap.Packet;
+    MatchOptions = MCMapOptionsOver(OwnOptions, RoomMap.Options);
+    SDL_Log("MultiPlayer: the match options start at %s's (%s), the host's own besides", MapOptionsFrom.c_str(),
+            RoomMap.Options.Set != 0 ? MCRulesText(RoomMap.Options.Set).c_str() : "none of its own");
+    return true;
 }
 
 uint32_t MCMultiPlayer::AgreedFeatures(uint32_t features) const
@@ -1275,10 +1332,16 @@ std::vector<std::string> MCMultiPlayer::RowsRefusing(uint32_t rules, uint32_t fe
         names.emplace_back(MCCapabilityOf(option).Name);
     }
 
-    // Port-only (Redux HD): what the room's map needs that the joiner's game lacks, a row each as players see it; a need
-    // this build doesn't know is the host's own to lack, and keeps no one out.
-    const std::vector<std::string> lacking = MCFeatureRows(RoomNeeds.Features & ~features);
-    names.insert(names.end(), lacking.begin(), lacking.end());
+    // Port-only (Redux HD): what the room's map needs that the joiner's game lacks, a row each as players see it, once
+    // (the map's WEATHER as the host's); a need this build doesn't know is the host's own to lack, and keeps no one out.
+    for (std::string& row : MCFeatureRows(RoomNeeds.Features & ~MCFeaturesHad(features, rules)))
+    {
+        if (!std::ranges::contains(names, row))
+        {
+            names.push_back(std::move(row));
+        }
+    }
+
     return names;
 }
 
@@ -1601,8 +1664,9 @@ void MCMultiPlayer::InitStartupParameters()
     HomeTeam = -1;
     SessionName.clear();
     PlayerName.clear();
-    // Port-only (Redux HD): the next room's map says its own needs.
+    // Port-only (Redux HD): the next room's map says its own needs and settings.
     RoomNeeds = {};
+    RoomMap = {};
     PlayerCheckedIn.fill(0);
     PlayerMoverRoster = {};
     InLogistics = false;

@@ -462,6 +462,12 @@ protected:
     /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_NEUTRAL).</summary>
     afx_msg void OnUpdateNeutral(CCmdUI* pCmdUI);
 
+    /// <summary>Port-only (Redux HD): handles ON_COMMAND(ID_THIRD_SIDE), a match map's third side.</summary>
+    afx_msg void OnThirdSide();
+
+    /// <summary>Port-only (Redux HD): handles ON_UPDATE_COMMAND_UI(ID_THIRD_SIDE).</summary>
+    afx_msg void OnUpdateThirdSide(CCmdUI* pCmdUI);
+
     /// <summary>Handles ON_COMMAND(ID_UNIT_SETTINGS).</summary>
     afx_msg void OnUnitSettings();
 

@@ -106,6 +106,8 @@ namespace
     inline constexpr int32_t NEUTRAL_SIDE = 0;
     inline constexpr int32_t ENEMY_SIDE = 1;
     inline constexpr int32_t PLAYER_SIDE = 2;
+    /// <summary>Port-only (Redux HD): a match map's third side (MCMapSide::Third).</summary>
+    inline constexpr int32_t THIRD_SIDE = 3;
     /// <summary>The player's drop zones beyond which Drop Zones (team 1) is off.</summary>
     inline constexpr int32_t MAX_PLAYER_DROP_ZONES = 2;
     /// <summary>The longest status text the views load (a 32-byte buffer).</summary>
@@ -909,6 +911,8 @@ ON_COMMAND(ID_ENEMY, &DreditorView::OnEnemy)
 ON_UPDATE_COMMAND_UI(ID_ENEMY, &DreditorView::OnUpdateEnemy)
 ON_COMMAND(ID_NEUTRAL, &DreditorView::OnNeutral)
 ON_UPDATE_COMMAND_UI(ID_NEUTRAL, &DreditorView::OnUpdateNeutral)
+ON_COMMAND(ID_THIRD_SIDE, &DreditorView::OnThirdSide)
+ON_UPDATE_COMMAND_UI(ID_THIRD_SIDE, &DreditorView::OnUpdateThirdSide)
 ON_COMMAND(ID_UNIT_SETTINGS, &DreditorView::OnUnitSettings)
 ON_COMMAND(ID_CONTEXT_HELP, &DreditorView::OnContextHelp)
 ON_COMMAND(ID_HELP, &DreditorView::OnHelp)
@@ -1543,6 +1547,12 @@ CMenu* DreditorView::loadPopupMenu(EditorObject* object, CMenu& menu, UINT missi
             break;
         }
 
+        case THIRD_SIDE:
+        {
+            CheckMenuItem(popup->m_hMenu, ID_THIRD_SIDE, MF_CHECKED);
+            break;
+        }
+
         default:
         {
             break;
@@ -1568,15 +1578,18 @@ CMenu* DreditorView::loadPopupMenu(EditorObject* object, CMenu& menu, UINT missi
         }
     }
 
-    // The sides, and the separator below them when Rotate is gone.
-    if (!turns)
+    // The sides, and the separator below them when Rotate is gone. Port-only (Redux HD): by command, as a match map's
+    // menu has a third side's too; the separator is then the first item.
+    for (const UINT sideCommand : {ID_ALLIED, ID_ENEMY, ID_THIRD_SIDE, ID_NEUTRAL})
     {
-        RemoveMenu(popup->m_hMenu, 3, MF_BYPOSITION);
+        RemoveMenu(popup->m_hMenu, sideCommand, MF_BYCOMMAND);
     }
 
-    RemoveMenu(popup->m_hMenu, 2, MF_BYPOSITION);
-    RemoveMenu(popup->m_hMenu, 1, MF_BYPOSITION);
-    RemoveMenu(popup->m_hMenu, 0, MF_BYPOSITION);
+    if (!turns)
+    {
+        RemoveMenu(popup->m_hMenu, 0, MF_BYPOSITION);
+    }
+
     return popup;
 }
 
@@ -2207,6 +2220,19 @@ void DreditorView::OnNeutral()
 void DreditorView::OnUpdateNeutral(CCmdUI* pCmdUI)
 {
     if (clickedObject != nullptr && clickedObject->side == NEUTRAL_SIDE)
+    {
+        pCmdUI->SetCheck(1);
+    }
+}
+
+void DreditorView::OnThirdSide()
+{
+    setClickedSide(THIRD_SIDE);
+}
+
+void DreditorView::OnUpdateThirdSide(CCmdUI* pCmdUI)
+{
+    if (clickedObject != nullptr && clickedObject->side == THIRD_SIDE)
     {
         pCmdUI->SetCheck(1);
     }

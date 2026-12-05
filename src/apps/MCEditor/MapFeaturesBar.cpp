@@ -2,6 +2,7 @@
 #include "MapFeaturesBar.h"
 #include "ObjectLibrary.h"
 #include "TileLibrary.h"
+#include "network/MCMapUnits.h"
 
 int32_t paletteImageWidth = 0x30;
 int32_t paletteImageHeight = 0x30;
@@ -29,11 +30,19 @@ namespace
     inline constexpr UINT ID_MOVER_GROUPS = 0x78;
     inline constexpr UINT ID_OBJECT_GROUPS = 0x212;
     inline constexpr UINT ID_OVERLAY_KINDS = 0x21c;
-    /// <summary>The side radio buttons: side 2, side 1, neutral (and one more the range takes).</summary>
+    /// <summary>
+    /// The side radio buttons: side 2, side 1, neutral and one more the range takes, which (Redux HD) is a match map's
+    /// third side's.
+    /// </summary>
     inline constexpr UINT ID_SIDE_2_RADIO = 0x406;
     inline constexpr UINT ID_SIDE_1_RADIO = 0x407;
     inline constexpr UINT ID_NEUTRAL_RADIO = 0x408;
     inline constexpr UINT ID_LAST_SIDE_RADIO = 0x409;
+    inline constexpr UINT ID_THIRD_SIDE_RADIO = ID_LAST_SIDE_RADIO;
+    /// <summary>Port-only (Redux HD): the gap a measured radio button leaves between its circle and its text.</summary>
+    inline constexpr int RADIO_TEXT_GAP = 4;
+    /// <summary>Port-only (Redux HD): the least space left between measured radio buttons that don't fit.</summary>
+    inline constexpr LONG MIN_RADIO_GAP = 2;
     /// <summary>The mech variant radio buttons, A, W and J (and one more the range takes).</summary>
     inline constexpr UINT ID_VARIANT_FIRST = 500;
     inline constexpr UINT ID_VARIANT_LAST = 503;
@@ -137,6 +146,30 @@ namespace
         return set != nullptr ? set->name : nullptr;
     }
 
+    /// <summary>The side radio button <paramref name="id"/> picks (MCMapSide).</summary>
+    int32_t radioSide(UINT id)
+    {
+        switch (id)
+        {
+            case ID_SIDE_2_RADIO:
+                return MCMapSide::Team1;
+            case ID_SIDE_1_RADIO:
+                return MCMapSide::Team2;
+            case ID_THIRD_SIDE_RADIO:
+                return MCMapSide::Third;
+            default:
+                return MCMapSide::Neutral;
+        }
+    }
+
+    /// <summary>A string resource's text.</summary>
+    CString loadText(UINT id)
+    {
+        CString text;
+        text.LoadString(id);
+        return text;
+    }
+
     /// <summary>The id of building type <paramref name="type"/> of object category <paramref name="group"/>.</summary>
     uint32_t buildingId(int32_t group, int32_t type)
     {
@@ -226,12 +259,8 @@ int MapFeaturesBar::OnCreate(LPCREATESTRUCT lpCreateStruct)
         tabs.InsertItem(TCIF_TEXT, i, name, 0, 0);
     }
 
+    // Port-only (Redux HD): a match map has the Units tab too (its computer units); the original took it away.
     ::SendMessage(tabs.m_hWnd, TCM_ADJUSTRECT, FALSE, reinterpret_cast<LPARAM>(&rect));
-
-    if (multiplayer)
-    {
-        ::SendMessage(tabs.m_hWnd, TCM_DELETEITEM, UNITS_PAGE, 0);
-    }
 
     // The frame lines: under the tabs, white down the left, grey and black down the right, black along the bottom.
     const int displayTop = rect.top;
@@ -513,17 +542,9 @@ BOOL MapFeaturesBar::OnChildNotify(UINT message, WPARAM wParam, LPARAM lParam, L
 
 void MapFeaturesBar::OnSideRadio(UINT nID)
 {
-    if (nID == ID_SIDE_2_RADIO)
+    if (nID == ID_SIDE_2_RADIO || nID == ID_SIDE_1_RADIO || nID == ID_NEUTRAL_RADIO || nID == ID_THIRD_SIDE_RADIO)
     {
-        side = 2;
-    }
-    else if (nID == ID_SIDE_1_RADIO)
-    {
-        side = 1;
-    }
-    else if (nID == ID_NEUTRAL_RADIO)
-    {
-        side = 0;
+        side = radioSide(nID);
     }
 
     const LRESULT count = SendMessage(TB_BUTTONCOUNT, 0, 0);
@@ -976,25 +997,27 @@ void MapFeaturesBar::buildBuildingsPage()
     const int height = sides.bottom - sides.top;
     sides.top = sides.bottom + 3;
     sides.bottom = sides.top + height;
-    std::list<CString> labels;
-    CString first;
-    CString second;
-    CString neutral;
-    first.LoadString(IDS_SIDE_TEAM_1);
-    second.LoadString(IDS_SIDE_TEAM_2);
-    neutral.LoadString(IDS_SIDE_NEUTRAL);
 
-    if (!multiplayer)
+    // Port-only (Redux HD): a match map's buildings may be on its third side too, its button after the teams'.
+    if (multiplayer)
     {
-        first.LoadString(IDS_SIDE_ALLIED);
-        second.LoadString(IDS_SIDE_ENEMY);
+        pageControls.push_back(nullptr);
+        createMeasuredSideButtons(sides, &pageControls[1],
+                                  {{loadText(IDS_SIDE_TEAM_1), ID_SIDE_2_RADIO},
+                                   {loadText(IDS_SIDE_TEAM_2), ID_SIDE_1_RADIO},
+                                   {loadText(IDS_SIDE_THIRD), ID_THIRD_SIDE_RADIO},
+                                   {loadText(IDS_SIDE_NEUTRAL), ID_NEUTRAL_RADIO}});
+    }
+    else
+    {
+        std::list<CString> labels;
+        labels.push_back(loadText(IDS_SIDE_ALLIED));
+        labels.push_back(loadText(IDS_SIDE_ENEMY));
+        labels.push_back(loadText(IDS_SIDE_NEUTRAL));
+        createSideButtons(sides, &pageControls[1], labels);
     }
 
-    labels.push_back(first);
-    labels.push_back(second);
-    labels.push_back(neutral);
-    createSideButtons(sides, &pageControls[1], labels);
-    pageControls[3]->SendMessage(BM_SETCHECK, BST_CHECKED, 0);
+    GetDlgItem(ID_NEUTRAL_RADIO)->SendMessage(BM_SETCHECK, BST_CHECKED, 0);
     // Original behaviour: the side starts at 1 while the neutral button is the one checked.
     side = 1;
     OnObjectGroupChange();
@@ -1046,14 +1069,27 @@ void MapFeaturesBar::buildUnitsPage()
     const int third = (sides.bottom - rect.top) / 3;
     sides.top = third + rect.top - 6;
     sides.bottom = sides.top + third - 6;
-    std::list<CString> labels;
-    CString allied;
-    CString enemy;
-    allied.LoadString(IDS_SIDE_ALLIED);
-    enemy.LoadString(IDS_SIDE_ENEMY);
-    labels.push_back(allied);
-    labels.push_back(enemy);
-    createSideButtons(sides, &pageControls[1], labels);
+
+    // Port-only (Redux HD): a match map's units go on Team 1, Team 2 or its third side.
+    if (multiplayer)
+    {
+        pageControls.push_back(nullptr);
+        CWnd* buttons[3] = {};
+        createMeasuredSideButtons(sides, buttons,
+                                  {{loadText(IDS_SIDE_TEAM_1), ID_SIDE_2_RADIO},
+                                   {loadText(IDS_SIDE_TEAM_2), ID_SIDE_1_RADIO},
+                                   {loadText(IDS_SIDE_THIRD), ID_THIRD_SIDE_RADIO}});
+        pageControls[1] = buttons[0];
+        pageControls[2] = buttons[1];
+        pageControls.back() = buttons[2];
+    }
+    else
+    {
+        std::list<CString> labels;
+        labels.push_back(loadText(IDS_SIDE_ALLIED));
+        labels.push_back(loadText(IDS_SIDE_ENEMY));
+        createSideButtons(sides, &pageControls[1], labels);
+    }
 
     // The variant group box under the side buttons, and its three buttons.
     sides.top = sides.bottom - 3;
@@ -1130,20 +1166,79 @@ void MapFeaturesBar::createSideButtons(const RECT& rect, CWnd** buttons, const s
     const uint32_t width = static_cast<uint32_t>(rect.right - static_cast<LONG>(count) * RADIO_GAP - rect.left) / count;
     CRect button(rect.left + RADIO_GAP, rect.top, rect.left + RADIO_GAP + static_cast<LONG>(width), rect.bottom);
     DWORD style = FIRST_RADIO_STYLE;
-    CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(SendMessage(WM_GETFONT, 0, 0)));
     UINT id = ID_SIDE_2_RADIO;
 
     for (const CString& label : labels)
     {
-        auto* radio = new CButton;
-        *buttons++ = radio;
-        radio->Create(label, style, button, this, id++);
+        *buttons++ = createSideButton(label, style, button, id++);
         button.left = button.right + RADIO_GAP;
         button.right = button.left + static_cast<LONG>(width);
         style = RADIO_STYLE;
-        radio->ModifyStyleEx(0, WS_EX_TRANSPARENT, 0);
-        radio->SendMessage(WM_SETFONT, reinterpret_cast<WPARAM>(font != nullptr ? font->m_hObject : nullptr), TRUE);
     }
+}
+
+void MapFeaturesBar::createMeasuredSideButtons(const RECT& rect, CWnd** buttons, const std::vector<SideButton>& sides)
+{
+    if (sides.empty())
+    {
+        return;
+    }
+
+    // Each button's text and circle, in the palette's font.
+    CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(SendMessage(WM_GETFONT, 0, 0)));
+    std::vector<LONG> widths;
+    LONG needed = 0;
+    {
+        CClientDC dc(this);
+        CFont* oldFont = font != nullptr ? dc.SelectObject(font) : nullptr;
+        const LONG circle = GetSystemMetrics(SM_CXMENUCHECK) + RADIO_TEXT_GAP;
+
+        for (const SideButton& sideButton : sides)
+        {
+            widths.push_back(dc.GetTextExtent(sideButton.label).cx + circle);
+            needed += widths.back();
+        }
+
+        if (oldFont != nullptr)
+        {
+            dc.SelectObject(oldFont);
+        }
+    }
+
+    // The gaps shrink first where the buttons don't fit, then the buttons share the room by what they need; any room
+    // left is shared out evenly.
+    const auto count = static_cast<LONG>(sides.size());
+    const LONG room = rect.right - rect.left;
+    LONG gap = RADIO_GAP;
+
+    if (needed + count * gap > room)
+    {
+        gap = std::max(MIN_RADIO_GAP, (room - needed) / count);
+    }
+
+    const LONG forButtons = std::max(room - count * gap, LONG{0});
+    CRect button(rect.left + gap, rect.top, rect.left + gap, rect.bottom);
+    DWORD style = FIRST_RADIO_STYLE;
+
+    for (size_t i = 0; i < sides.size(); i++)
+    {
+        const LONG width = forButtons >= needed ? widths[i] + (forButtons - needed) / count
+                                                : MulDiv(widths[i], forButtons, std::max(needed, LONG{1}));
+        button.right = button.left + width;
+        buttons[i] = createSideButton(sides[i].label, style, button, sides[i].id);
+        button.left = button.right + gap;
+        style = RADIO_STYLE;
+    }
+}
+
+CButton* MapFeaturesBar::createSideButton(const CString& label, DWORD style, const RECT& rect, UINT id)
+{
+    CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(SendMessage(WM_GETFONT, 0, 0)));
+    auto* radio = new CButton;
+    radio->Create(label, style, rect, this, id);
+    radio->ModifyStyleEx(0, WS_EX_TRANSPARENT, 0);
+    radio->SendMessage(WM_SETFONT, reinterpret_cast<WPARAM>(font != nullptr ? font->m_hObject : nullptr), TRUE);
+    return radio;
 }
 
 void MapFeaturesBar::layoutButtons(int32_t firstId, int32_t endId, WPARAM index, int32_t skipRows)
@@ -1498,24 +1593,22 @@ void MapFeaturesBar::selectObjectButton(WPARAM id)
 
     const uint32_t objectId = buildingId(selected, static_cast<int32_t>(id - FIRST_BUILDING_BUTTON));
 
-    if (!ObjectLibrary::isUnlinkedClass(objectIdClass(objectId)))
+    // The side buttons, enabled for a class that takes part in links; for one that doesn't, the side is neutral. Port-
+    // only (Redux HD): by their ids, as a match map's page has a third side's too.
+    const bool linked = !ObjectLibrary::isUnlinkedClass(objectIdClass(objectId));
+
+    if (!linked)
     {
-        pageControls[1]->SendMessage(BM_SETCHECK, side == 2, 0);
-        pageControls[2]->SendMessage(BM_SETCHECK, side == 1, 0);
-        pageControls[3]->SendMessage(BM_SETCHECK, side == 0, 0);
-        pageControls[1]->EnableWindow(TRUE);
-        pageControls[2]->EnableWindow(TRUE);
-        pageControls[3]->EnableWindow(TRUE);
+        side = MCMapSide::Neutral;
     }
-    else
+
+    for (UINT radioId = ID_SIDE_2_RADIO; radioId <= ID_LAST_SIDE_RADIO; radioId++)
     {
-        pageControls[1]->SendMessage(BM_SETCHECK, BST_UNCHECKED, 0);
-        pageControls[2]->SendMessage(BM_SETCHECK, BST_UNCHECKED, 0);
-        pageControls[3]->SendMessage(BM_SETCHECK, BST_CHECKED, 0);
-        pageControls[1]->EnableWindow(FALSE);
-        pageControls[2]->EnableWindow(FALSE);
-        pageControls[3]->EnableWindow(FALSE);
-        side = 0;
+        if (CWnd* radio = GetDlgItem(static_cast<int>(radioId)); radio != nullptr)
+        {
+            radio->SendMessage(BM_SETCHECK, radioSide(radioId) == side ? BST_CHECKED : BST_UNCHECKED, 0);
+            radio->EnableWindow(linked ? TRUE : FALSE);
+        }
     }
 
     activeView()->SendMessage(WM_EDITOR_SELECT_OBJECT, objectId, side);

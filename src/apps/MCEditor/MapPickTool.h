@@ -47,6 +47,8 @@ enum MapPickFilter : int32_t
     PICK_NOT_PLAYERS = 0x10,
     /// <summary>It isn't the enemy's.</summary>
     PICK_NOT_ENEMYS = 0x20,
+    /// <summary>Port-only (Redux HD): it isn't a match map's third side's.</summary>
+    PICK_NOT_THIRD = 0x40,
 };
 
 /// <summary>

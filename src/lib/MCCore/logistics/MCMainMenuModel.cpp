@@ -96,9 +96,6 @@ namespace
     constexpr std::string_view UpdateDownloadingText = "Waiting for the update to download.";
     constexpr std::string_view UpdateReadyText = "Restart the game to install the update first.";
     /// <summary>A package's size naming its other campaigns, which come with it: "132 MB, with X-Ray".</summary>
-    constexpr std::string_view SizeWithFormat = "{}, with {}";
-    constexpr std::string_view ListComma = ", ";
-    constexpr std::string_view ListAnd = " and ";
 
     /// <summary>The tests' network (<see cref="MCMainMenuModel::SetNetworkForTests"/>).</summary>
     std::optional<bool> NetworkForTests;
@@ -168,42 +165,10 @@ namespace
         return text;
     }
 
-    /// <summary>
-    /// A package's size as a campaign's page gives it, naming the package's other campaigns (<paramref name="names"/>
-    /// but its own, <paramref name="own"/>), which come with it, but where their names say so already, starting with the
-    /// package's <paramref name="title"/> (Darkest Hours' two): "132 MB, with X-Ray". Empty when it isn't known.
-    /// </summary>
-    std::string SizeOf(uint64_t bytes, std::string_view title, const std::vector<std::string>& names, size_t own)
+    /// <summary>A package's size as a campaign's page gives it ("127.9 MB"); empty when it isn't known.</summary>
+    std::string SizeOf(uint64_t bytes)
     {
-        if (bytes == 0)
-        {
-            return {};
-        }
-
-        std::vector<std::string> others;
-
-        for (size_t index = 0; index < names.size(); index++)
-        {
-            if (index != own && !names[index].starts_with(title))
-            {
-                others.push_back(names[index]);
-            }
-        }
-
-        std::string listed;
-
-        for (size_t index = 0; index < others.size(); index++)
-        {
-            if (index > 0)
-            {
-                listed += index + 1 == others.size() ? ListAnd : ListComma;
-            }
-
-            listed += others[index];
-        }
-
-        const std::string size = MCUpdateWork::SizeText(bytes);
-        return others.empty() ? size : std::format(SizeWithFormat, size, listed);
+        return bytes == 0 ? std::string() : MCUpdateWork::SizeText(bytes);
     }
 
     /// <summary>Why a package's change waits for an update's work (MCUpdater::MCHdHold); empty when it doesn't.</summary>
@@ -433,14 +398,10 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
     const auto addGot =
         [&](const MCFanCampaign::MCPackage& package, MCOptionalRef<const MCUpdater::MCCampaignPackage> shown)
     {
-        std::vector<std::string> names;
-        std::ranges::transform(package.Campaigns, std::back_inserter(names),
-                               [](const MCFanCampaign::MCCampaign& campaign) { return campaign.Name; });
         const uint64_t bytes = shown.has_value() && shown->get().Bytes > 0 ? shown->get().Bytes : package.Bytes;
 
-        for (size_t index = 0; index < package.Campaigns.size(); index++)
+        for (const MCFanCampaign::MCCampaign& campaign : package.Campaigns)
         {
-            const MCFanCampaign::MCCampaign& campaign = package.Campaigns[index];
             MCCampaignEntry entry{.Group = std::string(FanGroup),
                                   .Name = campaign.Name,
                                   .Authors = campaign.Credit,
@@ -452,7 +413,7 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
                                   .PackageTitle = package.Title,
                                   .Bytes = bytes,
                                   .Summary = campaign.Summary,
-                                  .Size = SizeOf(bytes, package.Title, names, index)};
+                                  .Size = SizeOf(bytes)};
             FillStage(entry, shown, true);
             add(std::move(entry));
         }
@@ -461,13 +422,9 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
     const auto addOffered = [&](const MCUpdater::MCCampaignPackage& shown)
     {
         const std::string title = MCFanCampaign::TitleOf(shown.Name, shown.Version);
-        std::vector<std::string> names;
-        std::ranges::transform(shown.Campaigns, std::back_inserter(names),
-                               [](const MCContentList::MCCampaignFacts& campaign) { return campaign.Name; });
 
-        for (size_t index = 0; index < shown.Campaigns.size(); index++)
+        for (const MCContentList::MCCampaignFacts& facts : shown.Campaigns)
         {
-            const MCContentList::MCCampaignFacts& facts = shown.Campaigns[index];
             const std::string credit = facts.Credit.empty() ? MCFanCampaign::CreditOf(facts.Authors) : facts.Credit;
             MCCampaignEntry entry{.Group = std::string(FanGroup),
                                   .Name = facts.Name,
@@ -479,7 +436,7 @@ auto MCMainMenuModel::Campaigns() -> MCCampaignList
                                   .Package = shown.Id,
                                   .PackageTitle = title,
                                   .Bytes = shown.Bytes,
-                                  .Size = SizeOf(shown.Bytes, title, names, index)};
+                                  .Size = SizeOf(shown.Bytes)};
             FillStage(entry, shown, false);
             // Not got: none of its data to read (its saves' place, its first mission's map).
             list.Campaigns.push_back(std::move(entry));

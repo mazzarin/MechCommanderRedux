@@ -713,7 +713,7 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Xenocide");
     CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Get");
     CHECK(!MCRemadeTest::Visible(screen, "remove"));
-    CheckFrames(*display, "campaigns_get", {0x9dd443dd, 0x1f629cd8, 0x332d768e});
+    CheckFrames(*display, "campaigns_get", {0xb4a3f554, 0x335f8754, 0x930e5751});
     xenocide.Chosen = true;
     xenocide.Stage = MCUpdater::MCStage::Downloading;
     xenocide.Received = 52'000'000;

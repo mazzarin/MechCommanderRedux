@@ -754,15 +754,15 @@ TEST_CASE("fan campaign: CAMPAIGNS lists the release's packages got or not, each
     CHECK(elsewhere.Picture.empty());
     CHECK(!elsewhere.Removable);
 
-    // Got: its size naming its other campaign, its summary, REMOVE.
+    // Got: its size (the package's, both campaigns' alike), its summary, REMOVE.
     const std::string gotSize = MCUpdateWork::SizeText(GotBytes);
     const MCMainMenuModel::MCCampaignEntry own = ListedCampaign("The Fan's Own");
     CHECK(own.Stage == MCPackageStage::Got);
     CHECK_EQ(own.Line(), std::string("A fan · 3 missions · Not started"));
-    CHECK_EQ(own.Size, std::format("{}, with Raid", gotSize));
+    CHECK_EQ(own.Size, gotSize);
     CHECK_EQ(own.Summary, std::string("Two campaigns in one."));
     CHECK(own.Removable);
-    CHECK_EQ(ListedCampaign("Raid").Size, std::format("{}, with The Fan's Own", gotSize));
+    CHECK_EQ(ListedCampaign("Raid").Size, gotSize);
 
     // Downloading, stopped, failed for space, waiting for an update.
     other.Chosen = true;

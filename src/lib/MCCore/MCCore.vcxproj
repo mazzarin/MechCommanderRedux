@@ -234,6 +234,7 @@
     <ClCompile Include="main\MCArtModes.cpp" />
     <ClCompile Include="main\MCBenchmark.cpp" />
     <ClCompile Include="main\MCErrorReport.cpp" />
+    <ClCompile Include="main\MCFanCampaign.cpp" />
     <ClCompile Include="main\MCForceMessages.cpp" />
     <ClCompile Include="main\MCGameContext.cpp" />
     <ClCompile Include="main\MCGamePaths.cpp" />
@@ -764,6 +765,7 @@
     <ClInclude Include="main\MCBenchmark.h" />
     <ClInclude Include="main\MCDropSlot.h" />
     <ClInclude Include="main\MCErrorReport.h" />
+    <ClInclude Include="main\MCFanCampaign.h" />
     <ClInclude Include="main\MCForceMessages.h" />
     <ClInclude Include="main\MCGameContext.h" />
     <ClInclude Include="main\MCGamePaths.h" />

@@ -30,6 +30,7 @@
 #include "sprite/MCHdArt.h"
 #include "sprite/MCShapeFile.h"
 #include "sprite/MCSpriteTree.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCLogMech.h"
@@ -737,6 +738,21 @@ namespace MCTestGame
             const std::filesystem::path userRoot = UserFolder();
             std::filesystem::create_directories(userRoot);
             MCFileSystem::SetUserRoot(userRoot);
+
+            // Port-only (Redux HD's fan campaigns): --campaign <id> plays the package the game folder's Campaigns\<id>
+            // holds, as the game's start does, its writes in the user folder's Campaigns\<id>.
+            if (const std::optional<std::string_view> campaign = MCTest::Option("campaign"); campaign.has_value())
+            {
+                const auto played = MCFanCampaign::Find(MCFileSystem::GameRoot(), userRoot, *campaign);
+
+                if (!played)
+                {
+                    std::cout << "  --campaign: " << played.error() << "\n";
+                    return false;
+                }
+
+                MCFanCampaign::Play(std::move(*played));
+            }
 
             // The sound system still runs (as in play), into SDL's silent driver.
             SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");

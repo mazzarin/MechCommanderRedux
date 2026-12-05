@@ -89,7 +89,10 @@ struct MCFoundFile
     bool InUserFolder = false;
     /// <summary>Port-only: whether a launcher's folder has it, as a map or mod (MCFileSystem::SetLauncherRoot).</summary>
     bool InLauncherFolder = false;
-    /// <summary>Whether the game's folder (the install) has it.</summary>
+    /// <summary>
+    /// Whether the game's folder (the install) has it; port-only (Redux HD's fan campaigns): in a campaign, or the
+    /// campaign's package (MCFileSystem::SetCampaignRoots), its game data too.
+    /// </summary>
     bool InGameFolder = false;
 };
 
@@ -119,6 +122,18 @@ public:
 
     /// <summary>The launcher's folder, or empty.</summary>
     virtual const std::filesystem::path& LauncherRoot() const = 0;
+
+    /// <summary>
+    /// Sets a fan campaign's package folder, laid over the install, and the folder the campaign's writes go to (empty:
+    /// none, the game's own data).
+    /// </summary>
+    virtual void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes) = 0;
+
+    /// <summary>The fan campaign's package folder, or empty.</summary>
+    virtual const std::filesystem::path& CampaignRoot() const = 0;
+
+    /// <summary>The folder a fan campaign's writes go to, or empty.</summary>
+    virtual const std::filesystem::path& CampaignWriteRoot() const = 0;
 
     /// <summary>Maps a game path to the file on disk, for reading (it may not exist).</summary>
     virtual std::filesystem::path Resolve(std::string_view gamePath) = 0;
@@ -180,6 +195,9 @@ public:
     const std::filesystem::path& UserRoot() const override;
     void SetLauncherRoot(const std::filesystem::path& root) override;
     const std::filesystem::path& LauncherRoot() const override;
+    void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes) override;
+    const std::filesystem::path& CampaignRoot() const override;
+    const std::filesystem::path& CampaignWriteRoot() const override;
     std::filesystem::path Resolve(std::string_view gamePath) override;
     std::filesystem::path ResolveWrite(std::string_view gamePath, bool copyExisting) override;
     bool MakeDirectory(std::string_view gamePath) override;
@@ -193,8 +211,31 @@ public:
     bool CopyFile(std::string_view fromGamePath, std::string_view toGamePath) override;
 
 private:
-    /// <summary>Whether <paramref name="gamePath"/> is looked up in the user folder first.</summary>
+    /// <summary>
+    /// The writable folder <paramref name="gamePath"/> is looked up in first and written to: in a fan campaign its own
+    /// writes' folder, but for the player's own files (MCFileSystem::IsPlayersFile), which stay in the user folder; else
+    /// the user folder. Empty when there's none.
+    /// </summary>
+    const std::filesystem::path& OverlayFor(std::string_view gamePath) const;
+
+    /// <summary>Whether <paramref name="gamePath"/> is looked up in a writable folder first (<see cref="OverlayFor"/>).</summary>
     bool HasOverlay(std::string_view gamePath) const;
+
+    /// <summary>
+    /// Whether <paramref name="gamePath"/> is a save the folders under the writable one never give: in a fan campaign,
+    /// its saves are its own (the install's are the game's own campaigns').
+    /// </summary>
+    bool OverlayOnly(std::string_view gamePath) const;
+
+    /// <summary>
+    /// Whether a fan campaign's package may give <paramref name="gamePath"/>: never a save (<see cref="OverlayOnly"/>)
+    /// nor the player's own files (MCFileSystem::IsPlayersFile), which the user folder alone gives, so a package can't
+    /// put one there.
+    /// </summary>
+    bool PackageMayGive(std::string_view gamePath) const;
+
+    /// <summary>The fan campaign package's copy of <paramref name="gamePath"/>, when it holds one; else none.</summary>
+    std::optional<std::filesystem::path> InCampaignFolder(std::string_view gamePath) const;
 
     /// <summary>
     /// The launcher's copy of <paramref name="gamePath"/>, when it's a map or mod (MCFileSystem::IsLauncherContent) the
@@ -206,6 +247,10 @@ private:
     std::filesystem::path _UserRoot;
     /// <summary>A launcher's folder, read for its maps and mods only and never written (empty: none).</summary>
     std::filesystem::path _LauncherRoot;
+    /// <summary>A fan campaign's package, read and never written (empty: none).</summary>
+    std::filesystem::path _CampaignRoot;
+    /// <summary>The folder a fan campaign's writes go to (empty: none).</summary>
+    std::filesystem::path _CampaignWriteRoot;
 };
 
 /// <summary>

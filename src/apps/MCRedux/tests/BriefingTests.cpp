@@ -2341,7 +2341,9 @@ TEST_CASE("tool: --briefing-json prints what the remade BRIEFING shows of each b
 /// logistics, its start file and each mission's force, roster and store. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
 /// <c>--campaign-from &lt;n&gt;</c> it starts at mission n with the campaign's starting force (saved at mission n and
 /// loaded back, as LOAD GAME loads a save), and with <c>--campaign-to &lt;n&gt;</c> it stops after mission n: one mission
-/// alone, or the rest of a walk a mission stopped. A briefing whose force is all lost (the walk's minute of attacks
+/// alone, or the rest of a walk a mission stopped; with <c>--campaign-save &lt;name&gt;</c> too, the next mission's
+/// briefing is saved as SAVE GAME saves it. With <c>--campaign &lt;id&gt;</c>, a fan campaign's package plays
+/// (main/MCFanCampaign.h). A briefing whose force is all lost (the walk's minute of attacks
 /// against a mission's whole garrison) gets the campaign's starting force back the same way, and says so. With
 /// <c>--shots &lt;folder&gt;</c>, each briefing's picture is saved there.
 /// </summary>
@@ -2363,6 +2365,7 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
     Settle();
     const int32_t from = NumberOption("campaign-from", 0);
     const int32_t to = NumberOption("campaign-to", std::numeric_limits<int32_t>::max());
+    const std::optional<std::string_view> saveAs = MCTest::Option("campaign-save");
     REQUIRE(GlobalLog() != nullptr);
     REQUIRE_EQ(GlobalLog()->SaveCampaign(WalkStartSave), 0);
 
@@ -2426,7 +2429,7 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         ScenarioResult = WonResult;
         Mission()->CloseResultsScreen();
 
-        if (index >= to)
+        if (index >= to && !saveAs.has_value())
         {
             Settle();
             std::cout << std::format("  the walk stopped after mission {}, as asked\n", index);
@@ -2449,5 +2452,58 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         {
             MCTestGame::RunFrame(ToolFrameSeconds);
         }
+
+        // With --campaign-save, the next briefing saved as SAVE GAME saves it, for a later start to load.
+        if (index >= to)
+        {
+            Settle();
+            REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+            REQUIRE(MCSaves::Game().Write(*saveAs) == MCSaves::MCWritten::Saved);
+            std::cout << std::format(
+                "  the walk stopped after mission {}, as asked; mission {}'s briefing ({}) saved as "
+                "{} in {}\n",
+                index, GlobalLog()->CurrentMission,
+                Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario)), *saveAs,
+                MCFileSystem::ToUtf8(MCFileSystem::Resolve(GamePath(SavePath, *saveAs, ".sav"))));
+            break;
+        }
     }
+}
+
+/// <summary>
+/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-load &lt;save&gt;</c> lists the saves as LOAD GAME
+/// does, then loads that one as LOAD GAME loads it and prints the briefing it opens on: with <c>--campaign &lt;id&gt;</c>,
+/// a fan campaign's save, made by the walk's <c>--campaign-save</c> in another run, loaded after a start again.
+/// </summary>
+TEST_CASE_ISOLATED("tool: --campaign-load lists the saves and loads one as LOAD GAME does, on its briefing")
+{
+    const std::optional<std::string_view> name = MCTest::Option("campaign-load");
+
+    if (!name.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    BootWithHdOption();
+    REQUIRE(MCTestGame::StartLogistics());
+    Settle();
+    MCSaves& saves = MCSaves::Game();
+    saves.Refresh();
+
+    for (const MCSaves::MCSave& save : saves.All())
+    {
+        std::cout << std::format("  listed: {} ({}, opens on operation {} mission {}, {} RP)\n", save.Name,
+                                 MCSaves::CampaignShortName(save.Campaign), save.OpensOperation, save.OpensMission,
+                                 save.ResourcePoints);
+    }
+
+    REQUIRE(saves.Find(*name).has_value());
+    const MCSavedGameLoad load = MCMainMenuModel::Play(std::string(*name), true);
+    MCScreenChange::RunPieces(load.Job);
+    REQUIRE(MCMainMenuModel::Played(std::string(*name), *load.Result));
+    Settle();
+    REQUIRE(GlobalLog() != nullptr);
+    REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
+    std::cout << std::format("  {} loaded: mission {}'s briefing ({}), {} RP\n", *name, GlobalLog()->CurrentMission,
+                             Mission()->Scenarios.at(static_cast<size_t>(Mission()->CurrentScenario)), ResourcePoints);
 }

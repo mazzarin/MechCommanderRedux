@@ -633,6 +633,9 @@
     <ClCompile Include="main\MCErrorReport.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCFanCampaign.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCForceMessages.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -2132,6 +2135,9 @@
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCErrorReport.h">
+      <Filter>main</Filter>
+    </ClInclude>
+    <ClInclude Include="main\MCFanCampaign.h">
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCForceMessages.h">

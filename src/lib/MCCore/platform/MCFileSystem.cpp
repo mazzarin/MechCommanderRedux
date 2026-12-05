@@ -308,6 +308,16 @@ namespace
     constexpr std::array<std::string_view, 5> BaseArchives = {"ART.FST", "MISC.FST", "MISSION.FST", "SHAPES.FST",
                                                               "TERRAIN.FST"};
 
+    /// <summary>
+    /// Port-only (Redux HD's fan campaigns): the player's own files' kind in the folders' root (MCFileSystem::IsPlayersFile),
+    /// and the game's own settings of that kind, which a campaign's package gives.
+    /// </summary>
+    constexpr std::string_view PlayersKind = ".cfg";
+    constexpr std::string_view GameSettingsFile = "SYSTEM.CFG";
+
+    /// <summary>A save's kind (MCSaves' SaveExtension): in a fan campaign, its own folder's alone.</summary>
+    constexpr std::string_view SaveKind = ".sav";
+
     /// <summary>A launcher's maps' and mods' kinds, and the folder its missions are in.</summary>
     constexpr std::string_view ArchiveKind = ".fst";
     constexpr std::string_view MissionKind = ".mpk";
@@ -317,6 +327,12 @@ namespace
     bool IsKind(std::string_view name, std::string_view kind)
     {
         return name.size() > kind.size() && MCIEquals(name.substr(name.size() - kind.size()), kind);
+    }
+
+    /// <summary>The game path of <paramref name="name"/> in the game folder <paramref name="folder"/> (empty: the root).</summary>
+    std::string InFolder(std::string_view folder, std::string_view name)
+    {
+        return folder.empty() ? std::string(name) : std::format("{}\\{}", folder, name);
     }
 
     /// <summary>
@@ -359,9 +375,36 @@ MCDiskFileSource::MCDiskFileSource() : _Root(std::filesystem::current_path())
 {
 }
 
+const std::filesystem::path& MCDiskFileSource::OverlayFor(std::string_view gamePath) const
+{
+    return !_CampaignWriteRoot.empty() && !MCFileSystem::IsPlayersFile(gamePath) ? _CampaignWriteRoot : _UserRoot;
+}
+
 bool MCDiskFileSource::HasOverlay(std::string_view gamePath) const
 {
-    return !_UserRoot.empty() && !IsAbsoluteGamePath(gamePath);
+    return !OverlayFor(gamePath).empty() && !IsAbsoluteGamePath(gamePath);
+}
+
+bool MCDiskFileSource::OverlayOnly(std::string_view gamePath) const
+{
+    return !_CampaignWriteRoot.empty() && IsKind(gamePath, SaveKind);
+}
+
+bool MCDiskFileSource::PackageMayGive(std::string_view gamePath) const
+{
+    return !OverlayOnly(gamePath) && !MCFileSystem::IsPlayersFile(gamePath);
+}
+
+std::optional<std::filesystem::path> MCDiskFileSource::InCampaignFolder(std::string_view gamePath) const
+{
+    if (_CampaignRoot.empty() || IsAbsoluteGamePath(gamePath) || !PackageMayGive(gamePath))
+    {
+        return std::nullopt;
+    }
+
+    std::filesystem::path package = ResolveFrom(_CampaignRoot, gamePath);
+    std::error_code error;
+    return std::filesystem::is_regular_file(package, error) ? std::optional(std::move(package)) : std::nullopt;
 }
 
 void MCDiskFileSource::SetGameRoot(const std::filesystem::path& root)
@@ -400,6 +443,22 @@ const std::filesystem::path& MCDiskFileSource::LauncherRoot() const
     return _LauncherRoot;
 }
 
+void MCDiskFileSource::SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes)
+{
+    _CampaignRoot = package;
+    _CampaignWriteRoot = writes;
+}
+
+const std::filesystem::path& MCDiskFileSource::CampaignRoot() const
+{
+    return _CampaignRoot;
+}
+
+const std::filesystem::path& MCDiskFileSource::CampaignWriteRoot() const
+{
+    return _CampaignWriteRoot;
+}
+
 std::optional<std::filesystem::path> MCDiskFileSource::InLauncherFolder(std::string_view gamePath) const
 {
     if (_LauncherRoot.empty() || IsAbsoluteGamePath(gamePath) || !MCFileSystem::IsLauncherContent(gamePath))
@@ -416,13 +475,20 @@ std::filesystem::path MCDiskFileSource::Resolve(std::string_view gamePath)
 {
     if (HasOverlay(gamePath))
     {
-        std::filesystem::path user = ResolveFrom(_UserRoot, gamePath);
+        std::filesystem::path user = ResolveFrom(OverlayFor(gamePath), gamePath);
         std::error_code error;
 
-        if (std::filesystem::exists(user, error))
+        if (std::filesystem::exists(user, error) || OverlayOnly(gamePath))
         {
             return user;
         }
+    }
+
+    // Port-only (Redux HD's fan campaigns): the package's files over the install's, as its authors copied them over
+    // their game folder.
+    if (std::optional<std::filesystem::path> package = InCampaignFolder(gamePath))
+    {
+        return std::move(*package);
     }
 
     if (std::optional<std::filesystem::path> launcher = InLauncherFolder(gamePath))
@@ -440,14 +506,16 @@ std::filesystem::path MCDiskFileSource::ResolveWrite(std::string_view gamePath, 
         return ResolveFrom(_Root, gamePath);
     }
 
-    std::filesystem::path user = ResolveFrom(_UserRoot, gamePath);
+    std::filesystem::path user = ResolveFrom(OverlayFor(gamePath), gamePath);
     std::error_code error;
     std::filesystem::create_directories(user.parent_path(), error);
 
-    if (copyExisting && !std::filesystem::exists(user, error))
+    if (copyExisting && !OverlayOnly(gamePath) && !std::filesystem::exists(user, error))
     {
-        // The copy the game reads: a launcher's map or mod, else the install's (the launcher's folder is never written).
-        const std::filesystem::path installed = InLauncherFolder(gamePath).value_or(ResolveFrom(_Root, gamePath));
+        // The copy the game reads: a fan campaign's, else a launcher's map or mod, else the install's (neither the
+        // campaign's package nor the launcher's folder is ever written).
+        const std::filesystem::path installed =
+            InCampaignFolder(gamePath).value_or(InLauncherFolder(gamePath).value_or(ResolveFrom(_Root, gamePath)));
 
         if (std::filesystem::is_regular_file(installed, error))
         {
@@ -511,7 +579,17 @@ std::vector<MCFoundFile> MCDiskFileSource::FindFileSources(std::string_view game
 
     if (HasOverlay(gamePattern))
     {
-        AddMatches(ResolveFrom(_UserRoot, folder), pattern, files, &MCFoundFile::InUserFolder);
+        AddMatches(ResolveFrom(OverlayFor(gamePattern), folder), pattern, files, &MCFoundFile::InUserFolder);
+    }
+
+    // In a fan campaign, its saves are its own: the package's and the install's aren't listed.
+    const auto notOverlayOnly = [this, &folder](std::string_view name) { return !OverlayOnly(InFolder(folder, name)); };
+
+    // A fan campaign's package lists as the game's data, but for what it may not give.
+    if (!_CampaignRoot.empty() && !IsAbsoluteGamePath(gamePattern))
+    {
+        AddMatches(ResolveFrom(_CampaignRoot, folder), pattern, files, &MCFoundFile::InGameFolder,
+                   [this, &folder](std::string_view name) { return PackageMayGive(InFolder(folder, name)); });
     }
 
     // A launcher's folder lists only its maps and mods.
@@ -519,13 +597,10 @@ std::vector<MCFoundFile> MCDiskFileSource::FindFileSources(std::string_view game
     {
         AddMatches(ResolveFrom(_LauncherRoot, folder), pattern, files, &MCFoundFile::InLauncherFolder,
                    [&folder](std::string_view name)
-                   {
-                       return MCFileSystem::IsLauncherContent(folder.empty() ? std::string(name)
-                                                                             : std::format("{}\\{}", folder, name));
-                   });
+                   { return MCFileSystem::IsLauncherContent(InFolder(folder, name)); });
     }
 
-    AddMatches(ResolveFrom(_Root, folder), pattern, files, &MCFoundFile::InGameFolder);
+    AddMatches(ResolveFrom(_Root, folder), pattern, files, &MCFoundFile::InGameFolder, notOverlayOnly);
     std::ranges::sort(files, MCFileSystem::NameLess, &MCFoundFile::Name);
     return files;
 }
@@ -548,10 +623,16 @@ bool MCDiskFileSource::RemoveSave(std::string_view gamePath)
 
     if (HasOverlay(gamePath))
     {
-        std::filesystem::remove(ResolveFrom(_UserRoot, gamePath), error);
+        std::filesystem::remove(ResolveFrom(OverlayFor(gamePath), gamePath), error);
     }
 
-    std::filesystem::remove(ResolveFrom(_Root, gamePath), error);
+    // In a fan campaign, the game writes its campaign's folder alone: the install's saves are the game's own
+    // campaigns'.
+    if (_CampaignWriteRoot.empty())
+    {
+        std::filesystem::remove(ResolveFrom(_Root, gamePath), error);
+    }
+
     return !Exists(gamePath);
 }
 
@@ -660,6 +741,33 @@ namespace MCFileSystem
     const std::filesystem::path& LauncherRoot()
     {
         return Files().LauncherRoot();
+    }
+
+    void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes)
+    {
+        Files().SetCampaignRoots(package, writes);
+    }
+
+    const std::filesystem::path& CampaignRoot()
+    {
+        return Files().CampaignRoot();
+    }
+
+    const std::filesystem::path& CampaignWriteRoot()
+    {
+        return Files().CampaignWriteRoot();
+    }
+
+    bool IsPlayersFile(std::string_view gamePath)
+    {
+        if (IsAbsoluteGamePath(gamePath))
+        {
+            return false;
+        }
+
+        std::vector<std::string> parts = SplitGamePath(gamePath);
+        std::erase(parts, ".");
+        return parts.size() == 1 && IsKind(parts[0], PlayersKind) && !MCIEquals(parts[0], GameSettingsFile);
     }
 
     bool IsLauncherContent(std::string_view gamePath)

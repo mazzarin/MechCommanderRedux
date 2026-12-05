@@ -80,9 +80,9 @@ namespace
     /// </summary>
     constexpr std::string_view CampaignHdFolder = "HD";
     /// <summary>
-    /// Port-only (SPEC-campaigns.md's "HD"): the HD pack's folder of the fan campaigns installed by default, whose HD
-    /// comes with the pack's: laid out as the install's Campaigns folder holds an add-on's, each package's own HD in a
-    /// folder named by its id and their shared pictures and maps in CampaignHdFolder.
+    /// Port-only (SPEC-campaigns.md's "HD"): the HD pack's folder of the fan campaigns installed by default: their
+    /// shared pictures and maps, which come with the pack's, in CampaignHdFolder (as the install's Campaigns folder holds
+    /// the add-on packages'). A package's own HD stays in its package, removed with it.
     /// </summary>
     constexpr std::string_view PackCampaignsFolder = "campaigns";
     constexpr std::string_view UnmadeFile = "hd-unmade.txt";
@@ -938,12 +938,11 @@ namespace
         std::optional<bool> FolderExists;
         /// <summary>
         /// Port-only (SPEC-campaigns.md's "HD", ReadCampaign): the fan campaign's package the campaign's art was found for
-        /// (MCFileSystem::CampaignRoot then; none: not looked yet), its HD folder when it has one (its package's own,
-        /// else the pack's for it: PackCampaignsFolder), the fan campaigns' shared HD (the pictures and maps several
-        /// add-on packages share: the install's Campaigns/HD) when there is one, the pack's for the packages installed by
-        /// default (their shared pictures and maps, looked for whether or not one plays) when it has it, and the pack's
-        /// folders of art its package changed (its UnmadeFile, lower case, '/' between folders), each standing for those
-        /// below it.
+        /// (MCFileSystem::CampaignRoot then; none: not looked yet), its HD folder when it has one, the fan campaigns'
+        /// shared HD (the pictures and maps several add-on packages share: the install's Campaigns/HD) when there is one,
+        /// the pack's for the packages installed by default (their shared pictures and maps, PackCampaignsFolder's, looked
+        /// for whether or not one plays) when it has it, and the pack's folders of art its package changed (its
+        /// UnmadeFile, lower case, '/' between folders), each standing for those below it.
         /// </summary>
         std::optional<std::filesystem::path> CampaignRead;
         std::optional<std::filesystem::path> CampaignHd;
@@ -2437,13 +2436,11 @@ namespace
         const std::filesystem::path root = MCFileSystem::CampaignRoot();
         state.CampaignRead = root;
         std::error_code error;
-        // The default packages' HD, in the pack: their shared pictures whether or not one plays (CAMPAIGNS shows theirs).
-        const std::filesystem::path pack = MCHdArt::PackFolder();
-        const std::filesystem::path packCampaigns = pack.empty() ? std::filesystem::path() : pack / PackCampaignsFolder;
 
-        if (!packCampaigns.empty())
+        // The default packages' shared HD, in the pack: looked for whether or not one plays (CAMPAIGNS shows theirs).
+        if (const std::filesystem::path pack = MCHdArt::PackFolder(); !pack.empty())
         {
-            if (const std::filesystem::path shared = packCampaigns / CampaignHdFolder;
+            if (const std::filesystem::path shared = pack / PackCampaignsFolder / CampaignHdFolder;
                 std::filesystem::is_directory(shared, error))
             {
                 state.PackCampaignsHd = shared;
@@ -2455,17 +2452,9 @@ namespace
             return;
         }
 
-        // Its own HD: its package's, else the pack's for it, by its id (the package's folder's name).
-        const std::filesystem::path id = root.has_filename() ? root.filename() : root.parent_path().filename();
-
         if (const std::filesystem::path hd = root / CampaignHdFolder; std::filesystem::is_directory(hd, error))
         {
             state.CampaignHd = hd;
-        }
-        else if (const std::filesystem::path inPack = packCampaigns / id;
-                 !packCampaigns.empty() && !id.empty() && std::filesystem::is_directory(inPack, error))
-        {
-            state.CampaignHd = inPack;
         }
 
         // The fan campaigns' shared HD sits beside the packages, named as a package's own.
@@ -2520,8 +2509,8 @@ namespace
         SDL_Log("HD art: the fan campaign's art from %s%s%s%s, %zu folders of it unmade (%s)",
                 state.CampaignHd.has_value() ? "its HD, then " : "",
                 state.SharedHd.has_value() ? "the fan campaigns' shared HD (pictures), then " : "",
-                state.PackCampaignsHd.has_value() ? "the pack's for its packages (pictures), then " : "", "the pack",
-                state.Unmade.size(), MCFileSystem::ToUtf8(root).c_str());
+                state.PackCampaignsHd.has_value() ? "the default packages' shared HD (pictures), then " : "",
+                "the pack", state.Unmade.size(), MCFileSystem::ToUtf8(root).c_str());
     }
 
     /// <summary>
@@ -2615,7 +2604,7 @@ namespace
         FrameFolder folder{.Path = path, .Names = names, .Root = pack};
         std::optional<std::filesystem::path> inPack;
 
-        // A campaign's packs first: the pack's for the default packages lie inside it.
+        // A campaign's packs first: the default packages' shared HD lies inside the pack.
         if (const std::optional<std::filesystem::path> root = CampaignPackOf(state, path); root.has_value())
         {
             inPack = InsideOf(path, *root);

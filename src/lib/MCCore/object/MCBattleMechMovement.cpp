@@ -1101,15 +1101,25 @@ namespace
         return true;
     }
 
-    /// <summary>
-    /// Port-only (MechBraking): the mover other than <paramref name="self"/> that holds
-    /// <paramref name="cell"/> (stands in it, or the original's lock ahead of it took it), if any.
-    /// </summary>
-    auto HolderOf(const MCPathRangeLock& cell, int32_t self) -> std::shared_ptr<MCMover>
+    /// <summary>Whether <paramref name="lock"/> is <paramref name="cell"/>.</summary>
+    auto SameCell(const MCPathRangeLock& lock, const MCPathRangeLock& cell) -> bool
     {
-        const auto same = [&](int32_t tileR, int32_t tileC, int32_t cellR, int32_t cellC)
-        { return tileR == cell.TileR && tileC == cell.TileC && cellR == cell.CellR && cellC == cell.CellC; };
+        return lock.TileR == cell.TileR && lock.TileC == cell.TileC && lock.CellR == cell.CellR &&
+               lock.CellC == cell.CellC;
+    }
 
+    /// <summary>The cell an object map record stands in.</summary>
+    auto PlaceOf(const MCObjectPosition& at) -> MCPathRangeLock
+    {
+        return {at.TileR, at.TileC, at.CellR, at.CellC};
+    }
+
+    /// <summary>
+    /// Port-only (MechBraking): <see cref="HolderOf"/> by every roster slot in part id order, the first mover that stands
+    /// in <paramref name="cell"/> or took it in its range locks: for a roster a mover stands in twice.
+    /// </summary>
+    auto HolderByRoster(const MCPathRangeLock& cell, int32_t self) -> std::shared_ptr<MCMover>
+    {
         for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; ++part)
         {
             std::shared_ptr<MCMover> mover = part == self ? nullptr : GetMoverFromPartId(part);
@@ -1120,14 +1130,14 @@ namespace
             }
 
             if (const std::shared_ptr<MCObjectPosition> at = mover->ObjPosition.lock();
-                at != nullptr && same(at->TileR, at->TileC, at->CellR, at->CellC))
+                at != nullptr && SameCell(PlaceOf(*at), cell))
             {
                 return mover;
             }
 
             for (const MCPathRangeLock& lock : mover->PathRangeLocks)
             {
-                if (same(lock.TileR, lock.TileC, lock.CellR, lock.CellC))
+                if (SameCell(lock, cell))
                 {
                     return mover;
                 }
@@ -1135,6 +1145,62 @@ namespace
         }
 
         return nullptr;
+    }
+
+    /// <summary>
+    /// Port-only (MechBraking): the mover other than <paramref name="self"/> that holds
+    /// <paramref name="cell"/> (stands in it, or the original's lock ahead of it took it), if any: of those, the one
+    /// with the lowest part id.
+    /// </summary>
+    /// <remarks>
+    /// Port-only (Redux HD): the movers standing in the cell are the object map's on its tile row, and those whose range
+    /// locks took it are filed (MCMover::RangeLockHoldersOf), so no other mover is looked at; the walk through every
+    /// roster slot (<see cref="HolderByRoster"/>, a 256-unit match's frames spent a sixth of their logic in it) finds the
+    /// same mover.
+    /// </remarks>
+    auto HolderOf(const MCPathRangeLock& cell, int32_t self) -> std::shared_ptr<MCMover>
+    {
+        if (!MCMover::RangeLocksFiledByRoster())
+        {
+            return HolderByRoster(cell, self);
+        }
+
+        std::optional<int32_t> first;
+        const auto consider = [&first, self](int32_t part)
+        {
+            if (part != self && (!first.has_value() || part < *first))
+            {
+                first = part;
+            }
+        };
+
+        // A mover is in the roster at its part id's slot (or not at all, and no walk finds it).
+        for (const std::shared_ptr<MCObjectPosition>& at : GameObjectMap().Row(cell.TileR))
+        {
+            if (!SameCell(PlaceOf(*at), cell))
+            {
+                continue;
+            }
+
+            const auto mover = std::dynamic_pointer_cast<MCMover>(LockObject(at->Object));
+
+            if (mover != nullptr && mover->ObjPosition.lock() == at && GetMoverFromPartId(mover->PartId) == mover)
+            {
+                consider(mover->PartId);
+            }
+        }
+
+        for (const int32_t part : MCMover::RangeLockHoldersOf(cell))
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+                mover != nullptr && std::ranges::any_of(mover->PathRangeLocks, [&cell](const MCPathRangeLock& lock)
+                                                        { return SameCell(lock, cell); }))
+            {
+                consider(part);
+            }
+        }
+
+        return first.has_value() ? GetMoverFromPartId(*first) : nullptr;
     }
 
     /// <summary>

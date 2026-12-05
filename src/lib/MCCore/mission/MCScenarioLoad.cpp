@@ -1016,6 +1016,7 @@ auto MCScenario::LoadParts(MCFitIniFile& file) -> void
     RequireFitBlock(file, "Parts", " Could not find Parts Block ");
     const auto numParts = RequireFit<uint32_t>(file, "NumParts", " Could not find NumParts in Parts Block ");
     MoverRoster.fill({});
+    MCMover::ForgetRangeLocks();
     Parts.clear();
 
     if (numParts != 0)

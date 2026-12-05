@@ -95,7 +95,11 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
 
         // The pilot: its profile file, or "PMW" and its id in five digits; the brain the row names, or the default.
         const COleVariant pilotId = rows["MWID"];
-        pilotTable.FindFirst("[MWID] = " + Vb::CStr(pilotId));
+
+        if (!Vb::IsNull(pilotId))
+        {
+            pilotTable.FindFirst("[MWID] = " + Vb::CStr(pilotId));
+        }
 
         if (Vb::IsNull(pilotId) || pilotTable.noMatch)
         {

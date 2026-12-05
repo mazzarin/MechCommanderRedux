@@ -1254,7 +1254,7 @@ TEST_CASE("content removal: a committed swap that can't finish its clearing keep
     disk.HoldOpen(setAside);
     const auto held = MCContentRemoval::Remove(disk, Game, std::chrono::milliseconds(0));
     REQUIRE(!held.has_value());
-    CHECK(held.error().find("data/mod.fit") != std::string::npos);
+    CHECK(held.error().Reason.find("data/mod.fit") != std::string::npos);
     CHECK_EQ(disk.Files().at(setAside).Bytes, std::string("the folder's own mod"));
     CHECK(disk.Files().contains(GamePath(MCContentSwap::JournalFile)));
     CHECK(disk.Files().contains(GamePath(MCInstalled::RecordPath)));
@@ -1309,9 +1309,9 @@ TEST_CASE("content removal: a repair's giving up stopped at any step is finished
 
             if (!removed || !update.BackupKept(disk.Files()))
             {
-                FAIL_CHECK(
-                    std::format("step {} keep {}: {}", step, keepAll,
-                                removed ? std::string("Redux backup lacks the folder's own files") : removed.error()));
+                FAIL_CHECK(std::format("step {} keep {}: {}", step, keepAll,
+                                       removed ? std::string("Redux backup lacks the folder's own files")
+                                               : removed.error().Reason));
             }
         }
     }
@@ -1365,7 +1365,8 @@ TEST_CASE("content removal: a recorded file that can't be looked at keeps the re
     REQUIRE(MCContentSwap::Run(disk, Game).Outcome == MCOutcome::Swapped);
     disk.FailStat(GamePath("ART.FST"));
     const auto unseen = MCContentRemoval::Remove(disk, Game, std::chrono::milliseconds(0));
-    CHECK(unseen.error_or("").find("ART.FST") != std::string::npos);
+    REQUIRE(!unseen.has_value());
+    CHECK(unseen.error().Reason.find("ART.FST") != std::string::npos);
     CHECK(disk.Files().contains(GamePath(MCInstalled::RecordPath)));
     CHECK(disk.Files().contains(GamePath("ART.FST")));
 

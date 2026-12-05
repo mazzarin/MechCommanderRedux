@@ -19,6 +19,27 @@ namespace MCContentRemoval
     /// <summary>How long removal waits for running copies of the game to quit.</summary>
     constexpr std::chrono::seconds GameWait{15};
 
+    /// <summary>What removal does about other copies of the game running from the folder.</summary>
+    enum class MCRunningCopies
+    {
+        /// <summary>Waited for to quit; still running, nothing is removed.</summary>
+        WaitFor,
+        /// <summary>
+        /// Removed from under them, unless one is swapping or removing (the lock held exclusive): the player's choice
+        /// under Wine, where a copy can be left running out of sight in another prefix, and a running program's files
+        /// can still be deleted.
+        /// </summary>
+        RemoveAnyway,
+    };
+
+    /// <summary>Why removal didn't finish.</summary>
+    struct MCRemovalError
+    {
+        std::string Reason;
+        /// <summary>Another copy of the game held the folder past the wait (MCRunningCopies::WaitFor): nothing went.</summary>
+        bool CopyRunning = false;
+    };
+
     /// <summary>What removal did with the recorded files.</summary>
     struct MCRemoved
     {
@@ -30,11 +51,13 @@ namespace MCContentRemoval
 
     /// <summary>
     /// Removes the content of <paramref name="gameFolder"/>, waiting up to <paramref name="wait"/> for running copies
-    /// of the game to quit. A folder with no update folder has none to remove.
+    /// of the game to quit, or, with MCRunningCopies::RemoveAnyway, waiting for none. A folder with no update folder has
+    /// none to remove.
     /// </summary>
     /// <returns>What it removed and left, or why it couldn't (a copy still running, an update it can't finish, then
     /// nothing gone; a record it can't read; a file it can't look at, read or remove: what it could remove is gone, and
     /// the record stays for another try).</returns>
-    std::expected<MCRemoved, std::string> Remove(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
-                                                 std::chrono::milliseconds wait = GameWait);
+    std::expected<MCRemoved, MCRemovalError> Remove(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
+                                                    std::chrono::milliseconds wait = GameWait,
+                                                    MCRunningCopies copies = MCRunningCopies::WaitFor);
 }

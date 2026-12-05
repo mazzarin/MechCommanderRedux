@@ -306,6 +306,13 @@ namespace
             }
             case MCUpdater::MCStage::Ready:
             {
+                // Closing that copy is the player's to do (one left out of sight under Wine, say).
+                if (pack.CopyRunning)
+                {
+                    return std::format("Another copy of the game is running. Close it, then {}.",
+                                       MCUpdater::CanStartAgain() ? "restart" : "start the game again");
+                }
+
                 if (!MCUpdater::CanStartAgain())
                 {
                     return pack.Chosen ? "Downloaded. It shows when the game next starts."

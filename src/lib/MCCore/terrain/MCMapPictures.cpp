@@ -79,9 +79,12 @@ namespace MCMapPictures
         /// <summary>The stripes a picture is packed in, each on a thread: a fixed count, so the files are the same on
         /// every machine.</summary>
         constexpr int32_t PackedStripes = 16;
-        /// <summary>The pack's BC7 (--hd-compress: the most effort, entropy reduction 0.5), in stripes, and zstd level
-        /// (the pack's streams').</summary>
-        constexpr MCBc7::MCBc7Options PackedBc7 = {MCBc7::MaxEffort, 0.5f, PackedStripes};
+        /// <summary>The bytes the entropy reduction looks back through: a quarter of bc7enc_rdo's own, a third of its
+        /// time for a file a few percent larger.</summary>
+        constexpr uint32_t PackedRdoWindow = 64;
+        /// <summary>The pack's BC7 (--hd-compress: the most effort, entropy reduction 0.5) in stripes, with a shorter
+        /// look back, and zstd level (the pack's streams').</summary>
+        constexpr MCBc7::MCBc7Options PackedBc7 = {MCBc7::MaxEffort, 0.5f, PackedStripes, PackedRdoWindow};
         constexpr int32_t PackedLevel = 19;
         constexpr uint8_t Opaque = 255;
         /// <summary>A drawn picture's index picture: R the original's index, G that it has one (R8G8).</summary>

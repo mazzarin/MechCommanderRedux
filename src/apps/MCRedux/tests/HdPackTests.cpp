@@ -231,7 +231,8 @@ TEST_CASE("hd art: BC7 blocks decode close to the pixels encoded, padding exactl
 /// <summary>
 /// BC7 in stripes (MCBc7Options::Stripes, the map pictures' packing on several threads): without the entropy
 /// reduction the blocks are those of one pass; with it each stripe is reduced on its own, the same blocks at every
-/// call, as close to the pixels as one pass's. More stripes than block rows are as many as there are rows.
+/// call, as close to the pixels as one pass's, and with a shorter look back. More stripes than block rows are as many
+/// as there are rows.
 /// </summary>
 TEST_CASE("hd art: BC7 in stripes encodes the blocks of one pass, entropy-reduced a stripe at a time")
 {
@@ -253,6 +254,12 @@ TEST_CASE("hd art: BC7 in stripes encodes the blocks of one pass, entropy-reduce
                              stripedPsnr, Stripes);
     CHECK(stripedPsnr >= MinimumPsnr);
     CHECK(std::abs(stripedPsnr - reducedPsnr) < 0.5);
+
+    constexpr uint32_t Window = 64;
+    const double windowPsnr =
+        Psnr(picture, MCBc7::Decode(MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, Stripes, Window}),
+                                    Width, Height));
+    CHECK(windowPsnr >= MinimumPsnr);
 
     const int32_t blockRows = MCBc7::Padded(Height) / MCBc7::BlockSide;
     CHECK(MCBc7::Encode(picture, Width, Height, {MCBc7::MaxEffort, Lambda, blockRows * 2}) ==

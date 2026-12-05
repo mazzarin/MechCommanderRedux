@@ -181,7 +181,7 @@ set by day until you change it, as every mission of the original is.
   units as ever.
 
 In the mission's .FIT file this is [Environment]'s st TimeOfDay ("Day", "Dusk" or
-"Night"), and a VisualRangeTable of 256 entries in [GameScale]; the project's README.md
+"Night"), and a VisualRangeTable of 256 entries in [GameScale]; the project's MANUAL.md
 has the details.
 
 
@@ -199,7 +199,7 @@ original is.
 
 In the mission's .FIT file this is [Environment]'s st Weather ("Clear", "Rain",
 "Downpour", "LightSnow", "Snow" or "Blizzard"), in the same [Environment] block as a dusk
-or night mission's TimeOfDay; the project's README.md has the details.
+or night mission's TimeOfDay; the project's MANUAL.md has the details.
 
 
 Match maps for Redux HD
@@ -222,7 +222,7 @@ have beyond 1998's.
 - Mission > Preview in Redux HD saves the map and opens it in the game, paused, with the
   whole map shown.
 
-The project's README.md has the details.
+The project's MANUAL.md has the details.
 
 
 If something goes wrong

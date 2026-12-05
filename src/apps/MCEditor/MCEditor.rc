@@ -156,6 +156,12 @@ BEGIN
             MENUITEM "&Snow", ID_MISSION_WEATHER_SNOW
             MENUITEM "&Blizzard", ID_MISSION_WEATHER_BLIZZARD
         END
+        MENUITEM SEPARATOR
+        MENUITEM "T&hird Side...", ID_MISSION_THIRD_SIDE
+        MENUITEM "Time &Limit...", ID_MISSION_TIME_LIMIT
+        MENUITEM "&Match Options...", ID_MISSION_MATCH_OPTIONS
+        MENUITEM SEPARATOR
+        MENUITEM "&Preview in Redux HD", ID_MISSION_PREVIEW
     END
     POPUP "&Tools"
     BEGIN

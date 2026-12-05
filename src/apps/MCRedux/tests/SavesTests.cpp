@@ -987,8 +987,8 @@ TEST_CASE_ISOLATED("game: the main menu shows the saves as known, then one put i
     CHECK(!MCSaves::Game().Looking());
     CHECK_EQ(main.ContinueLine(), "Original campaign · Operation 1, mission 2");
     const MCMainMenuModel::MCCampaignList campaigns = MCMainMenuModel::Campaigns();
-    REQUIRE(!campaigns.Latest.empty());
-    CHECK_EQ(campaigns.Latest[0], std::string(Later));
+    REQUIRE(!campaigns.Campaigns.empty());
+    CHECK_EQ(campaigns.Campaigns[0].Latest, std::string(Later));
 }
 
 /// <summary>
@@ -1168,8 +1168,8 @@ TEST_CASE_ISOLATED("game: LOAD GAME, its DELETE question and SAVE GAME draw the 
     };
 
     constexpr std::array<MCDrawn, 3> Drawn = {{
-        {"load", {0x0ecd4154, 0xcf045353, 0x127ea482}},
-        {"delete", {0x48c1f918, 0xb33ad7f2, 0xe5901b43}},
+        {"load", {0x0ecd4154, 0x9a1ea64d, 0x127ea482}},
+        {"delete", {0x48c1f918, 0xe5fbd6b2, 0xe5901b43}},
         {"save", {0x87193fe8, 0x9d88c4cf, 0x94b9fa16}},
     }};
 

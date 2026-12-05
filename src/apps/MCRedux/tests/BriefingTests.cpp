@@ -1477,11 +1477,13 @@ TEST_CASE_ISOLATED(
 
     // CAMPAIGNS: the original's CONTINUE the good save; the expansion not started.
     const MCMainMenuModel::MCCampaignList campaigns = MCMainMenuModel::Campaigns();
-    REQUIRE_EQ(campaigns.Rows.size(), size_t{2});
-    CHECK_EQ(campaigns.Rows[0].Line, "MechCommander · Operation 1, mission 1");
-    CHECK_EQ(campaigns.Latest[0], std::string(GoodSave));
-    CHECK_EQ(campaigns.Rows[1].Line, "Desperate Measures · Not started");
-    CHECK(campaigns.Latest[1].empty());
+    REQUIRE_EQ(campaigns.Campaigns.size(), size_t{2});
+    CHECK_EQ(campaigns.Campaigns[0].Name, "MechCommander");
+    CHECK_EQ(campaigns.Campaigns[0].Played, "Operation 1, mission 1");
+    CHECK_EQ(campaigns.Campaigns[0].Latest, std::string(GoodSave));
+    CHECK_EQ(campaigns.Campaigns[1].Name, "Desperate Measures");
+    CHECK_EQ(campaigns.Campaigns[1].Played, std::string(MCMainMenuModel::NotStarted));
+    CHECK(campaigns.Campaigns[1].Latest.empty());
 
     // LOAD GAME: every save, the damaged ones by name alone; LOAD on one says it couldn't be loaded.
     REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));

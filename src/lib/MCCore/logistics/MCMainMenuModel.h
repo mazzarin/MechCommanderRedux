@@ -43,15 +43,39 @@ namespace MCMainMenuModel
     };
 
     /// <summary>
-    /// CAMPAIGNS: a row a campaign (the original, the expansion; fan campaigns later, SPEC-campaigns.md) with where it
-    /// stands, each one's latest save (none: not started), and the row picked as it opens (the latest save's campaign,
-    /// else the original).
+    /// Port-only (SPEC-campaigns.md, "What the player sees"): a campaign CAMPAIGNS lists, with what its row and page
+    /// show and what its actions play: the release's two now (MechCommander Gold's), a fan package's campaigns later,
+    /// each from its campaign.json (its group, name, authors, missions and picture).
     /// </summary>
+    struct MCCampaignEntry
+    {
+        /// <summary>The group it's listed under: "MechCommander Gold" (the release's own).</summary>
+        std::string Group;
+        /// <summary>Its name ("MechCommander", "Desperate Measures") and its authors ("FASA Interactive").</summary>
+        std::string Name;
+        std::string Authors;
+        /// <summary>Its missions (its master mission file's scenarios); 0 when its data can't be read.</summary>
+        size_t Missions = 0;
+        /// <summary>Where the player is: the mission its latest save opens on ("Operation 2, mission 3"), or "Not started".</summary>
+        std::string Played;
+        /// <summary>The save its CONTINUE plays, its latest; empty: not started (NEW CAMPAIGN its main action).</summary>
+        std::string Latest;
+        /// <summary>
+        /// The mission whose briefing map its page shows (you, 5 Dec): the one CONTINUE plays, else its first ("mis0101");
+        /// empty when its data can't be read.
+        /// </summary>
+        std::string Scenario;
+        /// <summary>The game's campaign it plays: LOAD's saves, NEW CAMPAIGN's start.</summary>
+        MCSaves::MCCampaign Campaign = MCSaves::MCCampaign::Original;
+
+        /// <summary>Its row's line: "FASA Interactive · 30 missions · Operation 2, mission 3".</summary>
+        std::string Line() const;
+    };
+
+    /// <summary>CAMPAIGNS' list, in its groups' order, and the one picked as it opens (the latest save's, else the first).</summary>
     struct MCCampaignList
     {
-        std::vector<MCRow> Rows;
-        std::vector<MCSaves::MCCampaign> Campaigns;
-        std::vector<std::string> Latest;
+        std::vector<MCCampaignEntry> Campaigns;
         int Opens = 0;
     };
 
@@ -155,6 +179,9 @@ namespace MCMainMenuModel
     /// </summary>
     inline constexpr std::string_view InternetLine = "Games on the internet";
     inline constexpr std::string_view NotStarted = "Not started";
+    /// <summary>The release's own campaigns' group and their authors, as CAMPAIGNS names them.</summary>
+    inline constexpr std::string_view ReleaseGroup = "MechCommander Gold";
+    inline constexpr std::string_view ReleaseAuthors = "FASA Interactive";
 }
 
 // The 1998 main menu's callbacks (logistics\logmain.cpp), the model's since stage 9's step 2: new campaigns, the

@@ -14,8 +14,9 @@ namespace MCMenuScreens
 
     /// <summary>The old screens' ids in the flow (registered on first use).</summary>
     MCScreenFlow::MCScreenId Main();
-    /// <summary>Port-only (stage 7): the main menu's submenus (logistics/MCMainMenuScreen.h).</summary>
+    /// <summary>Port-only: CAMPAIGNS, a screen of its own (logistics/MCCampaignsMenu.h).</summary>
     MCScreenFlow::MCScreenId Campaigns();
+    /// <summary>Port-only (stage 7): the main menu's submenus (logistics/MCMainMenuScreen.h).</summary>
     MCScreenFlow::MCScreenId Multiplayer();
     MCScreenFlow::MCScreenId Lan();
     MCScreenFlow::MCScreenId Internet();

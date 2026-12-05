@@ -14,6 +14,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -45,8 +46,9 @@
 #include <cstdio>
 #include <cstdlib>
 
-// Port-only (SPEC-menus.md's stage 7): the main menu remade, its submenus CAMPAIGNS, SOLO MISSIONS and MULTIPLAYER in
-// its panel, from the keys and the mouse, drawn the same on every machine and laid out at every players' window.
+// Port-only (SPEC-menus.md's stage 7): the main menu remade, its submenus SOLO MISSIONS and MULTIPLAYER in its panel, and
+// CAMPAIGNS, a screen of its own (you, 5 Dec), from the keys and the mouse, drawn the same on every machine and laid out
+// at every players' window.
 
 namespace
 {
@@ -161,6 +163,30 @@ namespace
         return MCRemadeTest::Visible(Panel(panel), id);
     }
 
+    /// <summary>CAMPAIGNS, made (a screen of its own: logistics/MCCampaignsMenu).</summary>
+    MCCampaignsScreen& CampaignsScreen()
+    {
+        const MCOptionalRef<MCCampaignsScreen> screen = MCCampaignsMenu::Screen();
+        REQUIRE(screen.has_value());
+        return screen->get();
+    }
+
+    /// <summary>Whether CAMPAIGNS shows with nothing over it, the change that showed it over.</summary>
+    bool OnCampaigns()
+    {
+        const std::shared_ptr<MCCampaignsScreen> top = MCRemadeTest::OnTop<MCCampaignsScreen>();
+        return top != nullptr && !MCScreenChange::Running();
+    }
+
+    /// <summary>A click on CAMPAIGNS' <paramref name="id"/>, and the change it starts run out.</summary>
+    void ClickCampaigns(const char* id)
+    {
+        Rml::Element* element = MCTestGuest::ElementOf(CampaignsScreen(), id);
+        REQUIRE(element != nullptr);
+        MCTestGuest::RealClickOn(*element);
+        RunWhileChanging();
+    }
+
     /// <summary>Whether the remade briefing shows (stage 8's), whole, the change that showed it over.</summary>
     bool OnBriefing()
     {
@@ -251,8 +277,18 @@ namespace
         return Top(element) + element.GetBox().GetSize(Rml::BoxArea::Border).y;
     }
 
+    /// <summary>
+    /// What <see cref="CheckLayout"/> looks at: a main menu panel (its foot above the legal lines' bar), or CAMPAIGNS (a
+    /// screen of its own in LOAD GAME's place, checked as LOAD GAME is: its rhythm too).
+    /// </summary>
+    enum class MCLaidOut : uint8_t
+    {
+        Panel,
+        Screen,
+    };
+
     /// <summary>The panel's state at every players' window: the layout and legibility checks' findings, by window.</summary>
-    void CheckLayout(std::string_view what)
+    void CheckLayout(std::string_view what, MCLaidOut laidOut = MCLaidOut::Panel)
     {
         const MCOptionalRef<MCRmlMenus> running = MCRmlMenus::Running();
         REQUIRE(running.has_value());
@@ -269,6 +305,12 @@ namespace
             const std::string where = std::format("{} {}x{}: ", what, window.Width, window.Height);
             CHECK_EQ(where + MCRmlChecks::BoxProblems(menus.Menus().Context()), where);
             CHECK_EQ(where + MCRmlChecks::Illegible(menus.Menus().Context(), unit), where);
+
+            if (laidOut == MCLaidOut::Screen)
+            {
+                CHECK_EQ(where + MCRmlChecks::RhythmProblems(menus.Menus().Context(), unit), where);
+                continue;
+            }
 
             // The panel's foot above the legal lines' bar, as the frames draw it.
             const MCTest::Scope scope{where};
@@ -613,32 +655,39 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
     Panel(MCMainPanel::Main).Refresh();
     SettleWindow();
 
-    // CAMPAIGNS: the original (its save) picked, CONTINUE, LOAD and NEW CAMPAIGN; the expansion, not started: NEW
-    // CAMPAIGN alone.
+    // CAMPAIGNS, a screen of its own: MechCommander Gold's two, the original (its save) picked, its page the briefing map
+    // of the mission its CONTINUE plays, LOAD and NEW CAMPAIGN before it; the expansion, not started, NEW CAMPAIGN alone,
+    // its first mission's map.
     Click(MCMainPanel::Main, "campaigns");
-    REQUIRE(OnTop(MCMainPanel::Campaigns));
-    const std::vector<MCMainMenuScreen::MCRow>& campaigns = Panel(MCMainPanel::Campaigns).Rows();
+    REQUIRE(OnCampaigns());
+    MCCampaignsScreen& screen = CampaignsScreen();
+    const std::vector<MCCampaignsScreen::MCRow>& campaigns = screen.Rows();
     REQUIRE_EQ(campaigns.size(), size_t{2});
-    CHECK_EQ(campaigns[0].Title, "Original campaign");
-    CHECK_EQ(campaigns[0].Line, "MechCommander · Operation 1, mission 1");
-    CHECK_EQ(campaigns[1].Title, "Expansion campaign");
-    CHECK_EQ(campaigns[1].Line, "Desperate Measures · Not started");
-    CHECK_EQ(Panel(MCMainPanel::Campaigns).Picked(), 0);
-    CHECK_EQ(Words(MCMainPanel::Campaigns, "main"), "Continue");
-    CHECK(Visible(MCMainPanel::Campaigns, "load"));
-    CHECK(Visible(MCMainPanel::Campaigns, "new"));
-    CheckFrames(*display, "main_menu_campaigns", {0xa4aab5a2, 0x38b6ae84, 0x48e59e75});
-    Panel(MCMainPanel::Campaigns).Pick(1);
+    CHECK_EQ(campaigns[0].Group, "MechCommander Gold");
+    CHECK(campaigns[0].Heads);
+    CHECK_EQ(campaigns[0].Name, "MechCommander");
+    CHECK_EQ(campaigns[0].Line, "FASA Interactive · 30 missions · Operation 1, mission 1");
+    CHECK(!campaigns[1].Heads);
+    CHECK_EQ(campaigns[1].Name, "Desperate Measures");
+    CHECK_EQ(campaigns[1].Line, "FASA Interactive · 12 missions · Not started");
+    CHECK_EQ(MCRemadeTest::Words(screen, "count"), "2 campaigns");
+    CHECK_EQ(screen.Picked(), 0);
+    CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "MechCommander");
+    CHECK_EQ(MCRemadeTest::Words(screen, "main"), "Continue");
+    CHECK(MCRemadeTest::Visible(screen, "load-saves"));
+    CHECK(MCRemadeTest::Visible(screen, "new"));
+    CHECK_EQ(screen.PictureSource(), "map:mis0101");
+    CheckFrames(*display, "campaigns", {0xde2d6a15, 0x75ae33d1, 0xee273811});
+    screen.Pick(1);
     SettleWindow();
-    CHECK_EQ(Words(MCMainPanel::Campaigns, "main"), "New campaign");
-    CHECK(!Visible(MCMainPanel::Campaigns, "load"));
-    CHECK(!Visible(MCMainPanel::Campaigns, "new"));
-    CheckFrames(*display, "main_menu_campaigns_new", {0x2bcd6db2, 0x901dbb5b, 0x52f7ade6});
-    // BACK swaps the main menu in at once: no palette waits for the next frame's fade (which would darken the remade
-    // menu to black for a second).
-    REQUIRE(MCRemadeTest::Press(Panel(MCMainPanel::Campaigns), "back"));
-    CHECK(GuiSystem().PendingPalette.empty());
-    RunWhileChanging();
+    CHECK_EQ(MCRemadeTest::Words(screen, "page-name"), "Desperate Measures");
+    CHECK_EQ(MCRemadeTest::Words(screen, "main"), "New campaign");
+    CHECK(!MCRemadeTest::Visible(screen, "load-saves"));
+    CHECK(!MCRemadeTest::Visible(screen, "new"));
+    CHECK_EQ(screen.PictureSource(), "map:MCX0101");
+    CheckFrames(*display, "campaigns_new", {0xdc64e48b, 0x86ebc4e6, 0x2ac8e464});
+    // BACK: the main menu again.
+    ClickCampaigns("back");
     REQUIRE(OnMainMenu());
 
     // SOLO MISSIONS: the single missions by their briefings' names, what each starts with under it.
@@ -720,10 +769,10 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus lay out and read at eve
     SettleWindow();
 
     Click(MCMainPanel::Main, "campaigns");
-    REQUIRE(OnTop(MCMainPanel::Campaigns));
-    CheckLayout("campaigns");
-    Panel(MCMainPanel::Campaigns).Pick(1);
-    CheckLayout("campaigns, not started");
+    REQUIRE(OnCampaigns());
+    CheckLayout("campaigns", MCLaidOut::Screen);
+    CampaignsScreen().Pick(1);
+    CheckLayout("campaigns, not started", MCLaidOut::Screen);
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnTop(MCMainPanel::Main));
     Click(MCMainPanel::Main, "solo");
@@ -760,13 +809,17 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the keys")
     REQUIRE(OnMainMenu());
     CHECK_EQ(FocusId(), "campaigns");
 
-    // CAMPAIGNS: the focus on the picked campaign; Escape back.
+    // CAMPAIGNS: the focus on the picked campaign; Down and Up through the list, the main action following the pick;
+    // Escape back.
     Press(SDL_SCANCODE_RETURN);
-    REQUIRE(OnTop(MCMainPanel::Campaigns));
-    CHECK_EQ(Panel(MCMainPanel::Campaigns).Picked(), 0);
+    REQUIRE(OnCampaigns());
+    CHECK_EQ(CampaignsScreen().Picked(), 0);
+    CHECK(Focused() != nullptr && Focused()->IsClassSet("list-row"));
     Press(SDL_SCANCODE_DOWN);
-    CHECK_EQ(Panel(MCMainPanel::Campaigns).Picked(), 1);
-    CHECK_EQ(Words(MCMainPanel::Campaigns, "main"), "New campaign");
+    CHECK_EQ(CampaignsScreen().Picked(), 1);
+    CHECK_EQ(MCRemadeTest::Words(CampaignsScreen(), "main"), "New campaign");
+    Press(SDL_SCANCODE_UP);
+    CHECK_EQ(CampaignsScreen().Picked(), 0);
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
@@ -1189,16 +1242,18 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus work from the mouse")
     Press(SDL_SCANCODE_ESCAPE);
     REQUIRE(OnMainMenu());
 
-    // CAMPAIGNS: LOAD on the original's saves, Escape back to CAMPAIGNS; its CONTINUE the campaign's save.
+    // CAMPAIGNS: LOAD on the original's saves, Escape back to CAMPAIGNS on the original still; its CONTINUE the
+    // campaign's save.
     Click(MCMainPanel::Main, "campaigns");
-    REQUIRE(OnTop(MCMainPanel::Campaigns));
-    Click(MCMainPanel::Campaigns, "load");
+    REQUIRE(OnCampaigns());
+    ClickCampaigns("load-saves");
     REQUIRE(MCSavesMenu::Screen().has_value());
     CHECK(MCSavesMenu::Screen()->get().Shown());
     CHECK(MCSavesMenu::Screen()->get().Campaign() == MCSaves::MCCampaign::Original);
     Press(SDL_SCANCODE_ESCAPE);
-    REQUIRE(OnTop(MCMainPanel::Campaigns));
-    Click(MCMainPanel::Campaigns, "main");
+    REQUIRE(OnCampaigns());
+    CHECK_EQ(CampaignsScreen().Picked(), 0);
+    ClickCampaigns("main");
     RequireBriefing();
     BackFromBriefing();
 

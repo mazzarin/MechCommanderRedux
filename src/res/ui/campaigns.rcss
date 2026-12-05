@@ -1,0 +1,33 @@
+/* Port-only (SPEC-menus.md, "Main menu"; SPEC-campaigns.md, "What the player sees"): CAMPAIGNS' places over LOAD
+   GAME's (saves.rcss gives the panel's place over the painting, its facts, its foot and the hint line), as the approved
+   frames have them (tools/menus-frames/frames/campaigns.rcss): the campaigns in a list, each group named over its rows,
+   the picked one's page beside it, its actions along the foot. */
+
+#campaigns { height: 346dp; display: flex; flex-direction: column; }
+#campaigns > * { flex: 0 0 auto; }
+#campaigns > .grow { flex: 1 1 0; }
+
+#list { flex: 1 1 0; display: flex; flex-direction: column; }
+#list > * { flex: 0 0 auto; }
+#list > .scroll-box { flex: 1 1 0; }
+
+/* A group's name over its rows, in the eyebrow's cyan letters: MechCommander Gold's, then a fan package's. */
+.group { box-sizing: border-box; height: 20dp; padding: 7dp 6dp 0 6dp /* place */; }
+
+/* A campaign: its name, and under it its authors, its missions and where the player is. Two lines, so a long name
+   (Darkest Hours: Original Campaign Merge) keeps the list's width. */
+.camp-row { box-sizing: border-box; height: 32dp; padding: 3dp 6dp 0 6dp /* place */; }
+.camp-name { font-size: var(--font-text); line-height: var(--leading-text); }
+.camp-line { font-size: var(--font-data); line-height: var(--leading-data); color: var(--c-grey); }
+.camp-row.picked .camp-line { color: var(--c-white); }
+
+#page { flex: 0 0 244dp; box-sizing: border-box; padding-left: var(--s-12); border-left: var(--line) var(--c-rule);
+        display: flex; flex-direction: column; }
+#page > * { flex: 0 0 auto; }
+/* Its picture: the briefing map of the mission CONTINUE plays (its first mission's when it isn't started) covering its
+   strip, on the sunk ground while it's read; a package's own art later (campaign.json). */
+#picture { height: 84dp; margin-bottom: var(--s-8); background-color: var(--c-sunk); }
+#page-name { margin-bottom: var(--s-2); }
+#page-authors { margin-bottom: var(--s-8); }
+#page .fact .label { flex: 0 0 64dp; }
+#page .fact > .grow { flex: 1 1 0; overflow: hidden; }

@@ -102,6 +102,14 @@ jobs:
             throw "A cache's commit is built on $env:DEFAULT_BRANCH, whose builds every branch can start from, not on $env:GITHUB_REF_NAME."
           }
 
+      # Diagnostic branch only: Defender's state.
+      - name: Defender
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          try { Get-MpComputerStatus | Format-List AMRunningMode, RealTimeProtectionEnabled, OnAccessProtectionEnabled, BehaviorMonitorEnabled } catch { "Get-MpComputerStatus: $_" }
+          try { (Get-MpPreference).ExclusionPath } catch { "Get-MpPreference: $_" }
+
       - name: Check out
         uses: actions/checkout@v5
         with:
@@ -262,52 +270,21 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "MSBuild failed with exit code $LASTEXITCODE." }
           }
 
-      # Diagnostic branch only (never merged): on a failed link, the MCCore.lib member the linker stops at.
-      - name: Diagnose the link
+      # Diagnostic branch only (never merged): on a failed link, the same build again at once, then after 2 minutes.
+      - name: Build again
         if: failure()
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          $tools = (Get-Content -Raw "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
-          $bin = "$vs\VC\Tools\MSVC\$tools\bin\HostX64\x64"
           $lib = Get-Item src\build\bin\x64\Release\MCCore.lib
-          "MCCore.lib: $($lib.Length) bytes, written $($lib.LastWriteTimeUtc.ToString('o'))"
-          $objs = @(Get-ChildItem src\build\intermediate\MCCore -Recurse -Filter *.obj)
-          "$($objs.Count) MCCore objects; written this run: $(@($objs | Where-Object LastWriteTimeUtc -gt (Get-Date).ToUniversalTime().AddHours(-1)).Count)"
-          & "$bin\lib.exe" /nologo /list $lib.FullName > "$env:RUNNER_TEMP\members.txt" 2>&1
-          "lib /list: $LASTEXITCODE, $((Get-Content "$env:RUNNER_TEMP\members.txt").Count) members"
-          Get-Content "$env:RUNNER_TEMP\members.txt" | Select-String -Pattern 'LNK[0-9]|corrupt|invalid' | Select-Object -First 5
-          & "$bin\dumpbin.exe" /nologo /symbols $lib.FullName "/out:$env:RUNNER_TEMP\symbols.txt" 2>&1 | Select-Object -Last 5
-          "dumpbin: $LASTEXITCODE"
-          $last = ''
-          foreach ($m in Select-String -Path "$env:RUNNER_TEMP\symbols.txt" -Pattern '^Archive member name at|LNK[0-9]{4}|corrupt|invalid|fatal error') {
-            if ($m.Line -match '^Archive member name at') { $last = $m.Line } else { "after [$last]: $($m.Line)" }
+          foreach ($wait in 0, 120) {
+            Start-Sleep -Seconds $wait
+            "Again after $wait s, MCCore.lib written $([int]((Get-Date).ToUniversalTime() - $lib.LastWriteTimeUtc).TotalSeconds) s ago:"
+            msbuild src\MCRedux.slnx -p:Configuration=Release -p:Platform=x64 -p:PreferredToolArchitecture=x64 -m -p:WholeProgramOptimization=false -v:minimal > "$env:RUNNER_TEMP\again.txt" 2>&1
+            "  exit $LASTEXITCODE"
+            Select-String -Path "$env:RUNNER_TEMP\again.txt" -Pattern 'LNK[0-9]{4}|error' | Select-Object -First 4 | ForEach-Object { "  $($_.Line)" }
+            if ($LASTEXITCODE -eq 0) { break }
           }
-          "Last member dumpbin read: $last"
-          # The link again, verbose: the members it loads before stopping.
-          $env:LINK = '/VERBOSE'
-          msbuild src\apps\MCRedux\MCRedux.vcxproj -p:Configuration=Release -p:Platform=x64 -p:PreferredToolArchitecture=x64 -p:WholeProgramOptimization=false "-p:SolutionDir=$pwd\src\" -v:normal > "$env:RUNNER_TEMP\relink.txt" 2>&1
-          "relink: $LASTEXITCODE"
-          Select-String -Path "$env:RUNNER_TEMP\relink.txt" -Pattern 'Loaded MCCore.lib|LNK1235|Searching .*MCCore' | Select-Object -Last 8 | ForEach-Object { $_.Line }
-          New-Item -ItemType Directory -Force diag | Out-Null
-          Copy-Item $lib.FullName, "$env:RUNNER_TEMP\members.txt", "$env:RUNNER_TEMP\relink.txt" diag
-          Get-ChildItem src\build\intermediate\MCCore -Recurse -Filter *.tlog | Copy-Item -Destination diag
-          # The library made again from the same objects (no compile): whether the program links then.
-          Remove-Item $lib.FullName
-          $env:LINK = ''
-          msbuild src\apps\MCRedux\MCRedux.vcxproj -p:Configuration=Release -p:Platform=x64 -p:PreferredToolArchitecture=x64 -p:WholeProgramOptimization=false "-p:SolutionDir=$pwd\src\" -v:normal > "$env:RUNNER_TEMP\relink2.txt" 2>&1
-          "relink with MCCore.lib made again: $LASTEXITCODE, the library $((Get-Item src\build\bin\x64\Release\MCCore.lib -ErrorAction SilentlyContinue).Length) bytes"
-          Select-String -Path "$env:RUNNER_TEMP\relink2.txt" -Pattern 'Lib.exe|ClCompile:|LNK[0-9]{4}|error' | Select-Object -Last 8 | ForEach-Object { $_.Line }
-          Copy-Item "$env:RUNNER_TEMP\relink2.txt" diag
-
-      - name: Keep the diagnosis
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: link-diagnosis
-          retention-days: 3
-          path: diag/
 
       - name: Save the build
         if: ${{ success() && !inputs.commit }}

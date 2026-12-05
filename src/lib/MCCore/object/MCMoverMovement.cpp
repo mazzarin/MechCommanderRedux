@@ -127,6 +127,94 @@ namespace
 
         return false;
     }
+
+    /// <summary>Port-only (Redux HD): a range lock's key in its filing, each of its four numbers in 16 bits.</summary>
+    uint64_t RangeLockKey(const MCPathRangeLock& cell)
+    {
+        constexpr uint64_t FieldMask = 0xffff;
+        constexpr int FieldBits = 16;
+        return (static_cast<uint64_t>(cell.TileR) & FieldMask) << (FieldBits * 3) |
+               (static_cast<uint64_t>(cell.TileC) & FieldMask) << (FieldBits * 2) |
+               (static_cast<uint64_t>(cell.CellR) & FieldMask) << FieldBits |
+               (static_cast<uint64_t>(cell.CellC) & FieldMask);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): which movers took each cell in their range locks, by part id (MCMover::RangeLockHoldersOf),
+    /// and whether each mover files under its own roster slot.
+    /// </summary>
+    struct RangeLockFiling
+    {
+        std::unordered_map<uint64_t, std::vector<int32_t>> Holders;
+        bool ByRoster = true;
+    };
+
+    auto TheRangeLockFiling() -> RangeLockFiling&
+    {
+        static RangeLockFiling filing;
+        return filing;
+    }
+
+    void FileRangeLock(const MCPathRangeLock& cell, int32_t partId)
+    {
+        std::vector<int32_t>& holders = TheRangeLockFiling().Holders[RangeLockKey(cell)];
+
+        if (std::ranges::find(holders, partId) == holders.end())
+        {
+            holders.push_back(partId);
+        }
+    }
+
+    void UnfileRangeLock(const MCPathRangeLock& cell, int32_t partId)
+    {
+        auto& holders = TheRangeLockFiling().Holders;
+
+        if (const auto found = holders.find(RangeLockKey(cell)); found != holders.end())
+        {
+            std::erase(found->second, partId);
+
+            if (found->second.empty())
+            {
+                holders.erase(found);
+            }
+        }
+    }
+}
+
+auto MCMover::RangeLockHoldersOf(const MCPathRangeLock& cell) -> std::span<const int32_t>
+{
+    const auto& holders = TheRangeLockFiling().Holders;
+    const auto found = holders.find(RangeLockKey(cell));
+    return found != holders.end() ? std::span<const int32_t>(found->second) : std::span<const int32_t>();
+}
+
+auto MCMover::RangeLocksFiledByRoster() -> bool
+{
+    return TheRangeLockFiling().ByRoster;
+}
+
+auto MCMover::ForgetRangeLocks() -> void
+{
+    TheRangeLockFiling() = RangeLockFiling{};
+}
+
+auto MCMover::RefileRangeLocks(int32_t newPartId) -> void
+{
+    if (newPartId == PartId)
+    {
+        return;
+    }
+
+    if (GetMoverFromPartId(PartId).get() == this)
+    {
+        TheRangeLockFiling().ByRoster = false;
+    }
+
+    for (const MCPathRangeLock& lock : PathRangeLocks)
+    {
+        UnfileRangeLock(lock, PartId);
+        FileRangeLock(lock, newPartId);
+    }
 }
 
 auto MCMover::CalcOffsetMoveGoal(MCVector3D target, MCVector3D offset, MCVector3D& goal) -> int32_t
@@ -862,6 +950,7 @@ auto MCMover::SetPathRangeLock(int set, int32_t range) -> int32_t
         for (const MCPathRangeLock& lock : PathRangeLocks)
         {
             GameMap().Map[lock.TileR * GameMap().Width + lock.TileC].SetCellPathLocked(lock.CellR, lock.CellC, 0);
+            UnfileRangeLock(lock, PartId);
         }
 
         PathRangeLocks.clear();
@@ -900,6 +989,7 @@ auto MCMover::SetPathRangeLock(int set, int32_t range) -> int32_t
 
         tile.SetCellPathLocked(pathStep.CellR, pathStep.CellC, 1);
         PathRangeLocks.push_back({pathStep.TileR, pathStep.TileC, pathStep.CellR, pathStep.CellC});
+        FileRangeLock(PathRangeLocks.back(), PartId);
     }
 
     return 0;

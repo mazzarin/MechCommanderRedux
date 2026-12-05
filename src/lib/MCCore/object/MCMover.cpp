@@ -127,6 +127,7 @@ MCMover::MCMover()
 
 auto MCMover::SetPartId(int32_t newPartId) -> void
 {
+    RefileRangeLocks(newPartId);
     AssignPartId(newPartId);
 
     // The original stored ids under 0x200 before MoverRoster (see getMoverFromPartId).

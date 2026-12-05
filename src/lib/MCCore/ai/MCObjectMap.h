@@ -44,6 +44,11 @@ public:
     int32_t GetNumObjects(int32_t tileR, int32_t tileC) const;
     /// <summary>As <see cref="GetNumObjects"/>, without trees.</summary>
     int32_t GetNumSensorBlockingObjects(int32_t tileR, int32_t tileC) const;
+    /// <summary>
+    /// Port-only: the records on tile row <paramref name="tileR"/>, in no order (none for a row off the map). An object
+    /// added twice has its first record there too.
+    /// </summary>
+    std::span<const std::shared_ptr<MCObjectPosition>> Row(int32_t tileR) const;
 
 private:
     /// <summary>The objects of a tile row that blocks (only the trees don't) or of any class.</summary>

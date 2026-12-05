@@ -169,6 +169,24 @@ namespace MCMapPictureParts
             return result < 0.0 ? result + divisor : result;
         }
 
+        /// <summary>
+        /// Port-only: <paramref name="paint"/> for each pixel of a picture the size of <paramref name="plane"/>, by its
+        /// index, its rows on threads (ForRows): for passes in which a pixel's value is worked out from what earlier
+        /// passes made and written to that pixel alone.
+        /// </summary>
+        template <typename P, typename F> void EveryPixel(const MCGrid<P>& plane, F&& paint)
+        {
+            const auto width = static_cast<size_t>(plane.Width);
+            ForRows(plane.Height,
+                    [&](int32_t from, int32_t to)
+                    {
+                        for (size_t i = static_cast<size_t>(from) * width; i < static_cast<size_t>(to) * width; ++i)
+                        {
+                            paint(i);
+                        }
+                    });
+        }
+
         double Clip01(double value)
         {
             return std::clamp(value, 0.0, 1.0);
@@ -195,10 +213,8 @@ namespace MCMapPictureParts
             {
                 const double range = std::max(frame.High - frame.Low, LeastRange);
 
-                for (size_t i = 0; i < _Share.Values.size(); ++i)
-                {
-                    _Share.Values[i] = Clip01((frame.Heights.Values[i] - frame.Low) / range);
-                }
+                EveryPixel(_Share,
+                           [&](size_t i) { _Share.Values[i] = Clip01((frame.Heights.Values[i] - frame.Low) / range); });
             }
 
             [[nodiscard]] MCRgb At(MCKey key, size_t pixel) const
@@ -226,10 +242,8 @@ namespace MCMapPictureParts
         /// times <paramref name="strength"/> (render.paint).</summary>
         void PaintShade(MCImage& out, const MCShades& shades, MCKey key, const MCPlane& share, double strength = 1.0)
         {
-            for (size_t i = 0; i < share.Values.size(); ++i)
-            {
-                PaintPixel(out, i * Channels, shades.At(key, i), Clip01(share.Values[i]) * strength);
-            }
+            EveryPixel(share, [&](size_t i)
+                       { PaintPixel(out, i * Channels, shades.At(key, i), Clip01(share.Values[i]) * strength); });
         }
 
         /// <summary>A plane made pixel by pixel from its index.</summary>
@@ -237,13 +251,17 @@ namespace MCMapPictureParts
         {
             MCPlane out(frame.Width, frame.Height);
 
-            for (int32_t y = 0; y < frame.Height; ++y)
-            {
-                for (int32_t x = 0; x < frame.Width; ++x)
-                {
-                    out.At(x, y) = value(x, y, out.Index(x, y));
-                }
-            }
+            ForRows(frame.Height,
+                    [&](int32_t from, int32_t to)
+                    {
+                        for (int32_t y = from; y < to; ++y)
+                        {
+                            for (int32_t x = 0; x < frame.Width; ++x)
+                            {
+                                out.At(x, y) = value(x, y, out.Index(x, y));
+                            }
+                        }
+                    });
 
             return out;
         }
@@ -252,10 +270,7 @@ namespace MCMapPictureParts
         {
             MCPlane out = soft;
 
-            for (double& value : out.Values)
-            {
-                value = EdgeAtHalf(value, width);
-            }
+            EveryPixel(out, [&](size_t i) { out.Values[i] = EdgeAtHalf(out.Values[i], width); });
 
             return out;
         }
@@ -616,10 +631,7 @@ namespace MCMapPictureParts
 
         MCPlane Maximum(MCPlane a, const MCPlane& b)
         {
-            for (size_t i = 0; i < a.Values.size(); ++i)
-            {
-                a.Values[i] = std::max(a.Values[i], b.Values[i]);
-            }
+            EveryPixel(a, [&](size_t i) { a.Values[i] = std::max(a.Values[i], b.Values[i]); });
 
             return a;
         }
@@ -1270,51 +1282,62 @@ namespace MCMapPictureParts
         };
 
         const size_t values = static_cast<size_t>(picture.Width) * picture.Height * Channels;
+        // Port: each offset's error worked out on its own, the offsets on threads (ForRows), each with its sum in the
+        // original's order; the best then picked in the original's order.
+        std::vector<double> errors(static_cast<size_t>(count) * count);
+        ForRows(count * count,
+                [&](int32_t from, int32_t to)
+                {
+                    for (int32_t offset = from; offset < to; ++offset)
+                    {
+                        const double dx = -RegisterReach + offset / count * RegisterStep;
+                        const double dy = -RegisterReach + offset % count * RegisterStep;
+                        const std::vector<Sample> columns = samples(picture.Width, out.Scale[0], dx, tactical.Width);
+                        const std::vector<Sample> rows = samples(picture.Height, out.Scale[1], dy, tactical.Height);
+                        double total = 0.0;
+
+                        for (int32_t y = 0; y < picture.Height; ++y)
+                        {
+                            const Sample& row = rows[static_cast<size_t>(y)];
+
+                            for (int32_t x = 0; x < picture.Width; ++x)
+                            {
+                                const Sample& column = columns[static_cast<size_t>(x)];
+                                const auto at = [&](int32_t ty, int32_t tx, int32_t c)
+                                {
+                                    return static_cast<double>(
+                                        tactical.Rgb[(static_cast<size_t>(ty) * tactical.Width + tx) * Channels + c]);
+                                };
+
+                                for (int32_t c = 0; c < Channels; ++c)
+                                {
+                                    const double fx = column.Share;
+                                    const double fy = row.Share;
+                                    const double value = at(row.Low, column.Low, c) * (1 - fx) * (1 - fy) +
+                                                         at(row.Low, column.High, c) * fx * (1 - fy) +
+                                                         at(row.High, column.Low, c) * (1 - fx) * fy +
+                                                         at(row.High, column.High, c) * fx * fy;
+                                    total += std::fabs(
+                                        value -
+                                        picture.Rgb[(static_cast<size_t>(y) * picture.Width + x) * Channels + c]);
+                                }
+                            }
+                        }
+
+                        errors[static_cast<size_t>(offset)] = total / static_cast<double>(values);
+                    }
+                });
 
         for (int32_t i = 0; i < count; ++i)
         {
-            const double dx = -RegisterReach + i * RegisterStep;
-            const std::vector<Sample> columns = samples(picture.Width, out.Scale[0], dx, tactical.Width);
-
             for (int32_t j = 0; j < count; ++j)
             {
-                const double dy = -RegisterReach + j * RegisterStep;
-                const std::vector<Sample> rows = samples(picture.Height, out.Scale[1], dy, tactical.Height);
-                double total = 0.0;
-
-                for (int32_t y = 0; y < picture.Height; ++y)
-                {
-                    const Sample& row = rows[static_cast<size_t>(y)];
-
-                    for (int32_t x = 0; x < picture.Width; ++x)
-                    {
-                        const Sample& column = columns[static_cast<size_t>(x)];
-                        const auto at = [&](int32_t ty, int32_t tx, int32_t c)
-                        {
-                            return static_cast<double>(
-                                tactical.Rgb[(static_cast<size_t>(ty) * tactical.Width + tx) * Channels + c]);
-                        };
-
-                        for (int32_t c = 0; c < Channels; ++c)
-                        {
-                            const double fx = column.Share;
-                            const double fy = row.Share;
-                            const double value = at(row.Low, column.Low, c) * (1 - fx) * (1 - fy) +
-                                                 at(row.Low, column.High, c) * fx * (1 - fy) +
-                                                 at(row.High, column.Low, c) * (1 - fx) * fy +
-                                                 at(row.High, column.High, c) * fx * fy;
-                            total += std::fabs(
-                                value - picture.Rgb[(static_cast<size_t>(y) * picture.Width + x) * Channels + c]);
-                        }
-                    }
-                }
-
-                const double error = total / static_cast<double>(values);
+                const double error = errors[static_cast<size_t>(i) * count + j];
 
                 if (!best.has_value() || error < *best)
                 {
                     best = error;
-                    out.Offset = {dx, dy};
+                    out.Offset = {-RegisterReach + i * RegisterStep, -RegisterReach + j * RegisterStep};
                     out.Error = error;
                 }
             }
@@ -1339,20 +1362,24 @@ namespace MCMapPictureParts
         frame.V = MCPlane(frame.Width, frame.Height);
         const double span = static_cast<double>(map.Tiles) * CellsPerTile;
 
-        for (int32_t y = 0; y < frame.Height; ++y)
-        {
-            for (int32_t x = 0; x < frame.Width; ++x)
-            {
-                // grid.from_tactical at each pixel's point on the tactical picture.
-                const double tx = (x + 0.5) / Scale * s[0] + d[0];
-                const double ty = (y + 0.5) / Scale * s[1] + d[1];
-                const double a = (tx - span + (2.0 * span - tactical.Width) / 2.0) / CellsPerTile;
-                const double b = (ty + (2.0 * span - tactical.Height) / 2.0) / CellsPerTile;
-                const size_t i = frame.U.Index(x, y);
-                frame.U.Values[i] = (a + b) / 2.0;
-                frame.V.Values[i] = (b - a) / 2.0;
-            }
-        }
+        ForRows(frame.Height,
+                [&](int32_t from, int32_t to)
+                {
+                    for (int32_t y = from; y < to; ++y)
+                    {
+                        for (int32_t x = 0; x < frame.Width; ++x)
+                        {
+                            // grid.from_tactical at each pixel's point on the tactical picture.
+                            const double tx = (x + 0.5) / Scale * s[0] + d[0];
+                            const double ty = (y + 0.5) / Scale * s[1] + d[1];
+                            const double a = (tx - span + (2.0 * span - tactical.Width) / 2.0) / CellsPerTile;
+                            const double b = (ty + (2.0 * span - tactical.Height) / 2.0) / CellsPerTile;
+                            const size_t i = frame.U.Index(x, y);
+                            frame.U.Values[i] = (a + b) / 2.0;
+                            frame.V.Values[i] = (b - a) / 2.0;
+                        }
+                    }
+                });
 
         const MCPlane corners = Corners(map);
         frame.Heights = Blurred(AtPixels(frame, corners), HeightSoftness * frame.TilePixels);
@@ -1375,17 +1402,18 @@ namespace MCMapPictureParts
         {
             const MCPlane dirt = Edged(Blurred(AtPixels(frame, CornerShare(map, tiles, MCGround::Dirt)), DirtSoftness));
 
-            for (size_t i = 0; i < dirt.Values.size(); ++i)
-            {
-                const MCRgb grass = shades.At(MCKey::Grass, i);
-                const MCRgb ground = shades.At(MCKey::Dirt, i);
-                const double t = dirt.Values[i];
+            EveryPixel(dirt,
+                       [&](size_t i)
+                       {
+                           const MCRgb grass = shades.At(MCKey::Grass, i);
+                           const MCRgb ground = shades.At(MCKey::Dirt, i);
+                           const double t = dirt.Values[i];
 
-                for (size_t c = 0; c < grass.size(); ++c)
-                {
-                    out.Rgb[i * Channels + c] = grass[c] * (1.0 - t) + ground[c] * t;
-                }
-            }
+                           for (size_t c = 0; c < grass.size(); ++c)
+                           {
+                               out.Rgb[i * Channels + c] = grass[c] * (1.0 - t) + ground[c] * t;
+                           }
+                       });
 
             PaintShade(out, shades, MCKey::Rock,
                        Edged(Blurred(AtPixels(frame, CornerShare(map, tiles, MCGround::Rock)), RockSoftness)));
@@ -1399,39 +1427,48 @@ namespace MCMapPictureParts
             const MCPlane cliff = MapCliffs(frame, structures.Cliffs);
             const MCGradient slopes = Gradient(Blurred(frame.Heights, FaceSoftness));
 
-            for (int32_t y = 0; y < frame.Height; ++y)
-            {
-                for (int32_t x = 0; x < frame.Width; ++x)
-                {
-                    const size_t i = cliff.Index(x, y);
-                    const double gy = slopes.Down.Values[i];
-                    const double gx = slopes.Across.Values[i];
-                    const double n = std::max(std::hypot(gx, gy), FacingFloor);
-                    const double face = (gx + gy) / n / std::numbers::sqrt2;
-                    const double t = Clip01(0.5 + 0.5 * face);
-                    const MCRgb shade = shades.At(MCKey::CliffShade, i);
-                    const MCRgb lit = shades.At(MCKey::CliffLit, i);
-                    const double share = cliff.Values[i] * CliffBlend;
-
-                    for (size_t c = 0; c < shade.size(); ++c)
+            ForRows(frame.Height,
+                    [&](int32_t from, int32_t to)
                     {
-                        const double rock = shade[c] * (1.0 - t) + lit[c] * t;
-                        out.Rgb[i * Channels + c] = out.Rgb[i * Channels + c] * (1.0 - share) + rock * share;
-                    }
+                        for (int32_t y = from; y < to; ++y)
+                        {
+                            for (int32_t x = 0; x < frame.Width; ++x)
+                            {
+                                const size_t i = cliff.Index(x, y);
+                                const double gy = slopes.Down.Values[i];
+                                const double gx = slopes.Across.Values[i];
+                                const double n = std::max(std::hypot(gx, gy), FacingFloor);
+                                const double face = (gx + gy) / n / std::numbers::sqrt2;
+                                const double t = Clip01(0.5 + 0.5 * face);
+                                const MCRgb shade = shades.At(MCKey::CliffShade, i);
+                                const MCRgb lit = shades.At(MCKey::CliffLit, i);
+                                const double share = cliff.Values[i] * CliffBlend;
 
-                    const double phase = ((x + 0.5) * (-gy / n) + (y + 0.5) * (gx / n)) / HachurePeriod;
-                    const double hachure = Clip01(HachureWidth - std::fabs(FloorMod(phase, 1.0) - 0.5) * HachurePeriod);
-                    PaintPixel(out, i * Channels, shades.At(MCKey::Hachure, i),
-                               Clip01(hachure * cliff.Values[i] * HachureShare));
-                }
-            }
+                                for (size_t c = 0; c < shade.size(); ++c)
+                                {
+                                    const double rock = shade[c] * (1.0 - t) + lit[c] * t;
+                                    out.Rgb[i * Channels + c] =
+                                        out.Rgb[i * Channels + c] * (1.0 - share) + rock * share;
+                                }
+
+                                const double phase = ((x + 0.5) * (-gy / n) + (y + 0.5) * (gx / n)) / HachurePeriod;
+                                const double hachure =
+                                    Clip01(HachureWidth - std::fabs(FloorMod(phase, 1.0) - 0.5) * HachurePeriod);
+                                PaintPixel(out, i * Channels, shades.At(MCKey::Hachure, i),
+                                           Clip01(hachure * cliff.Values[i] * HachureShare));
+                            }
+                        }
+                    });
         }
 
         const MCPlane forest = MapForest(frame, overlays);
         PaintShade(out, shades, MCKey::Forest, Edged(forest, ForestEdge));
 
         // render.relief: the Swiss relief shading on the land.
-        MCPlane landShare = Edged(Blurred(water, WaterSoftness));
+        // Port: the water's blur and edge made once, where the original made the same three times.
+        const MCPlane waterSoft = Blurred(water, WaterSoftness);
+        const MCPlane waterEdge = Edged(waterSoft);
+        MCPlane landShare = waterEdge;
 
         for (double& value : landShare.Values)
         {
@@ -1448,101 +1485,118 @@ namespace MCMapPictureParts
 
             const MCGradient slopes = Gradient(exaggerated);
             const double altitude = LightAltitude * std::numbers::pi / 180.0;
+            // Port: each light's direction and the altitude's sine and cosine worked out once, where the original worked
+            // them out at each pixel: the same values.
+            const double altitudeSin = std::sin(altitude);
+            const double altitudeCos = std::cos(altitude);
+            std::array<std::array<double, 3>, Lights.size()> lights{};
 
-            for (size_t i = 0; i < landShare.Values.size(); ++i)
+            for (size_t light = 0; light < Lights.size(); ++light)
             {
-                const double gy = slopes.Down.Values[i];
-                const double gx = slopes.Across.Values[i];
-                const double slope = std::atan(std::hypot(gx, gy));
-                double shade = 0.0;
-
-                for (const auto& [azimuth, weight] : Lights)
-                {
-                    const double a = azimuth * std::numbers::pi / 180.0;
-                    const double lx = std::cos(a);
-                    const double ly = -std::sin(a);
-                    shade += weight * (std::sin(altitude) * std::cos(slope) +
-                                       std::cos(altitude) * std::sin(slope) * (-gx * lx - gy * ly) /
-                                           std::max(std::hypot(gx, gy), FacingFloor));
-                }
-
-                shade = Clip01(shade);
-                const double share = landShare.Values[i];
-
-                for (int32_t c = 0; c < Channels; ++c)
-                {
-                    double& value = out.Rgb[i * Channels + c];
-                    value = value * (ReliefBase + ReliefGain * shade * 1.0) * share + value * (1.0 - share);
-                }
+                const auto& [azimuth, weight] = Lights[light];
+                const double a = azimuth * std::numbers::pi / 180.0;
+                lights[light] = {weight, std::cos(a), -std::sin(a)};
             }
+
+            EveryPixel(landShare,
+                       [&](size_t i)
+                       {
+                           const double gy = slopes.Down.Values[i];
+                           const double gx = slopes.Across.Values[i];
+                           const double slope = std::atan(std::hypot(gx, gy));
+                           double shade = 0.0;
+
+                           for (const auto& [weight, lx, ly] : lights)
+                           {
+                               shade += weight * (altitudeSin * std::cos(slope) +
+                                                  altitudeCos * std::sin(slope) * (-gx * lx - gy * ly) /
+                                                      std::max(std::hypot(gx, gy), FacingFloor));
+                           }
+
+                           shade = Clip01(shade);
+                           const double share = landShare.Values[i];
+
+                           for (int32_t c = 0; c < Channels; ++c)
+                           {
+                               double& value = out.Rgb[i * Channels + c];
+                               value = value * (ReliefBase + ReliefGain * shade * 1.0) * share + value * (1.0 - share);
+                           }
+                       });
         }
 
         // render.contoured: a line every level, every third an index line.
         {
             const MCGradient slopes = Gradient(frame.Heights);
 
-            for (size_t i = 0; i < landShare.Values.size(); ++i)
-            {
-                const double e = frame.Heights.Values[i];
-                const double slope =
-                    std::max(std::hypot(slopes.Across.Values[i], slopes.Down.Values[i]), ContourSlopeFloor);
-                const double distance = std::fabs(FloorMod(e + 0.5, 1.0) - 0.5) / slope;
-                const double line = Clip01(ContourWidth - distance) * (slope > ContourSlopeLeast ? 1.0 : 0.0);
-                const bool index = FloorMod(RoundHalfEven(e), IndexEvery) == 0.0;
-                PaintPixel(out, i * Channels, shades.At(MCKey::Contour, i),
-                           Clip01(line * landShare.Values[i] * (index ? IndexShare : ContourShare)));
-            }
+            EveryPixel(landShare,
+                       [&](size_t i)
+                       {
+                           const double e = frame.Heights.Values[i];
+                           const double slope =
+                               std::max(std::hypot(slopes.Across.Values[i], slopes.Down.Values[i]), ContourSlopeFloor);
+                           const double distance = std::fabs(FloorMod(e + 0.5, 1.0) - 0.5) / slope;
+                           const double line =
+                               Clip01(ContourWidth - distance) * (slope > ContourSlopeLeast ? 1.0 : 0.0);
+                           const bool index = FloorMod(RoundHalfEven(e), IndexEvery) == 0.0;
+                           PaintPixel(out, i * Channels, shades.At(MCKey::Contour, i),
+                                      Clip01(line * landShare.Values[i] * (index ? IndexShare : ContourShare)));
+                       });
         }
 
         // render.forest_screen: the forests' dot screen and their edge.
-        for (int32_t y = 0; y < frame.Height; ++y)
-        {
-            for (int32_t x = 0; x < frame.Width; ++x)
-            {
-                const size_t i = forest.Index(x, y);
-                const double soft = forest.Values[i];
-                const double xs = x + 0.5;
-                const double ys = y + 0.5;
-                const double dot = Cover(std::hypot((FloorMod(xs / DotStep, 1.0) - 0.5) * DotStep,
-                                                    (FloorMod(ys / DotStep, 1.0) - 0.5) * DotStep) -
-                                         DotRadius);
-                const MCRgb colour = shades.At(MCKey::ForestDots, i);
-                PaintPixel(out, i * Channels, colour, Clip01(dot * EdgeAtHalf(soft, ForestEdge) * forestDots));
-                PaintPixel(out, i * Channels, colour,
-                           Clip01(Clip01(1.0 - std::fabs(soft - 0.5) / ForestRimWidth) * ForestRimShare));
-            }
-        }
+        ForRows(frame.Height,
+                [&](int32_t from, int32_t to)
+                {
+                    for (int32_t y = from; y < to; ++y)
+                    {
+                        for (int32_t x = 0; x < frame.Width; ++x)
+                        {
+                            const size_t i = forest.Index(x, y);
+                            const double soft = forest.Values[i];
+                            const double xs = x + 0.5;
+                            const double ys = y + 0.5;
+                            const double dot = Cover(std::hypot((FloorMod(xs / DotStep, 1.0) - 0.5) * DotStep,
+                                                                (FloorMod(ys / DotStep, 1.0) - 0.5) * DotStep) -
+                                                     DotRadius);
+                            const MCRgb colour = shades.At(MCKey::ForestDots, i);
+                            PaintPixel(out, i * Channels, colour,
+                                       Clip01(dot * EdgeAtHalf(soft, ForestEdge) * forestDots));
+                            PaintPixel(out, i * Channels, colour,
+                                       Clip01(Clip01(1.0 - std::fabs(soft - 0.5) / ForestRimWidth) * ForestRimShare));
+                        }
+                    }
+                });
 
         // render.lake_water: deeper away from the shore, two water lines, the shore drawn.
         {
-            const MCPlane waterEdge = Edged(Blurred(water, WaterSoftness));
             const MCPlane depth = Blurred(Blurred(water, WaterDepthSoftness), WaterDepthReach);
-            const MCPlane wsoft = Blurred(water, WaterSoftness);
+            const MCPlane& wsoft = waterSoft;
             const MCPlane lines = Blurred(water, WaterLineSoftness);
 
-            for (size_t i = 0; i < waterEdge.Values.size(); ++i)
-            {
-                const MCRgb shallow = shades.At(MCKey::WaterShallow, i);
-                const MCRgb deep = shades.At(MCKey::WaterDeep, i);
-                const double t = Smoothstep(0.5, 1.0, depth.Values[i]);
-                const double share = waterEdge.Values[i];
+            EveryPixel(waterEdge,
+                       [&](size_t i)
+                       {
+                           const MCRgb shallow = shades.At(MCKey::WaterShallow, i);
+                           const MCRgb deep = shades.At(MCKey::WaterDeep, i);
+                           const double t = Smoothstep(0.5, 1.0, depth.Values[i]);
+                           const double share = waterEdge.Values[i];
 
-                for (size_t c = 0; c < shallow.size(); ++c)
-                {
-                    const double sea = shallow[c] * (1.0 - t) + deep[c] * t;
-                    out.Rgb[i * Channels + c] = out.Rgb[i * Channels + c] * (1.0 - share) + sea * share;
-                }
+                           for (size_t c = 0; c < shallow.size(); ++c)
+                           {
+                               const double sea = shallow[c] * (1.0 - t) + deep[c] * t;
+                               out.Rgb[i * Channels + c] = out.Rgb[i * Channels + c] * (1.0 - share) + sea * share;
+                           }
 
-                for (const auto& [level, alpha] : WaterLines)
-                {
-                    const double d = std::fabs(lines.Values[i] - level);
-                    PaintPixel(out, i * Channels, shades.At(MCKey::WaterLine, i),
-                               Clip01(Clip01(1.0 - d / WaterLineWidth) * share * alpha));
-                }
+                           for (const auto& [level, alpha] : WaterLines)
+                           {
+                               const double d = std::fabs(lines.Values[i] - level);
+                               PaintPixel(out, i * Channels, shades.At(MCKey::WaterLine, i),
+                                          Clip01(Clip01(1.0 - d / WaterLineWidth) * share * alpha));
+                           }
 
-                const double shore = Clip01(1.0 - std::fabs(wsoft.Values[i] - 0.5) / ShoreWidth);
-                PaintPixel(out, i * Channels, shades.At(MCKey::Shore, i), Clip01(shore * ShoreShare));
-            }
+                           const double shore = Clip01(1.0 - std::fabs(wsoft.Values[i] - 0.5) / ShoreWidth);
+                           PaintPixel(out, i * Channels, shades.At(MCKey::Shore, i), Clip01(shore * ShoreShare));
+                       });
         }
 
         // render.map_rails: the runways, then the railroads with their ties.
@@ -1596,15 +1650,16 @@ namespace MCMapPictureParts
         }
 
         // render.grid_lines: every ten tiles.
-        for (size_t i = 0; i < landShare.Values.size(); ++i)
-        {
-            const double du =
-                std::fabs(FloorMod(frame.U.Values[i] / GridEvery + 0.5, 1.0) - 0.5) * GridEvery * frame.TilePixels;
-            const double dv =
-                std::fabs(FloorMod(frame.V.Values[i] / GridEvery + 0.5, 1.0) - 0.5) * GridEvery * frame.TilePixels;
-            PaintPixel(out, i * Channels, shades.At(MCKey::Grid, i),
-                       Clip01(Clip01(GridWidth - std::min(du, dv)) * GridShare));
-        }
+        EveryPixel(landShare,
+                   [&](size_t i)
+                   {
+                       const double du = std::fabs(FloorMod(frame.U.Values[i] / GridEvery + 0.5, 1.0) - 0.5) *
+                                         GridEvery * frame.TilePixels;
+                       const double dv = std::fabs(FloorMod(frame.V.Values[i] / GridEvery + 0.5, 1.0) - 0.5) *
+                                         GridEvery * frame.TilePixels;
+                       PaintPixel(out, i * Channels, shades.At(MCKey::Grid, i),
+                                  Clip01(Clip01(GridWidth - std::min(du, dv)) * GridShare));
+                   });
 
         return out;
     }
@@ -1616,20 +1671,24 @@ namespace MCMapPictureParts
         const double halfWidth = out.Width / 2.0;
         const double halfHeight = out.Height / 2.0;
 
-        for (int32_t y = 0; y < out.Height; ++y)
-        {
-            for (int32_t x = 0; x < out.Width; ++x)
-            {
-                const double r = std::hypot((x - halfWidth) / halfWidth, (y - halfHeight) / halfHeight);
-                const double keep = 1.0 - strength * Smoothstep(Inner, Outer, r);
-                const size_t i = out.Index(x, y);
-
-                for (int32_t c = 0; c < Channels; ++c)
+        ForRows(out.Height,
+                [&](int32_t from, int32_t to)
                 {
-                    out.Rgb[i + c] *= keep;
-                }
-            }
-        }
+                    for (int32_t y = from; y < to; ++y)
+                    {
+                        for (int32_t x = 0; x < out.Width; ++x)
+                        {
+                            const double r = std::hypot((x - halfWidth) / halfWidth, (y - halfHeight) / halfHeight);
+                            const double keep = 1.0 - strength * Smoothstep(Inner, Outer, r);
+                            const size_t i = out.Index(x, y);
+
+                            for (int32_t c = 0; c < Channels; ++c)
+                            {
+                                out.Rgb[i + c] *= keep;
+                            }
+                        }
+                    }
+                });
     }
 
     MCRgbPicture Rounded(const MCImage& image)

@@ -120,6 +120,25 @@ public:
     /// cell another mover holds (-1); with <paramref name="set"/> 0, unlocks them.
     /// </summary>
     virtual int32_t SetPathRangeLock(int set, int32_t range);
+    /// <summary>
+    /// Port-only (Redux HD): the part ids of the movers whose <see cref="PathRangeLocks"/> took <paramref name="cell"/>,
+    /// as SetPathRangeLock filed them, once a mover's lock, in no order. An id whose mover has gone may stay: a caller
+    /// reads the mover's own locks. Of no use while <see cref="RangeLocksFiledByRoster"/> is false.
+    /// </summary>
+    static std::span<const int32_t> RangeLockHoldersOf(const MCPathRangeLock& cell);
+    /// <summary>
+    /// Port-only (Redux HD): whether every mover's range locks are filed under the roster slot it stands in
+    /// (<see cref="RangeLockHoldersOf"/>): false from a mover given a second part id in the roster, or an id another
+    /// live mover holds, until the next mission's roster.
+    /// </summary>
+    static bool RangeLocksFiledByRoster();
+    /// <summary>Port-only (Redux HD): empties the range locks' filing for a new mission's roster.</summary>
+    static void ForgetRangeLocks();
+    /// <summary>
+    /// Port-only (Redux HD), as the part id changes to <paramref name="newPartId"/>: the range locks held go under it in
+    /// the filing, and a mover the roster still holds at its old slot stands in two (RangeLocksFiledByRoster).
+    /// </summary>
+    void RefileRangeLocks(int32_t newPartId);
     virtual int GetPathRangeBlocked(int32_t range, int& reachedEnd);
     virtual int CrashAvoidanceSystem() { return 0; }
     virtual void UpdateHustleTime();

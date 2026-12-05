@@ -121,16 +121,29 @@ jobs:
           "MCSetupLevel=$level" >> $env:GITHUB_ENV
 
       # The setup's script compiled before the build, with no output (ISCC /O-: Inno checks the script for errors and
-      # writes no setup), so a mistake in it fails the run in its first minute rather than after the build. Inno Setup 6
-      # is on the runner's image.
+      # writes no setup), so a mistake in it fails the run in its first minute rather than after the build. Inno still
+      # wants the files it would put in: empty ones stand in for the program's ([Files]' sources under BinDir, their
+      # #define'd names filled in; one file for a folder's) and the licences. Inno Setup 6 is on the runner's image.
       - name: Check the setup's script
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "No Inno Setup 6 on this runner ($iscc)." }
-          & $iscc /O- /Q "/DAppVersionNumber=0.0.0.0" "/DAppVersionShown=check" "/DBinDir=$pwd\src\build\bin\x64\Release" `
-            "/DDocsDir=$pwd\src\docs" "/DLicencesFile=$pwd\src\build\setup\licences.txt" "/DSetupLevel=$env:MCSetupLevel" `
-            src\installer\windows\MechCommanderRedux.iss
+          $script = Get-Content -Raw src\installer\windows\MechCommanderRedux.iss
+          $names = @{}
+          foreach ($define in [regex]::Matches($script, '(?m)^#define (\w+) "([^"]*)"')) { $names[$define.Groups[1].Value] = $define.Groups[2].Value }
+          $standIns = Join-Path $env:RUNNER_TEMP 'setup-check'
+          foreach ($source in [regex]::Matches($script, '(?m)^Source: "\{#BinDir\}\\([^"]+)"')) {
+            $path = [regex]::Replace($source.Groups[1].Value, '\{#(\w+)\}', {
+              param($name)
+              if (-not $names.ContainsKey($name.Groups[1].Value)) { throw "The setup's script has no #define for $($name.Value)." }
+              $names[$name.Groups[1].Value]
+            })
+            New-Item -ItemType File -Force -Path (Join-Path $standIns ($path -replace '\\\*$', '\stand-in')) | Out-Null
+          }
+          New-Item -ItemType File -Force -Path (Join-Path $standIns 'licences.txt') | Out-Null
+          & $iscc /O- /Q "/DAppVersionNumber=0.0.0.0" "/DAppVersionShown=check" "/DBinDir=$standIns" "/DDocsDir=$pwd\src\docs" `
+            "/DLicencesFile=$standIns\licences.txt" "/DSetupLevel=$env:MCSetupLevel" src\installer\windows\MechCommanderRedux.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC refused the setup's script (exit code $LASTEXITCODE)." }
           "MCIscc=$iscc" >> $env:GITHUB_ENV
 

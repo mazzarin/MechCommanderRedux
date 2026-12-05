@@ -1190,11 +1190,12 @@ void MapFeaturesBar::createMeasuredSideButtons(const RECT& rect, CWnd** buttons,
         return;
     }
 
-    // Each button's text and circle, in the palette's font, and the height of its line.
+    // Each button's text and circle, in the palette's font, and the height of its text (a line's on two lines: the
+    // circle, drawn smaller than the menus' check mark, fits in it).
     CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(SendMessage(WM_GETFONT, 0, 0)));
     std::vector<LONG> widths;
     LONG needed = 0;
-    LONG lineHeight = GetSystemMetrics(SM_CYMENUCHECK);
+    LONG lineHeight = 0;
     {
         CClientDC dc(this);
         CFont* oldFont = font != nullptr ? dc.SelectObject(font) : nullptr;
@@ -1214,8 +1215,6 @@ void MapFeaturesBar::createMeasuredSideButtons(const RECT& rect, CWnd** buttons,
         }
     }
 
-    // The gaps shrink first where the buttons don't fit, then the buttons share the room by what they need; any room
-    // left is shared out evenly.
     const auto count = static_cast<LONG>(sides.size());
     const LONG room = rect.right - rect.left;
     LONG gap = RADIO_GAP;
@@ -1242,19 +1241,20 @@ void MapFeaturesBar::createMeasuredSideButtons(const RECT& rect, CWnd** buttons,
         return;
     }
 
+    // On one line, each as wide as it needs: the gaps shrink where the buttons don't fit at the usual one (never below
+    // the least, which fits, above), and any room left is shared out evenly.
     if (needed + count * gap > room)
     {
-        gap = (std::max)(MIN_RADIO_GAP, (room - needed) / count);
+        gap = (room - needed) / count;
     }
 
-    const LONG forButtons = (std::max)(room - count * gap, LONG{0});
+    const LONG spare = (room - count * gap - needed) / count;
     CRect button(rect.left + gap, rect.top, rect.left + gap, rect.bottom);
     DWORD style = FIRST_RADIO_STYLE;
 
     for (size_t i = 0; i < sides.size(); i++)
     {
-        const LONG width = forButtons >= needed ? widths[i] + (forButtons - needed) / count
-                                                : MulDiv(widths[i], forButtons, (std::max)(needed, LONG{1}));
+        const LONG width = widths[i] + spare;
         button.right = button.left + width;
         buttons[i] = createSideButton(sides[i].label, style, button, sides[i].id);
         button.left = button.right + gap;

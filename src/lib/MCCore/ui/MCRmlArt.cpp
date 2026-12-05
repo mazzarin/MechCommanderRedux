@@ -1124,6 +1124,13 @@ namespace
             _Changed.notify_one();
         }
 
+        /// <summary>Waits until the readers have nothing to do: none queued, none running.</summary>
+        void Settle()
+        {
+            std::unique_lock lock(_Lock);
+            _Idle.wait(lock, [this] { return _Stopping || (_Queue.empty() && _Running == 0); });
+        }
+
     private:
         void Serve()
         {
@@ -1142,15 +1149,27 @@ namespace
 
                     work = std::move(_Queue.front());
                     _Queue.pop_front();
+                    _Running++;
                 }
 
                 work();
+
+                {
+                    const std::scoped_lock lock(_Lock);
+                    _Running--;
+                }
+
+                _Idle.notify_all();
             }
         }
 
         std::mutex _Lock;
         std::condition_variable _Changed;
+        /// <summary>Told as a reader finishes its work (<see cref="Settle"/> waits on it).</summary>
+        std::condition_variable _Idle;
         std::deque<std::function<void()>> _Queue;
+        /// <summary>The works running now.</summary>
+        size_t _Running = 0;
         bool _Stopping = false;
         std::vector<std::jthread> _Threads;
     };
@@ -1170,6 +1189,11 @@ namespace
         std::map<std::string, std::weak_ptr<MCPart>, std::less<>> Reading;
         std::set<std::string, std::less<>> Given;
         std::weak_ptr<MCPart> OutlineColorsRead;
+        /// <summary>
+        /// Port-only (SPEC-campaigns.md): the game's pictures RmlUi was given before the game's data changed
+        /// (GameDataChanged), let go of once the screen fading out is dark (ReleaseChangedArt).
+        /// </summary>
+        std::set<std::string, std::less<>> ReleaseWhenDark;
     };
 
     MCAheadState& AheadState()
@@ -2012,9 +2036,56 @@ namespace MCRmlArt
         Readers().Run(std::move(work));
     }
 
+    void SettleReaders()
+    {
+        Readers().Settle();
+    }
+
+    void GameDataChanged()
+    {
+        MCAheadState& state = AheadState();
+        const auto gameArt = [](std::string_view key)
+        {
+            const std::string_view source = key.substr(key.starts_with(HdKey)         ? HdKey.size()
+                                                       : key.starts_with(OriginalKey) ? OriginalKey.size()
+                                                                                      : 0);
+            return std::pair{IsGameArt(source) || source.starts_with(MCRmlArt::UnitScheme), source};
+        };
+
+        for (auto given = state.Given.begin(); given != state.Given.end();)
+        {
+            if (const auto [game, source] = gameArt(*given); game)
+            {
+                state.ReleaseWhenDark.emplace(source);
+                given = state.Given.erase(given);
+            }
+            else
+            {
+                ++given;
+            }
+        }
+
+        std::erase_if(state.Reading, [&](const auto& reading) { return gameArt(reading.first).first; });
+        state.OutlineColorsRead.reset();
+        MapFiles().clear();
+        const std::scoped_lock lock(OutlineColors().Lock);
+        OutlineColors().Colors.reset();
+    }
+
+    void ReleaseChangedArt()
+    {
+        MCAheadState& state = AheadState();
+
+        for (const std::string& source : std::exchange(state.ReleaseWhenDark, {}))
+        {
+            Rml::ReleaseTexture(source);
+        }
+    }
+
     void Forget()
     {
         MCAheadState& state = AheadState();
+        state.ReleaseWhenDark.clear();
         state.Given.clear();
         state.Reading.clear();
         state.OutlineColorsRead.reset();

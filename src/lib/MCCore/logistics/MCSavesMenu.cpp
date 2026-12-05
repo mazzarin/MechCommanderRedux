@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCSavesMenu.h"
+#include "logistics/MCMainMenuModel.h"
 #include "ai/MCMoveGeometry.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCMenuScreens.h"
@@ -734,13 +735,12 @@ void MCSavesScreen::Load(const std::string& name)
             auto& saves = static_cast<MCSavesScreen&>(*screen);
             saves.Hide();
 
-            if (MCSaves::ShowSavedGame(*result))
+            if (MCMainMenuModel::Played(name, *result))
             {
                 return;
             }
 
             // Refused: LOAD GAME again, saying so.
-            SDL_Log("Menus: the save %s couldn't be loaded", name.c_str());
             saves.Show();
             saves.Say(MCSavesDialog::MCSay{.Question = std::string(MCSavesMenu::RefusedText), .Answer = "OK"});
         },

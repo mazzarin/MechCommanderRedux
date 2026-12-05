@@ -240,6 +240,12 @@ public:
     bool Looking() const { return _Look != nullptr; }
 
     /// <summary>
+    /// Port-only (SPEC-campaigns.md): a look or a write under way waited for and taken in, so nothing reads the game's
+    /// files off the game's thread (its data about to change in place: MCFanCampaign::Change).
+    /// </summary>
+    void Settle() { FinishLook(); }
+
+    /// <summary>
     /// Port-only (Redux HD): the look under way (<see cref="Look"/>) waited for and taken in, the disk not looked at
     /// again (the main menu's first show, whose look began as it was made); with none, a look now (<see cref="Refresh"/>).
     /// </summary>
@@ -377,6 +383,8 @@ public:
 private:
     /// <summary>The campaigns (<see cref="MCCampaign"/>'s).</summary>
     static constexpr size_t Campaigns = 2;
+    /// <summary>The data folders the scenarios and names are read from: the game's, the launcher's, a fan campaign's.</summary>
+    static constexpr size_t DataRoots = 3;
 
     /// <summary>A campaign's master mission file's scenarios: each one's file and its operation and mission numbers.</summary>
     struct MCScenario
@@ -453,8 +461,8 @@ private:
     /// <summary>Campaign <paramref name="campaign"/>'s scenarios (its master mission file's), read once.</summary>
     const std::vector<MCScenario>& ScenariosOf(MCCampaign campaign);
     /// <summary>
-    /// Whether the game's data folders changed since the scenarios and names were read (the tests' own installs): they're
-    /// forgotten then, to be read again.
+    /// Whether the game's data folders changed since the scenarios and names were read (the tests' own installs, a fan
+    /// campaign's data changed in place): they're forgotten then, to be read again.
     /// </summary>
     bool DataChanged();
 
@@ -518,7 +526,7 @@ private:
     /// </summary>
     std::array<std::optional<std::vector<MCScenario>>, Campaigns> _Scenarios;
     std::unordered_map<std::string, MCNamed> _Named;
-    std::array<std::filesystem::path, 2> _DataRoots;
+    std::array<std::filesystem::path, DataRoots> _DataRoots;
     std::function<SDL_Time()> _Clock;
     std::function<std::uintmax_t()> _Room;
     std::function<bool(std::string_view gamePath)> _Remove;

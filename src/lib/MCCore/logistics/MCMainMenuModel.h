@@ -26,6 +26,8 @@ namespace MCMainMenuModel
         bool Saves = false;
         /// <summary>The save CONTINUE plays, the latest (none: no CONTINUE; between missions RETURN TO GAME leads).</summary>
         std::string Latest;
+        /// <summary>The fan package whose campaign that save is (MCFanCampaign); none: the release's own.</summary>
+        std::optional<std::string> LatestPackage;
         /// <summary>Where CONTINUE opens: "Original campaign · Operation 2, Mission 3".</summary>
         std::string ContinueLine;
         /// <summary>SOLO MISSIONS: the game has single missions.</summary>
@@ -67,6 +69,8 @@ namespace MCMainMenuModel
         std::string Scenario;
         /// <summary>The game's campaign it plays: LOAD's saves, NEW CAMPAIGN's start.</summary>
         MCSaves::MCCampaign Campaign = MCSaves::MCCampaign::Original;
+        /// <summary>The fan package it's in (MCFanCampaign), whose data its actions play; none: the release's own.</summary>
+        std::optional<std::string> Package;
 
         /// <summary>Its row's line: "FASA Interactive · 30 missions · Operation 2, Mission 3".</summary>
         std::string Line() const;
@@ -155,10 +159,19 @@ namespace MCMainMenuModel
     /// </summary>
     MCSavedGameLoad Play(const std::string& name, bool campaign);
 
-    /// <summary>The load of save <paramref name="name"/> ended with <paramref name="result"/>: false refused.</summary>
+    /// <summary>
+    /// The load of save <paramref name="name"/> ended with <paramref name="result"/>, the screen dark: false refused. Port-only
+    /// (SPEC-campaigns.md): the pictures of the data changed before it let go of (MCFanCampaign::Shown); loaded, its
+    /// campaign's package the one held (MCFanCampaign::Hold); refused, the data changed back to the campaign held.
+    /// </summary>
     bool Played(const std::string& name, int32_t result);
 
-    /// <summary>A campaign started anew (1998's NEW CAMPAIGN and the expansion's): Betty's line, then its first briefing.</summary>
+    /// <summary>
+    /// A campaign started anew (1998's NEW CAMPAIGN and the expansion's): Betty's line, then its first briefing. Port-only
+    /// (SPEC-campaigns.md): in package <paramref name="package"/>'s data (none: the release's own), changed in place first
+    /// (MCFanCampaign::Change); without one, in the data in play.
+    /// </summary>
+    void NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package);
     void NewCampaign(MCSaves::MCCampaign campaign);
 
     /// <summary>RETURN TO GAME: the briefing the main menu was opened from.</summary>

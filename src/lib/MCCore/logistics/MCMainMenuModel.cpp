@@ -16,6 +16,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCGameSession.h"
 #include "main/MCGameStrings.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCUpdater.h"
@@ -60,6 +61,11 @@ namespace
     constexpr std::string_view OneMission = "1 mission";
     /// <summary>The logistics state 1998's MULTIPLAYER ACCESS had.</summary>
     constexpr int32_t MultiplayerState = 10;
+    /// <summary>Each campaign's master mission file and start file, as NEW CAMPAIGN starts it (MCCampaign's order).</summary>
+    constexpr std::array<std::string_view, 2> MasterFiles = {"mechcmdr1", "xmechcmdr1"};
+    constexpr std::array<std::string_view, 2> StartFiles = {"start0", "xstart0"};
+    /// <summary>The foot's version line with a fan campaign in play: "Redux HD 0.8.2 · Darkest Hours".</summary>
+    constexpr std::string_view VersionInCampaignFormat = "{} · {}";
 
     /// <summary>The tests' network (<see cref="MCMainMenuModel::SetNetworkForTests"/>).</summary>
     std::optional<bool> NetworkForTests;
@@ -106,6 +112,7 @@ auto MCMainMenuModel::Choices() -> MCChoices
     else if (const MCOptionalRef<const MCSaves::MCSave> latest = saves.Latest(); latest.has_value())
     {
         choices.Latest = latest->get().Name;
+        choices.LatestPackage = MCFanCampaign::InPlayId();
         choices.ContinueLine = OpensAt(latest->get());
     }
 
@@ -223,6 +230,13 @@ auto MCMainMenuModel::Foot() -> MCFoot
     const std::string running = MCUpdater::RunningVersion();
     MCFoot foot{.Version = VersionLineText(running)};
 
+    // Port-only (SPEC-campaigns.md): the fan campaign whose data the game plays named after the version.
+    if (const std::optional<MCFanCampaign::MCPlayed>& played = MCFanCampaign::InPlay();
+        played.has_value() && !foot.Version.empty())
+    {
+        foot.Version = std::format(VersionInCampaignFormat, foot.Version, played->Title);
+    }
+
     if (!MCUpdater::Available() || !MCUpdater::Waiting())
     {
         return foot;
@@ -311,25 +325,28 @@ auto MCMainMenuModel::Play(const std::string& name, bool campaign) -> MCSavedGam
 
 auto MCMainMenuModel::Played(const std::string& name, int32_t result) -> bool
 {
+    MCFanCampaign::Shown();
+
     if (MCSaves::ShowSavedGame(result))
     {
+        MCFanCampaign::Hold();
         return true;
     }
 
     SDL_Log("Menus: the save %s couldn't be loaded", name.c_str());
+
+    // Port-only (SPEC-campaigns.md): the campaign held kept, in its own data.
+    if (MCFanCampaign::Change(MCFanCampaign::Held()))
+    {
+        MCFanCampaign::Shown();
+    }
+
     return false;
 }
 
 auto MCMainMenuModel::NewCampaign(MCSaves::MCCampaign campaign) -> void
 {
-    if (campaign == MCCampaign::Expansion)
-    {
-        NewMcxCampaign();
-    }
-    else
-    {
-        ::NewCampaign();
-    }
+    NewCampaign(campaign, MCFanCampaign::InPlayId());
 }
 
 auto MCMainMenuModel::ReturnToGame() -> void
@@ -405,23 +422,36 @@ namespace
         return pieces;
     }
 
-    /// <summary>The briefing of the campaign started, in place of the main menu (BeginCampaign's end).</summary>
+    /// <summary>
+    /// The briefing of the campaign started, in place of the main menu (BeginCampaign's end). Port-only
+    /// (SPEC-campaigns.md): its package the one held (MCFanCampaign::Hold); refused, the data changed back to the
+    /// campaign held.
+    /// </summary>
     void ShowCampaignStarted()
     {
         if (std::exchange(StartRefused, false))
         {
+            if (MCFanCampaign::Change(MCFanCampaign::Held()))
+            {
+                MCFanCampaign::Shown();
+            }
+
             GlobalLog()->SetUpMainScreen();
             return;
         }
 
+        MCFanCampaign::Hold();
         GlobalLog()->SetUpBriefingScreen();
     }
 
     /// <summary>
     /// Starts campaign <paramref name="campaign"/> from its start file <paramref name="startFile"/> on the briefing
     /// screen; <paramref name="firstPlanet"/> starts it on the first planet (the expansion's keeps the planet it had).
+    /// Port-only (SPEC-campaigns.md): in package <paramref name="package"/>'s data (none: the release's own), changed in
+    /// place as the change's first piece.
     /// </summary>
-    void StartCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet)
+    void StartCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet,
+                       std::optional<std::string> package)
     {
         EnsureRegistryVersion();
         SoundSystem()->StopDigitalMusic();
@@ -432,10 +462,25 @@ namespace
         // change of screen through the flow, the main menu fading out live, the briefing fading in. Betty's line and the
         // music's stop at the click; from it, live, the remade briefing's document read and the campaign loaded, a step
         // a frame; the briefing set up once the screen is dark.
-        std::vector<MCScreenChange::MCPiece> job = MCCampaignMenu::Ahead();
+        std::vector<MCScreenChange::MCPiece> job{MCFanCampaign::ChangePiece(std::move(package))};
+        std::ranges::move(MCCampaignMenu::Ahead(), std::back_inserter(job));
         std::ranges::move(CampaignStartPieces(std::string(campaign), startFile, firstPlanet), std::back_inserter(job));
-        MCScreenFlow::Change("new campaign", ShowCampaignStarted, std::move(job));
+        MCScreenFlow::Change(
+            "new campaign",
+            []
+            {
+                MCFanCampaign::Shown();
+                ShowCampaignStarted();
+            },
+            std::move(job));
     }
+}
+
+auto MCMainMenuModel::NewCampaign(MCSaves::MCCampaign campaign, std::optional<std::string> package) -> void
+{
+    const auto slot = static_cast<size_t>(campaign);
+    // The expansion's keeps the planet it had, as 1998's NEW CAMPAIGN for it did.
+    StartCampaign(MasterFiles[slot], StartFiles[slot], campaign == MCCampaign::Original, std::move(package));
 }
 
 void BeginCampaign(std::string_view campaign, std::string_view startFile, bool firstPlanet)
@@ -451,12 +496,12 @@ void BeginCampaign(std::string_view campaign, std::string_view startFile, bool f
 
 void NewCampaign()
 {
-    StartCampaign("mechcmdr1", "start0", true);
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Original);
 }
 
 void NewMcxCampaign()
 {
-    StartCampaign("xmechcmdr1", "xstart0", false);
+    MCMainMenuModel::NewCampaign(MCSaves::MCCampaign::Expansion);
 }
 
 void ShowMultiPlayer()

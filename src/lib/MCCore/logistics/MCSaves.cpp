@@ -570,7 +570,9 @@ void MCSaves::Update()
 
 bool MCSaves::DataChanged()
 {
-    const std::array<std::filesystem::path, 2> roots = {MCFileSystem::GameRoot(), MCFileSystem::LauncherRoot()};
+    // Port-only (SPEC-campaigns.md): a fan campaign's package too, its data changed in place (MCFanCampaign::Change).
+    const std::array<std::filesystem::path, DataRoots> roots = {MCFileSystem::GameRoot(), MCFileSystem::LauncherRoot(),
+                                                                MCFileSystem::CampaignRoot()};
 
     if (roots == _DataRoots)
     {

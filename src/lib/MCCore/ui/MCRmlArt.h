@@ -168,6 +168,26 @@ namespace MCRmlArt
     /// </summary>
     void OnReader(std::function<void()> work);
 
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): waits until the menus' readers have nothing to do, so nothing reads the game's files
+    /// (the game's data about to change in place: MCFanCampaign::Change). The game's thread's.
+    /// </summary>
+    void SettleReaders();
+
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md): the game's data changed in place (a fan campaign's, or back): its pictures
+    /// (<c>art:</c>, <c>map:</c>, <c>terrain:</c>, the outlines) read again from the new data as they're next read ahead
+    /// or drawn, the briefing maps' file names and the outlines' colours forgotten; RmlUi keeps those it has drawn for the
+    /// screen fading out until <see cref="ReleaseChangedArt"/>. The readers settled first (<see cref="SettleReaders"/>).
+    /// </summary>
+    void GameDataChanged();
+
+    /// <summary>
+    /// The screen dark after a change of the game's data: RmlUi lets go of the game's pictures it drew before it, so
+    /// their next draw takes the new data's (read ahead meanwhile).
+    /// </summary>
+    void ReleaseChangedArt();
+
     /// <summary>The menus stopped: what was drawn, read ahead or kept (the outlines' colours) forgotten.</summary>
     void Forget();
 }

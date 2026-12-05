@@ -247,7 +247,7 @@ void MCCampaignsScreen::PressMain()
         return;
     }
 
-    MCMainMenuScreens::Play(*this, picked->get().Latest, true, "continue campaign");
+    MCMainMenuScreens::Play(*this, picked->get().Latest, true, "continue campaign", picked->get().Package);
 }
 
 void MCCampaignsScreen::PressLoad()
@@ -263,7 +263,7 @@ void MCCampaignsScreen::PressNew()
 {
     if (const MCOptionalRef<const MCMainMenuModel::MCCampaignEntry> picked = PickedCampaign(); picked.has_value())
     {
-        MCMainMenuModel::NewCampaign(picked->get().Campaign);
+        MCMainMenuModel::NewCampaign(picked->get().Campaign, picked->get().Package);
     }
 }
 

@@ -646,9 +646,9 @@ namespace
 /// Port-only (Redux HD): the grid meets an object with only the fixed giants (turrets and gates bigger than a cell)
 /// whose reach its cell's index lists, so the Starbase's 370 turrets aren't each walked by every unit each frame. It
 /// hands on the very pairs the walk before handed on, in its order, however many: over random worlds of movers, turrets
-/// and gates big and small, train cars and explosions, some off the grid or at no number, with collisions that move a
-/// mover mid-walk (its place, and its cell's list, read again), the index kept from frame to frame and made again when
-/// a turret is added.
+/// and gates big and small, train cars and explosions, some off the grid (never at no number: MCCollisionGrid::Add's
+/// cell of a NaN place is undefined, a Fatal on x86), with collisions that move a mover mid-walk (its place, and its
+/// cell's list, read again), the index kept from frame to frame and made again when a turret is added.
 /// </summary>
 TEST_CASE("collision grid: the fixed giants' index hands on the pairs the full walk did, in its order")
 {
@@ -693,11 +693,6 @@ TEST_CASE("collision grid: the fixed giants' index hands on the pairs the full w
             // Mostly a turret's reach (a giant); now and then one within a cell.
             const float radius = pick(5) == 0 ? static_cast<float>(pick(101)) : 101.0f + static_cast<float>(pick(500));
             add(objectClass, radius, place(), place());
-        }
-
-        if (pick(6) == 0)
-        {
-            objects[static_cast<size_t>(pick(movers))]->Position.X = std::numeric_limits<float>::quiet_NaN();
         }
 
         std::vector<MCVector3D> start;

@@ -405,40 +405,6 @@ namespace MCHdArt
     /// </returns>
     std::optional<uint64_t> NextFrame(bool memoryShort);
 
-    /// SCRATCH, never merge: unit-cost's count of the per-draw HD lookups (MC_PROBE_APP set): written to
-    /// <c>&lt;MC_PROBE_APP&gt;.hdcount.txt</c> each 240 frames, a line of running totals.
-    namespace Probe
-    {
-        enum class Kind : uint8_t
-        {
-            HdShape,
-            Picture,
-            AheadLock,
-        };
-
-        bool On();
-        void Shape(const void* table, int32_t frame, bool attached);
-        void Picture(bool found);
-        void FirstDraw();
-        void Read();
-        void Follow(bool neighbour);
-        void Add(Kind kind, int64_t ns);
-
-        class Timer
-        {
-        public:
-            explicit Timer(Kind kind);
-            ~Timer();
-            Timer(const Timer&) = delete;
-            Timer& operator=(const Timer&) = delete;
-
-        private:
-            Kind _Kind;
-            bool _On;
-            int64_t _Start = 0;
-        };
-    }
-
     /// <summary>
     /// Drops the kept frames of the ground and its relief maps, which nothing reads once the GPU has the ground up
     /// (MCTerrainUploadGround); one asked for again (the pack or the relief maps changed) is read again, with its Id.

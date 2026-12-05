@@ -3929,11 +3929,7 @@ std::shared_ptr<const MCHdArt::Frame> MCVulkanRenderer::HdShape(std::span<const 
         return nullptr;
     }
 
-    const MCHdArt::Probe::Timer probeTimer(MCHdArt::Probe::Kind::HdShape);
-    const bool probeAttached = MCHdArt::AttachedFolder(table).has_value();
-    MCHdArt::Probe::Shape(table.data(), frame, probeAttached);
-
-    if (probeAttached)
+    if (MCHdArt::AttachedFolder(table).has_value())
     {
         return MCHdArt::Find(table, frame, width, height, step);
     }
@@ -4478,7 +4474,6 @@ auto MCVulkanRenderer::HdEdgesOf(const MCHdArt::Frame& frame, std::span<const ui
 
 std::optional<uint32_t> MCVulkanRenderer::HdPictureOf(const MCHdArt::Frame& frame)
 {
-    const MCHdArt::Probe::Timer probeTimer(MCHdArt::Probe::Kind::Picture);
     BeginRecording();
 
     if (frame.Format == MCHdArt::ColorFormat::Yuv420)
@@ -4487,7 +4482,6 @@ std::optional<uint32_t> MCVulkanRenderer::HdPictureOf(const MCHdArt::Frame& fram
     }
 
     auto found = _HdPictures.find(frame.Id);
-    MCHdArt::Probe::Picture(found != _HdPictures.end());
 
     if (found == _HdPictures.end() && _HdRefused.contains(frame.Id))
     {

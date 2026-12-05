@@ -4804,10 +4804,7 @@ namespace
         }
 
         ReadAhead& ahead = state.Ahead;
-        MCHdArt::Probe::Follow(itself);
-        std::optional<MCHdArt::Probe::Timer> waited(std::in_place, MCHdArt::Probe::Kind::AheadLock);
         std::scoped_lock lock(ahead.Lock);
-        waited.reset();
 
         // Past the most, the oldest is left out: the game has drawn on since.
         if (ahead.Follows.size() >= MaxFollows)
@@ -5144,7 +5141,6 @@ namespace
         if (cached.Frame != nullptr && cached.Undrawn)
         {
             cached.Undrawn = false;
-            MCHdArt::Probe::FirstDraw();
             TraceUse(key, "kept", 0);
 
             if ((width != 0 || height != 0) &&
@@ -5167,7 +5163,6 @@ namespace
         {
             cached.Looked = true;
             Number(state, key, cached);
-            MCHdArt::Probe::Read();
             const auto started = std::chrono::steady_clock::now();
             // Port-only: a frame's first use reads it here, as the frame draws, unless read ahead (the frame log's).
             MCFrameLog::Count(FrameLogReads);
@@ -10034,181 +10029,10 @@ void MCHdArt::SetMaxAheadBytes(size_t bytes)
     ahead.MaxBytes = bytes != 0 ? bytes : MaxAheadBytes;
 }
 
-namespace
-{
-    // SCRATCH, never merge: unit-cost's HD lookup counts.
-    struct HdProbe
-    {
-        bool Read = false;
-        bool On = false;
-        std::string File;
-        std::chrono::steady_clock::time_point Started;
-        uint64_t Frames = 0;
-        uint64_t Shapes = 0;
-        uint64_t Attached = 0;
-        uint64_t SeenThisFrame = 0;
-        uint64_t SeenLastFrame = 0;
-        uint64_t Distinct = 0;
-        uint64_t Pictures = 0;
-        uint64_t PicturesFound = 0;
-        uint64_t FirstDraws = 0;
-        uint64_t Reads = 0;
-        uint64_t Follows = 0;
-        uint64_t NeighbourFollows = 0;
-        std::array<int64_t, 3> Ns{};
-        std::array<uint64_t, 3> Timed{};
-        std::unordered_set<uint64_t> ThisFrame;
-        std::unordered_set<uint64_t> LastFrame;
-    };
-
-    HdProbe& TheHdProbe()
-    {
-        static HdProbe probe;
-        return probe;
-    }
-
-    int64_t ProbeNs()
-    {
-        return std::chrono::duration_cast<std::chrono::nanoseconds>(
-                   std::chrono::steady_clock::now().time_since_epoch())
-            .count();
-    }
-
-    void ProbeFrame()
-    {
-        HdProbe& probe = TheHdProbe();
-
-        if (!MCHdArt::Probe::On())
-        {
-            return;
-        }
-
-        ++probe.Frames;
-        probe.LastFrame.swap(probe.ThisFrame);
-        probe.ThisFrame.clear();
-
-        if (probe.Frames % 240 == 0)
-        {
-            std::ofstream out(MCFileSystem::FromUtf8(probe.File), std::ios::app);
-            const double seconds =
-                std::chrono::duration<double>(std::chrono::steady_clock::now() - probe.Started).count();
-            out << std::format("t {:.2f} frames {} shapes {} attached {} seenThisFrame {} seenLastFrame {} distinct {} "
-                               "pictures {} picturesFound {} firstDraws {} reads {} follows {} neighbourFollows {} "
-                               "hdShapeNs {} hdShapeTimed {} pictureNs {} pictureTimed {} aheadLockNs {} aheadLockTimed {}\n",
-                               seconds, probe.Frames, probe.Shapes, probe.Attached, probe.SeenThisFrame,
-                               probe.SeenLastFrame, probe.Distinct, probe.Pictures, probe.PicturesFound,
-                               probe.FirstDraws, probe.Reads, probe.Follows, probe.NeighbourFollows, probe.Ns[0],
-                               probe.Timed[0], probe.Ns[1], probe.Timed[1], probe.Ns[2], probe.Timed[2]);
-        }
-    }
-}
-
-bool MCHdArt::Probe::On()
-{
-    HdProbe& probe = TheHdProbe();
-
-    if (!probe.Read)
-    {
-        probe.Read = true;
-        const char* prefix = std::getenv("MC_PROBE_APP");
-        probe.On = prefix != nullptr;
-        probe.File = probe.On ? std::string(prefix) + ".hdcount.txt" : std::string();
-        probe.Started = std::chrono::steady_clock::now();
-    }
-
-    return probe.On;
-}
-
-void MCHdArt::Probe::Shape(const void* table, int32_t frame, bool attached)
-{
-    if (!On())
-    {
-        return;
-    }
-
-    HdProbe& probe = TheHdProbe();
-    ++probe.Shapes;
-    probe.Attached += attached ? 1 : 0;
-    const uint64_t key = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(table)) * 0x9e3779b97f4a7c15ull ^
-                         static_cast<uint64_t>(static_cast<uint32_t>(frame));
-
-    if (!probe.ThisFrame.insert(key).second)
-    {
-        ++probe.SeenThisFrame;
-    }
-    else if (probe.LastFrame.contains(key))
-    {
-        ++probe.SeenLastFrame;
-    }
-    else
-    {
-        ++probe.Distinct;
-    }
-}
-
-void MCHdArt::Probe::Picture(bool found)
-{
-    if (On())
-    {
-        ++TheHdProbe().Pictures;
-        TheHdProbe().PicturesFound += found ? 1 : 0;
-    }
-}
-
-void MCHdArt::Probe::FirstDraw()
-{
-    if (On())
-    {
-        ++TheHdProbe().FirstDraws;
-    }
-}
-
-void MCHdArt::Probe::Read()
-{
-    if (On())
-    {
-        ++TheHdProbe().Reads;
-    }
-}
-
-void MCHdArt::Probe::Follow(bool neighbour)
-{
-    if (On())
-    {
-        ++(neighbour ? TheHdProbe().NeighbourFollows : TheHdProbe().Follows);
-    }
-}
-
-void MCHdArt::Probe::Add(Kind kind, int64_t ns)
-{
-    if (On())
-    {
-        TheHdProbe().Ns[static_cast<size_t>(kind)] += ns;
-        ++TheHdProbe().Timed[static_cast<size_t>(kind)];
-    }
-}
-
-MCHdArt::Probe::Timer::Timer(Kind kind) : _Kind(kind), _On(On())
-{
-    if (_On)
-    {
-        _Start = ProbeNs();
-    }
-}
-
-MCHdArt::Probe::Timer::~Timer()
-{
-    if (_On)
-    {
-        Add(_Kind, ProbeNs() - _Start);
-    }
-}
-
 std::optional<uint64_t> MCHdArt::NextFrame(bool memoryShort)
 {
     State& state = TheState();
     ++state.Frame;
-    ProbeFrame();
     UpdateGpuFill(state);
 
     // Port-only (SPEC-memory.md's indices): the frames whose pictures the GPU took a while ago let go of their indices,

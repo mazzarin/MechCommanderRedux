@@ -2154,6 +2154,7 @@ void MCVulkanRenderer::TrimHdPictures(size_t budget)
 
 void MCVulkanRenderer::DropHdPicture(std::unordered_map<uint64_t, Picture>::iterator it)
 {
+    ++_HdPictureDrops;
     MCHdArt::PictureDropped(it->first);
     _HdOrder.erase(it->second.InOrder);
     DropPicture(_HdPictures, it, _HdPictureBytes, HdRgbaBytes);
@@ -3930,12 +3931,14 @@ std::shared_ptr<const MCHdArt::Frame> MCVulkanRenderer::HdShape(std::span<const 
     }
 
     const MCHdArt::Probe::Timer probeTimer(MCHdArt::Probe::Kind::HdShape);
-    const bool probeAttached = MCHdArt::AttachedFolder(table).has_value();
-    MCHdArt::Probe::Shape(table.data(), frame, probeAttached);
+    // A table the pack's frames are attached to (one look, no copy of its folder's name).
+    std::optional<std::shared_ptr<const MCHdArt::Frame>> attached =
+        MCHdArt::FindAttached(table, frame, width, height, step);
+    MCHdArt::Probe::Shape(table.data(), frame, attached.has_value());
 
-    if (probeAttached)
+    if (attached.has_value())
     {
-        return MCHdArt::Find(table, frame, width, height, step);
+        return std::move(*attached);
     }
 
     // The table's bytes to the end of its block: the whole file or packet its loader read.
@@ -4486,6 +4489,25 @@ std::optional<uint32_t> MCVulkanRenderer::HdPictureOf(const MCHdArt::Frame& fram
         return MoviePictureOf(frame);
     }
 
+    // Port-only (unit-cost): the picture the last look found, as the look below finds it, while none has gone since.
+    if (_LastHdPicture.has_value() && _LastHdPicture->Id == frame.Id && _LastHdPicture->Drops == _HdPictureDrops)
+    {
+        Picture& picture = _LastHdPicture->Found;
+
+        if (MCHdArt::Probe::On())
+        {
+            const auto whole = _HdPictures.find(frame.Id);
+            MCHdArt::Probe::Memo(true, whole != _HdPictures.end() && &whole->second == &picture);
+        }
+
+        if (picture.LastFrame != _Frame)
+        {
+            _HdOrder.splice(_HdOrder.end(), _HdOrder, picture.InOrder);
+        }
+
+        return UsePicture(picture);
+    }
+
     auto found = _HdPictures.find(frame.Id);
     MCHdArt::Probe::Picture(found != _HdPictures.end());
 
@@ -4572,6 +4594,7 @@ std::optional<uint32_t> MCVulkanRenderer::HdPictureOf(const MCHdArt::Frame& fram
         _HdOrder.splice(_HdOrder.end(), _HdOrder, found->second.InOrder);
     }
 
+    _LastHdPicture = LastHdPicture{.Id = frame.Id, .Drops = _HdPictureDrops, .Found = found->second};
     return UsePicture(found->second);
 }
 

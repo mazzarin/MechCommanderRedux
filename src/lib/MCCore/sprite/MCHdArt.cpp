@@ -6424,19 +6424,26 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::Find(std::span<const uint8_t> tab
         return nullptr;
     }
 
+    return FindAttached(table, frame, width, height, step).value_or(nullptr);
+}
+
+std::optional<std::shared_ptr<const MCHdArt::Frame>> MCHdArt::FindAttached(std::span<const uint8_t> table,
+                                                                           int32_t frame, int32_t width, int32_t height,
+                                                                           int32_t step)
+{
     State& state = TheState();
     const auto found = state.Sequences.find(MCAddressKey::OfData(table));
 
     if (found == state.Sequences.end())
     {
-        return nullptr;
+        return std::nullopt;
     }
 
     // The bytes at the address may be another shape's now (its owner gone).
     if (found->second.Owner.expired())
     {
         state.Sequences.erase(found);
-        return nullptr;
+        return std::nullopt;
     }
 
     return Cache(FrameKey{found->second.Folder, NumberedKey(frame, step)}, width, height, FramesIn(table));

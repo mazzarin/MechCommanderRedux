@@ -80,10 +80,12 @@ namespace
     constexpr std::string_view FailedRow = "Download failed";
     constexpr std::string_view NextStartRow = "In at the next start";
     constexpr std::string_view RemovingRow = "Removing";
+    constexpr std::string_view WaitingRow = "Waiting to download";
     constexpr std::string_view DownloadingFormat = "Downloading: {}.";
     constexpr std::string_view StartingText = "Starting the download.";
     constexpr std::string_view StoppedFormat = "The download stopped at {}.";
     constexpr std::string_view RemovingText = "Removing it.";
+    constexpr std::string_view DownloadsNextText = "It downloads next.";
     constexpr std::string_view UnreachableText = "Couldn't reach the update server.";
     constexpr std::string_view NoSpaceFormat = "Not enough space: {} needed, {} free.";
     constexpr std::string_view DamagedText = "The download was damaged.";
@@ -95,8 +97,6 @@ namespace
     constexpr std::string_view LookingText = "Looking for an update.";
     constexpr std::string_view UpdateDownloadingText = "Waiting for the update to download.";
     constexpr std::string_view UpdateReadyText = "Restart the game to install the update first.";
-    /// <summary>A package's size naming its other campaigns, which come with it: "132 MB, with X-Ray".</summary>
-
     /// <summary>The tests' network (<see cref="MCMainMenuModel::SetNetworkForTests"/>).</summary>
     std::optional<bool> NetworkForTests;
 
@@ -288,6 +288,17 @@ namespace
         {
             const std::string_view held = HeldText(shown.Hold);
             FillRemoving(entry, held.empty() ? RemovingText : held);
+            return;
+        }
+
+        // Port-only (SPEC-campaigns.md): chosen, its download not begun (a GET made behind an update's work, or a package
+        // the release installs in every copy, queued by an update): waiting, never offered to GET again.
+        if (!got && shown.Chosen)
+        {
+            const std::string_view held = HeldText(shown.Hold);
+            entry.Stage = MCPackageStage::Waiting;
+            entry.Status = std::string(WaitingRow);
+            entry.Say = std::string(held.empty() ? DownloadsNextText : held);
             return;
         }
 

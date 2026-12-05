@@ -38,8 +38,8 @@ public:
     bool apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys) override;
     /// <summary>
     /// Highlights the tile under (<paramref name="x"/>, <paramref name="y"/>) and tells whether the mover can be
-    /// placed there as the place tool does; with the map's movers at <see cref="MAX_MOVERS"/>, never (the first time
-    /// in a use, the error box says why).
+    /// placed there as the place tool does; with the map's movers at <see cref="MAX_MOVERS"/> (Redux HD: a match
+    /// map's at its 232, EditorMap::maxUnits), never (the first time in a use, the error box says why).
     /// </summary>
     /// <remarks>0x004135c0.</remarks>
     bool canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys) override;

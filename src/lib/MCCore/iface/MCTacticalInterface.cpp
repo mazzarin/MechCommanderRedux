@@ -2,6 +2,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCTouchpadNotice.h"
 #include "camera/MCCamera.h"
+#include "camera/MCViewWindow.h"
 #include "gui/MCGuiInput.h"
 #include "camera/MCMainWindow.h"
 #include "gui/MCFloatHelp.h"
@@ -227,7 +228,7 @@ auto MCTacticalInterface::ZoomIn(float factor, bool sound) -> void
 {
     // Port: the view shows fewer lines of the world (the original switched the camera to scale 100); the tactical
     // map's zoom button follows.
-    if (Eye() == nullptr || Eye()->View() == nullptr || GamePaused != 0 || GameAsked != 0)
+    if (Eye() == nullptr || Eye()->View() == nullptr || !MCViewZooms())
     {
         return;
     }
@@ -248,7 +249,7 @@ auto MCTacticalInterface::ZoomOut(float factor, bool sound) -> void
 {
     // Port: the view shows more lines of the world (the original switched the camera to scale 1); the tactical map's
     // zoom button follows.
-    if (Eye() == nullptr || Eye()->View() == nullptr || GamePaused != 0 || GameAsked != 0)
+    if (Eye() == nullptr || Eye()->View() == nullptr || !MCViewZooms())
     {
         return;
     }

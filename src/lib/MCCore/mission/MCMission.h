@@ -80,6 +80,13 @@ public:
     int32_t Load(std::string_view missionName);
 
     /// <summary>
+    /// Port-only (Redux HD): a match map's preview (main/MCPreviewMap.h) starts mission <paramref name="missionName"/>
+    /// (data\missions\NAME.fit, as the preview puts it) alone, as a game segment starts its scenario: no movie, no
+    /// logistics, and the game's end after it.
+    /// </summary>
+    void LoadPreview(std::string_view missionName);
+
+    /// <summary>
     /// Reloads the movie and scenario lists from <paramref name="missionName"/> (a new campaign). Port-only (the WIP 15
     /// review): read whole first (<see cref="ReadCampaignLists"/>), so one that doesn't read leaves the lists as they
     /// were, its error logged and given back.

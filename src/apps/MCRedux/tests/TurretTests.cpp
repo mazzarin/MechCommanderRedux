@@ -163,11 +163,11 @@ TEST_CASE("turret: the weapon fire chunks queue past eight and are copied out as
         turret->WeaponFireChunks[0].push_back(0x100 + i);
     }
 
-    std::array<uint32_t, 16> buffer{};
+    std::array<uint64_t, 16> buffer{};
     CHECK_EQ(turret->GrabWeaponFireChunks(0, buffer), 10);
     CHECK_EQ(buffer[9], 0x109u);
     CHECK_EQ(buffer[10], 0u);
-    std::array<uint32_t, 4> small{};
+    std::array<uint64_t, 4> small{};
     CHECK_EQ(turret->GrabWeaponFireChunks(0, small), 4);
     CHECK_EQ(small[3], 0x103u);
     CHECK_EQ(turret->ClearWeaponFireChunks(0), 10);

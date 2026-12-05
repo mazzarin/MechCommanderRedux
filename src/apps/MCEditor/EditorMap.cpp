@@ -144,6 +144,11 @@ namespace
     /// <summary>The colours of the boxes around objects on a side: side 2's, the others'.</summary>
     inline constexpr COLORREF SIDE_2_BOX_COLOR = RGB(0, 0xff, 0);
     inline constexpr COLORREF OTHER_SIDE_BOX_COLOR = RGB(0xff, 0, 0);
+    /// <summary>
+    /// Port-only (Redux HD): the box of a match map's third side, the deep orange the game's map draws it in against
+    /// the player (MCTacticalMap::ThirdSideEnemyColor).
+    /// </summary>
+    inline constexpr COLORREF THIRD_SIDE_BOX_COLOR = RGB(244, 116, 0);
     /// <summary>A side's box: arm length and margin.</summary>
     inline constexpr int32_t SIDE_BOX_SIZE = 8;
     inline constexpr int32_t SIDE_BOX_MARGIN = 4;
@@ -407,22 +412,41 @@ bool EditorMap::findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, in
     float best = static_cast<float>(*offsetX);
     bool found = false;
 
+    const bool cached = !vertexViews.empty();
+
     for (int32_t c = 0; c <= maxRow; c++)
     {
         for (int32_t r = 0; r <= maxCol; r++)
         {
-            int32_t x;
-            int32_t y;
-            int32_t z;
-
-            if (!getVertex(c, r, &x, &y, &z))
-            {
-                continue;
-            }
-
             int32_t vertexX;
             int32_t vertexY;
-            mapToView(x, y, z, &vertexX, &vertexY);
+
+            if (cached)
+            {
+                const VertexView& view = vertexViews[static_cast<size_t>(c) * (maxCol + 1) + r];
+
+                if (!view.valid)
+                {
+                    continue;
+                }
+
+                vertexX = view.x;
+                vertexY = view.y;
+            }
+            else
+            {
+                int32_t x;
+                int32_t y;
+                int32_t z;
+
+                if (!getVertex(c, r, &x, &y, &z))
+                {
+                    continue;
+                }
+
+                mapToView(x, y, z, &vertexX, &vertexY);
+            }
+
             const int32_t distance = (vertexY - viewY) * (vertexY - viewY) + (vertexX - viewX) * (vertexX - viewX);
 
             if (static_cast<double>(distance) < best)
@@ -919,7 +943,9 @@ bool EditorMap::drawMarks(const POINT& origin, HDC dc, int32_t width, int32_t he
     {
         if (object.side != 0)
         {
-            const COLORREF color = object.side == 2 ? SIDE_2_BOX_COLOR : OTHER_SIDE_BOX_COLOR;
+            const COLORREF color = object.side == MCMapSide::Team1   ? SIDE_2_BOX_COLOR
+                                   : object.side == MCMapSide::Third ? THIRD_SIDE_BOX_COLOR
+                                                                     : OTHER_SIDE_BOX_COLOR;
             drawObjectBox(origin, dc, object, zoom, color, SIDE_BOX_SIZE, SIDE_BOX_MARGIN);
         }
 
@@ -1452,6 +1478,40 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
     const int32_t savedHeight = tileWorldHeight;
     tileWorldWidth = OBJECT_TILE_WIDTH;
     tileWorldHeight = OBJECT_TILE_WIDTH;
+
+    // Port: the vertices' view positions worked out once for every object's search (findNearestVertex), dropped
+    // however the reading ends.
+    struct VertexViews
+    {
+        EditorMap& map;
+
+        explicit VertexViews(EditorMap& owner) : map(owner)
+        {
+            map.vertexViews.resize(static_cast<size_t>(map.maxRow + 1) * (map.maxCol + 1));
+
+            for (int32_t c = 0; c <= map.maxRow; c++)
+            {
+                for (int32_t r = 0; r <= map.maxCol; r++)
+                {
+                    VertexView& view = map.vertexViews[static_cast<size_t>(c) * (map.maxCol + 1) + r];
+                    int32_t x;
+                    int32_t y;
+                    int32_t z;
+                    view.valid = map.getVertex(c, r, &x, &y, &z);
+
+                    if (view.valid)
+                    {
+                        map.mapToView(x, y, z, &view.x, &view.y);
+                    }
+                }
+            }
+        }
+
+        ~VertexViews() { map.vertexViews.clear(); }
+
+        VertexViews(const VertexViews&) = delete;
+        VertexViews& operator=(const VertexViews&) = delete;
+    } const vertexViewsWhileReading(*this);
     const X87Extended halfCell = X87Extended(OBJECT_TILE_WIDTH) / X87Extended(MAP_CELLS_PER_TILE * 2);
     const float cellSize = (halfCell + halfCell).toFloat();
     // Original behaviour: the result is only ever set false; it stays uninitialized otherwise.
@@ -1773,7 +1833,8 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             int32_t col;
             int32_t row;
             unitCell(&col, &row);
-            const int32_t side = unit.m_Alignment == "Clan" ? 1 : 2;
+            // Port-only (Redux HD): "Third" is a match map's third side.
+            const int32_t side = MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment));
             MoverObject* mover;
 
             if (!unit.IsFieldNull(&unit.m_MechID))
@@ -1808,6 +1869,10 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
 
             mover->forceGroup = static_cast<int32_t>(unit.m_ForceGroup - 1.0);
             mover->role = static_cast<int32_t>(unit.m_Role);
+            // EB-135 fixed: the original read no unit's Exists and saved every unit in play, so a unit a 1998 mission
+            // brought in by its script was in play from the start once the editor saved it. Port-only (Redux HD): with
+            // the time it comes in at, if the editor's script brings it in.
+            mover->entryTime = MCUnitEntryOf(unit.m_Exists != FALSE, unit.m_EntryTime);
             mover->setPilot(database, static_cast<long>(unit.m_MWID));
 
             // Original behaviour (EB-072: the port deletes it): a unit that can't be placed stays allocated.

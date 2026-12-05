@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "gui/MCGuiTitleWindow.h"
 #include "camera/MCCamera.h"
+#include "camera/MCViewWindow.h"
 #include "gui/MCGuiSystem.h"
 #include "platform/MCInput.h"
 #include "terrain/MCTerrain.h"
@@ -404,7 +405,7 @@ auto MCGuiEmptyTitleWindow::HandleEvent(MCGuiEvent& event) -> void
 
             if (camera != nullptr)
             {
-                if (GamePaused == 0 && GameAsked == 0 && camera->View() != nullptr)
+                if (MCViewZooms() && camera->View() != nullptr)
                 {
                     camera->View()->ToggleZoom();
                 }

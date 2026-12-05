@@ -3,6 +3,19 @@
 class MissionText;
 struct MissionSettings;
 
+/// <summary>The shortest time limit there can be, in minutes (shorter ones but 0, none, are refused).</summary>
+inline constexpr UINT MIN_TIME_LIMIT = 3;
+/// <summary>Seconds in a minute.</summary>
+inline constexpr long SECONDS_PER_MINUTE = 0x3c;
+/// <summary>The time limit box's length.</summary>
+inline constexpr UINT TIME_LIMIT_DIGITS = 3;
+
+/// <summary>
+/// Fails <paramref name="pDX"/> on a time limit of <paramref name="minutes"/> shorter than MIN_TIME_LIMIT but 0,
+/// saying so over <paramref name="dialog"/> and putting the focus in its box <paramref name="box"/>.
+/// </summary>
+void CheckTimeLimit(CDataExchange* pDX, CWnd& dialog, UINT minutes, int box);
+
 /// <summary>
 /// The IDD_SETTINGS_PLAYER_DIALOG dialog: a side's fire support, resource points, drop weight, time limit and
 /// technology base, and its briefing (<see cref="PlayerBriefingDialog"/>).

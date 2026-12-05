@@ -15,6 +15,14 @@ class CStringArray;
 bool copyMissionFile(const CString& name, const CString& copyName, const char* folder, const char* extension);
 
 /// <summary>
+/// Port-only (Redux HD): copies the map's own Redux HD pictures in <paramref name="folder"/> (its briefing map and
+/// minimap, NAME.log.hd and NAME.tga.hd, which its save drew: EditorHdPictures.h) as <see cref="copyMissionFile"/>
+/// copies its other files, where they are there.
+/// </summary>
+/// <returns>The response file's lines for the copies, each ending a line.</returns>
+CString copyHdPictures(const CString& name, const CString& copyName, const char* folder);
+
+/// <summary>
 /// Writes <paramref name="folder"/><paramref name="name"/><paramref name="extension"/> again as
 /// <paramref name="folder"/><paramref name="copyName"/><paramref name="extension"/>, line by line, giving the lines
 /// <paramref name="lines"/> name in turn <paramref name="copyName"/> in place of <paramref name="name"/>.

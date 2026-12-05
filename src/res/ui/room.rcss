@@ -132,6 +132,8 @@
 .set-row > * { flex: 0 0 auto; }
 .set-row > .set-words { flex: 1 1 0; }
 .set-row.sub { height: 24dp; padding-left: var(--s-12); }
+/* WEATHER's stepper: wide enough for its longest value, MISSION'S naming the mission's own ("MISSION'S: LIGHT SNOW"). */
+#options .step-value { width: 120dp; }
 .set-name { font-size: var(--font-data); line-height: var(--leading-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; white-space: nowrap; }
 .set-line { font-size: var(--font-data); line-height: var(--leading-data); color: var(--c-grey); white-space: nowrap; }
 .set-value { font-size: var(--font-data); line-height: var(--h-button); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; text-align: right; white-space: nowrap; }

@@ -7,6 +7,8 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,14 +48,41 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t ManyUnits = 8;
     /// <summary>
-    /// The Renegades (MCRenegadesAlignment): a side of their own, the enemy of both players' teams, as a team of its own
-    /// (MCForces::RenegadesId) with its own eyes, sensors and contacts. The map's computer units on it (a mission part's
+    /// The map's third side (MCThirdSide), named by its mission (Renegades unless it says otherwise): the enemy of both
+    /// players' teams (MCRenegadesAlignment), as a team of its own (MCForces::RenegadesId) with its own eyes, sensors and
+    /// contacts; or, with <see cref="AlliedSide"/>, alongside one. The map's computer units on it (a mission part's
     /// TeamId 3) go under its commander (MCForces::RenegadesCommander), whose line the results show; its turrets are
     /// those a script puts on side 3. The players' team rosters (a script's 500 and 501) leave it out.
     /// </summary>
     inline constexpr uint32_t Renegades = 16;
+    /// <summary>
+    /// More units than ManyUnits' messages number (MCMultiPlayer::MaxManyMovers): the roster up to MCMultiPlayer::MaxMovers,
+    /// every unit named in 16 bits where a message or chunk names one (network/MCMoreUnitsMessages.h): the mover update,
+    /// the weapon fire (its chunks a word and a half), the critical hits and the turrets' targets in messages of their
+    /// own; the status, order and kill chunks read in 16 bits, a hit's in the ten its spare bits give.
+    /// </summary>
+    inline constexpr uint32_t MoreUnits = 32;
+    /// <summary>
+    /// The map's third side fights alongside a team (its mission's <c>ThirdSideAlly</c>, MCThirdSide::Ally): its units
+    /// on that team, with its alignment, eyes and contacts, and its turrets and structures (a script's side 3) the
+    /// team's. A game with <see cref="Renegades"/> alone would play the side as both teams' enemy.
+    /// </summary>
+    inline constexpr uint32_t AlliedSide = 64;
+    /// <summary>
+    /// The map's weather isn't clear (its mission's [Environment] Weather): every game plays the weather's play
+    /// (mission/MCWeatherPlay.h, MCMatchRule::WeatherPlay), which a game has with that rule (an earlier Redux HD's too,
+    /// whose join card says no such feature: MCFeaturesHad).
+    /// </summary>
+    inline constexpr uint32_t WeatherPlay = 128;
+    /// <summary>
+    /// The map is at night (its mission's [Environment] TimeOfDay; dusk's sight is in its own data, played by all):
+    /// every game plays the night lights (mission/MCNightLights.h, MCMatchRule::NightLights), which a game has with that
+    /// rule (MCFeaturesHad).
+    /// </summary>
+    inline constexpr uint32_t NightLights = 256;
     /// <summary>Every feature this build has.</summary>
-    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades;
+    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
+                                          MoreUnits | AlliedSide | WeatherPlay | NightLights;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -67,6 +96,8 @@ struct MCMatchFeatureName
     /// same to a player share it, and a line names it once.
     /// </summary>
     std::string_view Shown;
+    /// <summary>Whether <see cref="Shown"/> names a plural ("TURRETS need"; "WEATHER needs").</summary>
+    bool Plural = true;
 };
 
 /// <summary>Port-only (Redux HD): every feature this build has, by its bit's order.</summary>
@@ -76,6 +107,10 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::ComputerUnits, .Word = "ComputerUnits", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::ManyUnits, .Word = "ManyUnits", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::Renegades, .Word = "Renegades", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::MoreUnits, .Word = "MoreUnits", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::AlliedSide, .Word = "AlliedSide", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::WeatherPlay, .Word = "WeatherPlay", .Shown = "WEATHER", .Plural = false},
+    MCMatchFeatureName{.Bit = MCMatchFeature::NightLights, .Word = "NightLights", .Shown = "NIGHT", .Plural = false},
 };
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>
@@ -101,6 +136,9 @@ inline constexpr std::string_view MCMatchNeedsKey = "Needs";
 /// </summary>
 MCMatchNeeds MCMatchNeedsOf(std::string_view words);
 
+/// <summary>"BOB", "BOB AND ANN", "BOB, ANN AND SALLY": <paramref name="names"/> as a line names them.</summary>
+std::string MCNamesJoined(std::span<const std::string> names);
+
 /// <summary>
 /// Port-only (Redux HD): what players see of <paramref name="features"/>, a row each (MCMatchFeatureName::Shown, each
 /// once, in the features' order: "TURRETS", "UNITS"); none for none. Each names a plural ("TURRETS need").
@@ -116,6 +154,28 @@ std::string MCFeaturesShown(uint32_t features);
 bool MCIsFeatureRow(std::string_view row);
 
 /// <summary>
+/// Port-only (Redux HD): whether <paramref name="row"/> is a feature's that names a plural (MCMatchFeatureName::Plural:
+/// "TURRETS need"); a row that isn't a feature's, or names one thing ("WEATHER needs"), isn't.
+/// </summary>
+bool MCIsPluralRow(std::string_view row);
+
+/// <summary>
+/// Port-only (Redux HD): <paramref name="features"/> as a room packet's <c>Needs</c> says them, each word once, in the
+/// bits' order, between blanks ("ManyTurrets WeatherPlay"); empty for none. A bit this build has no word for is left out.
+/// </summary>
+std::string MCNeedsWords(uint32_t features);
+
+/// <summary>
+/// Port-only (Redux HD): what a map set in weather that isn't clear (<paramref name="clear"/> not), at night
+/// (<paramref name="night"/>), needs of every game: the weather's play, the night lights. Dusk needs nothing: its sight
+/// is in the map's own data, which every game plays.
+/// </summary>
+constexpr uint32_t MCEnvironmentNeeds(bool clear, bool night)
+{
+    return (clear ? 0 : MCMatchFeature::WeatherPlay) | (night ? MCMatchFeature::NightLights : 0);
+}
+
+/// <summary>
 /// Port-only (Redux HD): the alignment of the Renegades' side (MCMatchFeature::RogueTurrets for its turrets,
 /// MCMatchFeature::Renegades for its units and team), a script's <c>objectChangeSides(part, 3)</c>: 1 is the Inner
 /// Sphere's, -1 the Clans', 0 no side's. Two or more from both teams' alignments, so 1998's rules that take a gap under
@@ -124,8 +184,54 @@ bool MCIsFeatureRow(std::string_view row);
 /// </summary>
 inline constexpr int32_t MCRenegadesAlignment = 3;
 
-/// <summary>What players see of the Renegades: their line on a match's results, the cursor's owner line.</summary>
+/// <summary>
+/// The third side's name where its mission names none (MCThirdSide::Name): what players see of it, its line on a
+/// match's results, the cursor's owner line.
+/// </summary>
 inline constexpr std::string_view MCRenegadesName = "Renegades";
+
+/// <summary>
+/// Port-only (Redux HD): a match map's third side's keys in its mission's [Teams] block: its name
+/// (<c>st ThirdSide = "Pirates"</c>; Renegades when missing), and the team it fights alongside
+/// (<c>st ThirdSideAlly = "Team 1"</c> or <c>"Team 2"</c>; missing, both teams' enemy). Every game reads them from the
+/// mission, which the room's data check has made the same in each.
+/// </summary>
+inline constexpr std::string_view MCThirdSideKey = "ThirdSide";
+inline constexpr std::string_view MCThirdSideAllyKey = "ThirdSideAlly";
+
+/// <summary>
+/// Port-only (Redux HD): <c>ThirdSideAlly</c>'s words, by the team they name: the room's Team 1 (the Inner Sphere's,
+/// team 0) and Team 2 (the Clans', team 1).
+/// </summary>
+inline constexpr std::array<std::string_view, 2> MCThirdSideAllies = {"Team 1", "Team 2"};
+
+/// <summary>
+/// Port-only (Redux HD): a match map's third side (MCMatchFeature::Renegades), as its mission's [Teams] block says: its
+/// name and whom it fights.
+/// </summary>
+struct MCThirdSide
+{
+    std::string Name = std::string(MCRenegadesName);
+    /// <summary>
+    /// The team it fights alongside (MCMatchFeature::AlliedSide): 0 the Inner Sphere's (the room's Team 1), 1 the Clans'
+    /// (Team 2); none, both teams' enemy.
+    /// </summary>
+    std::optional<int32_t> Ally;
+
+    /// <summary>
+    /// The side its units, turrets and structures (a script's side 3) play on: MCRenegadesAlignment as both teams'
+    /// enemy, its ally's (1 the Inner Sphere's, -1 the Clans') alongside one.
+    /// </summary>
+    int32_t Alignment() const;
+
+    bool operator==(const MCThirdSide&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): the team <paramref name="word"/> (a mission's <c>ThirdSideAlly</c>, case and blanks around it
+/// aside) names: 0 for "Team 1", 1 for "Team 2"; none for any other word.
+/// </summary>
+std::optional<int32_t> MCThirdSideAllyOf(std::string_view word);
 
 /// <summary>
 /// Port-only (Redux HD): whether alignments <paramref name="a"/> and <paramref name="b"/> are enemies: both on a side

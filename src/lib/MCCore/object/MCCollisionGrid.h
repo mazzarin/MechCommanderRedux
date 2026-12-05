@@ -76,6 +76,26 @@ private:
     /// </summary>
     static void CheckArea(const MCFiled& object, std::span<const MCFiled> area, size_t count,
                           const std::function<void(MCGameObject&, MCGameObject&)>& detect);
+    /// <summary>
+    /// Port-only (Redux HD): checks <paramref name="object"/> (filed in a cell) against the giants, newest first, as
+    /// <see cref="CheckArea"/> does, but meets only the fixed giants its cell's list holds (<see cref="_FixedByCell"/>):
+    /// the others are out of its reach, and CheckArea passes them by. Its place is read again after each pair handed
+    /// on (its collision may move it), and its list with it.
+    /// </summary>
+    void CheckGiants(const MCFiled& object, const std::function<void(MCGameObject&, MCGameObject&)>& detect) const;
+    /// <summary>
+    /// Port-only (Redux HD): checks the giant at <paramref name="index"/> against the giants before it, newest first,
+    /// as <see cref="CheckArea"/> does; a fixed one meets only those that aren't fixed (two never collide).
+    /// </summary>
+    void CheckGiant(size_t index, const std::function<void(MCGameObject&, MCGameObject&)>& detect) const;
+    /// <summary>Port-only (Redux HD): makes this frame's <see cref="_FixedAt"/> and <see cref="_Moving"/> from the
+    /// giants, and <see cref="_FixedByCell"/> again when the fixed giants have changed.</summary>
+    void IndexGiants() const;
+    /// <summary>
+    /// Port-only (Redux HD): the column (or row) of the grid a place's <paramref name="value"/> falls in, clamped to the
+    /// grid as <see cref="Add"/> clamps an object's; never lower for a higher value. Not a number: none.
+    /// </summary>
+    std::optional<uint32_t> CellAlong(float value, float offset, float check) const;
 
     uint32_t _CellsAcross = 0;
     uint32_t _CellSize = 0;
@@ -87,4 +107,33 @@ private:
     float _YCheck = 0.0f;
     std::vector<std::vector<MCFiled>> _Cells;
     std::vector<MCFiled> _Giants;
+
+    /// <summary>Port-only (Redux HD): a fixed giant's place and extent, which its cells in <see cref="_FixedByCell"/>
+    /// were found from.</summary>
+    struct MCFixedPlace
+    {
+        float X = 0.0f;
+        float Y = 0.0f;
+        float Radius = 0.0f;
+
+        bool operator==(const MCFixedPlace&) const = default;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): the fixed giants (turrets and gates bigger than a cell; the Starbase's 370 turrets and 14
+    /// gates) indexed by the cells they reach, so an object meets only those in its reach, not all of them each frame.
+    /// A cache: kept from frame to frame while the fixed giants are the same, in the same order, at the same places.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="_FixedByCell"/> lists, for each cell, the fixed giants (by their order among the fixed ones,
+    /// ascending) whose extent and a cell's largest object's (<see cref="_CellSize"/>, past which an object is a giant)
+    /// can meet anywhere in it, a world unit to spare for rounding: any object in the cell that
+    /// <see cref="InReach"/> lets meet a fixed giant finds it there.
+    /// </remarks>
+    mutable std::vector<MCFixedPlace> _FixedPlaces;
+    mutable std::vector<std::vector<uint32_t>> _FixedByCell;
+    /// <summary>Port-only (Redux HD): this frame's giants: each fixed one's index by its order among the fixed, and
+    /// the indexes of those that aren't, both ascending.</summary>
+    mutable std::vector<uint32_t> _FixedAt;
+    mutable std::vector<uint32_t> _Moving;
 };

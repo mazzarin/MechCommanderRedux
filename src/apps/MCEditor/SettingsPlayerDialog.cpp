@@ -17,15 +17,24 @@ namespace
     inline constexpr int MAX_SOLO_DROP_WEIGHT = 0x4b0;
     /// <summary>The resource points' range.</summary>
     inline constexpr int MAX_RESOURCE_POINTS = 9999999;
-    /// <summary>The shortest time limit there can be (shorter ones but 0 are refused).</summary>
-    inline constexpr UINT MIN_TIME_LIMIT = 3;
-    /// <summary>Seconds in a minute.</summary>
-    inline constexpr long SECONDS_PER_MINUTE = 0x3c;
     /// <summary>The boxes' lengths.</summary>
     inline constexpr UINT SUPPORT_DIGITS = 1;
     inline constexpr UINT SOLO_DROP_WEIGHT_DIGITS = 4;
     inline constexpr UINT RESOURCE_POINT_DIGITS = 7;
-    inline constexpr UINT TIME_LIMIT_DIGITS = 3;
+}
+
+void CheckTimeLimit(CDataExchange* pDX, CWnd& dialog, UINT minutes, int box)
+{
+    if (minutes != 0 && minutes < MIN_TIME_LIMIT)
+    {
+        CString message;
+        message.LoadString(IDS_THE_TIME_LIMIT_MUST);
+        CString caption;
+        caption.LoadString(MESSAGE_CAPTION);
+        dialog.MessageBox(message, caption, MB_OK);
+        dialog.GetDlgItem(box)->SetFocus();
+        pDX->Fail();
+    }
 }
 
 SettingsPlayerDialog::SettingsPlayerDialog(MissionText& text, MissionSettings& settings, bool multiplayer, UINT titleId,
@@ -76,16 +85,7 @@ void SettingsPlayerDialog::DoDataExchange(CDataExchange* pDX)
     DDX_Text(pDX, IDC_TIME_LIMIT_MIN, timeLimitMinutes);
     DDX_Radio(pDX, IDC_IS, technologyBase);
 
-    if (timeLimitMinutes != 0 && timeLimitMinutes < MIN_TIME_LIMIT)
-    {
-        CString message;
-        message.LoadString(IDS_THE_TIME_LIMIT_MUST);
-        CString caption;
-        caption.LoadString(MESSAGE_CAPTION);
-        MessageBox(message, caption, MB_OK);
-        GetDlgItem(IDC_TIME_LIMIT_MIN)->SetFocus();
-        pDX->Fail();
-    }
+    CheckTimeLimit(pDX, *this, timeLimitMinutes, IDC_TIME_LIMIT_MIN);
 }
 
 BOOL SettingsPlayerDialog::OnInitDialog()

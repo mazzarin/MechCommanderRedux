@@ -52,8 +52,8 @@ public:
     /// <summary>
     /// Fills <paramref name="contacts"/> with the part ids of the team's LOS contacts (or sensor contacts, flag
     /// 0x10) that pass the filter flags (1 enemies only, 8 not already challenged), sorted by
-    /// <paramref name="sortType"/> (0 none, 1 by the target's value, 2 by distance from <paramref name="looker"/>).
-    /// Returns how many.
+    /// <paramref name="sortType"/> (0 none, 1 by the target's value, 2 by distance from <paramref name="looker"/>): as
+    /// many as it holds, the first in that order (OB-276). Returns how many it was given.
     /// </summary>
     int32_t GetContacts(MCGameObject& looker, std::span<int32_t> contacts, int32_t contactCriteria, int32_t sortType);
     /// <summary>

@@ -275,6 +275,32 @@ TEST_CASE("team contacts: the Renegades' team counts both teams its enemies, and
     CHECK_EQ(MCTerrain::SeenBy(0), 0);
 }
 
+/// <summary>
+/// Port-only (Redux HD): a match map's third side alongside a team (MCMatchFeature::AlliedSide) makes no team of its own:
+/// its units join their ally's team, on its side, sharing its eyes; as both teams' enemy, the Renegades' team on side 3.
+/// </summary>
+TEST_CASE("team contacts: a third side alongside a team joins that team, on its side")
+{
+    for (const int32_t ally : {MCForces::InnerSphereId, MCForces::ClanId})
+    {
+        MCTest::Scope scope(std::format("alongside team {}", ally));
+        MCTestContextScope context;
+        context.Context().SetForces(
+            std::make_unique<MCForces>(false, true, MCThirdSide{.Name = "Pirates", .Ally = ally}));
+        CHECK(RenegadesTeam() == nullptr);
+        REQUIRE(ThirdSideTeam() != nullptr);
+        CHECK(ThirdSideTeam() == TeamById(ally));
+        CHECK_EQ(ThirdSideAlignment(), TeamById(ally)->Alignment);
+        CHECK_EQ(Forces().ThirdSide.Name, std::string("Pirates"));
+    }
+
+    ContactWorld world(true);
+    REQUIRE(RenegadesTeam() != nullptr);
+    CHECK(ThirdSideTeam() == RenegadesTeam());
+    CHECK_EQ(ThirdSideAlignment(), MCRenegadesAlignment);
+    CHECK_EQ(Forces().ThirdSide.Name, std::string(MCRenegadesName));
+}
+
 /// <summary>A sensor's contacts are ids with slots too; the original held 200 and missed the rest (OB-145).</summary>
 TEST_CASE("sensors: a sensor holds every contact in range, past the original's 200")
 {

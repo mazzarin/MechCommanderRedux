@@ -3,7 +3,7 @@
 #include "main/MCGameContext.h"
 #include "network/MCMatchFeatures.h"
 
-MCForces::MCForces(bool allied, bool renegades)
+MCForces::MCForces(bool allied, bool renegades, MCThirdSide thirdSide) : ThirdSide(std::move(thirdSide))
 {
     // The order the scenario made them in: clan, allied, Inner Sphere.
     Teams[ClanId] = std::make_shared<MCTeam>(ClanId, -1);
@@ -15,7 +15,8 @@ MCForces::MCForces(bool allied, bool renegades)
 
     Teams[InnerSphereId] = std::make_shared<MCTeam>(InnerSphereId, 1);
 
-    if (renegades)
+    // Port-only (Redux HD): a third side alongside a team (MCMatchFeature::AlliedSide) has none of its own.
+    if (renegades && !ThirdSide.Ally.has_value())
     {
         Teams[RenegadesId] = std::make_shared<MCTeam>(RenegadesId, MCRenegadesAlignment);
     }
@@ -55,6 +56,28 @@ auto AlliedTeam() -> std::shared_ptr<MCTeam>
 auto RenegadesTeam() -> std::shared_ptr<MCTeam>
 {
     return TeamById(MCForces::RenegadesId);
+}
+
+auto ThirdSideAlignment() -> int32_t
+{
+    const MCGameContext& context = MCGameContext::Current();
+    return context.HasForces() ? context.Forces().ThirdSide.Alignment() : MCRenegadesAlignment;
+}
+
+// A third side's ally (MCThirdSide::Ally: 0 Team 1's, 1 Team 2's) is its team's id.
+static_assert(MCForces::InnerSphereId == 0 && MCForces::ClanId == 1);
+
+auto ThirdSideTeam() -> std::shared_ptr<MCTeam>
+{
+    const MCGameContext& context = MCGameContext::Current();
+
+    if (!context.HasForces())
+    {
+        return nullptr;
+    }
+
+    const std::optional<int32_t> ally = context.Forces().ThirdSide.Ally;
+    return TeamById(ally.has_value() ? *ally : MCForces::RenegadesId);
 }
 
 auto InnerSphereTeam() -> std::shared_ptr<MCTeam>

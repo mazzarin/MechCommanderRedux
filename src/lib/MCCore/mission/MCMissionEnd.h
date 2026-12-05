@@ -99,7 +99,7 @@ namespace MCMissionEnd
         /// <summary>The room's team (1 or 2) the commander's pilots fought for; 0 when it can't be told.</summary>
         int32_t Team = 0;
         /// <summary>
-        /// Port-only (Redux HD): the Renegades' line (MCMatchFeature::Renegades), named <c>MCRenegadesName</c>, with the
+        /// Port-only (Redux HD): the map's third side's line (MCMatchFeature::Renegades), under its name, with the
         /// units they lost; a player's line has none.
         /// </summary>
         std::optional<int32_t> Losses;
@@ -119,7 +119,7 @@ namespace MCMissionEnd
 
     /// <summary>
     /// A match's commanders by kills, named while the session is there (before <see cref="LeaveBattle"/>); Port-only
-    /// (Redux HD): the Renegades' among them, where the match has them.
+    /// (Redux HD): the map's third side's among them, where the match has one.
     /// </summary>
     std::vector<MCCommanderLine> CommanderLines(const MCMissionResults& results);
 

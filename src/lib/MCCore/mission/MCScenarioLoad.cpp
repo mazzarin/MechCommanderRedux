@@ -21,6 +21,7 @@
 #include "lib/MCPacketFile.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogistics.h"
+#include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
 #include "mission/MCDifficultySettings.h"
@@ -609,9 +610,11 @@ auto MCScenario::LoadForces(MCFitIniFile& file) -> void
     const bool haveAlliedTeam = RequireFit<bool>(file, "AlliedTeam", " Could not find AlliedTeam in Teams Block ");
 
     // The clan, allied (when the scenario has one) and Inner Sphere teams; Port-only (Redux HD): and the Renegades', in
-    // a match whose map needs them.
+    // a match whose map needs them, its third side as its mission names it and sets whom it fights.
     const bool renegades = MultiPlayer() != nullptr && MCMatchHas(MCMatchFeature::Renegades);
-    MCGameContext::Current().SetForces(std::make_unique<MCForces>(haveAlliedTeam, renegades));
+    MCThirdSide thirdSide =
+        MultiPlayer() != nullptr ? MCReadThirdSide(file, MCMatchHas(MCMatchFeature::AlliedSide)) : MCThirdSide();
+    MCGameContext::Current().SetForces(std::make_unique<MCForces>(haveAlliedTeam, renegades, std::move(thirdSide)));
     UpdateDisplay(false, true, 30, true, 10);
 
     RequireFitBlock(file, "Artillery", " could not find Artillery block in Scenario File ");
@@ -1024,7 +1027,16 @@ auto MCScenario::LoadParts(MCFitIniFile& file) -> void
     {
         UpdateDisplay(false, true, 30, true,
                       static_cast<int32_t>(static_cast<double>(i) / static_cast<int32_t>(numParts) * 10.0 + 80.0));
-        Parts[static_cast<size_t>(i)] = ReadScenarioPart(file, i);
+        MCPart& part = Parts[static_cast<size_t>(i)];
+        part = ReadScenarioPart(file, i);
+
+        // Port-only (Redux HD): a part on a match map's third side (TeamId 3) plays on that side: its ally's alongside a
+        // team (MCMatchFeature::AlliedSide).
+        if (part.TeamId == MCForces::RenegadesId)
+        {
+            part.Alignment = static_cast<int8_t>(ThirdSideAlignment());
+        }
+
         CreatePartObject(i);
     }
 
@@ -1453,12 +1465,14 @@ auto MCScenario::CreatePartObject(int32_t partNumber) -> void
     }
     else if (part.TeamId == MCForces::RenegadesId)
     {
-        // Port-only (Redux HD): the Renegades' (MCMatchFeature::Renegades), a team only a match on such a map has.
-        team = RenegadesTeam();
+        // Port-only (Redux HD): the map's third side's (MCMatchFeature::Renegades), a team only a match on such a map
+        // has: the Renegades' as both teams' enemy, its ally's alongside one. Off that team's roster (a script's 500
+        // and 501), as its part's TeamId is the third side's.
+        team = MCMatchHas(MCMatchFeature::Renegades) ? ThirdSideTeam() : nullptr;
 
         if (team == nullptr)
         {
-            Fatal(partNumber, " A part on the Renegades (TeamId 3) needs a match whose map needs Renegades ");
+            Fatal(partNumber, " A part on the third side (TeamId 3) needs a match whose map needs Renegades ");
         }
     }
 

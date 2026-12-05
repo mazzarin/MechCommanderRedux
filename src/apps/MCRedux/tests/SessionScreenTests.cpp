@@ -3195,7 +3195,9 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // rules' (50) and the match options' (49) tails; before them, Ann's 0xe78ded3dcd9a0507 and Cal's 0x0edd1cbaad69d026;
     // with the host's features 0x3, before ComputerUnits and ManyUnits, Ann's 0x06a6ac1ad2a0dc99 and Cal's
     // 0xad81db96b88e025b; with 0xf, before Renegades, Ann's 0x383ad91e29d10c23 and Cal's 0xb1b1e0f2bf4f5a00; with 0x1f,
-    // before MoreUnits, Ann's 0xfc656ca82f742c99 and Cal's 0xfc55fce774e5e5b9).
+    // before MoreUnits and AlliedSide, Ann's 0xfc656ca82f742c99 and Cal's 0xfc55fce774e5e5b9; with 0x3f, MoreUnits
+    // alone, Ann's 0x50c6c0cdc3dfb169 and Cal's 0xbb281b5b344af237; with 0x5f, AlliedSide alone, Ann's
+    // 0xdbc6192c80e88e11 and Cal's 0xf384604213ee9c6d).
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};

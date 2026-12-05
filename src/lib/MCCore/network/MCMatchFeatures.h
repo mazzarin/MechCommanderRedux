@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,8 +47,9 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t ManyUnits = 8;
     /// <summary>
-    /// The Renegades (MCRenegadesAlignment): a side of their own, the enemy of both players' teams, as a team of its own
-    /// (MCForces::RenegadesId) with its own eyes, sensors and contacts. The map's computer units on it (a mission part's
+    /// The map's third side (MCThirdSide), named by its mission (Renegades unless it says otherwise): the enemy of both
+    /// players' teams (MCRenegadesAlignment), as a team of its own (MCForces::RenegadesId) with its own eyes, sensors and
+    /// contacts; or, with <see cref="AlliedSide"/>, alongside one. The map's computer units on it (a mission part's
     /// TeamId 3) go under its commander (MCForces::RenegadesCommander), whose line the results show; its turrets are
     /// those a script puts on side 3. The players' team rosters (a script's 500 and 501) leave it out.
     /// </summary>
@@ -59,9 +61,15 @@ namespace MCMatchFeature
     /// own; the status, order and kill chunks read in 16 bits, a hit's in the ten its spare bits give.
     /// </summary>
     inline constexpr uint32_t MoreUnits = 32;
+    /// <summary>
+    /// The map's third side fights alongside a team (its mission's <c>ThirdSideAlly</c>, MCThirdSide::Ally): its units
+    /// on that team, with its alignment, eyes and contacts, and its turrets and structures (a script's side 3) the
+    /// team's. A game with <see cref="Renegades"/> alone would play the side as both teams' enemy.
+    /// </summary>
+    inline constexpr uint32_t AlliedSide = 64;
     /// <summary>Every feature this build has.</summary>
     inline constexpr uint32_t Supported =
-        ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades | MoreUnits;
+        ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades | MoreUnits | AlliedSide;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -85,6 +93,7 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::ManyUnits, .Word = "ManyUnits", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::Renegades, .Word = "Renegades", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::MoreUnits, .Word = "MoreUnits", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::AlliedSide, .Word = "AlliedSide", .Shown = "UNITS"},
 };
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>
@@ -133,8 +142,54 @@ bool MCIsFeatureRow(std::string_view row);
 /// </summary>
 inline constexpr int32_t MCRenegadesAlignment = 3;
 
-/// <summary>What players see of the Renegades: their line on a match's results, the cursor's owner line.</summary>
+/// <summary>
+/// The third side's name where its mission names none (MCThirdSide::Name): what players see of it, its line on a
+/// match's results, the cursor's owner line.
+/// </summary>
 inline constexpr std::string_view MCRenegadesName = "Renegades";
+
+/// <summary>
+/// Port-only (Redux HD): a match map's third side's keys in its mission's [Teams] block: its name
+/// (<c>st ThirdSide = "Pirates"</c>; Renegades when missing), and the team it fights alongside
+/// (<c>st ThirdSideAlly = "Team 1"</c> or <c>"Team 2"</c>; missing, both teams' enemy). Every game reads them from the
+/// mission, which the room's data check has made the same in each.
+/// </summary>
+inline constexpr std::string_view MCThirdSideKey = "ThirdSide";
+inline constexpr std::string_view MCThirdSideAllyKey = "ThirdSideAlly";
+
+/// <summary>
+/// Port-only (Redux HD): <c>ThirdSideAlly</c>'s words, by the team they name: the room's Team 1 (the Inner Sphere's,
+/// team 0) and Team 2 (the Clans', team 1).
+/// </summary>
+inline constexpr std::array<std::string_view, 2> MCThirdSideAllies = {"Team 1", "Team 2"};
+
+/// <summary>
+/// Port-only (Redux HD): a match map's third side (MCMatchFeature::Renegades), as its mission's [Teams] block says: its
+/// name and whom it fights.
+/// </summary>
+struct MCThirdSide
+{
+    std::string Name = std::string(MCRenegadesName);
+    /// <summary>
+    /// The team it fights alongside (MCMatchFeature::AlliedSide): 0 the Inner Sphere's (the room's Team 1), 1 the Clans'
+    /// (Team 2); none, both teams' enemy.
+    /// </summary>
+    std::optional<int32_t> Ally;
+
+    /// <summary>
+    /// The side its units, turrets and structures (a script's side 3) play on: MCRenegadesAlignment as both teams'
+    /// enemy, its ally's (1 the Inner Sphere's, -1 the Clans') alongside one.
+    /// </summary>
+    int32_t Alignment() const;
+
+    bool operator==(const MCThirdSide&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): the team <paramref name="word"/> (a mission's <c>ThirdSideAlly</c>, case and blanks around it
+/// aside) names: 0 for "Team 1", 1 for "Team 2"; none for any other word.
+/// </summary>
+std::optional<int32_t> MCThirdSideAllyOf(std::string_view word);
 
 /// <summary>
 /// Port-only (Redux HD): whether alignments <paramref name="a"/> and <paramref name="b"/> are enemies: both on a side

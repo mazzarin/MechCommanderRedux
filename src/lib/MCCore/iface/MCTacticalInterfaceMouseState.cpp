@@ -32,42 +32,6 @@ namespace
         GuiSystem().SetCurrentCursor(static_cast<MCCursorType>(cursor));
     }
 
-    /// <summary>
-    /// The name of the network player whose mover roster holds <paramref name="object"/>, or an empty string;
-    /// Port-only (Redux HD): the Renegades' name for one of their units (MCMatchFeature::Renegades).
-    /// </summary>
-    std::string NetPlayerName(const MCBaseObject& object)
-    {
-        if (const std::shared_ptr<MCTeam> renegades = RenegadesTeam();
-            renegades != nullptr && std::ranges::contains(renegades->Roster, object.PartId))
-        {
-            return std::string(MCRenegadesName);
-        }
-
-        for (int32_t player = 0; player < 6; player++)
-        {
-            for (const std::weak_ptr<MCMover>& slot : MultiPlayer()->PlayerMoverRoster[player])
-            {
-                const std::shared_ptr<MCMover> mover = LockObject(slot);
-
-                // Port-only (Redux HD): an empty slot needn't end the roster: a dropped player's units leave theirs
-                // empty, those it couldn't hand on after them (network/MCMechHandover.h).
-                if (mover == nullptr)
-                {
-                    continue;
-                }
-
-                if (mover.get() == &object)
-                {
-                    const auto entry = MultiPlayer()->SessionManager->GetPlayerNumber(player);
-                    return entry != nullptr ? std::string(entry->Name) : std::string();
-                }
-            }
-        }
-
-        return {};
-    }
-
     /// <summary>A string table entry formatted with a mover's name (the original's 254-byte buffer).</summary>
     std::string FormatGameString(uint32_t id, std::string_view name)
     {
@@ -95,6 +59,42 @@ namespace
                 return std::nullopt;
         }
     }
+}
+
+/// <summary>
+/// The name of the network player whose mover roster holds <paramref name="unit"/>, or an empty string; Port-only
+/// (Redux HD): the map's third side's name for one of its units (MCMatchFeature::Renegades), by its commander
+/// (MCForces::RenegadesCommander), whichever team it fights alongside.
+/// </summary>
+std::string MCOwnerLineName(MCMover& unit)
+{
+    if (unit.GetCommanderId() == MCForces::RenegadesCommander && MCMatchHas(MCMatchFeature::Renegades))
+    {
+        return Forces().ThirdSide.Name;
+    }
+
+    for (int32_t player = 0; player < 6; player++)
+    {
+        for (const std::weak_ptr<MCMover>& slot : MultiPlayer()->PlayerMoverRoster[player])
+        {
+            const std::shared_ptr<MCMover> mover = LockObject(slot);
+
+            // Port-only (Redux HD): an empty slot needn't end the roster: a dropped player's units leave theirs
+            // empty, those it couldn't hand on after them (network/MCMechHandover.h).
+            if (mover == nullptr)
+            {
+                continue;
+            }
+
+            if (mover.get() == &unit)
+            {
+                const auto entry = MultiPlayer()->SessionManager->GetPlayerNumber(player);
+                return entry != nullptr ? std::string(entry->Name) : std::string();
+            }
+        }
+    }
+
+    return {};
 }
 
 auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent) -> void
@@ -222,7 +222,7 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
                             {
                                 text = MultiPlayer() != nullptr
                                            ? std::format("{}\n{}\n{}", mover->GetPilot()->Callsign, name,
-                                                         NetPlayerName(*object))
+                                                         MCOwnerLineName(*mover))
                                            : std::format("{}\n{}", mover->GetPilot()->Callsign, name);
                             }
                             else
@@ -251,7 +251,8 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
                         if (MultiPlayer() != nullptr && mover->GetAlignment() == HomeTeam()->Alignment)
                         {
                             // A teammate's mover.
-                            text = std::format("{}\n{}\n{}", mover->GetPilot()->Callsign, name, NetPlayerName(*object));
+                            text =
+                                std::format("{}\n{}\n{}", mover->GetPilot()->Callsign, name, MCOwnerLineName(*mover));
                             MouseTarget = MCMouseTarget::Ally;
                             showTag(0, 0xb);
                             break;
@@ -278,7 +279,7 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
                         }
                         else if (mover->GetAwake() != 0)
                         {
-                            text = MultiPlayer() != nullptr ? std::format("{}\n{}", name, NetPlayerName(*object))
+                            text = MultiPlayer() != nullptr ? std::format("{}\n{}", name, MCOwnerLineName(*mover))
                                                             : std::string(name);
                         }
                         else

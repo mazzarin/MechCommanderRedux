@@ -3742,3 +3742,68 @@ TEST_CASE("network: a match map's Renegades go into the start file on their team
     CHECK_EQ(MCFeaturesShown(MCMatchFeature::Renegades), std::string("UNITS"));
     CHECK((MCMatchFeature::Supported & MCMatchFeature::Renegades) != 0);
 }
+
+/// <summary>
+/// Port-only (Redux HD): a match map's third side (SPEC-editor.md, "The third side") takes its name and whom it fights
+/// from its mission's [Teams] block: Renegades and both teams' enemy where it says nothing; alongside Team 1 (the Inner
+/// Sphere's side) or Team 2 (the Clans'), any case, only in a match whose map needs AlliedSide, a word an older game
+/// names as the match's units.
+/// </summary>
+TEST_CASE("network: a match map's third side takes its name and whom it fights from its mission")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    const auto read = [&files](std::string_view teams, bool allied)
+    {
+        files.AddFile("data\\missions\\third.fit",
+                      std::format("FITini\r\n[Teams]\r\nb AlliedTeam = False\r\n{}\r\n[Artillery]\r\n"
+                                  "l NumLargeStrikes = 0\r\nFITend\r\n",
+                                  teams));
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Open("data\\missions\\third.fit"), 0);
+        REQUIRE_EQ(file.SeekBlock("Teams"), 0);
+        return MCReadThirdSide(file, allied);
+    };
+
+    // Nothing said: the Renegades, both teams' enemy.
+    const MCThirdSide renegades = read("", true);
+    CHECK_EQ(renegades.Name, std::string(MCRenegadesName));
+    CHECK(!renegades.Ally.has_value());
+    CHECK_EQ(renegades.Alignment(), MCRenegadesAlignment);
+
+    // Named by the map, alongside Team 1 or Team 2, on its side.
+    const MCThirdSide guard = read("st ThirdSide = \"Star League Guard\"\r\nst ThirdSideAlly = \"Team 1\"", true);
+    CHECK_EQ(guard.Name, std::string("Star League Guard"));
+    CHECK(guard.Ally == std::optional<int32_t>(MCForces::InnerSphereId));
+    CHECK_EQ(guard.Alignment(), 1);
+    const MCThirdSide pirates = read("st ThirdSide = \"Pirates\"\r\nst ThirdSideAlly = \" team 2 \"", true);
+    CHECK_EQ(pirates.Name, std::string("Pirates"));
+    CHECK(pirates.Ally == std::optional<int32_t>(MCForces::ClanId));
+    CHECK_EQ(pirates.Alignment(), -1);
+
+    // In a match whose map doesn't need AlliedSide, both teams' enemy, as an older game plays it; its name stays.
+    const MCThirdSide unallied = read("st ThirdSide = \"Pirates\"\r\nst ThirdSideAlly = \"Team 2\"", false);
+    CHECK_EQ(unallied.Name, std::string("Pirates"));
+    CHECK(!unallied.Ally.has_value());
+    CHECK_EQ(unallied.Alignment(), MCRenegadesAlignment);
+    // There, whatever the key says: older games ignore it.
+    CHECK(!read("st ThirdSideAlly = \"Team 3\"", false).Ally.has_value());
+
+    // An empty name is the Renegades'.
+    CHECK_EQ(read("st ThirdSide = \"\"", true).Name, std::string(MCRenegadesName));
+
+    // ThirdSideAlly's words, and no others.
+    CHECK(MCThirdSideAllyOf("TEAM 1") == std::optional<int32_t>(0));
+    CHECK(MCThirdSideAllyOf("\tTeam 2") == std::optional<int32_t>(1));
+    CHECK(!MCThirdSideAllyOf("Team 3").has_value());
+    CHECK(!MCThirdSideAllyOf("Team").has_value());
+    CHECK(!MCThirdSideAllyOf("  ").has_value());
+
+    // The map's word, and what an older game shows of it: the match's units, in a line naming what a game lacks.
+    CHECK_EQ(MCMatchNeedsOf("ComputerUnits Renegades alliedside").Features,
+             MCMatchFeature::ComputerUnits | MCMatchFeature::Renegades | MCMatchFeature::AlliedSide);
+    CHECK_EQ(MCFeaturesShown(MCMatchFeature::AlliedSide), std::string("UNITS"));
+    CHECK_EQ(MCFeaturesShown(MCMatchFeature::ManyTurrets | MCMatchFeature::AlliedSide),
+             std::string("TURRETS AND UNITS"));
+    CHECK((MCMatchFeature::Supported & MCMatchFeature::AlliedSide) != 0);
+}

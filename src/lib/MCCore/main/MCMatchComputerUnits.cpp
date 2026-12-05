@@ -202,3 +202,39 @@ MCComputerUnitsText MCWriteComputerUnits(const MCComputerUnits& units, int32_t f
 
     return text;
 }
+
+MCThirdSide MCReadThirdSide(MCFitIniFile& mission, bool allied)
+{
+    MCThirdSide side;
+
+    if (std::string name = OptionalFit<std::string>(mission, MCThirdSideKey, std::string()); !name.empty())
+    {
+        side.Name = std::move(name);
+    }
+
+    const MCFitResult<std::string> ally = mission.Read<std::string>(MCThirdSideAllyKey);
+
+    if (!ally)
+    {
+        return side;
+    }
+
+    // Without AlliedSide, older games in the match ignore the key, and so does this one, whatever it says.
+    if (!allied)
+    {
+        SDL_Log("MCScenario: the third side \"%s\" fights alongside \"%s\" on a map that doesn't need AlliedSide: "
+                "played as both teams' enemy, as older games play it",
+                side.Name.c_str(), ally->c_str());
+        return side;
+    }
+
+    side.Ally = MCThirdSideAllyOf(*ally);
+
+    if (!side.Ally.has_value())
+    {
+        Fatal(0, std::format(" {} is \"{}\" in the Teams Block: \"{}\" or \"{}\" ", MCThirdSideAllyKey, *ally,
+                             MCThirdSideAllies[0], MCThirdSideAllies[1]));
+    }
+
+    return side;
+}

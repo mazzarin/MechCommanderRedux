@@ -164,6 +164,14 @@ public:
     void DrawObjects();
 
     /// <summary>
+    /// Port-only (Redux HD): the colour of a match map's third side's dots and sensor rings on the map (SPEC-editor.md,
+    /// "The third side"), whichever team it fights alongside: the palette's cyan (0, 180, 224), apart from the home
+    /// side's green, an enemy's red, an unidentified contact's yellow and the rings' white and red. Nothing takes it on a
+    /// map without a third side, so 1998's maps look as they did; an unidentified contact stays yellow, whoever's.
+    /// </summary>
+    static constexpr uint8_t ThirdSideColor = 0xe4;
+
+    /// <summary>
     /// Port: the map page's per-frame state, which the original updated as it drew the page: the mission timer's
     /// text (once a second), the markers' blink, and the first reveal of the objectives' areas in the fog of war.
     /// </summary>

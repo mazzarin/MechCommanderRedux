@@ -54,3 +54,39 @@ bool MCIsFeatureRow(std::string_view row)
 {
     return std::ranges::contains(MCMatchFeatureNames, row, &MCMatchFeatureName::Shown);
 }
+
+int32_t MCThirdSide::Alignment() const
+{
+    constexpr int32_t InnerSphereAlignment = 1;
+    constexpr int32_t ClanAlignment = -1;
+
+    if (!Ally.has_value())
+    {
+        return MCRenegadesAlignment;
+    }
+
+    return *Ally == 0 ? InnerSphereAlignment : ClanAlignment;
+}
+
+std::optional<int32_t> MCThirdSideAllyOf(std::string_view word)
+{
+    constexpr std::string_view Blanks = " \t";
+    const size_t first = word.find_first_not_of(Blanks);
+
+    if (first == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+
+    const std::string_view trimmed = word.substr(first, word.find_last_not_of(Blanks) - first + 1);
+
+    for (size_t team = 0; team < MCThirdSideAllies.size(); team++)
+    {
+        if (MCPort::StrICmp(MCThirdSideAllies[team], trimmed) == 0)
+        {
+            return static_cast<int32_t>(team);
+        }
+    }
+
+    return std::nullopt;
+}

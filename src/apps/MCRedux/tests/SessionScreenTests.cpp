@@ -3194,14 +3194,15 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // (Redux HD): each game's match features after the rules (MCMatchFeature: the join card's 4th word, the players'
     // rules' (50) and the match options' (49) tails; before them, Ann's 0xe78ded3dcd9a0507 and Cal's 0x0edd1cbaad69d026;
     // with the host's features 0x3, before ComputerUnits and ManyUnits, Ann's 0x06a6ac1ad2a0dc99 and Cal's
-    // 0xad81db96b88e025b; with 0xf, before Renegades, Ann's 0x383ad91e29d10c23 and Cal's 0xb1b1e0f2bf4f5a00).
+    // 0xad81db96b88e025b; with 0xf, before Renegades, Ann's 0x383ad91e29d10c23 and Cal's 0xb1b1e0f2bf4f5a00; with 0x1f,
+    // before AlliedSide, Ann's 0xfc656ca82f742c99 and Cal's 0xfc55fce774e5e5b9).
     constexpr std::array<uint16_t, 47> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,   41, 43,
                                                    43, 37, 39, 43, 43, 43, 43, 49, 3,  50, 7,  42, 49, 41,  41, 44,
                                                    44, 43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5,  13, 260, 40};
-    constexpr uint64_t AnnDigest = 0xfc656ca82f742c99ull;
+    constexpr uint64_t AnnDigest = 0xdbc6192c80e88e11ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0xfc55fce774e5e5b9ull;
+    constexpr uint64_t CalDigest = 0xf384604213ee9c6dull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }

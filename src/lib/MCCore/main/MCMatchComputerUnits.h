@@ -7,6 +7,7 @@
 // games see them move by its updates. Read and written here, apart from the game, so the tests take them apart.
 
 #include "mission/MCScenarioPart.h"
+#include "network/MCMatchFeatures.h"
 
 class MCFitIniFile;
 
@@ -48,6 +49,15 @@ struct MCComputerUnits
 /// have, is fatal, as the mission's load would find it.
 /// </summary>
 MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission);
+
+/// <summary>
+/// Port-only (Redux HD): a match map's third side as its mission's [Teams] block says (MCThirdSide; the current block is
+/// <paramref name="mission"/>'s Teams): its name, Renegades where it gives none, and the team it fights alongside. An
+/// ally is kept only where the match has MCMatchFeature::AlliedSide (<paramref name="allied"/>), which every game in it
+/// has then: without it, older games play the side as both teams' enemy, and so does this one (logged). A word
+/// <c>ThirdSideAlly</c> doesn't take is fatal, as a part's bad team is.
+/// </summary>
+MCThirdSide MCReadThirdSide(MCFitIniFile& mission, bool allied);
 
 /// <summary>Port-only (Redux HD): a start file's blocks of a match map's computer units.</summary>
 struct MCComputerUnitsText

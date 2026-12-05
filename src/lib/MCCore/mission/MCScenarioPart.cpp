@@ -31,9 +31,11 @@ auto ReadScenarioPart(MCFitIniFile& file, int32_t number) -> MCPart
     }
     else if (part.TeamId == MCForces::RenegadesId)
     {
-        // Port-only (Redux HD): the mission key of a unit of the Renegades (MCMatchFeature::Renegades), a value 1998's
-        // files never use: <c>c TeamId = 3</c>, of a part the match brings in as a computer unit (not PlayerPart). Its
-        // CommanderId is the match's to give (MCForces::RenegadesCommander); a load without the Renegades refuses it.
+        // Port-only (Redux HD): the mission key of a unit of the map's third side (MCMatchFeature::Renegades), a value
+        // 1998's files never use: <c>c TeamId = 3</c>, of a part the match brings in as a computer unit (not
+        // PlayerPart). Its CommanderId is the match's to give (MCForces::RenegadesCommander); a load without the
+        // Renegades refuses it, and one whose third side fights alongside a team plays it on that team's side
+        // (MCScenario::LoadParts).
         part.Alignment = MCRenegadesAlignment;
     }
     else

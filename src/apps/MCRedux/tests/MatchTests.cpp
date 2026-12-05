@@ -12,12 +12,15 @@
 #include "gui/MCGuiSystem.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCTacticalInterface.h"
+#include "lib/MCFile.h"
+#include "lib/MCPacketFile.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCRoomScreen.h"
+#include "main/MCGamePaths.h"
 #include "main/MCLogMechList.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
@@ -40,6 +43,7 @@
 #include "platform/MCFileSystem.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "vfx/MCVfx.h"
 
 // A LAN match between two games, each a process of its own, on the loopback: the room, the load, a minute's battle, the
 // results and the way back. The other tests of a match have one game, and a guest of the tests' own that plays none.
@@ -148,6 +152,183 @@ namespace
     constexpr std::string_view HoldOption = "match-hold";
     /// <summary>The Starbase's own time limit (its mission's TimeLeft), in seconds.</summary>
     constexpr int32_t StarbaseLimit = 1200;
+
+    /// <summary>
+    /// Port-only (Redux HD): a match map's third side (SPEC-editor.md, "The third side") played on a map the test makes
+    /// from the --match-map's (MCThirdSideMap; not game data): <c>--match-map STARBASE --match-third-side team1</c> its
+    /// side alongside Team 1, <c>team2</c> alongside Team 2, <c>enemy</c> both teams' enemy, each under a name of its own.
+    /// </summary>
+    constexpr std::string_view ThirdSideOption = "match-third-side";
+
+    /// <summary>Port-only (Redux HD): a third side as a match plays it: its run's word, its name, and its ally.</summary>
+    struct MCThirdSideRun
+    {
+        std::string_view Word;
+        std::string_view Name;
+        /// <summary>The team it fights alongside (the mission's ThirdSideAlly): 0 Team 1's, 1 Team 2's; none, both's enemy.</summary>
+        std::optional<int32_t> Ally;
+    };
+
+    /// <summary>Port-only (Redux HD): --match-third-side's runs.</summary>
+    constexpr std::array<MCThirdSideRun, 3> ThirdSideRuns = {{
+        {.Word = "enemy", .Name = "Pirates", .Ally = std::nullopt},
+        {.Word = "team1", .Name = "Star League Guard", .Ally = 0},
+        {.Word = "team2", .Name = "Mercenaries", .Ally = 1},
+    }};
+
+    /// <summary>Port-only (Redux HD): the room packet and mission the test makes, by name (in each game's user folder).</summary>
+    constexpr std::string_view ThirdSideMapName = "THIRDSD";
+
+    /// <summary>Port-only (Redux HD): the run --match-third-side asks for; none without it.</summary>
+    std::optional<MCThirdSideRun> ThirdSideRun()
+    {
+        const std::optional<std::string_view> word = MCTest::Option(ThirdSideOption);
+
+        if (!word.has_value())
+        {
+            return std::nullopt;
+        }
+
+        const auto run = std::ranges::find(ThirdSideRuns, *word, &MCThirdSideRun::Word);
+
+        if (run == ThirdSideRuns.end())
+        {
+            FAIL(std::format("--{} takes enemy, team1 or team2, not \"{}\"", ThirdSideOption, *word));
+        }
+
+        return *run;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="text"/> with the value of its <c>st</c> key <paramref name="key"/> (the first
+    /// line naming it) made <paramref name="value"/>.
+    /// </summary>
+    std::string WithFitText(std::string text, std::string_view key, std::string_view value)
+    {
+        const size_t line = text.find(std::format("st {}", key));
+        REQUIRE(line != std::string::npos);
+        const size_t open = text.find('"', line);
+        const size_t close = open != std::string::npos ? text.find('"', open + 1) : std::string::npos;
+        REQUIRE(close != std::string::npos);
+        text.replace(open + 1, close - open - 1, value);
+        return text;
+    }
+
+    /// <summary>Port-only (Redux HD): the value of <paramref name="text"/>'s <c>st</c> key <paramref name="key"/>.</summary>
+    std::string FitText(std::string_view text, std::string_view key)
+    {
+        const size_t line = text.find(std::format("st {}", key));
+        REQUIRE(line != std::string_view::npos);
+        const size_t open = text.find('"', line);
+        const size_t close = open != std::string_view::npos ? text.find('"', open + 1) : std::string_view::npos;
+        REQUIRE(close != std::string_view::npos);
+        return std::string(text.substr(open + 1, close - open - 1));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): a third side's map the test makes in this game's user folder from a map's own
+    /// (<paramref name="from"/>, read as the game reads it): its mission with the [Teams] block naming the side and, alongside
+    /// a team, its ally (the keys the map editor writes); its room packet naming that mission, needing AlliedSide too
+    /// alongside a team. Each game of the match makes the same. Gone when the test ends.
+    /// </summary>
+    class MCThirdSideMap
+    {
+    public:
+        MCThirdSideMap(std::string_view from, const MCThirdSideRun& run)
+            : _Room(GamePath(SavePath, ThirdSideMapName, ".mpk"))
+            , _Mission(GamePath(MissionPath, ThirdSideMapName, ".fit"))
+        {
+            // The room packet's packets, the first naming the made mission and what the map needs.
+            MCPacketFile room;
+            REQUIRE_EQ(room.Open(GamePath(SavePath, from, ".mpk")), 0);
+            std::vector<std::vector<uint8_t>> packets;
+
+            for (int32_t packet = 0; packet < room.GetNumPackets(); ++packet)
+            {
+                REQUIRE_EQ(room.SeekPacket(packet), 0);
+                std::vector<uint8_t>& bytes = packets.emplace_back(static_cast<size_t>(room.GetPacketSize()));
+                REQUIRE_EQ(room.ReadPacket(packet, bytes), static_cast<int32_t>(bytes.size()));
+            }
+
+            room.Close();
+            REQUIRE(!packets.empty());
+            std::string text(packets.front().begin(), packets.front().end());
+            const std::string mission = FitText(text, "MissionName");
+            text = WithFitText(std::move(text), "MissionName", ThirdSideMapName);
+            const std::string needs = FitText(text, MCMatchNeedsKey);
+            text = WithFitText(std::move(text), MCMatchNeedsKey,
+                               run.Ally.has_value() ? std::format("{} AlliedSide", needs) : needs);
+            packets.front().assign(text.begin(), text.end());
+            MCPacketFile made;
+            REQUIRE_EQ(made.Create(_Room), 0);
+            made.Reserve(static_cast<int32_t>(packets.size()));
+
+            for (size_t packet = 0; packet < packets.size(); ++packet)
+            {
+                made.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
+            }
+
+            REQUIRE_EQ(made.Finish(), 0);
+
+            // The mission, its [Teams] block naming the side and its ally.
+            MCFile source;
+            REQUIRE_EQ(source.Open(GamePath(MissionPath, mission, ".fit")), 0);
+            std::vector<uint8_t> bytes(source.GetLength());
+            REQUIRE_EQ(source.Read(bytes), static_cast<int32_t>(bytes.size()));
+            source.Close();
+            std::string fit(bytes.begin(), bytes.end());
+            const size_t teams = fit.find("[Teams]");
+            REQUIRE(teams != std::string::npos);
+            const size_t after = fit.find('\n', teams);
+            REQUIRE(after != std::string::npos);
+            std::string keys = std::format("st {} = \"{}\"\r\n", MCThirdSideKey, run.Name);
+
+            if (run.Ally.has_value())
+            {
+                keys += std::format("st {} = \"{}\"\r\n", MCThirdSideAllyKey,
+                                    MCThirdSideAllies[static_cast<size_t>(*run.Ally)]);
+            }
+
+            fit.insert(after + 1, keys);
+            MCFile written;
+            REQUIRE_EQ(written.Create(_Mission), 0);
+            REQUIRE_EQ(written.Write(std::span(reinterpret_cast<const uint8_t*>(fit.data()), fit.size())),
+                       static_cast<int32_t>(fit.size()));
+            written.Close();
+            std::cout << std::format("  made {} from {}'s mission {}: the third side \"{}\"{}; needs \"{}\"\n",
+                                     ThirdSideMapName, from, mission, run.Name,
+                                     run.Ally.has_value() ? std::format(" alongside team {}", *run.Ally + 1) : "",
+                                     FitText(text, MCMatchNeedsKey));
+        }
+
+        ~MCThirdSideMap()
+        {
+            MCFileSystem::RemoveFile(_Room);
+            MCFileSystem::RemoveFile(_Mission);
+        }
+
+        MCThirdSideMap(const MCThirdSideMap&) = delete;
+        MCThirdSideMap& operator=(const MCThirdSideMap&) = delete;
+
+    private:
+        std::string _Room;
+        std::string _Mission;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): the third side's map this game plays, made for --match-third-side from --match-map's (which
+    /// it needs) and gone when <paramref name="made"/> is; none without the option.
+    /// </summary>
+    void MakeThirdSideMap(std::optional<MCThirdSideMap>& made)
+    {
+        if (const std::optional<MCThirdSideRun> run = ThirdSideRun(); run.has_value())
+        {
+            const std::optional<std::string_view> from = MCTest::Option(MapOption);
+            REQUIRE(from.has_value());
+            made.emplace(*from, *run);
+        }
+    }
+
     /// <summary>
     /// The landing pad's air control tower, where the Starbase's script finds it (getTerrainObjectPartId(41,141)), and the
     /// pad's middle, which its garrison guards and the alarm and the waves walk to, in world units.
@@ -259,7 +440,8 @@ namespace
 
         void Begin()
         {
-            Watching = RenegadesTeam() != nullptr;
+            // Port-only (Redux HD): a map's third side, whichever team it fights alongside.
+            Watching = MCMatchHas(MCMatchFeature::Renegades);
             Look(false);
         }
 
@@ -290,10 +472,13 @@ namespace
             }
         }
 
-        /// <summary>A guard of the Renegades (<paramref name="unit"/>) fired: counted by its pilot's last target.</summary>
+        /// <summary>
+        /// A guard of the map's third side (<paramref name="unit"/>: its commander's) fired: counted by its pilot's last
+        /// target.
+        /// </summary>
         void GuardFired(MCMover& unit)
         {
-            if (Watching && unit.GetAlignment() == MCRenegadesAlignment)
+            if (Watching && unit.GetCommanderId() == MCForces::RenegadesCommander)
             {
                 const std::shared_ptr<MCMechWarrior> pilot = unit.GetPilot();
                 ++GuardShots[ShotSideOf(pilot != nullptr ? LockObject(pilot->LastTarget) : nullptr)];
@@ -337,8 +522,14 @@ namespace
 
     MCRenegadesWatch RenegadesWatch;
 
-    /// <summary>Port-only (Redux HD): whether the match's map has the Renegades (MCMatchFeature::Renegades).</summary>
+    /// <summary>
+    /// Port-only (Redux HD): whether the match's map has the Renegades (MCMatchFeature::Renegades), its third side both
+    /// teams' enemy.
+    /// </summary>
     bool RenegadesMatch = false;
+
+    /// <summary>Port-only (Redux HD): the name of the match's map's third side, as this game loaded it; none without one.</summary>
+    std::optional<std::string> ThirdSideShown;
 
     /// <summary>
     /// What a game sees a map's computer units do, frame by frame from the battle's start: the ones that went more than a
@@ -515,6 +706,256 @@ namespace
         return side;
     }
 
+    /// <summary>Port-only (Redux HD): this game's player's name, the owner line of its units.</summary>
+    std::string_view PlayerName()
+    {
+        return MultiPlayer()->IsServer != 0 ? HostName : GuestName;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the match map's third side as this game loaded it (SPEC-editor.md, "The third side"), against
+    /// --match-third-side's (the map's own Renegades without it): its name and ally; its units under its commander, on its
+    /// team (their own, or their ally's) and side, off the teams' rosters (a team's end is its players'), the cursor's
+    /// owner line naming it (this player's units, the player); its turrets (the script's side 3) on its side. Where the
+    /// map has none, nothing of it.
+    /// </summary>
+    void CheckThirdSideLoaded()
+    {
+        CHECK_EQ(MCOwnerLineName(*Side(true).front()), PlayerName());
+
+        if (!MCMatchHas(MCMatchFeature::Renegades))
+        {
+            ThirdSideShown.reset();
+            CHECK(RenegadesTeam() == nullptr);
+            return;
+        }
+
+        const std::optional<MCThirdSideRun> run = ThirdSideRun();
+        const MCThirdSide& side = Forces().ThirdSide;
+        ThirdSideShown = side.Name;
+        CHECK_EQ(side.Name, run.has_value() ? run->Name : MCRenegadesName);
+        CHECK(side.Ally == (run.has_value() ? run->Ally : std::optional<int32_t>()));
+        CHECK_EQ(RenegadesTeam() != nullptr, !side.Ally.has_value());
+        const std::shared_ptr<MCTeam> team = ThirdSideTeam();
+        REQUIRE(team != nullptr);
+        size_t units = 0;
+
+        for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
+        {
+            if (unit->GetCommanderId() != MCForces::RenegadesCommander)
+            {
+                continue;
+            }
+
+            MCTest::Scope scope(std::format("the third side's unit {}", unit->PartId));
+            ++units;
+            CHECK(unit->GetTeam() == team);
+            CHECK_EQ(unit->GetAlignment(), side.Alignment());
+            CHECK(!std::ranges::contains(InnerSphereTeam()->GetRoster(), unit));
+            CHECK(!std::ranges::contains(ClanTeam()->GetRoster(), unit));
+            CHECK_EQ(MCOwnerLineName(*unit), side.Name);
+        }
+
+        size_t turrets = 0;
+        size_t renegadeTurrets = 0;
+        size_t sideTurrets = 0;
+
+        for (int32_t i = 0; i < MultiPlayer()->NumTurrets; ++i)
+        {
+            if (const std::shared_ptr<MCTurret> turret = MultiPlayer()->RosterTurret(i); turret != nullptr)
+            {
+                ++turrets;
+                renegadeTurrets += turret->GetAlignment() == MCRenegadesAlignment ? 1 : 0;
+                sideTurrets += turret->GetAlignment() == side.Alignment() ? 1 : 0;
+            }
+        }
+
+        std::cout << std::format(
+            "  the third side \"{}\"{}: {} units on side {}; of {} turrets, {} on side 3 and {} on "
+            "its side\n",
+            side.Name, side.Ally.has_value() ? std::format(" alongside team {}", *side.Ally + 1) : "", units,
+            side.Alignment(), turrets, renegadeTurrets, sideTurrets);
+        CHECK(units > 0);
+        // The script's side 3 is its side.
+        CHECK(sideTurrets > 0);
+        CHECK_EQ(renegadeTurrets > 0, !side.Ally.has_value());
+    }
+
+    /// <summary>Port-only (Redux HD): whether <paramref name="object"/> is the map's third side's: its unit, or on side 3.</summary>
+    bool OnThirdSide(MCGameObject& object)
+    {
+        auto* unit = dynamic_cast<MCMover*>(&object);
+        return object.GetAlignment() == MCRenegadesAlignment ||
+               (unit != nullptr && unit->GetCommanderId() == MCForces::RenegadesCommander);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the minimap as this game draws it now (MCTacticalMap::DrawObjects onto canvases of the map's
+    /// pane, as the frame draws it on the MFD), <paramref name="when"/>. The dots, drawn without the sensor rings (a home
+    /// sensor's ring may cross a contact's dot, as in 1998): the third side's units' in its colour where they fight
+    /// alongside this player's team, and otherwise unseen, an unidentified contact's yellow or its colour; nobody else's
+    /// in its colour. Units within a few pixels of another side's dot are left out (the last drawn covers the rest).
+    /// With the rings: alongside this player's team, the third side's rings in its colour too; as contacts, none in it
+    /// while none is identified. On a map without a third side, nothing in it. With --shots, the window as the player sees it then, and both canvases.
+    /// </summary>
+    void CheckThirdSideDots(std::string_view when)
+    {
+        // An unidentified contact's yellow (MCTacticalMap::DrawObjects).
+        constexpr uint8_t UnidentifiedColor = 10;
+        // How near another dot (pixels, either way) a unit's may be covered.
+        constexpr int32_t CoveredWithin = 3;
+        // --shots keeps the window as the player sees it, its frame run first, so the canvases show what it shows.
+        const std::optional<std::filesystem::path> shot = MCMenusPictures::ShotPath(std::format(
+            "match {} minimap {} {}", PlayerName(), MCTest::Option(ThirdSideOption).value_or("renegades"), when));
+
+        if (shot.has_value())
+        {
+            CHECK(MCTestGame::SaveWholeWindow(*shot));
+        }
+
+        MCTacticalMap& map = *TacticalMap();
+        const MCPane kept = map.MapPane;
+        const bool ranges = map.ShowRanges;
+        const auto drawnWith = [&map, &kept](bool rings)
+        {
+            const std::shared_ptr<MCWindow> canvas = MCWindow::Make(kept.X1 + 1, kept.Y1 + 1);
+            const bool shown = map.ShowRanges;
+            map.ShowRanges = rings;
+            map.MapPane = MCPane{canvas, kept.X0, kept.Y0, kept.X1, kept.Y1};
+            map.DrawObjects();
+            map.MapPane = kept;
+            map.ShowRanges = shown;
+            return canvas;
+        };
+
+        const std::shared_ptr<MCWindow> drawn = drawnWith(ranges);
+        const std::shared_ptr<MCWindow> dotsOnly = drawnWith(false);
+        const auto colored = [](const MCWindow& canvas)
+        { return static_cast<size_t>(std::ranges::count(canvas.Bytes(), MCTacticalMap::ThirdSideColor)); };
+        const auto pixelOf = [&map](MCGameObject& object)
+        {
+            MCVector3D at(object.GetPosition().X, object.GetPosition().Y, 0.0f);
+            map.WorldToTacMap(at, true);
+            return std::pair(static_cast<int32_t>(std::floor(at.X)), static_cast<int32_t>(std::floor(at.Y)));
+        };
+
+        const auto inPane = [&kept](std::pair<int32_t, int32_t> pixel)
+        {
+            return pixel.first >= kept.X0 && pixel.first <= kept.X1 && pixel.second >= kept.Y0 &&
+                   pixel.second <= kept.Y1;
+        };
+
+        const auto dotAt = [&dotsOnly](std::pair<int32_t, int32_t> pixel)
+        {
+            return dotsOnly->Bytes()[static_cast<size_t>(pixel.second) * static_cast<size_t>(dotsOnly->XMax + 1) +
+                                     static_cast<size_t>(pixel.first)];
+        };
+
+        if (!ThirdSideShown.has_value())
+        {
+            CHECK_EQ(colored(*drawn), 0u);
+            return;
+        }
+
+        // Every dot that may be drawn: the units standing, in play, and the turrets this player's team has in sight.
+        std::vector<std::shared_ptr<MCBigGameObject>> contacts = HomeTeam()->GetSensorContacts();
+        std::ranges::copy(HomeTeam()->GetLosContacts(), std::back_inserter(contacts));
+        std::vector<std::pair<std::shared_ptr<MCGameObject>, std::pair<int32_t, int32_t>>> dots;
+        std::vector<std::shared_ptr<MCMover>> units = Side(true);
+        std::ranges::copy(Side(false), std::back_inserter(units));
+        std::ranges::copy(ComputerUnits(), std::back_inserter(units));
+
+        for (const std::shared_ptr<MCMover>& unit : units)
+        {
+            if (unit->IsDisabled() == 0 && unit->GetExists() != 0 && unit->GetAwake() != 0)
+            {
+                dots.emplace_back(unit, pixelOf(*unit));
+            }
+        }
+
+        for (const std::shared_ptr<MCBigGameObject>& contact : contacts)
+        {
+            if (const auto turret = std::dynamic_pointer_cast<MCTurret>(contact); turret != nullptr)
+            {
+                dots.emplace_back(turret, pixelOf(*turret));
+            }
+        }
+
+        const bool alongside = ThirdSideTeam() == HomeTeam();
+        size_t thirdSide = 0;
+        size_t seen = 0;
+
+        for (const auto& [object, pixel] : dots)
+        {
+            const auto unit = std::dynamic_pointer_cast<MCMover>(object);
+
+            if (unit == nullptr || !inPane(pixel) ||
+                std::ranges::any_of(dots,
+                                    [&object, &pixel](const auto& other)
+                                    {
+                                        return OnThirdSide(*other.first) != OnThirdSide(*object) &&
+                                               std::abs(other.second.first - pixel.first) <= CoveredWithin &&
+                                               std::abs(other.second.second - pixel.second) <= CoveredWithin;
+                                    }))
+            {
+                continue;
+            }
+
+            MCTest::Scope scope(
+                std::format("{}: unit {}'s dot at {},{}", when, unit->PartId, pixel.first, pixel.second));
+            const uint8_t color = dotAt(pixel);
+
+            if (!OnThirdSide(*unit))
+            {
+                CHECK(color != MCTacticalMap::ThirdSideColor);
+                continue;
+            }
+
+            ++thirdSide;
+            seen += color == MCTacticalMap::ThirdSideColor ? 1 : 0;
+
+            if (alongside)
+            {
+                CHECK_EQ(color, MCTacticalMap::ThirdSideColor);
+            }
+            else
+            {
+                CHECK((color == 0 || color == UnidentifiedColor || color == MCTacticalMap::ThirdSideColor));
+            }
+        }
+
+        std::cout << std::format(
+            "  {}'s minimap {}: {} of the third side's {} dots apart in its colour ({}); {} pixels "
+            "in it, {} with the rings\n",
+            PlayerName(), when, seen, thirdSide, alongside ? "alongside" : "as contacts", colored(*dotsOnly),
+            colored(*drawn));
+
+        if (alongside)
+        {
+            CHECK(thirdSide > 0);
+            CHECK(!ranges || colored(*drawn) > colored(*dotsOnly));
+        }
+        else if (colored(*dotsOnly) == 0)
+        {
+            // None identified: their rings say nothing of whose they are either.
+            CHECK_EQ(colored(*drawn), 0u);
+        }
+
+        // --shots: both canvases (their palette indices, a byte a pixel at the window's own coordinates), which tell a
+        // dot from a ring for a picture of the colours before the third side had its own.
+        if (shot.has_value())
+        {
+            for (const auto& [canvas, kind] : {std::pair(drawn, "drawn"), std::pair(dotsOnly, "dots")})
+            {
+                std::filesystem::path bytes = *shot;
+                bytes.replace_extension(std::format("{} {}x{}.bin", kind, canvas->XMax + 1, canvas->YMax + 1));
+                std::ofstream(bytes, std::ios::binary)
+                    .write(reinterpret_cast<const char*>(canvas->Bytes().data()),
+                           static_cast<std::streamsize>(canvas->Bytes().size()));
+            }
+        }
+    }
+
     /// <summary>
     /// From the room's BEGIN PLANNING to the battle, as each player goes: the 'Mechs and MechWarriors bought, the drop
     /// filled, BEGIN MISSION, the load, and the match started by the host once both are in.
@@ -552,6 +993,9 @@ namespace
         PlayTo("the battle",
                [] { return MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp && Turn > 1; });
         CHECK(MCTestGuest::DialogText().empty());
+        // Port-only (Redux HD): a map's third side, where it has one.
+        CheckThirdSideLoaded();
+        CheckThirdSideDots("at the start");
     }
 
     /// <summary><paramref name="order"/> given to this player's units, as a click or a key in the battle gives it.</summary>
@@ -604,12 +1048,12 @@ namespace
         return nearest != nullptr ? nearest : Side(false).front();
     }
 
-    /// <summary>Port-only (Redux HD): how many of the Renegades' guards stand (not disabled).</summary>
+    /// <summary>Port-only (Redux HD): how many of the map's third side's guards stand (not disabled), whoever's side.</summary>
     int32_t RenegadesStanding()
     {
-        return static_cast<int32_t>(
-            std::ranges::count_if(ComputerUnits(), [](const std::shared_ptr<MCMover>& unit)
-                                  { return unit->GetTeam() == RenegadesTeam() && unit->IsDisabled() == 0; }));
+        return static_cast<int32_t>(std::ranges::count_if(
+            ComputerUnits(), [](const std::shared_ptr<MCMover>& unit)
+            { return unit->GetCommanderId() == MCForces::RenegadesCommander && unit->IsDisabled() == 0; }));
     }
 
     /// <summary>
@@ -766,7 +1210,9 @@ namespace
                                  ComputerUnits().size());
         Watch.Begin();
         RenegadesWatch.Begin();
-        RenegadesMatch = RenegadesWatch.Watching;
+        // Port-only (Redux HD): their base walked at and its controls captured only where the third side is both teams'
+        // enemy: alongside a team its turrets and controls are that team's.
+        RenegadesMatch = RenegadesTeam() != nullptr;
 
         if (!MCTest::Option(MapOption).has_value())
         {
@@ -784,6 +1230,11 @@ namespace
         advance.MoveParams.Wait = 0;
         OrderMine(advance);
         PlayToSecond(AdvanceSeconds);
+
+        if (!Over())
+        {
+            CheckThirdSideDots("in the battle");
+        }
 
         if (!Over())
         {
@@ -813,11 +1264,16 @@ namespace
             PlayToSecond(BattleSeconds + StandingSeconds);
         }
 
-        if (RenegadesMatch)
+        if (RenegadesWatch.Watching)
         {
-            std::cout << std::format("  the Renegades' guards: {} of {} moved, {} fired {} shots; shots seen: {}\n",
+            std::cout << std::format("  the third side's guards: {} of {} moved, {} fired {} shots; shots seen: {}\n",
                                      Watch.Moved.size(), Watch.Start.size(), Watch.Fired.size(), Watch.Shots,
                                      RenegadesWatch.Described());
+        }
+
+        if (!Over())
+        {
+            CheckThirdSideDots("after the battle");
         }
 
         if (Over())
@@ -871,11 +1327,11 @@ namespace
         PlayTo("the results", [] { return Over() && Mission()->ResultsUp(); });
         const auto results = MCRemadeTest::OnTop<MCResultsScreen>(MCRemadeTest::MCLayer::Mission);
         REQUIRE(results != nullptr);
-        // Port-only (Redux HD): and the Renegades' line, where the map has them.
-        CHECK_EQ(results->Places().size(), Players + (RenegadesMatch ? 1 : 0));
+        // Port-only (Redux HD): and the third side's line under its name, where the map has one.
+        CHECK_EQ(results->Places().size(), Players + (ThirdSideShown.has_value() ? 1 : 0));
         CHECK_EQ(std::ranges::count_if(results->Places(), [](const MCResultsScreen::MCPlaceRow& place)
-                                       { return place.Name == MCRenegadesName; }),
-                 RenegadesMatch ? 1 : 0);
+                                       { return ThirdSideShown.has_value() && place.Name == *ThirdSideShown; }),
+                 ThirdSideShown.has_value() ? 1 : 0);
         std::string places;
 
         for (const MCResultsScreen::MCPlaceRow& place : results->Places())
@@ -982,7 +1438,27 @@ namespace
         CHECK_EQ(watch.TurretShots[ClanShots][ClanShots], 0);
     }
 
-    /// <summary>Port-only (Redux HD): both games' <see cref="CheckRenegadesShots"/>, the guest's from <paramref name="file"/>.</summary>
+    /// <summary>
+    /// Port-only (Redux HD): that a game (<paramref name="who"/>'s) saw a third side alongside team
+    /// <paramref name="ally"/> (0 or 1) fight as that team: its guards never at it nor at side 3, no turret on side 3, a
+    /// team's turrets never at their own team.
+    /// </summary>
+    void CheckAlliedShots(std::string_view who, const MCRenegadesWatch& watch, int32_t ally)
+    {
+        MCTest::Scope scope(std::format("{}'s game: {}", who, watch.Described()));
+        const size_t friendly = ally == 0 ? InnerSphereShots : ClanShots;
+        CHECK_EQ(watch.GuardShots[friendly], 0);
+        CHECK_EQ(watch.GuardShots[RenegadeShots], 0);
+        CHECK(std::ranges::all_of(watch.TurretShots[RenegadeShots], [](int32_t shots) { return shots == 0; }));
+        CHECK_EQ(watch.TurretShots[InnerSphereShots][InnerSphereShots], 0);
+        CHECK_EQ(watch.TurretShots[ClanShots][ClanShots], 0);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): both games' shots of the third side, the guest's from <paramref name="file"/>: as the
+    /// Renegades' (<see cref="CheckRenegadesShots"/>), or alongside a team (<see cref="CheckAlliedShots"/>) and, between
+    /// the two games, its guards' at that team's enemy.
+    /// </summary>
     void CompareRenegades(const std::filesystem::path& file)
     {
         MCRenegadesWatch theirs;
@@ -1002,6 +1478,16 @@ namespace
         }
 
         std::cout << std::format("  the guest's game saw: {}\n", theirs.Described());
+
+        if (const std::optional<int32_t> ally = Forces().ThirdSide.Ally; ally.has_value())
+        {
+            const size_t enemy = *ally == 0 ? ClanShots : InnerSphereShots;
+            CheckAlliedShots(HostName, RenegadesWatch, *ally);
+            CheckAlliedShots(GuestName, theirs, *ally);
+            CHECK(RenegadesWatch.GuardShots[enemy] + theirs.GuardShots[enemy] > 0);
+            return;
+        }
+
         CheckRenegadesShots(HostName, RenegadesWatch);
         CheckRenegadesShots(GuestName, theirs);
     }
@@ -1038,7 +1524,10 @@ namespace
         std::vector<std::shared_ptr<MCMover>> guards;
         std::ranges::copy_if(ComputerUnits(), std::back_inserter(guards),
                              [&guests](const std::shared_ptr<MCMover>& unit)
-                             { return unit->GetTeam() == guests.front()->GetTeam() && unit->IsDisabled() == 0; });
+                             {
+                                 return unit->GetTeam() == guests.front()->GetTeam() && unit->IsDisabled() == 0 &&
+                                        unit->GetCommanderId() != MCForces::RenegadesCommander;
+                             });
 
         // Port-only (Redux HD): the map's computer units fight for the guest's side, and its script counts them with it:
         // the side stands while they do.
@@ -1053,16 +1542,17 @@ namespace
             Destroy(guards);
         }
 
-        // Port-only (Redux HD): the Renegades are no player's side: the script ends the match with guards standing.
+        // Port-only (Redux HD): a map's third side is no player's side, alongside a team or not: the script ends the match
+        // with its guards standing.
         const int32_t standing = RenegadesStanding();
         const float until = Scenario()->RunningTime + ScriptEndSeconds;
         PlayTo("the script's end", [until] { return Over() || Scenario()->RunningTime >= until; });
         std::cout << (Over() ? std::format("  the script ended the match, result {}\n", ScenarioResult)
                              : std::string("  the script went on with a side gone: the test ends the match\n"));
 
-        if (RenegadesMatch)
+        if (RenegadesWatch.Watching)
         {
-            std::cout << std::format("  {} of the Renegades' guards stood as the guest's side fell\n", standing);
+            std::cout << std::format("  {} of the third side's guards stood as the guest's side fell\n", standing);
             CHECK(standing > 0);
             CHECK(Over());
         }
@@ -1466,7 +1956,7 @@ namespace
                     CompareComputerUnits(folder / GuestComputerFile);
                 }
 
-                if (RenegadesMatch)
+                if (RenegadesWatch.Watching)
                 {
                     CompareRenegades(folder / GuestRenegadesFile);
                 }
@@ -1474,12 +1964,12 @@ namespace
                 EndTheMatch();
             }
         }
-        else if (RenegadesMatch)
+        else if (RenegadesWatch.Watching)
         {
-            // Port-only (Redux HD): the Renegades ended the battle, a players' team gone to their guards and turrets: the
+            // Port-only (Redux HD): the third side ended the battle, a players' team gone to its guards and turrets: the
             // script ended the match with guards standing.
             const int32_t standing = RenegadesStanding();
-            std::cout << std::format("  {} of the Renegades' guards stand\n", standing);
+            std::cout << std::format("  {} of the third side's guards stand\n", standing);
             CHECK(standing > 0);
             const std::filesystem::path guestSaw = folder / GuestRenegadesFile;
             PlayTo("the guest's shots seen", [&guestSaw] { return std::filesystem::exists(guestSaw); });
@@ -1492,6 +1982,9 @@ namespace
     {
         HostEnded = folder / HostEndedSignal;
         REQUIRE(MCTestGame::StartLogistics());
+        // Port-only (Redux HD): the host's map, made here too.
+        std::optional<MCThirdSideMap> made;
+        MakeThirdSideMap(made);
         MCTestGuest::OpenLan();
         PlayTo("the host's room", [&folder] { return std::filesystem::exists(folder / HostingSignal); });
         MCTestGuest::JoinFromLan(port, GuestName);
@@ -1507,8 +2000,8 @@ namespace
 
         const std::vector<MCUnit> end = Battle();
 
-        // Port-only (Redux HD): what it saw of the Renegades, however the battle ended (they may end it).
-        if (RenegadesMatch)
+        // Port-only (Redux HD): what it saw of the third side, however the battle ended (it may end it).
+        if (RenegadesWatch.Watching)
         {
             Say(folder / GuestRenegadesFile, RenegadesWatch.Said());
         }
@@ -1552,8 +2045,10 @@ TEST_CASE_ISOLATED("logistics: a mech version the game never had is its mech's s
 /// results on both, and each back at the LAN games. Port-only (Redux HD): on a map with the Renegades
 /// (MCMatchFeature::Renegades, --match-map), both games see their turrets and guards fire at both teams and never at each
 /// other, turret controls the host captures turn their turrets on the guest's side and the guards, the match end with
-/// guards standing, and the Renegades' line in the results. With --match-hold, the Starbase's hold in place of the
-/// battle (Hold).
+/// guards standing, and the Renegades' line in the results. With --match-third-side, the map's third side named and
+/// alongside a team or both teams' enemy (MCThirdSideMap): its units on that side, the owner line and the results' line
+/// under its name, its dots on the minimap in its colour; none of it on 1998's maps. With --match-hold, the Starbase's
+/// hold in place of the battle (Hold).
 /// </summary>
 TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the results and back")
 {
@@ -1603,7 +2098,10 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     MCRoomModel& room = GlobalLog()->Room;
     room.Assign(manager.MyPlayerID, 1, 0);
     room.Assign(guest, 2, 0);
-    room.ChooseMission(map);
+    // Port-only (Redux HD): or a third side's map made from it (--match-third-side), in each game.
+    std::optional<MCThirdSideMap> made;
+    MakeThirdSideMap(made);
+    room.ChooseMission(made.has_value() ? std::string(ThirdSideMapName) : map);
     PlayTo("the map's data check", [&room] { return room.CanStart && MCTestGuest::DialogText().empty(); });
     CHECK(!room.MissionFile.empty());
     const MCGuiHandle<MCRoomScreen> screen = RoomScreen();

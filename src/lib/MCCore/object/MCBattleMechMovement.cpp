@@ -82,7 +82,9 @@ auto MCBattleMech::HandleStaticCollision() -> void
     int32_t blockNumber = 0;
     int32_t vertexNumber = 0;
     GetBlockAndVertexNumber(blockNumber, vertexNumber);
-    std::shared_ptr<MCObjectList> list = ObjectList()->FindList(std::format("TBlk{}", blockNumber));
+    // Port-only (Redux HD): the block's terrain list from the queue's index by block (FindBlockLists: the list its
+    // name finds), not its name formatted and looked up for each moving unit each frame.
+    std::shared_ptr<MCObjectList> list = ObjectList()->FindBlockLists(blockNumber)[0];
 
     // Port fix: the original reads the objects of a missing list through null.
     if (list == nullptr)

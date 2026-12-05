@@ -62,7 +62,7 @@ void ThirdSideDialog::OnOK()
 }
 
 TimeLimitDialog::TimeLimitDialog(long seconds, CWnd* pParent)
-    : CDialog(IDD, pParent), _minutes(static_cast<UINT>(std::max(seconds, 0L) / SECONDS_PER_MINUTE))
+    : CDialog(IDD, pParent), _minutes(static_cast<UINT>((std::max)(seconds, 0L) / SECONDS_PER_MINUTE))
 {
 }
 

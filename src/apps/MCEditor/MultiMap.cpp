@@ -302,7 +302,7 @@ bool MultiMap::writeSave(const CString& name, const char* saveName)
     // Port-only (Redux HD): the template is filled in memory, then the room packet's keys go in (what the map needs,
     // its time limit, its match options), the rest of its text byte for byte as the original writes it.
     const int filledSize = fill(nullptr, 0);
-    std::string filled(static_cast<size_t>(std::max(filledSize, 0)), '\0');
+    std::string filled(static_cast<size_t>((std::max)(filledSize, 0)), '\0');
 
     if (filledSize > 0)
     {

@@ -140,7 +140,8 @@ private:
     /// <summary>
     /// Port-only (Redux HD): creates a radio button per entry of <paramref name="sides"/> across
     /// <paramref name="rect"/>, each as wide as its text, into <paramref name="buttons"/> (a match map's three sides
-    /// and Neutral don't fit in equal widths).
+    /// and Neutral don't fit in equal widths); where they don't fit on one line even so, on two from its top down, in
+    /// columns lined up.
     /// </summary>
     void createMeasuredSideButtons(const RECT& rect, CWnd** buttons, const std::vector<SideButton>& sides);
 

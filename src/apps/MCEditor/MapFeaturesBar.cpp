@@ -41,8 +41,14 @@ namespace
     inline constexpr UINT ID_THIRD_SIDE_RADIO = ID_LAST_SIDE_RADIO;
     /// <summary>Port-only (Redux HD): the gap a measured radio button leaves between its circle and its text.</summary>
     inline constexpr int RADIO_TEXT_GAP = 4;
-    /// <summary>Port-only (Redux HD): the least space left between measured radio buttons that don't fit.</summary>
+    /// <summary>Port-only (Redux HD): the least space left between measured radio buttons on one line.</summary>
     inline constexpr LONG MIN_RADIO_GAP = 2;
+    /// <summary>
+    /// Port-only (Redux HD): the lines measured radio buttons that don't fit on one take (a match map's buildings' Team 1,
+    /// Team 2, Third side and Neutral), and the space a line of them leaves over its text's height.
+    /// </summary>
+    inline constexpr LONG SIDE_BUTTON_LINES = 2;
+    inline constexpr LONG SIDE_LINE_SPACE = 1;
     /// <summary>The mech variant radio buttons, A, W and J (and one more the range takes).</summary>
     inline constexpr UINT ID_VARIANT_FIRST = 500;
     inline constexpr UINT ID_VARIANT_LAST = 503;
@@ -1184,10 +1190,11 @@ void MapFeaturesBar::createMeasuredSideButtons(const RECT& rect, CWnd** buttons,
         return;
     }
 
-    // Each button's text and circle, in the palette's font.
+    // Each button's text and circle, in the palette's font, and the height of its line.
     CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(SendMessage(WM_GETFONT, 0, 0)));
     std::vector<LONG> widths;
     LONG needed = 0;
+    LONG lineHeight = GetSystemMetrics(SM_CYMENUCHECK);
     {
         CClientDC dc(this);
         CFont* oldFont = font != nullptr ? dc.SelectObject(font) : nullptr;
@@ -1195,8 +1202,10 @@ void MapFeaturesBar::createMeasuredSideButtons(const RECT& rect, CWnd** buttons,
 
         for (const SideButton& sideButton : sides)
         {
-            widths.push_back(dc.GetTextExtent(sideButton.label).cx + circle);
+            const CSize text = dc.GetTextExtent(sideButton.label);
+            widths.push_back(text.cx + circle);
             needed += widths.back();
+            lineHeight = (std::max)(lineHeight, text.cy);
         }
 
         if (oldFont != nullptr)
@@ -1210,6 +1219,28 @@ void MapFeaturesBar::createMeasuredSideButtons(const RECT& rect, CWnd** buttons,
     const auto count = static_cast<LONG>(sides.size());
     const LONG room = rect.right - rect.left;
     LONG gap = RADIO_GAP;
+
+    // Where even the least gaps leave too little room, the buttons go on two lines instead, in columns of even widths
+    // lined up, from rect's top down: none is cut short.
+    if (needed + count * MIN_RADIO_GAP > room)
+    {
+        const LONG columns = (count + SIDE_BUTTON_LINES - 1) / SIDE_BUTTON_LINES;
+        const LONG columnWidth = (room - RADIO_GAP) / columns;
+        lineHeight += SIDE_LINE_SPACE;
+        DWORD style = FIRST_RADIO_STYLE;
+
+        for (LONG i = 0; i < count; i++)
+        {
+            const LONG left = rect.left + RADIO_GAP + (i % columns) * columnWidth;
+            const LONG top = rect.top + (i / columns) * lineHeight;
+            const CRect button(left, top, left + columnWidth - RADIO_GAP, top + lineHeight);
+            const SideButton& side = sides[static_cast<size_t>(i)];
+            buttons[i] = createSideButton(side.label, style, button, side.id);
+            style = RADIO_STYLE;
+        }
+
+        return;
+    }
 
     if (needed + count * gap > room)
     {

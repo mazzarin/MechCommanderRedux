@@ -215,8 +215,10 @@ TEST_CASE("team contacts: getContacts fills a script's array no further than it 
         team->AddLosContact(*world.AddObject(0x200 + i, static_cast<float>(count - i) * 10.0f, -1));
     }
 
+    // The array is backed by room for every contact and more, so the original's overrun stays in the test's memory and
+    // fails the guards' checks rather than corrupting the heap.
     const auto looker = std::make_shared<MCGameObject>();
-    std::vector<int32_t> array(held + 8, guard);
+    std::vector<int32_t> array(static_cast<size_t>(count) + 8, guard);
     const std::span<int32_t> script = std::span(array).first(held);
 
     // Sorted by distance: the 255 nearest, nearest first.

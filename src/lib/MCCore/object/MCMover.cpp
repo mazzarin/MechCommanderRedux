@@ -976,6 +976,13 @@ auto MCMover::GrabWeaponFireChunks(int32_t which, std::span<uint32_t> packedChun
     // replayed the wrong weapons, their ammunition and recycling drifting.
     const int32_t numChunks = NumWeaponFireChunks[which];
     const int32_t numGrabbed = std::min(static_cast<int32_t>(packedChunks.size()), numChunks);
+
+    // No room, or none queued: nothing moves (a copy onto itself isn't allowed).
+    if (numGrabbed == 0)
+    {
+        return 0;
+    }
+
     const auto queued = WeaponFireChunks[which].begin();
     std::copy_n(queued, numGrabbed, packedChunks.begin());
     std::copy(queued + numGrabbed, queued + numChunks, queued);

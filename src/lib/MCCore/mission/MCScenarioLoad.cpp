@@ -998,8 +998,10 @@ auto MCScenario::LoadWarriors(MCFitIniFile& file) -> void
 
     if (brainParameterFile)
     {
+        // Port-only (Redux HD): or the temporary save folder's, as the scenario's: a match's start file has its own, its
+        // computer units' orders under their pilots' numbers there (MCLogistics::PrepareMultiplayerScenario).
         MCFitIniFile parameterFile;
-        const int32_t result = parameterFile.Open(GamePath(WarriorPath, *brainParameterFile, ".fit"));
+        const int32_t result = OpenWithSaveFallback(parameterFile, WarriorPath, *brainParameterFile);
         Assert(result == 0, static_cast<uint32_t>(result), " Could not open Brain Parameter File ");
 
         for (uint32_t i = 1; i <= numWarriors; i++)

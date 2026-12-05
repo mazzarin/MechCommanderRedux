@@ -582,8 +582,8 @@ namespace
 
     /// <summary>
     /// Mission file <paramref name="missionFile"/>'s gameplay files, by what it names as the game reads it
-    /// (MCLogistics::LoadCampaign, MCScenario::Load): itself, its purchase list, its scenario, the scenario's script and
-    /// map, added to be read. A file that can't be read names nothing more.
+    /// (MCLogistics::LoadCampaign, MCScenario::Load): itself, its purchase list, its scenario, the scenario's script,
+    /// brain parameter file and map, added to be read. A file that can't be read names nothing more.
     /// </summary>
     MCDataFiles MissionFiles(std::string_view missionFile)
     {
@@ -636,6 +636,16 @@ namespace
             if (const MCFitResult<std::string> script = scenario.Read<std::string>("ScenarioScript"))
             {
                 files.Add(GamePath(MissionPath, *script, ScriptExtension));
+            }
+        }
+
+        // Port-only (Redux HD): its pilots' orders (the map editor's <mission>Params), which a match map's computer
+        // units play (MCReadComputerUnits): a map's own file, which the release's copy doesn't hold.
+        if (scenario.SeekBlock("Warriors") == 0)
+        {
+            if (const MCFitResult<std::string> orders = scenario.Read<std::string>("BrainParameterFile"))
+            {
+                files.Add(GamePath(WarriorPath, *orders, FitExtension));
             }
         }
 

@@ -31,6 +31,7 @@
 #include "network/MCWideMoverMessages.h"
 #include "network/MCWideTurretMessages.h"
 #include "object/MCArtilleryChunk.h"
+#include "object/MCBrainParameters.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCBattleMech.h"
@@ -3899,6 +3900,170 @@ TEST_CASE("network: a match map's computer units go into the start file under ea
     // The map's word, and what a player sees of it in a line naming what a game lacks.
     CHECK_EQ(MCMatchNeedsOf("computerunits").Features, MCMatchFeature::ComputerUnits);
     CHECK_EQ(MCFeaturesShown(MCMatchFeature::ComputerUnits), std::string("UNITS"));
+}
+
+namespace
+{
+    /// <summary>
+    /// A path brain's orders for pilot <paramref name="warrior"/> as the map editor writes them (UnitBrainWrite.cpp's
+    /// PathBrain::write): the engage radius, run, the tactic and move and fire in cells 2, 9, 28 and 31; the path's two
+    /// points, their count and the start time in statics.
+    /// </summary>
+    std::string EditorPathOrders(int32_t warrior)
+    {
+        return std::format("[Warrior{0}]\nl NumCells = 4\nl NumStaticVars = 3\n"
+                           "\n[Warrior{0}Cell0]\nl Cell = 2\nl MemType = 1\nf Value = 300\n"
+                           "\n[Warrior{0}Cell1]\nl Cell = 9\nl MemType = 0\nl Value = 1\n"
+                           "\n[Warrior{0}Cell2]\nl Cell = 28\nl MemType = 0\nl Value = 4\n"
+                           "\n[Warrior{0}Cell3]\nl Cell = 31\nl MemType = 0\nl Value = 1\n"
+                           "\n[Warrior{0}Static0]\nl Type = 3\nst Name = \"Path1\"\nl NumValues = 4\n"
+                           "f[4] Values = \n-1500,\n2250.5,\n-700,\n3100,\n"
+                           "\n[Warrior{0}Static1]\nl Type = 0\nst Name = \"NumPoints\"\nl Value = 2\n"
+                           "\n[Warrior{0}Static2]\nl Type = 0\nst Name = \"StartTime\"\nl Value = 30\n",
+                           warrior);
+    }
+
+    /// <summary>The orders <see cref="EditorPathOrders"/> gives.</summary>
+    const MCBrainParameters PathOrders{
+        .Cells = {{.Cell = 2, .Value = 300.0f},
+                  {.Cell = 9, .Value = 1},
+                  {.Cell = 28, .Value = 4},
+                  {.Cell = 31, .Value = 1}},
+        .Statics = {{.Name = "Path1", .Value = std::vector<float>{-1500.0f, 2250.5f, -700.0f, 3100.0f}},
+                    {.Name = "NumPoints", .Value = 2},
+                    {.Name = "StartTime", .Value = 30}}};
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map's computer units play their orders, each pilot's section of the brain parameter
+/// file its mission names (the map editor's &lt;mission&gt;Params.fit), carried into the start file's own file under
+/// the pilot's number there: none for a unit the mission gives none, nor for a player's stand-in. The orders' text reads
+/// back as the mission's did, and a section that fails part way keeps what came before it, as the mission's load sets
+/// it.
+/// </summary>
+TEST_CASE("network: a match map's computer units carry their orders into the start file, under their pilots' numbers")
+{
+    const RetailPaths paths;
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    // A stand-in (pilot 3, with orders of its own), a unit on a path (pilot 1) and one with no orders (pilot 2).
+    const auto part = [](int number, bool player, int pilot)
+    {
+        return std::format("[Part{}]\r\nul ObjectNumber = {}\r\nul ControlType = 2\r\nb PlayerPart = {}\r\n"
+                           "ul ControlDataType = 1\r\nc MyIcon = 0\r\nc TeamID = 1\r\nc CommanderID = 1\r\n"
+                           "st ObjectProfile = \"PM20{}\"\r\nul Pilot = {}\r\nf PositionX = {}\r\nf PositionY = -40\r\n"
+                           "f PositionZ = -1.0\r\nf Rotation = 90\r\nul Gesture = 2\r\nf Velocity = 0.0\r\n"
+                           "l Active = 1\r\nl Exists = 1\r\n",
+                           number, 14 + number, player ? "True" : "False", number, pilot, 100 * number);
+    };
+
+    std::string mission = "FITini\r\n[Warriors]\r\nul NumWarriors = 3\r\nuc CaptureChance = 0\r\nst BrainParameterFile "
+                          "= \"ordersParams\"\r\n";
+
+    for (int warrior = 1; warrior <= 3; warrior++)
+    {
+        mission += std::format("[Warrior{}]\r\nst Profile = \"PMW0003{}\"\r\nst Brain = \"{}\"\r\n", warrior, warrior,
+                               warrior == 1 ? "DredPatrol01" : "DredAttack01");
+    }
+
+    mission += "[Parts]\r\nul NumParts = 3\r\n" + part(1, true, 3) + part(2, false, 1) + part(3, false, 2) +
+               "[Commander1Group:0]\r\nl[12] Mates = 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0\r\nFITend\r\n";
+    files.AddFile("data\\missions\\orders.fit", mission);
+    files.AddFile("data\\missions\\warriors\\ordersParams.fit",
+                  "FITini\n" + EditorPathOrders(1) + EditorPathOrders(3) + "FITend\n");
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\orders.fit"), 0);
+    const MCComputerUnits units = MCReadComputerUnits(file);
+
+    // The path's orders on its unit, as the editor wrote them; none on the unit the mission gives none.
+    REQUIRE_EQ(units.Units.size(), 2u);
+    REQUIRE(units.Units[0].Orders.has_value());
+    CHECK(*units.Units[0].Orders == PathOrders);
+    CHECK(!units.Units[1].Orders.has_value());
+
+    // Written after eight players' parts and eleven pilots, as the server writes it: the path's unit flies pilot 12, its
+    // orders are pilot 12's, and no other pilot has any (the mission's 1 and 3 are players' here).
+    const MCComputerUnitsText text = MCWriteComputerUnits(units, 9, 12, 2);
+    CHECK(text.Warriors.contains("[Warrior12]\nst Profile = \"PMW00031\"\nst Brain = \"DredPatrol01\"\n"));
+    files.AddFile("data\\missions\\start.fit", "FITini\n" + text.Warriors + text.Parts + text.Groups + "FITend\n");
+    files.AddFile("data\\missions\\warriors\\startParams.fit", "FITini\n" + text.Orders + "FITend\n");
+    MCFitIniFile start;
+    REQUIRE_EQ(start.Open("data\\missions\\start.fit"), 0);
+    CHECK_EQ(ReadScenarioPart(start, 9).Pilot, 12u);
+    MCFitIniFile orders;
+    REQUIRE_EQ(orders.Open("data\\missions\\warriors\\startParams.fit"), 0);
+    const MCBrainParametersRead carried = MCReadBrainParameters(orders, 12);
+    CHECK_EQ(carried.Result, 0);
+    CHECK(carried.Parameters == std::optional(PathOrders));
+
+    for (const int32_t other : {1, 3, 13})
+    {
+        MCTest::Scope otherPilot(std::format("pilot {}", other));
+        CHECK(!MCReadBrainParameters(orders, other).Parameters.has_value());
+    }
+
+    // Reals of every size read back, each array element within the reader's nine characters.
+    const MCBrainParameters reals{
+        .Statics = {{.Name = "Reals", .Value = std::vector<float>{1e8f, 1.5e-5f, -0.25f, -12345.6f}},
+                    {.Name = "Big", .Value = 3.4e38f}}};
+    const std::string realsText = MCBrainParametersText(reals, 4);
+    CHECK(realsText.contains("\n1e8,\n1.5e-5,\n-0.25,\n-12345.6,\n"));
+    files.AddFile("data\\missions\\warriors\\reals.fit", "FITini\n" + realsText + "FITend\n");
+    MCFitIniFile realsFile;
+    REQUIRE_EQ(realsFile.Open("data\\missions\\warriors\\reals.fit"), 0);
+    CHECK(MCReadBrainParameters(realsFile, 4).Parameters == std::optional(reals));
+
+    // A section that fails part way (a static of a type there is none of) keeps what came before it.
+    files.AddFile("data\\missions\\warriors\\partway.fit",
+                  "FITini\n[Warrior5]\nl NumCells = 1\nl NumStaticVars = 2\n\n[Warrior5Cell0]\nl Cell = 2\n"
+                  "l MemType = 0\nl Value = 7\n\n[Warrior5Static0]\nl Type = 0\nst Name = \"A\"\nl Value = 1\n\n"
+                  "[Warrior5Static1]\nl Type = 9\nst Name = \"B\"\nl Value = 2\n\nFITend\n");
+    MCFitIniFile partway;
+    REQUIRE_EQ(partway.Open("data\\missions\\warriors\\partway.fit"), 0);
+    const MCBrainParametersRead failed = MCReadBrainParameters(partway, 5);
+    constexpr int32_t UnknownStaticType = 0x29b;
+    CHECK_EQ(failed.Result, UnknownStaticType);
+    const MCBrainParameters before{.Cells = {{.Cell = 2, .Value = 7}}, .Statics = {{.Name = "A", .Value = 1}}};
+    CHECK(failed.Parameters == std::optional(before));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match map's pilots' orders, the brain parameter file its mission names, count in the room's
+/// data check as the mission's own (the release's copy never holds a map's), so every game in the room plays the same
+/// orders; a mission naming none adds nothing.
+/// </summary>
+TEST_CASE("network: a match map's pilots' orders count in its room's data check")
+{
+    const RetailPaths paths;
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    scope.Context().SetFastFiles(std::make_unique<MCFastFileSet>());
+    const auto writeRoom = [](std::string_view path, std::string_view mission)
+    {
+        MCPacketFile room;
+        REQUIRE_EQ(room.Create(path), 0);
+        room.Reserve(1);
+        const std::string settings = std::format("FITini\n[Multiplayer]\nst MissionName=\"{}\"\nFITend\n", mission);
+        room.WritePacket(0, std::span(reinterpret_cast<const uint8_t*>(settings.data()), settings.size()),
+                         MCPacketStorage::Raw);
+        room.Close();
+    };
+
+    files.AddFile("data\\missions\\orders.fit",
+                  "FITini\n[Script]\nst ScenarioScript = \"orders\"\n[Warriors]\n"
+                  "ul NumWarriors = 1\nst BrainParameterFile = \"ordersParams\"\n\nFITend\n");
+    files.AddFile("data\\missions\\plain.fit", "FITini\n[Script]\nst ScenarioScript = \"orders\"\n[Warriors]\n"
+                                               "ul NumWarriors = 1\n\nFITend\n");
+    files.AddFile("data\\missions\\orders.abl", "module orders;\n");
+    files.AddFile("data\\missions\\warriors\\ordersParams.fit", "FITini\n" + EditorPathOrders(1) + "FITend\n");
+    writeRoom("data\\savegame\\ORDERS.MPK", "orders");
+    writeRoom("data\\savegame\\PLAIN.MPK", "plain");
+
+    const std::vector<std::string> withOrders = MCMissionDataFiles("data\\savegame\\ORDERS.MPK");
+    CHECK(std::ranges::contains(withOrders, std::string("data\\missions\\warriors\\ordersParams.fit")));
+    const std::vector<std::string> plain = MCMissionDataFiles("data\\savegame\\PLAIN.MPK");
+    CHECK((plain == std::vector<std::string>{"data\\missions\\orders.abl", "data\\missions\\plain.fit",
+                                             "data\\savegame\\PLAIN.MPK"}));
 }
 
 /// <summary>

@@ -889,6 +889,9 @@
     <ClCompile Include="object\MCBigGameObject.cpp">
       <Filter>object</Filter>
     </ClCompile>
+    <ClCompile Include="object\MCBrainParameters.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
     <ClCompile Include="object\MCBrainSchedule.cpp">
       <Filter>object</Filter>
     </ClCompile>
@@ -2401,6 +2404,9 @@
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCBigGameObject.h">
+      <Filter>object</Filter>
+    </ClInclude>
+    <ClInclude Include="object\MCBrainParameters.h">
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCBrainSchedule.h">

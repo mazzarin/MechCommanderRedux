@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "main/MCMatchComputerUnits.h"
+#include "lib/MCFile.h"
 #include "lib/MCFitIniFile.h"
+#include "main/MCGamePaths.h"
 #include "mission/MCScenarioReading.h"
 #include "object/MCForces.h"
 #include "object/MCMoverGroup.h"
@@ -70,6 +72,52 @@ namespace
             }
         }
     }
+
+    /// <summary>
+    /// Reads <paramref name="units"/>' orders: each pilot's section of the brain parameter file the mission's [Warriors]
+    /// block names, as its load reads them (MCScenario::LoadWarriors; one it names but the game hasn't is fatal there
+    /// too). A pilot without a section has no orders; one whose section fails part way keeps what was read, as the load
+    /// sets it.
+    /// </summary>
+    void ReadOrders(MCFitIniFile& mission, MCComputerUnits& units)
+    {
+        if (mission.SeekBlock("Warriors") != 0)
+        {
+            return;
+        }
+
+        const MCFitResult<std::string> fileName = mission.Read<std::string>("BrainParameterFile");
+
+        if (!fileName.has_value())
+        {
+            return;
+        }
+
+        const std::string path = GamePath(WarriorPath, *fileName, ".fit");
+        MCFitIniFile parameterFile;
+
+        if (const int32_t result = parameterFile.Open(path); result != 0)
+        {
+            Fatal(result,
+                  std::format(" could not open the brain parameter file {} for the match's computer units ", path));
+        }
+
+        for (MCComputerUnit& unit : units.Units)
+        {
+            const auto pilot = static_cast<int32_t>(unit.Part.Pilot);
+            MCBrainParametersRead read = MCReadBrainParameters(parameterFile, pilot);
+
+            if (read.Parameters.has_value() && read.Result != 0)
+            {
+                SDL_Log("MCLogistics: pilot %d's orders in %s stop at error 0x%x, after %zu cells and %zu statics: the "
+                        "match's unit plays what was read, as the mission's load sets it",
+                        pilot, path.c_str(), static_cast<uint32_t>(read.Result), read.Parameters->Cells.size(),
+                        read.Parameters->Statics.size());
+            }
+
+            unit.Orders = std::move(read.Parameters);
+        }
+    }
 }
 
 MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission)
@@ -135,6 +183,7 @@ MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission)
         }
     }
 
+    ReadOrders(mission, units);
     return units;
 }
 
@@ -150,6 +199,12 @@ MCComputerUnitsText MCWriteComputerUnits(const MCComputerUnits& units, int32_t f
         const int32_t warrior = firstWarrior + static_cast<int32_t>(index);
         text.Warriors +=
             std::format("[Warrior{}]\nst Profile = \"{}\"\nst Brain = \"{}\"\n\n", warrior, unit.Profile, unit.Brain);
+
+        if (unit.Orders.has_value())
+        {
+            text.Orders += MCBrainParametersText(*unit.Orders, warrior);
+        }
+
         text.Parts += std::format("[Part{}]\n", firstPart + static_cast<int32_t>(index));
         text.Parts += std::format("ul ObjectNumber = {}\n", part.ObjNumber);
         text.Parts += std::format("ul ControlType = {}\n", controlType);

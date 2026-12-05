@@ -8,11 +8,13 @@
 #include "abl/MCAblSymbolTable.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "fakes/MCScriptedRandom.h"
+#include "lib/MCFitIniFile.h"
 #include "main/MCGameContext.h"
 #include "mission/MCScenario.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCObjectQueue.h"
+#include "object/MCBrainParameters.h"
 #include "object/MCMechWarrior.h"
 
 // ABL's runtime: running modules (arithmetic, control flow, calls, arrays, statics, libraries, parameters from C++),
@@ -616,6 +618,88 @@ TEST_CASE("abl modules: statics set from C++, and symbols found by name")
     CHECK(module->FindSymbol("COUNT") != MCAblSymbolId::None);
     CHECK(module->FindFunction("count") != MCAblSymbolId::None);
     CHECK(module->FindFunction("COUNT") == MCAblSymbolId::None);
+}
+
+/// <summary>
+/// A pilot's orders (MCMechWarrior::LoadBrainParameters, the original's loadBrainParameters): its section of its
+/// mission's brain parameter file, as the map editor writes it, sets its brain's memory cells and statics; port-only
+/// (Redux HD), the same orders written under another pilot's number (MCBrainParametersText, a match's start file's) set
+/// the same. A section that fails part way sets what came before it, as the original did.
+/// </summary>
+TEST_CASE("abl modules: a pilot's orders set its brain's cells and statics")
+{
+    MCAblRuntimeScope abl;
+    const int32_t brain =
+        abl.Register("module pilotorders : integer;\r\n"
+                     "var\r\n"
+                     "    static real[4] Path1;\r\n"
+                     "    static integer NumPoints;\r\n"
+                     "    static integer StartTime;\r\n"
+                     "code\r\n"
+                     "    return(trunc(Path1[0] + Path1[1] + Path1[2] + Path1[3]) * 100 + NumPoints * 10 "
+                     "+ StartTime);\r\n"
+                     "endmodule.\r\n");
+    // UnitBrainWrite.cpp's PathBrain::write, for pilot 1: cells 2 (a real), 9, 28 and 31; the path, its count, its start.
+    abl.Add("data\\missions\\warriors\\ordersParams.fit",
+            "FITini\n[Warrior1]\nl NumCells = 4\nl NumStaticVars = 3\n"
+            "\n[Warrior1Cell0]\nl Cell = 2\nl MemType = 1\nf Value = 300\n"
+            "\n[Warrior1Cell1]\nl Cell = 9\nl MemType = 0\nl Value = 1\n"
+            "\n[Warrior1Cell2]\nl Cell = 28\nl MemType = 0\nl Value = 4\n"
+            "\n[Warrior1Cell3]\nl Cell = 31\nl MemType = 0\nl Value = 1\n"
+            "\n[Warrior1Static0]\nl Type = 3\nst Name = \"Path1\"\nl NumValues = 4\n"
+            "f[4] Values = \n-1500,\n2250.5,\n-700,\n3100,\n"
+            "\n[Warrior1Static1]\nl Type = 0\nst Name = \"NumPoints\"\nl Value = 2\n"
+            "\n[Warrior1Static2]\nl Type = 0\nst Name = \"StartTime\"\nl Value = 30\nFITend\n");
+    constexpr int32_t PathSum = 3150;
+    constexpr int32_t Orders = PathSum * 100 + 2 * 10 + 30;
+    MCFitIniFile file;
+    REQUIRE_EQ(file.Open("data\\missions\\warriors\\ordersParams.fit"), 0);
+
+    const auto check = [&](MCFitIniFile& from, int32_t number)
+    {
+        const auto warrior = std::make_shared<MCMechWarrior>();
+        REQUIRE_EQ(warrior->SetBrain(brain), 0);
+        CHECK_EQ(warrior->LoadBrainParameters(from, number), 0);
+        CHECK_EQ(warrior->Memory[2].Real, 300.0f);
+        CHECK_EQ(warrior->Memory[9].Integer, 1);
+        CHECK_EQ(warrior->Memory[28].Integer, 4);
+        CHECK_EQ(warrior->Memory[31].Integer, 1);
+        warrior->Brain->Execute();
+        CHECK_EQ(warrior->Brain->ReturnValue(), Orders);
+    };
+
+    check(file, 1);
+
+    // Under pilot 12's number, as a match carries them.
+    const MCBrainParametersRead read = MCReadBrainParameters(file, 1);
+    REQUIRE(read.Parameters.has_value());
+    abl.Add("data\\missions\\warriors\\startParams.fit",
+            "FITini\n" + MCBrainParametersText(*read.Parameters, 12) + "FITend\n");
+    MCFitIniFile carried;
+    REQUIRE_EQ(carried.Open("data\\missions\\warriors\\startParams.fit"), 0);
+    check(carried, 12);
+
+    // A pilot without a section keeps its brain as it is.
+    const auto unordered = std::make_shared<MCMechWarrior>();
+    REQUIRE_EQ(unordered->SetBrain(brain), 0);
+    CHECK_EQ(unordered->LoadBrainParameters(carried, 1), BLOCK_NOT_FOUND);
+    unordered->Brain->Execute();
+    CHECK_EQ(unordered->Brain->ReturnValue(), 0);
+
+    // Failing at its second static (a type there is none of): its cell and first static set.
+    abl.Add("data\\missions\\warriors\\partway.fit",
+            "FITini\n[Warrior5]\nl NumCells = 1\nl NumStaticVars = 2\n\n[Warrior5Cell0]\nl Cell = 9\nl MemType = 0\n"
+            "l Value = 7\n\n[Warrior5Static0]\nl Type = 0\nst Name = \"StartTime\"\nl Value = 3\n\n"
+            "[Warrior5Static1]\nl Type = 9\nst Name = \"NumPoints\"\nl Value = 2\n\nFITend\n");
+    MCFitIniFile partway;
+    REQUIRE_EQ(partway.Open("data\\missions\\warriors\\partway.fit"), 0);
+    const auto failed = std::make_shared<MCMechWarrior>();
+    REQUIRE_EQ(failed->SetBrain(brain), 0);
+    constexpr int32_t UnknownStaticType = 0x29b;
+    CHECK_EQ(failed->LoadBrainParameters(partway, 5), UnknownStaticType);
+    CHECK_EQ(failed->Memory[9].Integer, 7);
+    failed->Brain->Execute();
+    CHECK_EQ(failed->Brain->ReturnValue(), 3);
 }
 
 TEST_CASE("abl modules: a brain scope sets whose brain runs and clears it")

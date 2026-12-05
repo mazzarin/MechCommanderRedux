@@ -3239,6 +3239,8 @@ TEST_CASE("network: a match map's third side takes its name and whom it fights f
     CHECK_EQ(unallied.Name, std::string("Pirates"));
     CHECK(!unallied.Ally.has_value());
     CHECK_EQ(unallied.Alignment(), MCRenegadesAlignment);
+    // There, whatever the key says: older games ignore it.
+    CHECK(!read("st ThirdSideAlly = \"Team 3\"", false).Ally.has_value());
 
     // An empty name is the Renegades'.
     CHECK_EQ(read("st ThirdSide = \"\"", true).Name, std::string(MCRenegadesName));

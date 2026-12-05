@@ -54,8 +54,8 @@ MCComputerUnits MCReadComputerUnits(MCFitIniFile& mission);
 /// Port-only (Redux HD): a match map's third side as its mission's [Teams] block says (MCThirdSide; the current block is
 /// <paramref name="mission"/>'s Teams): its name, Renegades where it gives none, and the team it fights alongside. An
 /// ally is kept only where the match has MCMatchFeature::AlliedSide (<paramref name="allied"/>), which every game in it
-/// has then: without it, older games play the side as both teams' enemy, and so does this one (logged). A word
-/// <c>ThirdSideAlly</c> doesn't take is fatal, as a part's bad team is.
+/// has then: without it, older games play the side as both teams' enemy, and so does this one (logged), whatever the
+/// key says. With it, a word <c>ThirdSideAlly</c> doesn't take is fatal, as a part's bad team is.
 /// </summary>
 MCThirdSide MCReadThirdSide(MCFitIniFile& mission, bool allied);
 

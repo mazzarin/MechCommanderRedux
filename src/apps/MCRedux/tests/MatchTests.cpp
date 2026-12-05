@@ -233,10 +233,18 @@ namespace
     /// </summary>
     class MCThirdSideMap
     {
+        /// <summary>A file the map makes in the user folder, gone with it (made or not: a failed making leaves none).</summary>
+        struct MCMadeFile
+        {
+            std::string Path;
+
+            ~MCMadeFile() { MCFileSystem::RemoveFile(Path); }
+        };
+
     public:
         MCThirdSideMap(std::string_view from, const MCThirdSideRun& run)
-            : _Room(GamePath(SavePath, ThirdSideMapName, ".mpk"))
-            , _Mission(GamePath(MissionPath, ThirdSideMapName, ".fit"))
+            : _Room{GamePath(SavePath, ThirdSideMapName, ".mpk")}
+            , _Mission{GamePath(MissionPath, ThirdSideMapName, ".fit")}
         {
             // The room packet's packets, the first naming the made mission and what the map needs.
             MCPacketFile room;
@@ -260,7 +268,7 @@ namespace
                                run.Ally.has_value() ? std::format("{} AlliedSide", needs) : needs);
             packets.front().assign(text.begin(), text.end());
             MCPacketFile made;
-            REQUIRE_EQ(made.Create(_Room), 0);
+            REQUIRE_EQ(made.Create(_Room.Path), 0);
             made.Reserve(static_cast<int32_t>(packets.size()));
 
             for (size_t packet = 0; packet < packets.size(); ++packet)
@@ -291,7 +299,7 @@ namespace
 
             fit.insert(after + 1, keys);
             MCFile written;
-            REQUIRE_EQ(written.Create(_Mission), 0);
+            REQUIRE_EQ(written.Create(_Mission.Path), 0);
             REQUIRE_EQ(written.Write(std::span(reinterpret_cast<const uint8_t*>(fit.data()), fit.size())),
                        static_cast<int32_t>(fit.size()));
             written.Close();
@@ -301,18 +309,12 @@ namespace
                                      FitText(text, MCMatchNeedsKey));
         }
 
-        ~MCThirdSideMap()
-        {
-            MCFileSystem::RemoveFile(_Room);
-            MCFileSystem::RemoveFile(_Mission);
-        }
-
         MCThirdSideMap(const MCThirdSideMap&) = delete;
         MCThirdSideMap& operator=(const MCThirdSideMap&) = delete;
 
     private:
-        std::string _Room;
-        std::string _Mission;
+        MCMadeFile _Room;
+        MCMadeFile _Mission;
     };
 
     /// <summary>

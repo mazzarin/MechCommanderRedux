@@ -61,6 +61,14 @@ class MCShape;
 /// DEFLATE-packed or stored), the nearest of the folder's own and its parents'. An update writes a changed archive anew
 /// (its patch applied in full, lib/MCFilePatch.h), so each is one file. At most 128 archives' files are kept open; the
 /// others keep their directories and open again when read.</para>
+/// <para>Port-only (SPEC-campaigns.md's "HD"): while a fan campaign is in play (MCFileSystem::CampaignRoot), the packs
+/// are searched in order: its package's <c>HD</c> folder (a pack laid out as this one, of the art the package changed or
+/// added), then the pack in use. A numbered folder (a mech packet's, an appearance's, a crater's, an icon file's, a shape
+/// file's) is the campaign's HD's when it has it; else, when the package's <c>hd-unmade.txt</c> lists it or a folder
+/// above it (art the package changed: the import compares its sprite files' packets, icons and movies with the game's),
+/// it has no frames and the original's pixels draw, never the pack's of the art it replaced; else the pack's. A picture
+/// is looked for in the campaign's HD, then the pack; one the package changed has other pixels, so a hash the pack
+/// lacks. The ground's tiles, overlays and relief maps are the pack's alone.</para>
 /// <para>Frames are read when first drawn and kept while there is room (<see cref="CacheBudget"/>). Port-only: once a
 /// numbered folder's frame in an archive is drawn the first time (an animation's), a thread of its own reads the frames
 /// drawn after it (the rest of its in-betweens or turn middle's, then the next frame's), so that the game's thread
@@ -1165,7 +1173,8 @@ namespace MCHdArt
 
     /// <summary>
     /// The pack's HD frames for the Smacker movie <paramref name="movie"/> (its game path or name; folders, extension and
-    /// case don't matter), when HD art is on and the pack has them.
+    /// case don't matter), when HD art is on and the pack has them. Port-only: a fan campaign's HD's first, and none for
+    /// a movie its package changed that its HD hasn't made (the unmade list, MCHdArt.h's remarks).
     /// </summary>
     std::optional<std::filesystem::path> FindMovie(std::string_view movie);
 
@@ -1506,7 +1515,9 @@ namespace MCHdArt
     /// Port-only (SPEC-memory.md's "From the briefing" and "The mission's manifest"): the pack's folders
     /// <paramref name="mission"/>'s load hands the hold, but those of the player's lance: the list its last load learned
     /// (<see cref="KeepHoldList"/>, in the user folder), else the program's (sprite/MCHoldLists.h, worked out from
-    /// <see cref="LoadFolders"/>); none for a mission with neither (a mod's first play), which fills at its load.
+    /// <see cref="LoadFolders"/>); none for a mission with neither (a mod's first play), which fills at its load. In a fan
+    /// campaign, its own learned list only (kept in its writes' folder, MCFileSystem::CampaignWriteRoot): its missions may
+    /// share a name with the game's.
     /// </summary>
     std::vector<std::filesystem::path> BriefingFolders(std::string_view mission);
 
@@ -1547,7 +1558,8 @@ namespace MCHdArt
 
     /// <summary>
     /// Port-only (SPEC-memory.md's "The mission's manifest"): keeps <paramref name="folders"/> (MCScenario::HoldList) as
-    /// the hold list <paramref name="mission"/>'s load learned, in the user folder, for its next briefing
+    /// the hold list <paramref name="mission"/>'s load learned, in the user folder (a fan campaign's in its writes'
+    /// folder, <c>Campaigns\&lt;id&gt;\hold-lists</c>), for its next briefing
     /// (<see cref="BriefingFolders"/>). Each load writes its own, so a list follows the mission's files and settings.
     /// </summary>
     void KeepHoldList(std::string_view mission, std::span<const std::string> folders);

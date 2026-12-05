@@ -1932,14 +1932,23 @@ namespace
         const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
         MCContentUpdater::MCSets sets = MCContentUpdater::Wanted(*Content, *disk, Record);
         const std::string set = MCContentList::CampaignSet(id);
+        // Taken out, it stays out: no release puts a definitive package back; GET takes it off.
+        MCContentUpdater::MCPackageIds removed =
+            MCContentUpdater::Choice(*disk, Content->GameFolder).value_or(MCContentUpdater::MCChoice{}).Removed;
 
         if (get)
         {
             sets.insert(set);
+
+            if (const auto taken = removed.find(id); taken != removed.end())
+            {
+                removed.erase(taken);
+            }
         }
         else
         {
             sets.erase(set);
+            removed.emplace(id);
         }
 
         // Kept with each package's HD and the shared HD beside it, as Wanted makes them: a game before packages plans
@@ -1948,7 +1957,8 @@ namespace
 
         SDL_Log("Updater: %s on %.*s", get ? "GET" : "REMOVE", static_cast<int>(id.size()), id.data());
 
-        if (const auto kept = MCContentUpdater::Choose(*disk, Content->GameFolder, sets, PickedOn(*disk)); !kept)
+        if (const auto kept = MCContentUpdater::Choose(*disk, Content->GameFolder, sets, PickedOn(*disk), removed);
+            !kept)
         {
             // Its row says it failed, unless a change is under way or armed (whose rows it would take).
             SDL_Log("Updater: the packages' choice isn't kept: %s", kept.error().c_str());
@@ -2033,6 +2043,7 @@ auto MCUpdater::CampaignPackages() -> const std::vector<MCCampaignPackage>&
             .Name = Printable(package.Name, MaxFactLength, false),
             .Installed = Record.Sets.contains(set),
             .Chosen = PackagesChosen.contains(package.Id),
+            .Definitive = package.Definitive,
             .Bytes = BytesOf(set) + (Hd.Chosen ? BytesOf(MCContentList::CampaignHdSet(package.Id)) : 0),
             .Hold = hold});
 

@@ -38,6 +38,7 @@ namespace
     constexpr std::string_view FormatKey = "format";
     constexpr std::string_view SetsKey = "sets";
     constexpr std::string_view PickedKey = "picked";
+    constexpr std::string_view RemovedKey = "removed";
     constexpr std::string_view MachinePicked = "machine";
     constexpr std::string_view PlayerPicked = "player";
     constexpr uint64_t ChosenFormat = 1;
@@ -268,10 +269,63 @@ namespace
     }
 
     /// <summary>
+    /// The fan campaigns' HD sets in <paramref name="sets"/> made again from its packages, as <paramref name="packages"/>
+    /// (a list's) give them: with HD, each package's HD, and the shared HD (MCContentList::CampaignsHdSet) when one of
+    /// them needs it.
+    /// </summary>
+    void SettleCampaignsHd(MCSets& sets, const std::vector<MCContentList::MCPackage>& packages)
+    {
+        std::erase_if(sets, [](const std::string& set)
+                      { return MCContentList::IsCampaignHdSet(set) || set == MCContentList::CampaignsHdSet; });
+
+        if (!sets.contains(MCContentList::HdSet))
+        {
+            return;
+        }
+
+        std::vector<std::string> hd;
+        bool shared = false;
+
+        for (const std::string& set : sets)
+        {
+            if (const std::optional<std::string_view> id = MCContentList::CampaignOf(set))
+            {
+                hd.push_back(MCContentList::CampaignHdSet(*id));
+                shared = shared || std::ranges::any_of(packages, [&](const MCContentList::MCPackage& package)
+                                                       { return package.Id == *id && package.SharedHd; });
+            }
+        }
+
+        sets.insert(hd.begin(), hd.end());
+
+        if (shared)
+        {
+            sets.emplace(MCContentList::CampaignsHdSet);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="sets"/> with the definitive packages of <paramref name="packages"/> (a list's) but those the
+    /// player took out (<paramref name="removed"/>): every copy has them (SPEC-campaigns.md's definitive downloads).
+    /// </summary>
+    void AddDefinitive(MCSets& sets, const std::vector<MCContentList::MCPackage>& packages,
+                       const MCContentUpdater::MCPackageIds& removed)
+    {
+        for (const MCContentList::MCPackage& package : packages)
+        {
+            if (package.Definitive && !removed.contains(package.Id))
+            {
+                sets.insert(MCContentList::CampaignSet(package.Id));
+            }
+        }
+    }
+
+    /// <summary>
     /// Plans <paramref name="content"/>'s list for the copy: <paramref name="sets"/> against what
     /// <paramref name="installed"/> records, and the hashes the last plan kept; this plan's are kept in their place. The
     /// program's own files on this platform are left to it (MCContentPlan::LeftToProgram). <paramref name="goOn"/> is
-    /// asked as it hashes (MCContentPlan::Make).
+    /// asked as it hashes (MCContentPlan::Make). Port-only (Redux HD): with the definitive packages the list names, but
+    /// those the player took out, and the fan campaigns' HD sets as the list gives them.
     /// </summary>
     std::expected<void, std::string> PlanFor(const MCSetup& setup, MCUpdateDisk& disk, MCContent& content,
                                              const MCListRef& list, const MCInstalled::MCRecord& installed,
@@ -279,7 +333,11 @@ namespace
     {
         const MCContentPlan::MCHashes hashes = ReadHashes(setup, disk);
         MCContentFolder folder(setup.GameFolder);
-        auto plan = MCContentPlan::Make(folder, installed, content.List, list.Hash, sets, hashes, setup.Platform, goOn);
+        MCSets planned = sets;
+        AddDefinitive(planned, content.List.Packages, Choice(disk, setup.GameFolder).value_or(MCChoice{}).Removed);
+        SettleCampaignsHd(planned, content.List.Packages);
+        auto plan =
+            MCContentPlan::Make(folder, installed, content.List, list.Hash, planned, hashes, setup.Platform, goOn);
 
         if (!plan)
         {
@@ -947,6 +1005,14 @@ std::optional<MCContentUpdater::MCChoice> MCContentUpdater::Choice(MCUpdateDisk&
                                           }
 
                                           read.Picked = picked == PlayerPicked ? MCPicked::Player : MCPicked::Machine;
+
+                                          if (json.contains(RemovedKey))
+                                          {
+                                              const std::vector<std::string> removed =
+                                                  MCUpdateJson::Strings(json, RemovedKey);
+                                              read.Removed = MCPackageIds(removed.begin(), removed.end());
+                                          }
+
                                           return read;
                                       });
         });
@@ -968,16 +1034,24 @@ std::optional<MCContentUpdater::MCSets> MCContentUpdater::Chosen(MCUpdateDisk& d
 }
 
 std::expected<void, std::string> MCContentUpdater::Choose(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
-                                                          const MCSets& sets, MCPicked picked)
+                                                          const MCSets& sets, MCPicked picked,
+                                                          MCOptionalRef<const MCPackageIds> removed)
 {
     MCSets kept = sets;
     kept.emplace(MCContentList::GameSet);
     const std::filesystem::path path = ChosenPath(gameFolder);
-    const std::string text =
-        MCUpdateJson::MCJson{{FormatKey, ChosenFormat},
-                             {SetsKey, kept},
-                             {PickedKey, picked == MCPicked::Player ? PlayerPicked : MachinePicked}}
-            .dump();
+    MCUpdateJson::MCJson json{{FormatKey, ChosenFormat},
+                              {SetsKey, kept},
+                              {PickedKey, picked == MCPicked::Player ? PlayerPicked : MachinePicked}};
+    // Port-only (Redux HD): written only when the player took a package out (a game before reads past it).
+    const MCPackageIds keptRemoved = removed ? removed->get() : Choice(disk, gameFolder).value_or(MCChoice{}).Removed;
+
+    if (!keptRemoved.empty())
+    {
+        json[std::string(RemovedKey)] = keptRemoved;
+    }
+
+    const std::string text = json.dump();
 
     if (!WriteDurably(disk, gameFolder, path, text))
     {
@@ -996,63 +1070,35 @@ bool MCContentUpdater::Takes2x(const MCMachine& machine)
 namespace
 {
     /// <summary>
-    /// The fan campaigns' sets in <paramref name="sets"/>, settled for <paramref name="purpose"/>: each package's HD goes
-    /// with HD; and a download (an update, a first install, a repair) keeps only the packages the copy has,
-    /// <paramref name="installed"/> recording them, and drops those the player took out: a package got comes by its own
-    /// change of sets, never with an update (SPEC-campaigns.md's GET: it downloads at once, an update shown offered
-    /// again once it's in). With HD, the shared HD (MCContentList::CampaignsHdSet) goes with the packages kept that
-    /// need it, as the release installed lists them.
+    /// The fan campaigns' sets in <paramref name="sets"/>, settled for <paramref name="purpose"/>: a download (an
+    /// update, a first install, a repair) keeps only the add-on packages the copy has, <paramref name="installed"/>
+    /// recording them: one got comes by its own change of sets, never with an update (SPEC-campaigns.md's GET: it
+    /// downloads at once, an update shown offered again once it's in). The definitive packages the release installed
+    /// lists come but for those the player took out (<paramref name="removed"/>), and each package's HD and the shared
+    /// HD with HD (<see cref="SettleCampaignsHd"/>).
     /// </summary>
-    void SettleCampaigns(MCSets& sets, const MCInstalled::MCRecord& installed, MCFor purpose)
+    void SettleCampaigns(MCSets& sets, const MCInstalled::MCRecord& installed, MCFor purpose,
+                         const MCContentUpdater::MCPackageIds& removed)
     {
-        std::erase_if(sets,
-                      [&](const std::string& set)
-                      {
-                          // Each package's HD, and the shared HD, are made again below, from the packages kept.
-                          if (MCContentList::IsCampaignHdSet(set) || set == MCContentList::CampaignsHdSet)
-                          {
-                              return true;
-                          }
-
-                          return MCContentList::CampaignOf(set).has_value() && purpose == MCFor::Downloading &&
-                                 !installed.Sets.contains(set);
-                      });
-
-        if (!sets.contains(MCContentList::HdSet))
+        if (purpose == MCFor::Downloading)
         {
-            return;
+            std::erase_if(sets, [&](const std::string& set)
+                          { return MCContentList::CampaignOf(set).has_value() && !installed.Sets.contains(set); });
         }
 
-        std::vector<std::string> hd;
-        bool shared = false;
-
-        for (const std::string& set : sets)
-        {
-            if (const std::optional<std::string_view> id = MCContentList::CampaignOf(set))
-            {
-                hd.push_back(MCContentList::CampaignHdSet(*id));
-                shared = shared || std::ranges::any_of(installed.Packages, [&](const MCContentList::MCPackage& package)
-                                                       { return package.Id == *id && package.SharedHd; });
-            }
-        }
-
-        sets.insert(hd.begin(), hd.end());
-
-        if (shared)
-        {
-            sets.emplace(MCContentList::CampaignsHdSet);
-        }
+        AddDefinitive(sets, installed.Packages, removed);
+        SettleCampaignsHd(sets, installed.Packages);
     }
 
     /// <summary>
     /// The sets <see cref="MCContentUpdater::Wanted"/> gives, but for the fan campaigns' (<see cref="SettleCampaigns"/>):
     /// the HD pack's and its art's size.
     /// </summary>
-    MCSets HdWanted(const MCSetup& setup, MCUpdateDisk& disk, const MCInstalled::MCRecord& installed, MCFor purpose)
+    MCSets HdWanted(const MCSetup& setup, const std::optional<MCChoice>& chosen, const MCInstalled::MCRecord& installed,
+                    MCFor purpose)
     {
         MCChoice choice =
-            Choice(disk, setup.GameFolder)
-                .value_or(MCChoice{.Sets = installed.Sets.empty() ? SetsFound(setup.GameFolder) : installed.Sets});
+            chosen.value_or(MCChoice{.Sets = installed.Sets.empty() ? SetsFound(setup.GameFolder) : installed.Sets});
         MCSets& sets = choice.Sets;
         sets.emplace(MCContentList::GameSet);
 
@@ -1092,15 +1138,16 @@ namespace
 
 MCContentUpdater::MCSets MCContentUpdater::WithCampaignsHd(MCSets sets, const MCInstalled::MCRecord& installed)
 {
-    SettleCampaigns(sets, installed, MCFor::Keeping);
+    SettleCampaignsHd(sets, installed.Packages);
     return sets;
 }
 
 MCContentUpdater::MCSets MCContentUpdater::Wanted(const MCSetup& setup, MCUpdateDisk& disk,
                                                   const MCInstalled::MCRecord& installed, MCFor purpose)
 {
-    MCSets sets = HdWanted(setup, disk, installed, purpose);
-    SettleCampaigns(sets, installed, purpose);
+    const std::optional<MCChoice> choice = Choice(disk, setup.GameFolder);
+    MCSets sets = HdWanted(setup, choice, installed, purpose);
+    SettleCampaigns(sets, installed, purpose, choice ? choice->Removed : MCPackageIds{});
     return sets;
 }
 

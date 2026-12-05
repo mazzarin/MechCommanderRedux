@@ -285,6 +285,8 @@
     <ClCompile Include="network\MCInternetLobby.cpp" />
     <ClCompile Include="network\MCIntroNote.cpp" />
     <ClCompile Include="network\MCLobbyUpdate.cpp" />
+    <ClCompile Include="network\MCMapPacket.cpp" />
+    <ClCompile Include="network\MCMapSettings.cpp" />
     <ClCompile Include="network\MCMatchFeatures.cpp" />
     <ClCompile Include="network\MCMcoApi.cpp" />
     <ClCompile Include="network\MCMcoBridge.cpp" />
@@ -813,6 +815,8 @@
     <ClInclude Include="network\MCInternetPlace.h" />
     <ClInclude Include="network\MCIntroNote.h" />
     <ClInclude Include="network\MCLobbyUpdate.h" />
+    <ClInclude Include="network\MCMapPacket.h" />
+    <ClInclude Include="network\MCMapSettings.h" />
     <ClInclude Include="network\MCMatchFeatures.h" />
     <ClInclude Include="network\MCMcoApi.h" />
     <ClInclude Include="network\MCMcoBridge.h" />

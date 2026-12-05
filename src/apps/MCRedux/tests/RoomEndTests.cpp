@@ -672,15 +672,16 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // points. Port-only (Redux HD): each game's match features after the rules (MCMatchFeature: the join card's 4th
     // word, the players' rules' (50) and the match options' (49) tails; before them, 0xf321f48773a2a874 and
     // 0xecc081f9d7177017; with the host's features 0x3, before ComputerUnits and ManyUnits, 0xaad620479d71051b and
-    // 0x17ec5604676edc05; with 0xf, before Renegades, 0xc7f922d142df74de and 0x7d198e68b84a95bb).
+    // 0x17ec5604676edc05; with 0xf, before Renegades, 0xc7f922d142df74de and 0x7d198e68b84a95bb; with 0x1f, before
+    // WeatherPlay and NightLights, 0x6fc04f3b78e69d51 and 0xcc4d6819022e5c29).
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0x6fc04f3b78e69d51ull;
+    constexpr uint64_t FirstDigest = 0x80738711ae059b0aull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0xcc4d6819022e5c29ull;
+    constexpr uint64_t AgainDigest = 0xb8b7c2d2672df943ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }

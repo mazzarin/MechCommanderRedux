@@ -23,6 +23,8 @@
 #include "mission/MCScenarioPart.h"
 #include "mission/MCWeatherPlay.h"
 #include "network/MCGameDataHash.h"
+#include "network/MCMapPacket.h"
+#include "network/MCMapSettings.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCWideMoverMessages.h"
@@ -2058,7 +2060,7 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
     CHECK((MCFeatureRows(both | MCMatchFeature::Renegades) == std::vector<std::string>{"TURRETS", "UNITS"}));
     CHECK_EQ(MCFeaturesShown(both | MCMatchFeature::Renegades), std::string("TURRETS AND UNITS"));
     CHECK(MCIsFeatureRow("UNITS"));
-    CHECK(!MCIsFeatureRow("WEATHER"));
+    CHECK(!MCIsFeatureRow("SENSORS"));
     static_assert((MCMatchFeature::Supported & both) == both);
 
     // The join card: this build's says its rules, the player it was and its features. An earlier build reads its first
@@ -2307,6 +2309,245 @@ TEST_CASE("network: the most skilled pilot for hire is the rank under the lowest
     CHECK(MCMostSkilledPilot(0) == MCPilotRank::Elite);
     CHECK(MCMostSkilledPilot(MCMatchRule::NoVeteranPilots) == MCPilotRank::Regular);
     CHECK(MCMostSkilledPilot(0xffffffffu) == MCPilotRank::Green);
+}
+
+namespace
+{
+    /// <summary>A map's room packet facts and mission, as a test's memory source holds them.</summary>
+    constexpr std::string_view SettingsPacket = "data\\missions\\zzpacket.fit";
+    constexpr std::string_view NightMission = "zznight";
+    constexpr std::string_view DuskMission = "zzdusk";
+    constexpr std::string_view DayMission = "zzday";
+    /// <summary>A time limit of 20 minutes, as three fan maps' missions have it.</summary>
+    constexpr uint32_t TwentyMinutes = 1200;
+
+    /// <summary>The test's memory source, holding game file <paramref name="path"/> as <paramref name="text"/>.</summary>
+    MCMemoryFileSource& HoldFile(MCTestContextScope& scope, std::string_view path, std::string_view text)
+    {
+        MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+        files.AddFile(path, text);
+        return files;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; SPEC-editor.md, "The map's files"): a map's room packet keys as the editor writes them
+/// (MCMultiplayerKeysText, MCMapOptionsText) are what the game's readers read back: its needs, its time limit and its
+/// starting values for MATCH OPTIONS, each row in its launcher flag's word and value, in any capitals. The writer leaves
+/// out a key or value none of a row's and a key given again; the reader leaves such a row to the host.
+/// </summary>
+TEST_CASE("network: a map's room packet keys read back as the editor writes them")
+{
+    const MCMapPacketKeys keys{.Needs = MCNeedsWords(MCMatchFeature::NightLights | MCMatchFeature::ManyTurrets),
+                               .MissionTime = TwentyMinutes,
+                               .Options = {{"sensors", "OFF"},
+                                           {"Pilot", "Veteran"},
+                                           {"LRMS", "off"},
+                                           {"Braking", "on"},
+                                           {"Sensors", "on"},
+                                           {"Hovercraft", "off"},
+                                           {"Mines", "maybe"}}};
+    CHECK_EQ(keys.Needs, std::string("ManyTurrets NightLights"));
+    CHECK_EQ(MCMultiplayerKeysText(keys),
+             std::string("st Needs = \"ManyTurrets NightLights\"\r\nul MissionTime = 1200\r\n"));
+    const std::string block = MCMapOptionsText(keys);
+    CHECK_EQ(block, std::string("[MatchOptions]\r\nst Sensors = \"off\"\r\nst Pilot = \"veteran\"\r\n"
+                                "st Lrms = \"off\"\r\nst Braking = \"on\"\r\n"));
+    CHECK(MCMapOptionsText(MCMapPacketKeys{}).empty());
+    CHECK(MCMultiplayerKeysText(MCMapPacketKeys{.MissionTime = 0}).empty());
+
+    MCTestContextScope scope;
+    HoldFile(scope, SettingsPacket,
+             std::format("FITini\r\n[Multiplayer]\r\nst MissionName = \"{}\"\r\n{}{}FITend\r\n", NightMission,
+                         MCMultiplayerKeysText(keys), block));
+    MCFitIniFile facts;
+    REQUIRE_EQ(facts.Open(SettingsPacket), 0);
+    REQUIRE_EQ(facts.SeekBlock("Multiplayer"), 0);
+    CHECK_EQ(MCMatchNeedsOf(facts.Read<std::string>(MCMatchNeedsKey).value_or("")).Features,
+             MCMatchFeature::ManyTurrets | MCMatchFeature::NightLights);
+    uint32_t seconds = 0;
+    CHECK_EQ(facts.ReadIdULong(MCMissionTimeKey, seconds), 0);
+    CHECK_EQ(seconds, TwentyMinutes);
+
+    // Sensors off, veteran pilots at most, no LRMs, braking on: those rows, the others left to the host.
+    const MCMapOptions read = MCReadMapOptions(facts, "zzpacket");
+    CHECK_EQ(read.Set,
+             MCMatchRule::NoSensors | MCMatchRule::PilotRanks | MCMatchRule::NoLrms | MCMatchRule::BrakingChoice);
+    CHECK_EQ(read.Rules,
+             MCMatchRule::NoSensors | MCMatchRule::NoElitePilots | MCMatchRule::NoLrms | MCMatchRule::MechBraking);
+    facts.Close();
+
+    // A packet's own spelling and a value none of the row's: the row read, the other left to the host.
+    HoldFile(scope, SettingsPacket,
+             "FITini\r\n[Multiplayer]\r\n[MatchOptions]\r\nst ARTILLERY = \"OFF\"\r\nst Mines = \"maybe\"\r\n"
+             "st Braking = \"off\"\r\nFITend\r\n");
+    REQUIRE_EQ(facts.Open(SettingsPacket), 0);
+    CHECK((
+        MCReadMapOptions(facts, "zzpacket") ==
+        MCMapOptions{.Set = MCMatchRule::NoArtillery | MCMatchRule::BrakingChoice, .Rules = MCMatchRule::NoArtillery}));
+    facts.Close();
+
+    // 1998's packets have no such block: no row of the map's own.
+    HoldFile(scope, SettingsPacket, "FITini\r\n[Multiplayer]\r\nst MissionName = \"mp0703\"\r\nFITend\r\n");
+    REQUIRE_EQ(facts.Open(SettingsPacket), 0);
+    CHECK(MCReadMapOptions(facts, "zzpacket") == MCMapOptions{});
+}
+
+/// <summary>
+/// Port-only (Redux HD): every row a map starts at a value of its own is a launcher flag's, each of its values one the
+/// flag takes, and sets rules of the row's own; the key is found in any capitals.
+/// </summary>
+TEST_CASE("network: a map's MATCH OPTIONS keys are the launcher flags' words and values")
+{
+    uint32_t covered = 0;
+
+    for (const MCMapOptionKey& key : MCMapOptionKeys)
+    {
+        MCTest::Scope scope(key.Key);
+        CHECK(MPIsMatchOptionFlag(key.Flag));
+        const uint32_t rules = MPMatchOptionRules(key.Flag);
+        CHECK(rules != 0);
+        CHECK_EQ(covered & rules, 0u);
+        covered |= rules;
+
+        for (const std::string_view value : key.Values)
+        {
+            MCMatchOptions options;
+            CHECK(MPReadMatchOption(key.Flag, value, options));
+            // Its own rules alone, braking as the PREFS say where it isn't braking's row.
+            CHECK_EQ(options.Rules.value_or(MCMatchRule::BrakingFromPrefs) & ~(rules | MCMatchRule::BrakingFromPrefs),
+                     0u);
+        }
+
+        std::string upper(key.Key);
+        std::ranges::transform(upper, upper.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        const std::optional<MCMapOptionKey> named = MCMapOptionKeyNamed(upper);
+        REQUIRE(named.has_value());
+        CHECK_EQ(named->Key, key.Key);
+    }
+
+    CHECK_EQ(covered & MCMatchRule::WeaponBans, MCMatchRule::WeaponBans);
+    CHECK(!MCMapOptionKeyNamed("Weather").has_value());
+    CHECK_EQ(MPMatchOptionRules(MatchWeatherFlag), 0u);
+    CHECK_EQ(MPMatchOptionRules(MatchTimeFlag), 0u);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the rows a map starts take its values over the host's own, the others the host's (its weather
+/// and time of day always); a launcher's flag given keeps its row. Braking as the PREFS say, the host's when it chose
+/// none, gives way to a map's braking either way.
+/// </summary>
+TEST_CASE("network: a map's starting values go over the host's own options, a launcher flag's kept")
+{
+    const MCMatchOptions own{.Weather = MCWeatherKind::Snow,
+                             .TimeOfDay = MCTimeOfDay::Dusk,
+                             .Rules = MCMatchRule::MechBraking | MCMatchRule::NoMines | MCMatchRule::NoArtillery};
+    const MCMapOptions map{.Set = MCMatchRule::NoSensors | MCMatchRule::PilotRanks | MCMatchRule::NoMines,
+                           .Rules = MCMatchRule::NoSensors | MCMatchRule::NoElitePilots};
+    const MCMatchOptions over = MCMapOptionsOver(own, map);
+    CHECK(over.Weather == MCWeatherKind::Snow);
+    CHECK(over.TimeOfDay == MCTimeOfDay::Dusk);
+    CHECK(over.Rules ==
+          (MCMatchRule::MechBraking | MCMatchRule::NoArtillery | MCMatchRule::NoSensors | MCMatchRule::NoElitePilots));
+    CHECK_EQ(over.Features, own.Features);
+
+    // -matchsensors given: SENSORS as the flag says (on), the map's other rows as the map says.
+    const MCMatchOptions flagged = MCMapOptionsOver(own, map, MCMatchRule::NoSensors);
+    CHECK(flagged.Rules == (MCMatchRule::MechBraking | MCMatchRule::NoArtillery | MCMatchRule::NoElitePilots));
+
+    // A map starting no row leaves the host's as they are, braking as the PREFS say too.
+    CHECK(MCMapOptionsOver(MCMatchOptions{}, MCMapOptions{}) == MCMatchOptions{});
+    CHECK(MCMapOptionsOver(own, map, map.Set) == own);
+
+    // Braking as the PREFS say keeps that with a map's mines off; a map's braking off or on replaces it.
+    constexpr uint32_t braking = MCMatchRule::MechBraking | MCMatchRule::BrakingV2;
+    const MCMatchOptions noMines =
+        MCMapOptionsOver(MCMatchOptions{}, MCMapOptions{.Set = MCMatchRule::NoMines, .Rules = MCMatchRule::NoMines});
+    CHECK_EQ(MCWantedRules(noMines.Rules, true), braking | MCMatchRule::NoMines);
+    const MCMatchOptions noBraking =
+        MCMapOptionsOver(MCMatchOptions{}, MCMapOptions{.Set = MCMatchRule::BrakingChoice, .Rules = 0});
+    CHECK_EQ(MCWantedRules(noBraking.Rules, true), 0u);
+    const MCMatchOptions withBraking = MCMapOptionsOver(
+        MCMatchOptions{.Rules = 0}, MCMapOptions{.Set = MCMatchRule::BrakingChoice, .Rules = MCMatchRule::MechBraking});
+    CHECK_EQ(MCWantedRules(withBraking.Rules, false) & MCMatchRule::MechBraking, MCMatchRule::MechBraking);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a map's mission sets its own weather, time of day and time limit ([Environment], [Objectives]
+/// TimeLeft, as the battle reads them): weather that isn't clear needs the weather's play of every game, night the
+/// night lights; dusk and a clear day need nothing. A limit of none or less is none; a mission the game can't read
+/// says nothing.
+/// </summary>
+TEST_CASE("network: a map's mission's weather and night are what it needs, and its time limit the room's")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files =
+        HoldFile(scope, GamePath(MissionPath, NightMission, ".fit"),
+                 "FITini\r\n[Environment]\r\nst TimeOfDay = \"Night\"\r\nst Weather = \"Rain\"\r\n[Objectives]\r\n"
+                 "l TimeLeft = 1200\r\nFITend\r\n");
+    files.AddFile(GamePath(MissionPath, DuskMission, ".fit"),
+                  "FITini\r\n[Environment]\r\nst TimeOfDay = \"dusk\"\r\nst Weather = \"LightSnow\"\r\n"
+                  "[Objectives]\r\nl TimeLeft = -1\r\nFITend\r\n");
+    files.AddFile(GamePath(MissionPath, DayMission, ".fit"), "FITini\r\n[Objectives]\r\nl TimeLeft = 0\r\nFITend\r\n");
+
+    const std::optional<MCMissionSettings> night = MCReadMissionSettings(NightMission);
+    REQUIRE(night.has_value());
+    CHECK((*night == MCMissionSettings{
+                         .Weather = MCWeatherKind::Rain, .TimeOfDay = MCTimeOfDay::Night, .Seconds = TwentyMinutes}));
+    CHECK_EQ(MCNeedsOf(*night), MCMatchFeature::WeatherPlay | MCMatchFeature::NightLights);
+    CHECK_EQ(MCTimeLimitText(night->Seconds), std::string("20:00"));
+
+    const std::optional<MCMissionSettings> dusk = MCReadMissionSettings(DuskMission);
+    REQUIRE(dusk.has_value());
+    CHECK((*dusk == MCMissionSettings{.Weather = MCWeatherKind::LightSnow, .TimeOfDay = MCTimeOfDay::Dusk}));
+    CHECK_EQ(MCNeedsOf(*dusk), MCMatchFeature::WeatherPlay);
+
+    const std::optional<MCMissionSettings> day = MCReadMissionSettings(DayMission);
+    REQUIRE(day.has_value());
+    CHECK(*day == MCMissionSettings{});
+    CHECK_EQ(MCNeedsOf(*day), 0u);
+
+    CHECK(!MCReadMissionSettings("zzgone").has_value());
+    CHECK(!MCReadMissionSettings("").has_value());
+    CHECK_EQ(MCTimeLimitText(905), std::string("15:05"));
+    CHECK(MCTimeLimitText(0).empty());
+    CHECK(MCTimeLimitText(std::nullopt).empty());
+
+    CHECK_EQ(MCEnvironmentNeeds(true, false), 0u);
+    CHECK_EQ(MCEnvironmentNeeds(false, false), MCMatchFeature::WeatherPlay);
+    CHECK_EQ(MCEnvironmentNeeds(true, true), MCMatchFeature::NightLights);
+}
+
+/// <summary>
+/// Port-only (Redux HD): WEATHER and NIGHT are a row each, each one thing a line names ("needs"); a game has them by
+/// the rules it plays by, an earlier Redux HD's too (its card says no feature). Every feature's word reads back as
+/// itself.
+/// </summary>
+TEST_CASE("network: the weather's play and the night lights are needs a game has by its rules")
+{
+    constexpr uint32_t environment = MCMatchFeature::WeatherPlay | MCMatchFeature::NightLights;
+    CHECK((MCFeatureRows(environment) == std::vector<std::string>{"WEATHER", "NIGHT"}));
+    CHECK_EQ(MCFeaturesShown(environment), std::string("WEATHER AND NIGHT"));
+    CHECK(MCIsFeatureRow("WEATHER"));
+    CHECK(MCIsFeatureRow("NIGHT"));
+    CHECK(!MCIsPluralRow("WEATHER"));
+    CHECK(!MCIsPluralRow("NIGHT"));
+    CHECK(MCIsPluralRow("TURRETS"));
+    CHECK(MCIsPluralRow("UNITS"));
+    CHECK(!MCIsPluralRow("SENSORS"));
+
+    CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features, MCMatchFeature::Supported);
+    CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
+    CHECK(MCNeedsWords(0).empty());
+    CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));
+
+    CHECK_EQ(MCFeaturesHad(0, MCMatchRule::Supported), environment);
+    CHECK_EQ(MCFeaturesHad(0, MCMatchRule::WeatherPlay), MCMatchFeature::WeatherPlay);
+    CHECK_EQ(MCFeaturesHad(MCMatchFeature::ManyTurrets, MCMatchRule::NightLights),
+             MCMatchFeature::ManyTurrets | MCMatchFeature::NightLights);
+    CHECK_EQ(MCFeaturesHad(MCMatchFeature::ManyTurrets, MCMatchRule::MechBraking), MCMatchFeature::ManyTurrets);
+    CHECK_EQ(MCFeaturesHad(0, 0), 0u);
 }
 
 /// <summary>

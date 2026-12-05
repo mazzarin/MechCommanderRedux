@@ -725,9 +725,10 @@ auto ParseCommandLine(std::string_view commandLine) -> void
             // -matchmap match's): "-matchweather <clear|rain|downpour|lightsnow|snow|blizzard|mission>", "-matchtime
             // <day|dusk|night|mission>", "-matchbraking <on|off|prefs>", "-matchartillery", "-matchsensors" and
             // "-matchmines" <on|off>.
-            if (hasArgument)
+            // Port-only (Redux HD): a flag read is given, which a -matchmap map's own starting values leave as it says.
+            if (hasArgument && MPReadMatchOption(word, words[++i], GameConfiguration.Options))
             {
-                MPReadMatchOption(word, words[++i], GameConfiguration.Options);
+                GameConfiguration.OptionsGiven |= MPMatchOptionRules(word);
             }
         }
         else if (MCIEquals(word, "-mission"))
@@ -961,8 +962,10 @@ auto ParseCommandLine(std::string_view commandLine) -> void
             // The match options stay the session screen's first choices.
             SDL_Log("-matchmap: %s; running as a normal game", why.c_str());
             const MCMatchOptions options = GameConfiguration.Options;
+            const uint32_t given = GameConfiguration.OptionsGiven;
             GameConfiguration = MPGameConfiguration{};
             GameConfiguration.Options = options;
+            GameConfiguration.OptionsGiven = given;
         }
     }
 

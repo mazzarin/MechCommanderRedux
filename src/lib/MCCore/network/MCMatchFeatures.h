@@ -52,8 +52,21 @@ namespace MCMatchFeature
     /// those a script puts on side 3. The players' team rosters (a script's 500 and 501) leave it out.
     /// </summary>
     inline constexpr uint32_t Renegades = 16;
+    /// <summary>
+    /// The map's weather isn't clear (its mission's [Environment] Weather): every game plays the weather's play
+    /// (mission/MCWeatherPlay.h, MCMatchRule::WeatherPlay), which a game has with that rule (an earlier Redux HD's too,
+    /// whose join card says no such feature: MCFeaturesHad).
+    /// </summary>
+    inline constexpr uint32_t WeatherPlay = 128;
+    /// <summary>
+    /// The map is at night (its mission's [Environment] TimeOfDay; dusk's sight is in its own data, played by all):
+    /// every game plays the night lights (mission/MCNightLights.h, MCMatchRule::NightLights), which a game has with that
+    /// rule (MCFeaturesHad).
+    /// </summary>
+    inline constexpr uint32_t NightLights = 256;
     /// <summary>Every feature this build has.</summary>
-    inline constexpr uint32_t Supported = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades;
+    inline constexpr uint32_t Supported =
+        ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades | WeatherPlay | NightLights;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>
@@ -67,6 +80,8 @@ struct MCMatchFeatureName
     /// same to a player share it, and a line names it once.
     /// </summary>
     std::string_view Shown;
+    /// <summary>Whether <see cref="Shown"/> names a plural ("TURRETS need"; "WEATHER needs").</summary>
+    bool Plural = true;
 };
 
 /// <summary>Port-only (Redux HD): every feature this build has, by its bit's order.</summary>
@@ -76,6 +91,8 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::ComputerUnits, .Word = "ComputerUnits", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::ManyUnits, .Word = "ManyUnits", .Shown = "UNITS"},
     MCMatchFeatureName{.Bit = MCMatchFeature::Renegades, .Word = "Renegades", .Shown = "UNITS"},
+    MCMatchFeatureName{.Bit = MCMatchFeature::WeatherPlay, .Word = "WeatherPlay", .Shown = "WEATHER", .Plural = false},
+    MCMatchFeatureName{.Bit = MCMatchFeature::NightLights, .Word = "NightLights", .Shown = "NIGHT", .Plural = false},
 };
 
 /// <summary>Port-only (Redux HD): what a map needs of every game in its room (its room packet's <c>Needs</c>).</summary>
@@ -114,6 +131,28 @@ std::string MCFeaturesShown(uint32_t features);
 
 /// <summary>Port-only (Redux HD): whether <paramref name="row"/> is a feature's (<see cref="MCFeatureRows"/>).</summary>
 bool MCIsFeatureRow(std::string_view row);
+
+/// <summary>
+/// Port-only (Redux HD): whether <paramref name="row"/> is a feature's that names a plural (MCMatchFeatureName::Plural:
+/// "TURRETS need"); a row that isn't a feature's, or names one thing ("WEATHER needs"), isn't.
+/// </summary>
+bool MCIsPluralRow(std::string_view row);
+
+/// <summary>
+/// Port-only (Redux HD): <paramref name="features"/> as a room packet's <c>Needs</c> says them, each word once, in the
+/// bits' order, between blanks ("ManyTurrets WeatherPlay"); empty for none. A bit this build has no word for is left out.
+/// </summary>
+std::string MCNeedsWords(uint32_t features);
+
+/// <summary>
+/// Port-only (Redux HD): what a map set in weather that isn't clear (<paramref name="clear"/> not), at night
+/// (<paramref name="night"/>), needs of every game: the weather's play, the night lights. Dusk needs nothing: its sight
+/// is in the map's own data, which every game plays.
+/// </summary>
+constexpr uint32_t MCEnvironmentNeeds(bool clear, bool night)
+{
+    return (clear ? 0 : MCMatchFeature::WeatherPlay) | (night ? MCMatchFeature::NightLights : 0);
+}
 
 /// <summary>
 /// Port-only (Redux HD): the alignment of the Renegades' side (MCMatchFeature::RogueTurrets for its turrets,

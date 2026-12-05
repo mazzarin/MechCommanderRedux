@@ -14,6 +14,7 @@
 #include "network/MCGameDataHash.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMPGameConfiguration.h"
+#include "network/MCMapSettings.h"
 #include "network/MCMultiPlayerMessages.h"
 #include "network/MCWorldStateChunk.h"
 #include "object/MCWeaponHitChunk.h"
@@ -147,6 +148,11 @@ namespace MCMatchRule
     /// host's PREFS say (MCWantedRules), with the other rules chosen.
     /// </summary>
     inline constexpr uint32_t BrakingFromPrefs = 1u << 31;
+    /// <summary>
+    /// Port-only (Redux HD): what a choice of braking covers in the host's chosen rules: braking, its version's rules
+    /// (MCWantedRules) and the PREFS' (-matchbraking's, BRAKING's, a map's Braking).
+    /// </summary>
+    inline constexpr uint32_t BrakingChoice = MechBraking | BrakingFromPrefs | BrakingV2;
     /// <summary>
     /// Every rule this build plays by, and what its file report carries (<see cref="DataHashV2"/>; no longer
     /// <see cref="DataHash"/>, whose hash an earlier build compares with its own).
@@ -438,6 +444,14 @@ bool MCMatchHas(uint32_t features);
 /// </summary>
 std::vector<uint32_t> MCPlayersLacking(uint32_t features, std::span<const uint32_t> players,
                                        const std::map<uint32_t, uint32_t>& said);
+
+/// <summary>
+/// Port-only (Redux HD): the features a game has: those it says (<paramref name="features"/>, its join card's or rules
+/// message's), and those it has by a rule it plays by (<paramref name="rules"/>): the weather's play
+/// (MCMatchFeature::WeatherPlay) and the night lights (MCMatchFeature::NightLights), which an earlier Redux HD's game
+/// plays without a word for them.
+/// </summary>
+uint32_t MCFeaturesHad(uint32_t features, uint32_t rules);
 
 /// <summary>
 /// Port: the rules a host wants of its <paramref name="chosen"/> ones (none: braking as its PREFS,
@@ -771,8 +785,25 @@ public:
     /// <summary>Port: MCPlayersWithout among the session's other players (with a number).</summary>
     std::vector<uint32_t> PlayersWithout(uint32_t rule) const;
 
-    /// <summary>Port-only (Redux HD): MCPlayersLacking among the session's other players (with a number).</summary>
+    /// <summary>
+    /// Port-only (Redux HD): MCPlayersLacking among the session's other players (with a number), each game's features
+    /// those it has (<see cref="FeaturesOf"/>).
+    /// </summary>
     std::vector<uint32_t> PlayersLacking(uint32_t features) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): the features player <paramref name="playerId"/>'s game has (MCFeaturesHad of what it said,
+    /// <see cref="PlayerFeatures"/>, and its rules, <see cref="PlayerRules"/>); none for a game that said neither.
+    /// </summary>
+    uint32_t FeaturesOf(uint32_t playerId) const;
+
+    /// <summary>
+    /// Port-only (Redux HD), the host: the room's map's starting values (<see cref="RoomMap"/>'s) into its match
+    /// options, over its own (<see cref="OwnOptions"/>), when the map is another than the one whose values they last
+    /// took (<see cref="MapOptionsFrom"/>): a room loading the same map again (shown again, a rematch's picks) keeps the
+    /// host's changes. Says whether they took them.
+    /// </summary>
+    bool TakeMapOptions();
 
     /// <summary>
     /// Port-only (Redux HD): of <paramref name="features"/>, those every one of the session's other players' games has
@@ -1011,6 +1042,18 @@ public:
     /// </summary>
     MCMatchNeeds RoomNeeds;
     /// <summary>
+    /// Port-only (Redux HD): what the room's map says of itself (its mission's own time of day, weather and time limit,
+    /// its starting values for the match options), read as the room loads it (MCRoomModel::LoadMission), on a guest
+    /// too: MATCH OPTIONS' MISSION'S names its own, and a guest that takes the room over has them. None without a map.
+    /// </summary>
+    MCRoomMap RoomMap;
+    /// <summary>
+    /// Port-only (Redux HD), the host: the room packet whose starting values its match options last took
+    /// (<see cref="TakeMapOptions"/>) in this room; empty: none (a room hosted afresh, CreateSession). A rematch's room
+    /// and a room taken over set it to their map.
+    /// </summary>
+    std::string MapOptionsFrom;
+    /// <summary>
     /// Port: this game's MCMissionDataHash of the mission file it last asked the players about (SendFileInquiry), as the
     /// inquiry went out; 0 before.
     /// </summary>
@@ -1053,6 +1096,12 @@ public:
     /// match plays of them is <see cref="Played"/>.
     /// </summary>
     MCMatchOptions MatchOptions = GameConfiguration.Options;
+    /// <summary>
+    /// Port-only (Redux HD), the host: its own match options: its command line's, with each change it made in MATCH
+    /// OPTIONS (a room taken over: what the room played). The rows a room's map leaves out start at these
+    /// (<see cref="TakeMapOptions"/>).
+    /// </summary>
+    MCMatchOptions OwnOptions = GameConfiguration.Options;
     /// <summary>
     /// Port: the match options the match plays (MCScenarioLoad, the session screen's MATCH OPTIONS): those the host last
     /// sent, on a guest its last match options message; none (the mission's own, no rules) until then.

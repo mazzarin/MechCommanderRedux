@@ -54,3 +54,24 @@ bool MCIsFeatureRow(std::string_view row)
 {
     return std::ranges::contains(MCMatchFeatureNames, row, &MCMatchFeatureName::Shown);
 }
+
+bool MCIsPluralRow(std::string_view row)
+{
+    return std::ranges::any_of(MCMatchFeatureNames, [row](const MCMatchFeatureName& feature)
+                               { return feature.Shown == row && feature.Plural; });
+}
+
+std::string MCNeedsWords(uint32_t features)
+{
+    std::string words;
+
+    for (const MCMatchFeatureName& feature : MCMatchFeatureNames)
+    {
+        if ((features & feature.Bit) != 0)
+        {
+            words += std::format("{}{}", words.empty() ? "" : " ", feature.Word);
+        }
+    }
+
+    return words;
+}

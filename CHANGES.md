@@ -388,6 +388,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   only their own check-ins, orders, groups, artillery and units, and can't act for someone else.
 - A message that names units, slots, targets, map cells or events the game doesn't have is dropped. In the original it
   could crash the game or overwrite its memory.
+- A unit firing more shots than one update message holds no longer sends its first shots twice and its last ones
+  never. The other players' games replay each shot once, so the weapons' ammunition and reloading stay as the host's
+  (OB-277).
 - Searching for a host by address lists only that host's game. Before, any machine that answered could show up in its
   place.
 - A message too big for the receive buffer is dropped. In the original it stopped every later message from arriving.

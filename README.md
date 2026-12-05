@@ -25,7 +25,7 @@ You can see a full list of changes in [CHANGES.md](CHANGES.md).
 
 ## Download
 
-**[⬇ The latest version](https://github.com/mazzarin/MechCommanderRedux/releases/latest)**: the `-setup.exe` for
+**[⬇ The latest version](https://github.com/mazzarin/MechCommanderReduxHD/releases/latest)**: the `-setup.exe` for
 Windows 10 or later, and the `.pkg` for a Mac (Apple silicon, macOS 14 or later).
 
 | | With HD | The original's look |
@@ -47,7 +47,7 @@ The installers aren't signed, so Windows and macOS may stop them the first time:
 
 - [MANUAL.md](MANUAL.md): each option, Mission Editor details, and the anonymous reports the game sends.
 - [BUILDING.md](BUILDING.md): building on Windows and the Mac, and contributing.
-- Bugs: [the issue tracker](https://github.com/mazzarin/MechCommanderRedux/issues). MechCommander Redux's
+- Bugs: [the issue tracker](https://github.com/mazzarin/MechCommanderReduxHD/issues). MechCommander Redux's
   [Discord](https://discord.gg/TZyZ9Vbj37).
 
 ## Credits and Legal

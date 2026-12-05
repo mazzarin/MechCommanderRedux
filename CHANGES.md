@@ -253,6 +253,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - An artillery strike, explosion, fire or train meeting an object without a type no longer hangs the game.
 - A train derailing and splitting in two no longer crashes, and neither does a map with 64 trains.
 - A team tracking more than 200 contacts no longer overruns memory.
+- A unit looking for targets among more enemies than its mission script's list holds no longer overruns memory;
+  the list takes the nearest that fit. A long match on the Starbase, whose Renegades hold about 400 objects, could
+  reach it (OB-276).
 - A route longer than the pathfinder allows for no longer overruns memory.
 - More than 100 timers running in the menus no longer overruns memory.
 - Damaged or hand-made game files (missions, maps, tile sets, pictures, fonts, sounds, saves, sprite and archive

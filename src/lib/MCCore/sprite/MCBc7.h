@@ -30,6 +30,13 @@ namespace MCBc7
         /// differs more); 0 leaves the blocks as encoded.
         /// </summary>
         float RdoLambda = 0.0f;
+        /// <summary>
+        /// The picture's block rows in this many stripes, each encoded and entropy-reduced on a thread (as many at once
+        /// as the machine runs, up to one a stripe). The blocks are the same on every machine for a count; the entropy
+        /// reduction matches no blocks across a stripe's edge, so more stripes pack a little larger. 1: one pass on the
+        /// calling thread.
+        /// </summary>
+        int32_t Stripes = 1;
     };
 
     /// <summary>Compresses 4x4 RGBA8 pixels (row by row, 64 bytes) into a block, at the fast effort.</summary>

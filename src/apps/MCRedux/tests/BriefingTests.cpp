@@ -1733,6 +1733,8 @@ namespace
     constexpr int32_t ProgressSeconds = 10;
     /// <summary>The result a won mission ends with (above 3 a win).</summary>
     constexpr uint32_t WonResult = 4;
+    /// <summary>The bytes of a megabyte, for the tools' lines.</summary>
+    constexpr double ToolBytesPerMb = 1024.0 * 1024.0;
     /// <summary>The most frames a mission's load (its screen change and start-up) takes before a tool gives up.</summary>
     constexpr int32_t MostFramesToLoad = 3000;
     /// <summary>The most frames the next briefing takes to come up after a won mission's results close.</summary>
@@ -2301,7 +2303,9 @@ namespace
 /// campaign's starting force back the same way, and says so. With <c>--shots &lt;folder&gt;</c>, each briefing's
 /// picture is saved there. With <c>--campaign-first-uses &lt;file&gt;</c>, each mission's first uses in play
 /// (SPEC-first-use.md's guard) are appended there and counted, a mission's first play (SPEC-campaigns.md's "Its
-/// read-ahead lists": its package's lists, a fresh user folder) showing whether any read is late.
+/// read-ahead lists": its package's lists, a fresh user folder) showing whether any read is late. With
+/// <c>--campaign-briefing-hold yes</c>, each briefing waits for the hold before BEGIN MISSION, as a player reading it
+/// does. Each load's time from BEGIN MISSION to play is printed.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
 {
@@ -2384,6 +2388,26 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         std::cout << std::format("  {}: briefing up, {} units deployed, {} tons of {}\n", label, deployed,
                                  CurDeployTonnage, MaxDeployTonnage);
         REQUIRE(deployed > 0);
+
+        // With --campaign-briefing-hold yes, BEGIN MISSION waits as a player reading the briefing does: until the hold has
+        // read every archive the mission's lists and its lance handed it (SPEC-memory.md's "From the briefing"), then a
+        // second of the briefing's frames for the GPU's fill beside it.
+        if (MCTest::Option("campaign-briefing-hold").has_value())
+        {
+            const auto holding = std::chrono::steady_clock::now();
+            MCHdArt::WaitForHold();
+            const std::chrono::duration<double> read = std::chrono::steady_clock::now() - holding;
+
+            for (int32_t frame = 0; frame < ToolFramesPerSecond; frame++)
+            {
+                MCTestGame::RunFrame(ToolFrameSeconds);
+            }
+
+            std::cout << std::format("  {}: the hold read in {:.2f} s, {:.0f} MB held\n", label, read.count(),
+                                     static_cast<double>(MCHdArt::HeldBytes()) / ToolBytesPerMb);
+        }
+
+        const auto launched = std::chrono::steady_clock::now();
         REQUIRE(MCRemadeTest::Press(ShowDeploy(), "begin"));
 
         for (int32_t frame = 0;
@@ -2396,6 +2420,8 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
 
         REQUIRE(Scenario() != nullptr);
         REQUIRE(Mission()->State == MCMissionState::Scenario);
+        const std::chrono::duration<double> load = std::chrono::steady_clock::now() - launched;
+        std::cout << std::format("  {}: loaded in {:.2f} s\n", label, load.count());
         PrintScenario(label);
         const bool last = Mission()->CurrentScenario >= static_cast<int32_t>(Mission()->LastScenario);
         const bool played = PlayFor(seconds, label);

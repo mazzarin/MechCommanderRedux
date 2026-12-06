@@ -560,6 +560,7 @@
     <ClInclude Include="tests\MCTestArchive.h" />
     <ClInclude Include="tests\MCTestGuest.h" />
     <ClInclude Include="tests\MCTestShapes.h" />
+    <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\RemadeScreens.h" />
     <ClInclude Include="tests\ScreenInput.h" />
     <ClInclude Include="tests\TestGame.h" />

@@ -501,6 +501,9 @@
     <ClCompile Include="logistics\MCChooseMapWindow.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCCoopRoom.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCDeploy.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -733,6 +736,9 @@
       <Filter>main</Filter>
     </ClCompile>
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCCoopIds.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCDifficultySettings.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -2050,6 +2056,9 @@
     <ClInclude Include="logistics\MCChooseMapWindow.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCCoopRoom.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCDeploy.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2277,6 +2286,9 @@
     </ClInclude>
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCCoopIds.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCDifficultySettings.h">
       <Filter>mission</Filter>
     </ClInclude>

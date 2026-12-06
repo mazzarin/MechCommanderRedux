@@ -25,12 +25,15 @@
 #include "main/MCGameStrings.h"
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCWeaponBans.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayerHandlers.h"
+#include "object/MCForces.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMoverGroup.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
 
@@ -159,6 +162,22 @@ namespace
         /// <returns>Whether it was written.</returns>
         bool WriteFile(std::string_view fileName) const
         {
+            const std::string text = Text();
+            MCFile file;
+
+            if (file.Create(fileName) != 0)
+            {
+                return false;
+            }
+
+            const int32_t written = file.Write(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
+            file.Close();
+            return std::cmp_equal(written, text.size());
+        }
+
+        /// <summary>The text as written, every line end CR LF.</summary>
+        std::string Text() const
+        {
             std::string text;
             text.reserve(_Text.size() + _Text.size() / 16);
 
@@ -172,21 +191,133 @@ namespace
                 text += character;
             }
 
-            MCFile file;
-
-            if (file.Create(fileName) != 0)
-            {
-                return false;
-            }
-
-            const int32_t written = file.Write(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
-            file.Close();
-            return std::cmp_equal(written, text.size());
+            return text;
         }
 
     private:
         std::string _Text;
     };
+
+    /// <summary>What a match's start file says of a drop slot's unit beside the unit itself (WriteDropPart).</summary>
+    struct MCDropPartFacts
+    {
+        int32_t PartNumber = 0;
+        /// <summary>The server's 2, the other games' 3.</summary>
+        int32_t ControlType = 0;
+        int32_t TeamId = 0;
+        /// <summary>Its paint: the slot's player's place among the players (MultiPlayerColors).</summary>
+        size_t Colour = 0;
+        /// <summary>Its drop zone and its place there.</summary>
+        MCLogistics::DropZonePosition Zone;
+        MCLogistics::DeploySlotInfo Place;
+        /// <summary>The match's banned weapons, taken off it (MCWeaponBans.h).</summary>
+        uint32_t WeaponBans = 0;
+        /// <summary>A mech's pilot's warrior number.</summary>
+        int32_t MechPilot = 0;
+    };
+
+    /// <summary>
+    /// Writes <paramref name="part"/>, a drop slot's unit, as a match's start file has it: its profile of its own
+    /// ("part&lt;n&gt;", every banned weapon off) and its block. A vehicle's crew is a warrior of its own, after the
+    /// <paramref name="numWarriors"/> before it (counted on).
+    /// </summary>
+    void WriteDropPart(MCTextStream& out, MCLogPart& part, const MCDropPartFacts& facts, int32_t& numWarriors)
+    {
+        const int32_t partNumber = facts.PartNumber;
+        const std::string profileName = std::format("part{}", partNumber);
+        const int32_t partType = part.PartType;
+
+        // Port: every machine takes the match's banned weapons off every unit, its own and the others', as the
+        // mission is written, so none fights with one whatever its player's game let it carry (MCWeaponBans.h).
+        if (partType == 1)
+        {
+            auto& mech = static_cast<MCLogMech&>(part);
+            MCRemoveBannedWeapons(mech, facts.WeaponBans);
+            MCMissionLogisticsBridge::LogisticsMechProfileWriter(profileName, mech, false);
+        }
+        else
+        {
+            auto& vehicle = static_cast<MCLogVehicle&>(part);
+            MCRemoveBannedWeapons(vehicle, facts.WeaponBans);
+            MCMissionLogisticsBridge::LogisticsVehicleProfileWriter(profileName, vehicle, false);
+        }
+
+        out << "[Part" << partNumber << "]" << '\n';
+        out << "ul ObjectNumber         = " << static_cast<unsigned long>(part.Chassis) << '\n';
+        out << "ul ControlType          = " << facts.ControlType << '\n';
+        out << "b PlayerPart            = " << (part.LocalPart ? "True" : "False") << '\n';
+        out << "ul ControlDataType      = " << partType << '\n';
+        out << "c MyIcon                = 0" << '\n';
+        out << "c TeamId\t\t\t\t= " << facts.TeamId << '\n';
+        out << "l CommanderId\t\t    = " << part.CommanderID << '\n';
+        out << "st ObjectProfile        = \"" << profileName << "\"" << '\n';
+        out << "ul Gesture              = 2" << '\n';
+        out << "l PaintScheme           = " << MultiPlayerColors[facts.Colour] << '\n';
+        out << "f Velocity              = 0.0" << '\n';
+        out << "l Active                = 1" << '\n';
+        out << "l Exists                = 1" << '\n';
+        // The sums were made on the x87 and printed as doubles.
+        out << "f PositionX             = "
+            << static_cast<double>(facts.Place.OffsetX) + static_cast<double>(facts.Zone.X) << '\n';
+        out << "f PositionY             = "
+            << static_cast<double>(facts.Zone.Y) + static_cast<double>(facts.Place.OffsetY) << '\n';
+        out << "f PositionZ             = -1.0" << '\n';
+        out << "f Rotation              = " << static_cast<double>(facts.Place.Rotation) << '\n';
+
+        if (partType == 1)
+        {
+            out << "ul Pilot                = " << facts.MechPilot << '\n' << '\n';
+        }
+        else
+        {
+            // A vehicle gets a crew of its own.
+            numWarriors++;
+            out << "ul Pilot                = " << numWarriors << '\n' << '\n';
+            out << "[Warrior" << numWarriors << "]" << '\n';
+            out << "st Profile=\"PCREWB\"" << '\n';
+            out << "st Brain=\"pbrain\"" << '\n' << '\n';
+        }
+    }
+
+    /// <summary>
+    /// The number among a match's players' pilots (<see cref="WritePlayersWarriors"/>, from 1) of mech
+    /// <paramref name="part"/>'s: the local player's by its pilot index, another player's after the local player's
+    /// <paramref name="numAssigned"/>, in <paramref name="others"/>; 0 for a vehicle (its crew is its own).
+    /// </summary>
+    int32_t PlayersPilot(const MCLogPart& part, const MCLogWarriorList& others, int32_t numAssigned)
+    {
+        if (part.PartType != 1)
+        {
+            return 0;
+        }
+
+        const auto& mech = static_cast<const MCLogMech&>(part);
+        return mech.LocalPart ? mech.PilotIndex + 1
+                              : others.GetWarriorIndex(mech.NetworkPilot.lock()) + numAssigned + 1;
+    }
+
+    /// <summary>
+    /// The warrior blocks of a match's players' pilots, from <paramref name="first"/>: this game's player's
+    /// (<paramref name="assigned"/>), then the other players' (<paramref name="others"/>); the number after the last.
+    /// </summary>
+    int32_t WritePlayersWarriors(MCTextStream& out, const MCLogWarriorList& assigned, const MCLogWarriorList& others,
+                                 int32_t first)
+    {
+        int32_t warriorNumber = first;
+
+        for (const MCLogWarriorList* list : {&assigned, &others})
+        {
+            for (const std::shared_ptr<MCLogWarrior>& warrior : list->Warriors)
+            {
+                out << "[Warrior" << warriorNumber << "]" << '\n';
+                out << "st Profile = \"" << warrior->FileName << "\"" << '\n';
+                out << "st Brain = \"pbrain\"\n\n";
+                warriorNumber++;
+            }
+        }
+
+        return warriorNumber;
+    }
 
     /// <summary>
     /// Port-only (Redux HD): what a match's start file's own brain parameter file is named after it (its computer units'
@@ -319,9 +450,22 @@ auto MCLogistics::SetUpPlayerLights(std::span<const uint32_t> sortedIds) -> void
     }
 }
 
+MCCoopLance MCCoopBesideZone(const MCLogistics::DropZonePosition& zone,
+                             const std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places)
+{
+    // The spacing of 1998's drop places (mission 1-1's: 71 world units between neighbours).
+    constexpr float PlaceSpacing = 71.0f;
+    const auto [least, most] =
+        std::ranges::minmax(places | std::views::transform(&MCLogistics::DeploySlotInfo::OffsetX));
+    const float across = (most - least + PlaceSpacing) * (zone.X <= 0.0f ? 1.0f : -1.0f);
+    return {.Zone = {.X = zone.X + across, .Y = zone.Y}, .Places = places};
+}
+
 auto MCLogistics::SetupSlotsForMultiplayer(int32_t playerIndex, int32_t numPlayers) -> void
 {
-    const int32_t slotsEach = static_cast<int32_t>(NumDropSlots) / numPlayers;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op player's a lance of places, the host's the first.
+    const int32_t slotsEach =
+        MCCoopIds::Played() ? static_cast<int32_t>(LanceSlots) : static_cast<int32_t>(NumDropSlots) / numPlayers;
     const int32_t first = slotsEach * playerIndex;
     LocalDropSlot.fill(false);
 
@@ -625,6 +769,12 @@ auto MCLogistics::HandlePrepareScenarioMessage() const -> bool
 
 auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std::string_view startFile) -> int32_t
 {
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op match's is single player's, with every player's drop.
+    if (MCCoopIds::Played())
+    {
+        return WriteStartFile(scenarioName, startFile, true);
+    }
+
     // The original wrote the start file through an ofstream; the port builds the same text (see MCTextStream).
     using DropSlotTable = std::array<std::array<MCDropSlot, LanceSlots>, NumLances>;
     MCTextStream out;
@@ -725,53 +875,8 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     MCLogWarriorList& networkPilots = *MpWarriorList;
     const int32_t numAssigned = AssignedWarriorList->GetWarriorCount();
     int32_t numWarriors = networkPilots.GetWarriorCount() + numAssigned;
-    int32_t warriorNumber = 1;
-
-    for (const std::shared_ptr<MCLogWarrior>& warrior : AssignedWarriorList->Warriors)
-    {
-        out << "[Warrior" << warriorNumber << "]" << '\n';
-        out << "st Profile = \"" << warrior->FileName << "\"" << '\n';
-        out << "st Brain = \"pbrain\"\n\n";
-        warriorNumber++;
-    }
-
-    for (const std::shared_ptr<MCLogWarrior>& warrior : networkPilots.Warriors)
-    {
-        out << "[Warrior" << warriorNumber << "]" << '\n';
-        out << "st Profile = \"" << warrior->FileName << "\"\n";
-        out << "st Brain = \"pbrain\"\n\n";
-        warriorNumber++;
-    }
-
-    // The local player's deployed units go into their drop slots.
-    for (size_t index = 0; index < NumDropSlots; index++)
-    {
-        const DeploySlot& deploy = DeploySlots[index / LanceSlots][index % LanceSlots];
-        MCDropSlot& slot = DropSlots[index / LanceSlots][index % LanceSlots];
-        std::shared_ptr<MCLogPart> part;
-
-        if (deploy.Unit >= 0)
-        {
-            std::shared_ptr<MCLogMech> mech;
-            ForceMechList->GetMechInfo(deploy.Unit, mech);
-            Assert(slot.Part.lock() == nullptr, 0, "local/remote mech conflict");
-            part = mech;
-        }
-        else if (deploy.Vehicle >= 0)
-        {
-            std::shared_ptr<MCLogVehicle> vehicle;
-            ForceVehicleList->GetVehicleInfo(deploy.Vehicle, vehicle);
-            Assert(slot.Part.lock() == nullptr, 0, "local/remote vehicle conflict");
-            part = vehicle;
-        }
-        else
-        {
-            continue;
-        }
-
-        slot.Part = part;
-        part->CommanderID = MultiPlayer()->CheckInId;
-    }
+    WritePlayersWarriors(out, *AssignedWarriorList, networkPilots, 1);
+    TakeLocalDropSlots();
 
     // Every drop slot's unit as a part: a profile of its own ("part<n>") and its place in the side's drop zones.
     const int32_t controlType = MultiPlayer()->IsServer != 0 ? 2 : 3;
@@ -804,68 +909,18 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
                 continue;
             }
 
-            const std::string profileName = std::format("part{}", partNumber);
-            const int32_t partType = part->PartType;
-
-            // Port: every machine takes the match's banned weapons off every unit, its own and the others', as the
-            // mission is written, so none fights with one whatever its player's game let it carry (MCWeaponBans.h).
-            if (partType == 1)
-            {
-                auto& mech = static_cast<MCLogMech&>(*part);
-                MCRemoveBannedWeapons(mech, weaponBans);
-                MCMissionLogisticsBridge::LogisticsMechProfileWriter(profileName, mech, false);
-            }
-            else
-            {
-                auto& vehicle = static_cast<MCLogVehicle&>(*part);
-                MCRemoveBannedWeapons(vehicle, weaponBans);
-                MCMissionLogisticsBridge::LogisticsVehicleProfileWriter(profileName, vehicle, false);
-            }
-
-            out << "[Part" << partNumber << "]" << '\n';
-            out << "ul ObjectNumber         = " << static_cast<unsigned long>(part->Chassis) << '\n';
-            out << "ul ControlType          = " << controlType << '\n';
-            out << "b PlayerPart            = " << (part->LocalPart ? "True" : "False") << '\n';
-            out << "ul ControlDataType      = " << partType << '\n';
-            out << "c MyIcon                = 0" << '\n';
-            out << "c TeamId\t\t\t\t= " << (ownTable ? ownTeam : otherTeam) << '\n';
-            const int32_t commanderID = part->CommanderID;
-            out << "l CommanderId\t\t    = " << commanderID << '\n';
-            out << "st ObjectProfile        = \"" << profileName << "\"" << '\n';
-            out << "ul Gesture              = 2" << '\n';
-            out << "l PaintScheme           = " << MultiPlayerColors[static_cast<size_t>(commander)] << '\n';
-            out << "f Velocity              = 0.0" << '\n';
-            out << "l Active                = 1" << '\n';
-            out << "l Exists                = 1" << '\n';
             const size_t zone = zoneBase + static_cast<size_t>(slot.Lance);
-            const DeploySlotInfo& info = DeploySlotPlacements[zone][static_cast<size_t>(slot.Slot)];
-            // The sums were made on the x87 and printed as doubles.
-            out << "f PositionX             = "
-                << static_cast<double>(info.OffsetX) + static_cast<double>(DropZonePositions[zone].X) << '\n';
-            out << "f PositionY             = "
-                << static_cast<double>(DropZonePositions[zone].Y) + static_cast<double>(info.OffsetY) << '\n';
-            out << "f PositionZ             = -1.0" << '\n';
-            out << "f Rotation              = " << static_cast<double>(info.Rotation) << '\n';
-
-            if (partType == 1)
-            {
-                // A mech's pilot: the local player's by pilot index, another player's after the local ones.
-                const auto& mech = static_cast<const MCLogMech&>(*part);
-                const int32_t pilot = mech.LocalPart
-                                          ? mech.PilotIndex + 1
-                                          : networkPilots.GetWarriorIndex(mech.NetworkPilot.lock()) + numAssigned + 1;
-                out << "ul Pilot                = " << pilot << '\n' << '\n';
-            }
-            else
-            {
-                // A vehicle gets a crew of its own.
-                numWarriors++;
-                out << "ul Pilot                = " << numWarriors << '\n' << '\n';
-                out << "[Warrior" << numWarriors << "]" << '\n';
-                out << "st Profile=\"PCREWB\"" << '\n';
-                out << "st Brain=\"pbrain\"" << '\n' << '\n';
-            }
-
+            WriteDropPart(out, *part,
+                          {.PartNumber = partNumber,
+                           .ControlType = controlType,
+                           .TeamId = ownTable ? ownTeam : otherTeam,
+                           .Colour = static_cast<size_t>(commander),
+                           .Zone = DropZonePositions[zone],
+                           .Place = DeploySlotPlacements[zone][static_cast<size_t>(slot.Slot)],
+                           .WeaponBans = weaponBans,
+                           .MechPilot = PlayersPilot(*part, networkPilots, numAssigned)},
+                          numWarriors);
+            const int32_t commanderID = part->CommanderID;
             partCommanders[static_cast<size_t>(partNumber)] = commanderID;
             partNumber++;
         }
@@ -973,6 +1028,101 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     out << "FITend" << '\n' << '\n';
     out.WriteFile(outName);
     return 0;
+}
+
+auto MCLogistics::TakeLocalDropSlots() -> void
+{
+    for (size_t index = 0; index < NumDropSlots; index++)
+    {
+        const DeploySlot& deploy = DeploySlots[index / LanceSlots][index % LanceSlots];
+        MCDropSlot& slot = DropSlots[index / LanceSlots][index % LanceSlots];
+        std::shared_ptr<MCLogPart> part;
+
+        if (deploy.Unit >= 0)
+        {
+            std::shared_ptr<MCLogMech> mech;
+            ForceMechList->GetMechInfo(deploy.Unit, mech);
+            Assert(slot.Part.lock() == nullptr, 0, "local/remote mech conflict");
+            part = mech;
+        }
+        else if (deploy.Vehicle >= 0)
+        {
+            std::shared_ptr<MCLogVehicle> vehicle;
+            ForceVehicleList->GetVehicleInfo(deploy.Vehicle, vehicle);
+            Assert(slot.Part.lock() == nullptr, 0, "local/remote vehicle conflict");
+            part = vehicle;
+        }
+        else
+        {
+            continue;
+        }
+
+        slot.Part = part;
+        part->CommanderID = MultiPlayer()->CheckInId;
+    }
+}
+
+auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
+{
+    MCTextStream out;
+    MCLogWarriorList& networkPilots = *MpWarriorList;
+    const int32_t numAssigned = AssignedWarriorList->GetWarriorCount();
+    // The players' pilots after the mission's, the local player's first; vehicles' crews after them.
+    int32_t numWarriors = WritePlayersWarriors(out, *AssignedWarriorList, networkPilots, warriors + 1) - 1;
+    TakeLocalDropSlots();
+    const int32_t controlType = MultiPlayer()->IsServer != 0 ? 2 : 3;
+    const uint32_t weaponBans = MCPlayedWeaponBans();
+    int32_t partNumber = parts + 1;
+    // Each player's lance: its units' part numbers in its slots' order, a group of its commander's.
+    std::map<int32_t, std::array<int32_t, MCMoverGroup::MaxMovers>> groups;
+
+    for (size_t lance = 0; lance < NumLances; lance++)
+    {
+        for (size_t place = 0; place < LanceSlots; place++)
+        {
+            const std::shared_ptr<MCLogPart> part = DropSlots[lance][place].Part.lock();
+
+            if (part == nullptr)
+            {
+                continue;
+            }
+
+            WriteDropPart(out, *part,
+                          {.PartNumber = partNumber,
+                           .ControlType = controlType,
+                           .TeamId = MCForces::InnerSphereId,
+                           .Colour = lance,
+                           .Zone = DropZonePositions[lance],
+                           .Place = DeploySlotPlacements[lance][place],
+                           .WeaponBans = weaponBans,
+                           .MechPilot = warriors + PlayersPilot(*part, networkPilots, numAssigned)},
+                          numWarriors);
+            auto [group, made] = groups.try_emplace(part->CommanderID);
+
+            if (made)
+            {
+                group->second.fill(0);
+            }
+
+            group->second[place] = partNumber;
+            partNumber++;
+        }
+    }
+
+    for (const auto& [commander, mates] : groups)
+    {
+        out << "[Commander" << commander << "Group:0]" << '\n';
+        out << "l[12] Mates             = ";
+
+        for (size_t mate = 0; mate < mates.size(); mate++)
+        {
+            out << mates[mate] << (mate + 1 < mates.size() ? ", " : "\n");
+        }
+
+        out << '\n';
+    }
+
+    return {.Text = out.Text(), .Warriors = numWarriors, .Parts = partNumber - 1};
 }
 
 auto MCLogistics::FindMPMechList(uint32_t playerID, bool teammate) -> MCOptionalRef<MCLogMechList>

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "main/MCLogistics.h"
+#include "lib/MCVector3D.h"
+#include <utility>
 
 /// <summary>
 /// The retail install the <c>game:</c> tests read: the runner's <c>--game &lt;folder&gt;</c>, else the current folder.
@@ -12,6 +14,12 @@ class MCSpriteTree;
 
 namespace MCTestGame
 {
+    /// <summary>Whether map cell (<paramref name="row"/>, <paramref name="col"/>) is passable (off the map: no).</summary>
+    bool CellPassable(int32_t row, int32_t col);
+
+    /// <summary>The map cell under <paramref name="position"/>, as row and column.</summary>
+    std::pair<int32_t, int32_t> CellAt(MCVector3D position);
+
     /// <summary>Whether --game (or the current folder) is an install; sets it as the game root the first time.</summary>
     bool Available();
 

@@ -190,6 +190,7 @@
     <ClCompile Include="logistics\MCCampaignsMenu.cpp" />
     <ClCompile Include="logistics\MCChatView.cpp" />
     <ClCompile Include="logistics\MCChooseMapWindow.cpp" />
+    <ClCompile Include="logistics\MCCoopRoom.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
     <ClCompile Include="logistics\MCDueArtNotice.cpp" />
     <ClCompile Include="logistics\MCFanMaps.cpp" />
@@ -268,6 +269,7 @@
     <ClCompile Include="main\MCUpdater.cpp" />
     <ClCompile Include="main\MCWeaponBans.cpp" />
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCCoopIds.cpp" />
     <ClCompile Include="mission\MCDifficultySettings.cpp" />
     <ClCompile Include="mission\MCMission.cpp" />
     <ClCompile Include="mission\MCMissionEnd.cpp" />
@@ -772,6 +774,7 @@
     <ClInclude Include="logistics\MCCampaignsMenu.h" />
     <ClInclude Include="logistics\MCChatView.h" />
     <ClInclude Include="logistics\MCChooseMapWindow.h" />
+    <ClInclude Include="logistics\MCCoopRoom.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
     <ClInclude Include="logistics\MCDueArtNotice.h" />
     <ClInclude Include="logistics\MCFanMaps.h" />
@@ -849,6 +852,7 @@
     <ClInclude Include="main\MCWeaponBans.h" />
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCCoopIds.h" />
     <ClInclude Include="mission\MCDifficultySettings.h" />
     <ClInclude Include="mission\MCMission.h" />
     <ClInclude Include="mission\MCMissionEnd.h" />

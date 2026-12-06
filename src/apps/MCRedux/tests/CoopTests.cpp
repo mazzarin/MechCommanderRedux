@@ -1,14 +1,34 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "MCMissionModules.h"
+#include "MCScratchFolder.h"
+#include "MCTestGuest.h"
+#include "MCTwoGames.h"
+#include "RemadeScreens.h"
 #include "TestGame.h"
 #include "abl/MCAblCompiler.h"
 #include "abl/MCAblCoopLedger.h"
 #include "abl/MCAblRuntime.h"
 #include "abl/MCAblSymbolTable.h"
 #include "lib/MCFitIniFile.h"
+#include "linkup/MCFidpGroup.h"
+#include "linkup/MCSessionManager.h"
+#include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCoopRoom.h"
+#include "logistics/MCDeploy.h"
+#include "logistics/MCMatchMaps.h"
+#include "logistics/MCRoomScreen.h"
 #include "main/MCGameContext.h"
+#include "main/MCGamePaths.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
+#include "mission/MCScenario.h"
+#include "network/MCMatchFeatures.h"
+#include "network/MCMultiPlayer.h"
+#include "object/MCForces.h"
+#include "object/MCMover.h"
+#include "object/MCMoverGroup.h"
+#include "platform/MCFileSystem.h"
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md): co-op campaigns, two or three players against a campaign
 // mission's own forces, the mission script on the host's game alone.
@@ -165,4 +185,304 @@ TEST_CASE("game: every routine the campaigns' missions' scripts call is sorted i
     CHECK(everyCall.contains(MCAblRoutineKey::SetObjectiveStatus));
     CHECK(everyCall.contains(MCAblRoutineKey::CheckTimer));
     std::cout << std::format("  {} missions, {} routines called\n", missions.size(), everyCall.size());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op mission's units under the
+/// match's commanders, the mission's numbers for them both ways. The mission's enemy is the Clans' computer commander's,
+/// its allies the Inner Sphere's, its player the host's; the guests' commanders are numbers no mission has, so every
+/// number comes back to the same unit. Outside co-op nothing changes.
+/// </summary>
+TEST_CASE("co-op: a mission's unit numbers name its units under co-op's commanders, both ways")
+{
+    // Mission 1-1's Uller, its enemy's first unit (commander 1's group 0), is the Clans' computer commander's (7).
+    constexpr int32_t Uller = 0x380;
+    CHECK_EQ(MCCoopIds::GamePart(Uller), 0xc80);
+    CHECK_EQ(MCCoopIds::MissionPart(0xc80), Uller);
+    CHECK_EQ(MCCoopIds::GameCommander(1), MCForces::ComputerCommander(MCForces::ClanId));
+    CHECK_EQ(MCCoopIds::GameCommander(2), MCForces::ComputerCommander(MCForces::InnerSphereId));
+    CHECK_EQ(MCCoopIds::GameCommander(0), 0);
+    // The player's units and every number past the movers' (a building's, a group's, the script's own -1) as they are.
+    CHECK_EQ(MCCoopIds::GamePart(0x200), 0x200);
+    CHECK_EQ(MCCoopIds::GamePart(-1), -1);
+    CHECK_EQ(MCCoopIds::GamePart(500), 500);
+    CHECK_EQ(MCCoopIds::GamePart(0x1008), 0x1008);
+
+    // Every unit number and commander comes back to itself.
+    for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+    {
+        CHECK_EQ(MCCoopIds::MissionPart(MCCoopIds::GamePart(partId)), partId);
+    }
+
+    for (int32_t commander = 0; commander < MCCoopIds::Commanders; commander++)
+    {
+        CHECK_EQ(MCCoopIds::MissionCommander(MCCoopIds::GameCommander(commander)), commander);
+    }
+
+    // A guest's units (commanders 1 and 2) are no mission unit's: the mission's numbers past its own commanders.
+    CHECK_EQ(MCCoopIds::MissionCommander(1), 3);
+    CHECK_EQ(MCCoopIds::MissionCommander(2), 4);
+
+    // Outside co-op, a script's numbers are the game's.
+    MCSetMatchFeaturesInForce(0);
+    CHECK_EQ(MCCoopIds::FromScript(Uller), Uller);
+    CHECK_EQ(MCCoopIds::ToScript(0xc80), 0xc80);
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    CHECK_EQ(MCCoopIds::FromScript(Uller), 0xc80);
+    CHECK_EQ(MCCoopIds::CommanderToScript(7), 1);
+    MCSetMatchFeaturesInForce(0);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room's packet names its campaign
+/// mission and needs co-op of every game; CHOOSE MAP doesn't list it, and a packet's name says which mission it plays.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room's packet names its campaign mission and needs co-op, unlisted in CHOOSE MAP")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    CHECK_EQ(MCCoopRoom::PacketName("mis0101"), std::string("COOP_MIS0101"));
+    CHECK(MCCoopRoom::MissionOf("data\\savegame\\COOP_MIS0101.mpk") == std::optional<std::string>("mis0101"));
+    CHECK(MCCoopRoom::MissionOf("COOP_MIS0101") == std::optional<std::string>("mis0101"));
+    CHECK(!MCCoopRoom::MissionOf("ARENA").has_value());
+    CHECK(!MCCoopRoom::MissionOf("COOP_").has_value());
+    REQUIRE(MCCoopRoom::Write("mis0101"));
+    const std::optional<MCMatchMap> map = MCReadMatchMap(MCCoopRoom::PacketName("mis0101"));
+    REQUIRE(map.has_value());
+    CHECK_EQ(map->Needs.Features, MCCoopNeeds);
+    CHECK_EQ(map->MapFile, std::string("M0101"));
+    CHECK(!map->Listed);
+    // Written again as it is, it is left alone; its text names the mission.
+    CHECK(MCCoopRoom::Write("mis0101"));
+    const std::optional<std::string> text = MCCoopRoom::PacketText("mis0101");
+    REQUIRE(text.has_value());
+    CHECK(text->contains("st MissionName = \"mis0101\""));
+    CHECK(!MCCoopRoom::PacketText("nosuchmission").has_value());
+    CHECK(MCFileSystem::RemoveFile(GamePath(SavePath, MCCoopRoom::PacketName("mis0101"), MCMatchMapExtension)));
+}
+
+namespace
+{
+    /// <summary>The co-op load test's options: the guest's role (the folder the two games share) and its port.</summary>
+    constexpr std::string_view CoopGuestFolderOption = "coop-guest-folder";
+    constexpr std::string_view CoopPort = "29055";
+    constexpr std::string_view CoopHostName = "BOB";
+    constexpr std::string_view CoopGuestName = "ANN";
+    constexpr std::string_view CoopGameName = "Co-op";
+    /// <summary>The campaign's first mission, which the co-op tests play.</summary>
+    constexpr std::string_view CoopMission = "mis0101";
+    constexpr size_t CoopPlayers = 2;
+    /// <summary>The files the two games signal by: the host's room is open; its test has ended; the guest's units.</summary>
+    constexpr std::string_view CoopHostingSignal = "hosting";
+    constexpr std::string_view CoopHostEndedSignal = "host-ended";
+    constexpr std::string_view CoopGuestUnitsFile = "guest-units";
+    /// <summary>The 'Mechs each co-op player fields: 1-1's 85 tons shared by two.</summary>
+    constexpr size_t CoopMechs = 1;
+
+    /// <summary>
+    /// The mission's own units by its numbers, with their commanders: every mate of its enemy's and allies' groups
+    /// (MCScenario::LoadGroups' numbering).
+    /// </summary>
+    std::map<int32_t, int32_t> MissionComputerParts(std::string_view mission)
+    {
+        constexpr int32_t CommanderParts = 0x180;
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Open(GamePath(MissionPath, mission, ".fit")), NO_ERR);
+        std::map<int32_t, int32_t> parts;
+
+        for (const int32_t commander : {1, 2})
+        {
+            for (int32_t group = 0; file.SeekBlock(std::format("Commander{}Group:{}", commander, group)) == 0; group++)
+            {
+                std::array<int32_t, MCMoverGroup::MaxMovers> mates{};
+                REQUIRE(file.ReadArray<int32_t>("Mates", mates).has_value());
+
+                for (int32_t place = 0; place < MCMoverGroup::MaxMovers; place++)
+                {
+                    if (mates[static_cast<size_t>(place)] > 0)
+                    {
+                        parts[MCMover::FirstPartId + commander * CommanderParts + group * MCMoverGroup::MaxMovers +
+                              place] = commander;
+                    }
+                }
+            }
+        }
+
+        return parts;
+    }
+
+    /// <summary>The movers this game has: a line each, its part id and commander.</summary>
+    std::string UnitsSeen()
+    {
+        std::string seen;
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId); mover != nullptr)
+            {
+                seen += std::format("{} {}\n", partId, mover->GetCommanderId());
+            }
+        }
+
+        return seen;
+    }
+
+    /// <summary>The briefing, each player's 'Mechs bought and dropped, and the mission's load.</summary>
+    void IntoTheCoopMission()
+    {
+        MCTwoGames::PlayTo("the co-op briefing", [] { return MCCampaignMenu::Shown(); });
+        MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
+        MCRemadeTest::FieldMechs(screen, CoopMechs);
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+        MCTwoGames::PacedFrame();
+
+        for (const std::shared_ptr<MCLogPart>& unit : MCDeploy::ReadyUnits())
+        {
+            CHECK(MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None);
+            CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
+        }
+
+        MCTwoGames::PacedFrame();
+        REQUIRE(MCDeploy::CanBegin());
+        screen.PressBegin();
+        MCTwoGames::PlayTo("the co-op mission",
+                           [] { return MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp; });
+        CHECK(MCTestGuest::DialogText().empty());
+    }
+
+    /// <summary>
+    /// The mission as co-op loads it: its own units under the computer commanders, each where the mission's number
+    /// finds it; each player's units under its commander, at passable places, the guest's lance beside the mission's one
+    /// zone.
+    /// </summary>
+    void CheckCoopLoaded()
+    {
+        CHECK(MCCoopIds::InForce());
+        const std::map<int32_t, int32_t> missionParts = MissionComputerParts(CoopMission);
+        REQUIRE(!missionParts.empty());
+
+        for (const auto& [partId, commander] : missionParts)
+        {
+            MCTest::Scope part(std::format("the mission's unit {}", partId));
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(MCCoopIds::FromScript(partId));
+            REQUIRE(mover != nullptr);
+            CHECK_EQ(mover->GetCommanderId(), MCCoopIds::GameCommander(commander));
+        }
+
+        for (int32_t player = 0; player < static_cast<int32_t>(CoopPlayers); player++)
+        {
+            MCTest::Scope commander(std::format("player commander {}", player));
+            size_t units = 0;
+
+            for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+            {
+                const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+
+                if (mover == nullptr || mover->GetCommanderId() != player)
+                {
+                    continue;
+                }
+
+                units++;
+                const auto [row, col] = MCTestGame::CellAt(mover->GetPosition());
+                CHECK(MCTestGame::CellPassable(row, col));
+                std::cout << std::format("  player {}'s unit {} at ({:.0f}, {:.0f})\n", player, partId,
+                                         mover->GetPosition().X, mover->GetPosition().Y);
+            }
+
+            CHECK_EQ(units, CoopMechs);
+        }
+    }
+
+    /// <summary>The guest's game: joins the host's co-op room, loads the mission, and says the units it has.</summary>
+    void PlayCoopAsGuest(const std::filesystem::path& folder)
+    {
+        MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGuest::OpenLan();
+        MCTwoGames::PlayTo("the host's room",
+                           [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); });
+        MCTestGuest::JoinFromLan(CoopPort, CoopGuestName);
+        IntoTheCoopMission();
+        CheckCoopLoaded();
+        MCTwoGames::Say(folder / CoopGuestUnitsFile, UnitsSeen());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): two games play the campaign's first
+/// mission in co-op, the guest's this test in its role: the host's co-op room on the loopback, the mission's packet and
+/// data checked on both, each player's 'Mech bought and dropped from its share of the mission's weight, and the load.
+/// On both, the mission's own units are the computer commanders', each where its script's number finds it, and each
+/// player's 'Mech is its own commander's at a passable place: the host's at the mission's drop zone, the guest's beside
+/// it; both games have the same units under the same commanders.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: two games load a campaign mission in co-op, the mission's units under the computer commanders")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto folder = MCTest::Option(CoopGuestFolderOption); folder.has_value())
+    {
+        PlayCoopAsGuest(MCFileSystem::FromUtf8(*folder));
+        return;
+    }
+
+    MCScratchFolder folder("mc_tests_coop", CoopPort);
+    // Before this game opens its sockets, which the peer would hold too.
+    MCTestGuest::PeerProcess ann(CoopGuestName,
+                                 {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())}});
+    // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
+    struct MCHostEnd
+    {
+        std::filesystem::path Signal;
+        ~MCHostEnd() { std::ofstream(Signal).put('1'); }
+    } const ended{folder.Path() / CoopHostEndedSignal};
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", CoopPort), CoopHostName, CoopGameName, CoopPlayers);
+    MCTwoGames::PlayTo("the room", MCTestGuest::InRoom);
+    std::ofstream(folder.Path() / CoopHostingSignal).put('1');
+
+    MCTwoGames::PlayTo("the guest",
+                       [&ann] { return MCTestGuest::PlayerNamed(CoopGuestName) != nullptr || ann.Ended(); });
+    REQUIRE(MCTestGuest::PlayerNamed(CoopGuestName) != nullptr);
+    const uint32_t guest = MCTestGuest::PlayerNamed(CoopGuestName)->Id;
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MCTwoGames::PlayTo("the guest in the room",
+                       [&]
+                       {
+                           const std::shared_ptr<MCFidpGroup> everyone =
+                               manager.GetGroup(MultiPlayer()->AllPlayerGroupID);
+                           return MCTestGuest::RoomShowsReady(guest) && everyone != nullptr &&
+                                  std::ranges::contains(everyone->Players, guest);
+                       });
+
+    // Both players on one side; the campaign mission's co-op room, its packet and data the same on both.
+    MCRoomModel& room = GlobalLog()->Room;
+    room.Assign(manager.MyPlayerID, 1, 0);
+    room.Assign(guest, 1, 1);
+    REQUIRE(room.ChooseCoopMission(CoopMission));
+    MCTwoGames::PlayTo("the mission's data check",
+                       [&room] { return room.CanStart && MCTestGuest::DialogText().empty(); });
+    CHECK_EQ(MultiPlayer()->RoomNeeds.Features, MCCoopNeeds);
+    const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+    REQUIRE(screen);
+    MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+    screen->PressBegin();
+
+    IntoTheCoopMission();
+    CheckCoopLoaded();
+    const std::filesystem::path guestUnits = folder.Path() / CoopGuestUnitsFile;
+    MCTwoGames::PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits); });
+    std::ifstream theirs(guestUnits);
+    CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), UnitsSeen());
+    CHECK(ann.Passed());
 }

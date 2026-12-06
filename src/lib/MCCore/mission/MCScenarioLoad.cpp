@@ -361,7 +361,9 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     {
         for (int32_t i = 0; i < NumCommanders(); i++)
         {
-            if (CommanderById(i) != HomeCommander())
+            // Port-only (Redux HD): a map's computer units (MCForces::ComputerCommander) are no player's to take over;
+            // a campaign mission's in co-op include vehicles with no bar icon to draw.
+            if (CommanderById(i) != HomeCommander() && MCForces::IsPlayerCommander(i))
             {
                 CommanderById(i)->AddToGui(0);
             }

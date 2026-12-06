@@ -52,6 +52,12 @@ bool IsMover(const MCBaseObject& object);
 /// <summary>The object a script names by part id: -1 is the object whose brain runs.</summary>
 std::shared_ptr<MCGameObject> FindObject(MCAblRuntime& abl, int32_t partId);
 
+/// <summary>
+/// The object a script names by part id <paramref name="partId"/> (none for -1). Port-only (Redux HD; the workspace's
+/// SPEC-coop.md): in co-op the mission's number, its unit found under its moved commander (MCCoopIds::FromScript).
+/// </summary>
+std::shared_ptr<MCBaseObject> ScriptObject(int32_t partId);
+
 /// <summary>Whether <paramref name="partId"/> names a group of movers (1..0x1ff) rather than one object.</summary>
 bool IsGroupId(int32_t partId);
 
@@ -59,8 +65,15 @@ bool IsGroupId(int32_t partId);
 std::vector<std::shared_ptr<MCMover>> GroupMovers(MCMoverGroup& group);
 
 /// <summary>
+/// The groups a group id names: 1..32 the player commander's, 0xa5..0xc4 commander 1's, 0x149..0x168 commander 2's;
+/// none for another id (a team's). Port-only (Redux HD; the workspace's SPEC-coop.md): in co-op the mission's commanders
+/// moved (MCCoopIds), and the player's groups every player's group of that number, the host's first.
+/// </summary>
+std::vector<std::shared_ptr<MCMoverGroup>> ScriptGroups(int32_t groupId);
+
+/// <summary>
 /// The movers a group id names: 1..32 the player commander's groups, 0xa5..0xc4 commander 1's, 0x149..0x168
-/// commander 2's, 500 / 501 / 502 the Inner Sphere, Clan and allied teams.
+/// commander 2's (<see cref="ScriptGroups"/>), 500 / 501 / 502 the Inner Sphere, Clan and allied teams.
 /// </summary>
 /// <remarks>The original filled a 256-entry list; the port's has no limit.</remarks>
 std::vector<std::shared_ptr<MCMover>> GetGroupMovers(int32_t groupId);

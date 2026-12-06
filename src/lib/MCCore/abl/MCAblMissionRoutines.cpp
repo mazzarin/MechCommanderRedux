@@ -55,6 +55,7 @@
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
 #include "object/MCWeaponChunkDebug.h"
+#include "mission/MCCoopIds.h"
 
 // The mission: timers, objectives, music, sound, video, radio, global values, multiplayer messages, strikes.
 
@@ -414,7 +415,7 @@ auto ExecHbGetStrikes(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t commanderId = abl.Top().Integer;
+    int32_t commanderId = MCCoopIds::CommanderFromScript(abl.Top().Integer);
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
@@ -457,7 +458,7 @@ namespace
         abl.GetCodeToken();
         abl.GetCodeToken();
         abl.ExecExpression();
-        int32_t commanderId = abl.Top().Integer;
+        int32_t commanderId = MCCoopIds::CommanderFromScript(abl.Top().Integer);
         abl.Pop();
         int32_t strikeType = abl.NextInteger();
         int32_t count = abl.NextInteger();

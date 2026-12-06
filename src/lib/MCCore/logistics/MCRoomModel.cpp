@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCRoomModel.h"
+#include "logistics/MCCoopRoom.h"
 #include "logistics/MCFanMaps.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMissionNames.h"
@@ -534,6 +535,17 @@ auto MCRoomModel::ChooseMission(std::string_view mission) -> void
     {
         LoadMission(mission);
     }
+}
+
+auto MCRoomModel::ChooseCoopMission(std::string_view mission) -> bool
+{
+    if (!Made() || !CanChangeTeams() || !MCCoopRoom::Write(mission))
+    {
+        return false;
+    }
+
+    LoadMission(MCCoopRoom::PacketName(mission));
+    return true;
 }
 
 auto MCRoomModel::BeginPlanning() -> void
@@ -2284,9 +2296,13 @@ auto MCRoomModel::CheckGoodToGo() -> void
 
     // Port-only (Redux HD): and every game in the room has what the map needs (MCMultiPlayer::RoomNeeds).
     MapHeld = MapHeldLine();
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op room's players are one side, Team 1, against the
+    // mission's own forces: nobody on Team 2.
+    const bool coop = (MultiPlayer()->RoomNeeds.Features & MCMatchFeature::Coop) != 0;
+    const bool sides =
+        coop ? !filled(Team2Players) : enemyTeam.has_value() && filled(*enemyTeam) && filled(Team2Players);
     const bool goodToGo = everyonePlaced && !MissionFile.empty() && homeTeam.has_value() && filled(*homeTeam) &&
-                          enemyTeam.has_value() && filled(*enemyTeam) && filled(Team1Players) && filled(Team2Players) &&
-                          AllShown() && !AskingFiles() && MapHeld.empty();
+                          sides && filled(Team1Players) && AllShown() && !AskingFiles() && MapHeld.empty();
 
     // Port-only: while a guest away updating has its place kept, its line is in the update's line's place, and START
     // asks before it starts without it.

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "gui/MCScreenFlow.h"
+#include "logistics/MCCoopRoom.h"
 #include "logistics/MCMenuScreens.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMultiPlayer.h"
@@ -1544,6 +1545,8 @@ void HandleAppFileInquiry(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op room's packet, written here when this game lacks it.
+    MCCoopRoom::Provide(fileName);
     // Port: the hash of the mission's and the shared gameplay data (MCMatchRule::DataHashV2; 0 still none), where the
     // original sent the file's first four bytes, which told little more than that it was there. Port-only (Redux HD):
     // worked out over the frames that follow, the latest inquiry's alone (MCMultiPlayer::OweFileReport).
@@ -1588,6 +1591,8 @@ void HandleAppLoadMission(uint32_t fromID, std::span<const uint8_t> msg)
 
     if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
     {
+        // Port-only (Redux HD): a co-op room's packet, written here when this game lacks it (MCCoopRoom).
+        MCCoopRoom::Provide(fileName);
         GlobalLog()->Room.LoadMission(fileName);
     }
 }

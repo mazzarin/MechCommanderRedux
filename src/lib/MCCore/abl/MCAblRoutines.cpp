@@ -54,6 +54,7 @@
 #include "sprite/MCVfxBuildingAppearance.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "mission/MCCoopIds.h"
 
 // The helpers the routines share, and the dispatch from a routine key to its routine.
 
@@ -73,7 +74,13 @@ auto FindObject(MCAblRuntime& abl, int32_t partId) -> std::shared_ptr<MCGameObje
 
     // The object lists borrowed, not shared: a brain looks up each of its contacts several times a run.
     return std::static_pointer_cast<MCGameObject>(
-        MCGameContext::Current().BorrowedObjectSystem()->get().Lists->FindObjectFromPart(partId));
+        MCGameContext::Current().BorrowedObjectSystem()->get().Lists->FindObjectFromPart(
+            MCCoopIds::FromScript(partId)));
+}
+
+auto ScriptObject(int32_t partId) -> std::shared_ptr<MCBaseObject>
+{
+    return ObjectList()->FindObjectFromPart(MCCoopIds::FromScript(partId));
 }
 
 auto IsGroupId(int32_t partId) -> bool
@@ -95,21 +102,66 @@ namespace
     }
 }
 
-auto GetGroupMovers(int32_t groupId) -> std::vector<std::shared_ptr<MCMover>>
+auto ScriptGroups(int32_t groupId) -> std::vector<std::shared_ptr<MCMoverGroup>>
 {
+    // The mission's commander and group a group id names.
+    int32_t commander = -1;
+    int32_t group = 0;
+
     if (groupId < 0x21)
     {
-        return GroupMovers(*CommanderById(0)->GetGroup(groupId - 1));
+        commander = 0;
+        group = groupId - 1;
+    }
+    else if (groupId >= 0x149 && groupId < 0x169)
+    {
+        commander = 2;
+        group = groupId - 0x149;
+    }
+    else if (groupId >= 0xa5 && groupId < 0xc5)
+    {
+        commander = 1;
+        group = groupId - 0xa5;
     }
 
-    if (groupId >= 0x149 && groupId < 0x169)
+    if (commander < 0)
     {
-        return GroupMovers(*CommanderById(2)->GetGroup(groupId - 0x149));
+        return {};
     }
 
-    if (groupId >= 0xa5 && groupId < 0xc5)
+    if (!MCCoopIds::InForce())
     {
-        return GroupMovers(*CommanderById(1)->GetGroup(groupId - 0xa5));
+        return {CommanderById(commander)->GetGroup(group)};
+    }
+
+    // Port-only (Redux HD): co-op's commanders, the player's every player's (the host's commander 0, the first).
+    if (commander != 0)
+    {
+        return {CommanderById(MCCoopIds::GameCommander(commander))->GetGroup(group)};
+    }
+
+    std::vector<std::shared_ptr<MCMoverGroup>> groups;
+
+    for (int32_t player = 0; player < std::min(NumCommanders(), MCForces::MaxPlayerCommanders); player++)
+    {
+        groups.push_back(CommanderById(player)->GetGroup(group));
+    }
+
+    return groups;
+}
+
+auto GetGroupMovers(int32_t groupId) -> std::vector<std::shared_ptr<MCMover>>
+{
+    if (const std::vector<std::shared_ptr<MCMoverGroup>> groups = ScriptGroups(groupId); !groups.empty())
+    {
+        std::vector<std::shared_ptr<MCMover>> movers;
+
+        for (const std::shared_ptr<MCMoverGroup>& group : groups)
+        {
+            std::ranges::copy(GroupMovers(*group), std::back_inserter(movers));
+        }
+
+        return movers;
     }
 
     if (groupId == 500)

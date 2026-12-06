@@ -316,7 +316,7 @@ auto ExecHbOrderAttackObject(MCAblRuntime& abl) -> MCAblTypeId
 
     if (partId != 0)
     {
-        target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(static_cast<int32_t>(partId)));
+        target = std::static_pointer_cast<MCGameObject>(ScriptObject(static_cast<int32_t>(partId)));
     }
 
     if (abl.Brain.IsUnitOrder != 0)
@@ -410,7 +410,7 @@ auto ExecHbObjectChangeSides(MCAblRuntime& abl) -> void
         alignment = ThirdSideAlignment();
     }
 
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && object->GetObjectType())
     {

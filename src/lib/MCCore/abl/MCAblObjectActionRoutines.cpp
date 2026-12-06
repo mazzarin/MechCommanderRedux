@@ -375,7 +375,7 @@ auto ExecHbGetSalvage(MCAblRuntime& abl) -> void
         itemCounts[i] = -1;
     }
 
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object)
     {
@@ -406,7 +406,7 @@ auto ExecHbRefit(MCAblRuntime& abl) -> void
 
         if (pilot)
         {
-            std::shared_ptr<MCBaseObject> target = ObjectList()->FindObjectFromPart(targetId);
+            std::shared_ptr<MCBaseObject> target = ScriptObject(targetId);
 
             if (target && target->ObjectClass == MCObjectClass::BattleMech)
             {
@@ -425,7 +425,7 @@ auto ExecHbSetCaptured(MCAblRuntime& abl) -> void
     abl.ExecExpression();
     int32_t partId = abl.Top().Integer;
     abl.Pop();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object)
     {
@@ -449,7 +449,7 @@ auto ExecHbCaptureObject(MCAblRuntime& abl) -> void
 
     if (abl.Brain.Object() && IsMover(*abl.Brain.Object()))
     {
-        target = ObjectList()->FindObjectFromPart(targetId);
+        target = ScriptObject(targetId);
     }
 
     if (target)
@@ -469,7 +469,7 @@ auto ExecHbSetCaptureable(MCAblRuntime& abl) -> void
     int32_t partId = abl.Top().Integer;
     abl.Pop();
     int32_t captureable = abl.NextInteger() == 1 ? 1 : 0;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object)
     {
@@ -525,7 +525,7 @@ auto ExecHbIsCaptured(MCAblRuntime& abl) -> MCAblTypeId
     }
     else
     {
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+        std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
         if (object && static_cast<MCGameObject&>(*object).IsCaptured())
         {
@@ -544,7 +544,7 @@ auto ExecHbIsCapturable(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.ExecExpression();
     int captureable = 0;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object)
     {
@@ -562,7 +562,7 @@ auto ExecHbWasEverCapturable(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.ExecExpression();
     int32_t captureable = 0;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object)
     {
@@ -619,7 +619,7 @@ auto ExecHbSetBuildingName(MCAblRuntime& abl) -> void
     int32_t partId = abl.Top().Integer;
     abl.Pop();
     uint32_t stringId = static_cast<uint32_t>(abl.NextInteger());
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && static_cast<MCGameObject&>(*object).IsBuilding())
     {
@@ -648,7 +648,7 @@ namespace
     auto CallStrike(int32_t strikeType, int32_t targetId, MCVector3D& position, int forClansOnPoint,
                     int forClansOnTarget, float delay) -> void
     {
-        const auto target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(targetId));
+        const auto target = std::static_pointer_cast<MCGameObject>(ScriptObject(targetId));
 
         if (!target)
         {
@@ -726,7 +726,7 @@ auto ExecHbLoadElementals(MCAblRuntime& abl) -> void
 
     if (abl.Brain.Object() && abl.Brain.Object()->ObjectClass == MCObjectClass::Elemental)
     {
-        std::shared_ptr<MCBaseObject> carrier = ObjectList()->FindObjectFromPart(carrierId);
+        std::shared_ptr<MCBaseObject> carrier = ScriptObject(carrierId);
 
         if (carrier && carrier->ObjectClass == MCObjectClass::GroundVehicle &&
             static_cast<MCGroundVehicle&>(*carrier).ElementalCarrier != 0)
@@ -767,7 +767,7 @@ auto ExecHbAddPrisoner(MCAblRuntime& abl) -> MCAblTypeId
     abl.ExecExpression();
     int32_t pilotIndex = abl.Top().Integer;
     int32_t result = -1;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(buildingId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(buildingId);
 
     if (object && static_cast<MCGameObject&>(*object).IsBuilding() && Scenario())
     {
@@ -823,7 +823,7 @@ auto ExecHbSetTrainSpeed(MCAblRuntime& abl) -> void
     int32_t partId = abl.Top().Integer;
     abl.Pop();
     float speed = abl.NextReal();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && object->ObjectClass == MCObjectClass::TrainCar)
     {
@@ -850,7 +850,7 @@ namespace
         abl.ExecExpression();
         int32_t partId = abl.Top().Integer;
         abl.Pop();
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+        std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
         if (object && object->ObjectClass == MCObjectClass::Gate)
         {
@@ -887,7 +887,7 @@ auto ExecHbIsGateOpen(MCAblRuntime& abl) -> MCAblTypeId
 
     if (!IsGroupId(partId))
     {
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+        std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
         if (object && object->ObjectClass == MCObjectClass::Gate)
         {
@@ -986,7 +986,7 @@ auto ExecHbGetUnitStatus(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    std::shared_ptr<MCBaseObject> baseObject = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> baseObject = ScriptObject(abl.Top().Integer);
     abl.Top().Integer = 0;
 
     if (baseObject)
@@ -1138,7 +1138,7 @@ auto ExecHbRepair(MCAblRuntime& abl) -> void
     int32_t partId = abl.Top().Integer;
     abl.Pop();
     float points = abl.NextReal();
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && object->ObjectClass == MCObjectClass::BattleMech)
     {
@@ -1196,7 +1196,7 @@ auto ExecHbGetRepairState(MCAblRuntime& abl) -> MCAblTypeId
     // The percentage of internal structure and armor left, over the locations that aren't destroyed.
     double sum = 0.0;
     int32_t maximum = 0;
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
 
     if (object && IsMover(*object))
     {
@@ -1285,7 +1285,7 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
     // -1 ordered, 0 order refused, 1 bay out of points, 2 wrong kind of bay, 3 already this bay's, 4 bay busy,
     // 5 already being fixed, 6 needs nothing, 7 not a mech or vehicle, 8 not a repair bay, 9 other side.
     int32_t result = -1;
-    std::shared_ptr<MCBaseObject> bayObject = ObjectList()->FindObjectFromPart(bayId);
+    std::shared_ptr<MCBaseObject> bayObject = ScriptObject(bayId);
 
     if (!bayObject || bayObject->ObjectClass != MCObjectClass::TreeBuilding ||
         static_cast<MCTreeBuilding&>(*bayObject).CanRefit == 0)
@@ -1298,7 +1298,7 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
 
         if (bay->GetRefitPoints() > 0.0f)
         {
-            std::shared_ptr<MCBaseObject> moverObject = ObjectList()->FindObjectFromPart(moverId);
+            std::shared_ptr<MCBaseObject> moverObject = ScriptObject(moverId);
 
             if (!moverObject || (moverObject->ObjectClass != MCObjectClass::BattleMech &&
                                  moverObject->ObjectClass != MCObjectClass::GroundVehicle))

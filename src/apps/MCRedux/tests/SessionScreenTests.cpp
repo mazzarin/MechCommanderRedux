@@ -773,8 +773,9 @@ TEST_CASE_ISOLATED("game: every room map's description lies inside its box in CH
 
     for (bool first = true; const MCMatchMap& map : MCMatchMaps())
     {
-        // CHOOSE MAP leaves out 1998's NA maps (a host on another build may still name one: the NA map test).
-        if (map.NoArtillery)
+        // CHOOSE MAP leaves out 1998's NA maps (a host on another build may still name one: the NA map test), and what
+        // isn't listed: a fan map its file hides, a co-op room's packet (a campaign mission's, written by a co-op test).
+        if (map.NoArtillery || !map.Listed)
         {
             continue;
         }

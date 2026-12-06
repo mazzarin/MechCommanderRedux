@@ -3,6 +3,7 @@
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
+#include "MCTwoGames.h"
 #include "RemadeScreens.h"
 #include "TestGame.h"
 #include "ai/MCMoveSystem.h"
@@ -83,8 +84,6 @@ namespace
     /// <summary>Whom the guest's game saw the turrets and the Renegades' guards fire at (MCRenegadesWatch).</summary>
     constexpr std::string_view GuestRenegadesFile = "guest-renegades";
 
-    /// <summary>How long a game waits for the other, which boots and loads beside it on a loaded machine.</summary>
-    constexpr std::chrono::seconds PeerWait{90};
     /// <summary>The battle's length, and its first part, the units only sent forward, in the match's seconds.</summary>
     constexpr float BattleSeconds = 60.0f;
     constexpr float AdvanceSeconds = 10.0f;
@@ -143,9 +142,8 @@ namespace
     /// <summary>The match's players: the host and the guest.</summary>
     constexpr size_t Players = 2;
 
-    /// <summary>The match's seconds in one of the clock's, the same in both games, and the least time a frame takes.</summary>
-    constexpr float MatchSpeed = 4.0f;
-    constexpr std::chrono::milliseconds LeastFrame{16};
+    using MCTwoGames::HostEnded;
+    using MCTwoGames::Say;
 
     /// <summary>A match's result with neither side the winner (MCMissionEnd).</summary>
     constexpr uint32_t BothSidesLost = 3;
@@ -823,18 +821,10 @@ namespace
 
     MCComputerWatch Watch;
 
-    /// <summary>
-    /// Runs a frame as long as the clock's time since the last (at <see cref="MatchSpeed"/>), so that both games' matches
-    /// go on together: the tests' frames are a fixed length, however fast each game runs them.
-    /// </summary>
+    /// <summary>A frame paced by the clock (MCTwoGames::PacedFrame), the computer units and the third side watched.</summary>
     void PlayFrame()
     {
-        static std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
-        std::this_thread::sleep_until(last + LeastFrame);
-        const auto now = std::chrono::steady_clock::now();
-        const float seconds = std::chrono::duration<float>(now - last).count() * MatchSpeed;
-        last = now;
-        MCTestGame::RunFrame(std::min(seconds, MCScenario::MaxFrameLength));
+        MCTwoGames::PacedFrame();
 
         if (Watch.Watching && MultiPlayer() != nullptr && MultiPlayer()->InMission && Scenario() != nullptr)
         {
@@ -843,41 +833,16 @@ namespace
         }
     }
 
-    /// <summary>The guest's: the host's word that its test has ended (none in the host's own game).</summary>
-    std::filesystem::path HostEnded;
-
-    /// <summary>
-    /// Plays until <paramref name="done"/>, for <see cref="PeerWait"/> at most, and no longer than the host's test: whether
-    /// it did.
-    /// </summary>
+    /// <summary>Plays until <paramref name="done"/> (MCTwoGames::PlayUntil), watching as each frame goes.</summary>
     bool PlayUntil(const std::function<bool()>& done)
     {
-        const auto deadline = std::chrono::steady_clock::now() + PeerWait;
-
-        while (!done())
-        {
-            if (std::chrono::steady_clock::now() >= deadline ||
-                (!HostEnded.empty() && std::filesystem::exists(HostEnded)))
-            {
-                return false;
-            }
-
-            PlayFrame();
-        }
-
-        return true;
+        return MCTwoGames::PlayUntil(done, PlayFrame);
     }
 
-    /// <summary>
-    /// Plays until <paramref name="done"/>, ending the test when that doesn't come, saying <paramref name="what"/> was
-    /// waited for and what the game's dialog says.
-    /// </summary>
+    /// <summary>Plays until <paramref name="done"/> or ends the test (MCTwoGames::PlayTo), watching as each frame goes.</summary>
     void PlayTo(std::string_view what, const std::function<bool()>& done)
     {
-        if (!PlayUntil(done))
-        {
-            FAIL(std::format("waited for {}; the dialog says \"{}\"", what, MCTestGuest::DialogText()));
-        }
+        MCTwoGames::PlayTo(what, done, PlayFrame);
     }
 
     /// <summary>Whether the match is over in this game.</summary>
@@ -1613,15 +1578,6 @@ namespace
         }
 
         return end;
-    }
-
-    /// <summary>Writes <paramref name="text"/> as the file <paramref name="path"/>, whole once it's there.</summary>
-    void Say(const std::filesystem::path& path, std::string_view text)
-    {
-        std::filesystem::path unfinished = path;
-        unfinished += ".part";
-        std::ofstream(unfinished) << text;
-        std::filesystem::rename(unfinished, path);
     }
 
     /// <summary>

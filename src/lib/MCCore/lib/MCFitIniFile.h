@@ -197,6 +197,11 @@ public:
     /// <summary>Writes a <c>[blockId]</c> line (after an empty line).</summary>
     /// <returns>The bytes written.</returns>
     int32_t WriteBlock(std::string_view blockId);
+    /// <summary>
+    /// Writes <paramref name="text"/> as it is, returning the bytes written. Port-only (Redux HD): public for a co-op
+    /// start file's players' units, written as a match's start file writes them (MCLogistics::CoopForceText).
+    /// </summary>
+    int32_t WriteText(std::string_view text);
     /// <summary>Writes <c>f varName=value</c>.</summary>
     int32_t WriteIdFloat(std::string_view varName, float value);
     /// <summary>Writes <c>b varName=TRUE</c> or <c>FALSE</c>.</summary>
@@ -315,9 +320,6 @@ private:
 
     /// <summary>Makes <paramref name="block"/>, one of the block table's, current.</summary>
     void SeekTo(std::vector<Block>::const_iterator block);
-
-    /// <summary>Writes formatted text, returning the bytes written.</summary>
-    int32_t WriteText(std::string_view text);
 
     /// <summary>The block table.</summary>
     std::vector<Block> _Blocks;

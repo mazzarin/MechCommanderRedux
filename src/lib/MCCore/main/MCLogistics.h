@@ -506,6 +506,45 @@ public:
     int32_t PrepareMultiplayerScenario(std::string_view scenarioName, std::string_view startFile);
 
     /// <summary>
+    /// Writes mission <paramref name="scenarioName"/>'s start file <paramref name="startFile"/>: the mission's own units,
+    /// objectives and groups, then the force. Single player's force is the player's drop (and the mission's salvage,
+    /// 1998's "Raven system"), with the logistics state the next mission reads. Port-only (Redux HD; the workspace's
+    /// SPEC-coop.md, "The mission's start file"): with <paramref name="coop"/>, a co-op match's: the mission's units
+    /// numbered as single player numbers them, its enemy under the Clans' computer commander and its allies under the
+    /// Inner Sphere's (MCCoopIds), every objective the players'; the force every player's drop
+    /// (<see cref="CoopForceText"/>), their artillery and the mission's briefing.
+    /// </summary>
+    int32_t WriteStartFile(std::string_view scenarioName, std::string_view startFile, bool coop);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op start file's blocks a match's load reads where single
+    /// player's reads the mission's own (<paramref name="mission"/>): its briefing ([Campaign]), and each commander's
+    /// artillery: every player's the mission's whole pool, the mission's enemy's as single player gives it.
+    /// </summary>
+    void WriteCoopBlocks(MCFitIniFile& mission, MCFitIniFile& out) const;
+
+    /// <summary>Port-only (Redux HD): a co-op start file's players' units (<see cref="CoopForceText"/>).</summary>
+    struct MCCoopForce
+    {
+        /// <summary>Their pilots', parts' and groups' blocks.</summary>
+        std::string Text;
+        /// <summary>The start file's warriors and parts with them (their highest numbers).</summary>
+        int32_t Warriors = 0;
+        int32_t Parts = 0;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): every player's drop as a co-op start file has it, after the
+    /// mission's own <paramref name="warriors"/> warriors and <paramref name="parts"/> parts: their pilots, their units
+    /// as a match's start file writes them (each under its player's commander at its lance's places), and a group a
+    /// player of its lance.
+    /// </summary>
+    MCCoopForce CoopForceText(int32_t warriors, int32_t parts);
+
+    /// <summary>The local player's deployed units into the match's drop slots, under its commander (its check-in id).</summary>
+    void TakeLocalDropSlots();
+
+    /// <summary>
     /// Whether the 1998 logistics codes can be typed: the cheats on (the cheats' file), in single player, outside the
     /// demo (a match's screens never take them, as in 1998).
     /// </summary>
@@ -825,6 +864,21 @@ extern std::string HoldString;
 extern std::array<bool, 7> LogCheatActive;
 /// <summary>The multiplayer players' colors (gamesys.fit's mPlayerColors).</summary>
 extern std::array<int32_t, 6> MultiPlayerColors;
+
+/// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op player's lance of drop places.</summary>
+struct MCCoopLance
+{
+    MCLogistics::DropZonePosition Zone;
+    std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots> Places;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "What the player sees"): the lance of places beside a mission's
+/// drop zone at <paramref name="zone"/> with <paramref name="places"/>, for a co-op player past the mission's zones: the
+/// same places, the zone moved across by their width and a place's spacing, toward the map's middle.
+/// </summary>
+MCCoopLance MCCoopBesideZone(const MCLogistics::DropZonePosition& zone,
+                             const std::array<MCLogistics::DeploySlotInfo, MCLogistics::LanceSlots>& places);
 
 /// <summary>How many characters of a cheat code have been typed.</summary>
 extern int32_t LogCurCheatChar;

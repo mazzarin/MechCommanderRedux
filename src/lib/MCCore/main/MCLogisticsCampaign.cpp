@@ -5,6 +5,7 @@
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "logistics/MCDeploy.h"
+#include "mission/MCCoopIds.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "ai/MCMoveGeometry.h"
 #include "logistics/MCPurMechList.h"
@@ -1413,7 +1414,11 @@ auto MCLogistics::GetCurrentMission() -> void
     {
         // Each player on the team gets an equal share of the tonnage.
         MaxDeployTonnage /= static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
-        briefingFile = ReadRequiredText(file, MultiPlayer()->HomeTeam == 0 ? "ISBriefingFile" : "ClanBriefingFile",
+        // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op match's, a campaign mission's, is its own.
+        briefingFile = ReadRequiredText(file,
+                                        MCCoopIds::Played()            ? "BriefingFile"
+                                        : MultiPlayer()->HomeTeam == 0 ? "ISBriefingFile"
+                                                                       : "ClanBriefingFile",
                                         0x7f, " Could not find BriefingFile variable in mission file ");
     }
 
@@ -1474,6 +1479,19 @@ auto MCLogistics::GetCurrentMission() -> void
                                                " Could not read OffsetY block in mission file ");
             info.Rotation = ReadRequired<float>(file, std::format("Rotation{}", slot),
                                                 " Could not read Rotation block in mission file ");
+        }
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's lance past the
+    // mission's zones drops beside one of them (MCCoopBesideZone).
+    if (MCCoopIds::Played() && numDropZones > 0)
+    {
+        for (size_t lance = static_cast<size_t>(numDropZones); lance < NumLances; lance++)
+        {
+            const size_t zone = lance % static_cast<size_t>(numDropZones);
+            const MCCoopLance beside = MCCoopBesideZone(DropZonePositions[zone], DeploySlotPlacements[zone]);
+            DropZonePositions[lance] = beside.Zone;
+            DeploySlotPlacements[lance] = beside.Places;
         }
     }
 

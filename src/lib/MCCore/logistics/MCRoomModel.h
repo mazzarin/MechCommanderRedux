@@ -330,6 +330,11 @@ public:
     void SetPoints(int8_t team, int32_t points);
     /// <summary>Loads the multiplayer mission <paramref name="mission"/> (its packet's name), asking everyone for it.</summary>
     void ChooseMission(std::string_view mission);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md): loads campaign mission <paramref name="mission"/> as a co-op
+    /// room's, its room packet written here first (MCCoopRoom); whether it could be.
+    /// </summary>
+    bool ChooseCoopMission(std::string_view mission);
     /// <summary>Starts the match (the host's BEGIN PLANNING), when it can start and no one waits on MCO or is let in.</summary>
     void BeginPlanning();
 

@@ -559,6 +559,9 @@
     <ClInclude Include="tests\MCTestShapes.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\MCTwoGames.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\RemadeScreens.h">
       <Filter>tests</Filter>
     </ClInclude>

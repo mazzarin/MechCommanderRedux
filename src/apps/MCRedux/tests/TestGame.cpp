@@ -23,6 +23,8 @@
 #include "logistics/MCPurVehicleList.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCUnitLimits.h"
+#include "ai/MCMoveSystem.h"
+#include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
 #include "appear/MCAppearanceTypeList.h"
 #include "lib/MCPacketFile.h"
@@ -74,6 +76,26 @@ namespace
 
 namespace MCTestGame
 {
+    bool CellPassable(int32_t row, int32_t col)
+    {
+        if (row < 0 || col < 0 || row >= GameMap().Height * 3 || col >= GameMap().Width * 3)
+        {
+            return false;
+        }
+
+        return GameMap().Map[(row / 3) * GameMap().Width + col / 3].GetCellPassable(row % 3, col % 3) != 0;
+    }
+
+    std::pair<int32_t, int32_t> CellAt(MCVector3D position)
+    {
+        int32_t tileR = 0;
+        int32_t tileC = 0;
+        int32_t cellR = 0;
+        int32_t cellC = 0;
+        GameMap().WorldToMapPos(position, tileR, tileC, cellR, cellC);
+        return {tileR * 3 + cellR, tileC * 3 + cellC};
+    }
+
     std::function<void()> OnPresent;
     MCBootOptions BootOptions;
 

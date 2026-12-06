@@ -147,8 +147,8 @@ namespace
         MCDropNameLine(map.Description, map.Name, map.Written);
 
         // Port-only (Redux HD): a map that needs what this build doesn't know is a later build's, which this one can't
-        // play.
-        map.Listed = map.Listed && map.Needs.Playable();
+        // play; a co-op room's packet (logistics/MCCoopRoom.h) is a campaign mission's, not a match map.
+        map.Listed = map.Listed && map.Needs.Playable() && (map.Needs.Features & MCMatchFeature::Coop) == 0;
     }
 
     /// <summary>

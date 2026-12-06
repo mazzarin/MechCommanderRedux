@@ -55,6 +55,7 @@
 #include "sprite/MCVfxBuildingAppearance.h"
 #include "terrain/MCTacticalMap.h"
 #include "terrain/MCTerrain.h"
+#include "mission/MCCoopIds.h"
 
 // The running unit: its pilot, targets, contacts, weapons, alarms and memory cells.
 
@@ -64,7 +65,7 @@ auto ExecHbGetId(MCAblRuntime& abl) -> MCAblTypeId
 
     if (abl.Brain.Object())
     {
-        abl.Top().Integer = abl.Brain.Object()->PartId;
+        abl.Top().Integer = MCCoopIds::ToScript(abl.Brain.Object()->PartId);
     }
 
     abl.GetCodeToken();
@@ -123,7 +124,7 @@ auto ExecHbGetTarget(MCAblRuntime& abl) -> MCAblTypeId
 
                 if (target)
                 {
-                    abl.Top().Integer = target->PartId;
+                    abl.Top().Integer = MCCoopIds::ToScript(target->PartId);
                 }
             }
         }
@@ -135,7 +136,7 @@ auto ExecHbGetTarget(MCAblRuntime& abl) -> MCAblTypeId
         // Port fix: the original reads the part id of a null target.
         if (target)
         {
-            abl.Top().Integer = target->PartId;
+            abl.Top().Integer = MCCoopIds::ToScript(target->PartId);
         }
     }
 
@@ -207,10 +208,10 @@ auto ExecHbSelectObject(MCAblRuntime& abl) -> MCAblTypeId
 
     if (abl.Brain.Object())
     {
-        previousId = abl.Brain.Object()->PartId;
+        previousId = MCCoopIds::ToScript(abl.Brain.Object()->PartId);
     }
 
-    std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(abl.Top().Integer);
+    std::shared_ptr<MCBaseObject> object = ScriptObject(abl.Top().Integer);
 
     if (object)
     {
@@ -294,8 +295,15 @@ auto ExecHbGetContacts(MCAblRuntime& abl) -> MCAblTypeId
         // The script's list takes as many as the team's contact list holds (the original wrote it unchecked).
         const std::shared_ptr<MCTeam> team = abl.Brain.Object()->GetTeam();
         const int32_t maxContacts = (contactCriteria & 0x10) != 0 ? team->NumSensorContacts() : team->NumLosContacts();
-        abl.Top().Integer = team->GetContacts(
-            *abl.Brain.Object(), ArrayArgument(contacts, static_cast<size_t>(maxContacts)), contactCriteria, sortType);
+        const std::span<int32_t> found = ArrayArgument(contacts, static_cast<size_t>(maxContacts));
+        abl.Top().Integer = team->GetContacts(*abl.Brain.Object(), found, contactCriteria, sortType);
+
+        // Port-only (Redux HD): in co-op, the mission's numbers (MCCoopIds).
+        for (int32_t& contact :
+             found.first(std::min(found.size(), static_cast<size_t>(std::max(abl.Top().Integer, 0)))))
+        {
+            contact = MCCoopIds::ToScript(contact);
+        }
     }
 
     abl.GetCodeToken();
@@ -423,7 +431,7 @@ auto ExecHbIsContact(MCAblRuntime& abl) -> MCAblTypeId
 auto ExecHbGetContactId(MCAblRuntime& abl) -> MCAblTypeId
 {
     const std::shared_ptr<MCGameObject> contact = abl.Brain.Contact();
-    abl.PushInteger(contact ? contact->PartId : 0);
+    abl.PushInteger(contact ? MCCoopIds::ToScript(contact->PartId) : 0);
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -645,7 +653,7 @@ auto ExecHbGetChallenger(MCAblRuntime& abl) -> MCAblTypeId
 
             if (challenger)
             {
-                abl.Top().Integer = challenger->PartId;
+                abl.Top().Integer = MCCoopIds::ToScript(challenger->PartId);
             }
         }
     }
@@ -680,8 +688,10 @@ auto ExecHbGetAttackers(MCAblRuntime& abl) -> MCAblTypeId
     {
         const std::vector<uint32_t> attackers = abl.Brain.Warrior()->GetAttackers(seconds);
         // Only as many as the script's array holds (OB-173).
-        std::ranges::copy(std::span(attackers).first(std::min(attackers.size(), attackerList.size())),
-                          attackerList.begin());
+        // Port-only (Redux HD): in co-op, the mission's numbers (MCCoopIds).
+        std::ranges::transform(std::span(attackers).first(std::min(attackers.size(), attackerList.size())),
+                               attackerList.begin(), [](uint32_t attacker)
+                               { return static_cast<uint32_t>(MCCoopIds::ToScript(static_cast<int32_t>(attacker))); });
         abl.Top().Integer = static_cast<int32_t>(attackers.size());
     }
 
@@ -694,7 +704,7 @@ auto ExecHbGetAttackerInfo(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    uint32_t attackerId = static_cast<uint32_t>(abl.Top().Integer);
+    uint32_t attackerId = static_cast<uint32_t>(MCCoopIds::FromScript(abl.Top().Integer));
     abl.Top().Real = 1000000.0f;
 
     if ((attackerId == 0 || attackerId > 0x1ff) && abl.Brain.Warrior())
@@ -953,7 +963,7 @@ auto ExecHbGetUnitMates(MCAblRuntime& abl) -> MCAblTypeId
     // As many as the script's array holds (issue #25: the original wrote every mate); the count is still all of them.
     for (size_t i = 0; i < std::min(movers.size(), mateList.size()); i++)
     {
-        mateList[i] = movers[i]->PartId;
+        mateList[i] = MCCoopIds::ToScript(movers[i]->PartId);
     }
 
     abl.Top().Integer = static_cast<int32_t>(movers.size());

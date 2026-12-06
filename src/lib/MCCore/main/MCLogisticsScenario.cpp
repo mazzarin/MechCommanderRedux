@@ -9,8 +9,12 @@
 #include "main/MCSystemConfig.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
+#include "linkup/MCFidpPlayer.h"
+#include "linkup/MCSessionManager.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
 
 namespace
 {
@@ -75,6 +79,15 @@ namespace
         float FloatValue = 0.0f;
         std::string Text;
     };
+
+    /// <summary>
+    /// Port-only (Redux HD): a co-op start file's commander blocks' strikes (small, large, sensor probes, cameras), as a
+    /// match's load reads them (MCScenario::LoadGroups), and the mission's enemy's of each (MCScenario::LoadForces).
+    /// </summary>
+    constexpr size_t CoopStrikeKinds = 4;
+    constexpr std::array<std::string_view, CoopStrikeKinds> CoopStrikeKeys = {"NumSmallStrikes", "NumLargeStrikes",
+                                                                              "NumSensorStrikes", "NumCameraDrones"};
+    constexpr int32_t EnemyStrikes = 999;
 
     /// <summary>A salvaged part's place on the map.</summary>
     struct MCPartPlace
@@ -151,6 +164,46 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
         }
     }
 
+    return WriteStartFile(scenarioName, startFile, false);
+}
+
+auto MCLogistics::WriteCoopBlocks(MCFitIniFile& mission, MCFitIniFile& out) const -> void
+{
+    const auto check = [](bool ok, std::string_view message) { MCScenarioCopier::Check(ok, message); };
+    check(mission.SeekBlock("Campaign") == 0, " Could not find the mission's Campaign block ");
+    const MCFitResult<std::string> briefing = mission.Read<std::string>("BriefingFile");
+    check(briefing.has_value(), " Could not find the mission's BriefingFile ");
+    check(out.WriteBlock("Campaign") > 0 && out.WriteIdString("BriefingFile", *briefing) > 0,
+          " Could not write the briefing in the Campaign block ");
+
+    // The players' pool: the mission's strikes, probes and cameras, as single player's commander has them.
+    check(mission.SeekBlock("Artillery") == 0, " could not find Artillery block in Scenario File ");
+    const std::array<int32_t, CoopStrikeKinds> pool = {
+        mission.Read<int32_t>("NumSmallStrikes").value_or(0), mission.Read<int32_t>("NumLargeStrikes").value_or(0),
+        mission.Read<int32_t>("NumSensorStrikes").value_or(0), mission.Read<int32_t>("NumCameraStrikes").value_or(0)};
+    const auto commander = [&](int32_t id, const std::array<int32_t, CoopStrikeKinds>& strikes)
+    {
+        check(out.WriteBlock(std::format("Commander:{}", id)) > 0, " Could not write a commander's block ");
+
+        for (size_t kind = 0; kind < CoopStrikeKinds; kind++)
+        {
+            check(out.WriteIdLong(CoopStrikeKeys[kind], strikes[kind]) > 0, " Could not write a commander's strikes ");
+        }
+    };
+
+    for (const std::shared_ptr<MCFidpPlayer>& player : MultiPlayer()->SessionManager->GetPlayers(nullptr))
+    {
+        commander(static_cast<int32_t>(player->PlayerNumber), pool);
+    }
+
+    // The mission's enemy's, as single player's (MCScenario::LoadForces), for its script's strikes.
+    std::array<int32_t, CoopStrikeKinds> enemy{};
+    enemy.fill(EnemyStrikes);
+    commander(MCCoopIds::GameCommander(1), enemy);
+}
+
+auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view startFile, bool coop) -> int32_t
+{
     // Copy the mission's scenario file into the start file, block by block, then add the player's force.
     // Port: the original allocated both FitIniFiles (asserting it got the memory).
     MCFitIniFile in;
@@ -346,6 +399,9 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
     copy.String("ScenarioScript", 0x4f, " could not find ScenarioScript in Script Block ",
                 " could not write ScenarioScript in Script Block ");
 
+    // Port-only (Redux HD): a co-op match's mission units' control: the server's, or the other games' (as a match's).
+    const uint32_t coopControlType = MultiPlayer() != nullptr && MultiPlayer()->IsServer != 0 ? 2 : 3;
+
     // The computer-controlled parts and their pilots are copied renumbered from 1 (the player's parts are left
     // out; the force is added after them).
     result = in.SeekBlock("Warriors");
@@ -420,8 +476,21 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
         check(out.WriteBlock(std::format("Part{}", nextPart++)) > 0, " Could not write PartNumber Block ");
         copy.ULong("ObjectNumber", " Could not find ObjectNumber in PartNumber Block ",
                    " Could not write ObjectNumber in PartNumber Block ");
-        copy.ULong("ControlType", " Could not find ControlType in PartNumber Block ",
-                   " Could not write ControlType in PartNumber Block ");
+
+        if (!coop)
+        {
+            copy.ULong("ControlType", " Could not find ControlType in PartNumber Block ",
+                       " Could not write ControlType in PartNumber Block ");
+        }
+        else
+        {
+            // Port-only (Redux HD; the workspace's SPEC-coop.md): the host's game runs the mission's units, the guests'
+            // follow its updates, as a match's computer units.
+            check(ReadEntry(in, "ControlType", copy.ULongValue), " Could not find ControlType in PartNumber Block ");
+            check(out.WriteIdULong("ControlType", coopControlType) > 0,
+                  " Could not write ControlType in PartNumber Block ");
+        }
+
         copy.ULong("ControlDataType", " Could not find ControlDataType in PartNumber Block ",
                    " Could not write ControlDataType in PartNumber Block ");
         copy.String("ObjectProfile", 9, " Could not find ObjectProfile in PartNumber Block ",
@@ -441,8 +510,21 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
                    " Could not write Rotation in PartNumber Block ");
         copy.Char("TeamId", " Could not find TeamId in PartNumber Block ",
                   " Could not write TeamId in PartNumber Block ");
-        copy.Char("CommanderId", " Could not find CommanderId in PartNumber Block ",
+
+        if (!coop)
+        {
+            copy.Char("CommanderId", " Could not find CommanderId in PartNumber Block ",
+                      " Could not write CommanderId in PartNumber Block ");
+        }
+        else
+        {
+            // Port-only (Redux HD): the mission's commander moved, its enemy and allies under the computer commanders.
+            char commander = 0;
+            check(ReadEntry(in, "CommanderId", commander), " Could not find CommanderId in PartNumber Block ");
+            check(out.WriteIdChar("CommanderId", static_cast<char>(MCCoopIds::GameCommander(commander))) > 0,
                   " Could not write CommanderId in PartNumber Block ");
+        }
+
         copy.ULong("Gesture", " Could not find Gesture in PartNumber Block ",
                    " Could not write Gesture in PartNumber Block ");
         copy.Float("Velocity", " Could not find Velocity in PartNumber Block ",
@@ -502,7 +584,14 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
     // Original behaviour: NumObjectives is written a second time.
     check(out.WriteIdULong("NumObjectives", numObjectives) > 0, " Could not write numObjectives in Objective Block ");
 
-    if (numInnerSphereObjectives != 0 || numClanObjectives != 0)
+    // Port-only (Redux HD): a co-op match's are every one the players' (a match's load reads each side's count).
+    if (coop)
+    {
+        check(out.WriteIdULong("NumInnerSphereObjectives", numObjectives) > 0,
+              " Could not write numInnerSphereObjectives in Objective Block ");
+        check(out.WriteIdULong("NumClanObjectives", 0) > 0, " Could not write numClanObjectives in Objective Block ");
+    }
+    else if (numInnerSphereObjectives != 0 || numClanObjectives != 0)
     {
         check(out.WriteIdULong("NumInnerSphereObjectives", numInnerSphereObjectives) > 0,
               " Could not write numInnerSphereObjectives in Objective Block ");
@@ -535,19 +624,22 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
     std::array<int32_t, 12> mates{};
 
     // The computer's commanders' groups, with their first five members renumbered.
-    auto copyGroups = [&](std::string_view prefix, std::string_view writeMessage, std::string_view findMatesMessage,
+    // Port-only (Redux HD): in co-op under the commander the mission's moves to (MCCoopIds), each group its number.
+    auto copyGroups = [&](int32_t commander, std::string_view writeMessage, std::string_view findMatesMessage,
                           std::string_view writeMatesMessage)
     {
+        const int32_t outCommander = coop ? MCCoopIds::GameCommander(commander) : commander;
+
         for (int32_t group = 0;; group++)
         {
-            const std::string block = std::format("{}{}", prefix, group);
+            const std::string block = std::format("Commander{}Group:{}", commander, group);
 
             if (in.SeekBlock(block) != 0)
             {
                 break;
             }
 
-            check(out.WriteBlock(block) > 0, writeMessage);
+            check(out.WriteBlock(std::format("Commander{}Group:{}", outCommander, group)) > 0, writeMessage);
             mates.fill(0);
             check(in.ReadArray("Mates", std::span<int32_t>(mates)).has_value(), findMatesMessage);
 
@@ -563,10 +655,10 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
         }
     };
 
-    copyGroups("Commander1Group:", " could not write Commander1Groupx in Scenario File ",
+    copyGroups(1, " could not write Commander1Groupx in Scenario File ",
                " could not find Mates in ClanTeam in Scenario File ",
                " could not write Mates in ClanTeam in Scenario File ");
-    copyGroups("Commander2Group:", " could not write Commander2Groupx in Scenario File ",
+    copyGroups(2, " could not write Commander2Groupx in Scenario File ",
                " could not find Mates in AlliedTeam in Scenario File ",
                " could not write Mates in AlliedTeam in Scenario File ");
 
@@ -587,7 +679,11 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
         check(ReadEntry(in, "Rotation", place.Rotation), " Could not find Raven Part Rotation ");
     };
 
-    for (int32_t part = 1; part <= static_cast<int32_t>(copy.ULongValue); part++)
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): none in co-op, whose mission's inactive player-side parts stay
+    // the host's game's, as the mission has them, until the mission hands them over.
+    const int32_t ravenScan = coop ? 0 : static_cast<int32_t>(copy.ULongValue);
+
+    for (int32_t part = 1; part <= ravenScan; part++)
     {
         check(in.SeekBlock(std::format("Part{}", part)) == 0, " Could not locate part block");
         char teamID = 0;
@@ -709,6 +805,72 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
                 slot.Unit = mechIndex--;
             }
         }
+    }
+
+    // The warriors' and parts' counts (given the numbers past the last of each), and the mission's trains, as they are.
+    auto writeCounts = [&](int32_t warriors, int32_t parts)
+    {
+        Assert(in.SeekBlock("Warriors") == 0, 0, " Could not find Warriors Block ");
+        Assert(out.WriteBlock("Warriors") > 0, 0, " Could not write Warriors Block ");
+        uint8_t captureChance = 0;
+        Assert(ReadEntry(in, "CaptureChance", captureChance), 0, " Could not read captureChance in Warriors Block ");
+        Assert(out.WriteIdUChar("CaptureChance", captureChance) > 0, 0,
+               " Could not write captureChance in Warriors Block ");
+        check(out.WriteIdULong("NumWarriors", static_cast<uint32_t>(warriors - 1)) > 0,
+              " Could not write NumWarriors in Warriors Block ");
+
+        if (ReadText(in, "BrainParameterFile", 0xff, copy.Text))
+        {
+            check(out.WriteIdString("BrainParameterFile", copy.Text) > 0,
+                  " could not write BrainParameterFile in Warriors Block ");
+        }
+
+        check(out.WriteBlock("Parts") > 0, " Could not write Parts Block ");
+        check(out.WriteIdULong("NumParts", static_cast<uint32_t>(parts - 1)) > 0,
+              " Could not write NumParts in Parts Block ");
+    };
+
+    auto writeTrains = [&]
+    {
+        if (in.SeekBlock("Trains") == 0)
+        {
+            int32_t numTrains = 0;
+            check(ReadEntry(in, "NumTrains", numTrains), " Could not read numTrains ");
+            out.WriteBlock("Trains");
+            out.WriteIdLong("NumTrains", numTrains);
+
+            for (int32_t train = 0; train < numTrains; train++)
+            {
+                const std::string block = std::format("Train{}", train);
+                check(in.SeekBlock(block) == 0, " could not find trainBlock ");
+                int32_t numCars = 0;
+                check(ReadEntry(in, "NumCars", numCars), " could not find numCars ");
+                out.WriteBlock(block);
+                out.WriteIdLong("NumCars", numCars);
+
+                for (int32_t car = 0; car < numCars; car++)
+                {
+                    const std::string carName = std::format("Car{}", car);
+                    int32_t carPart = 0;
+                    check(ReadEntry(in, carName, carPart), " could not find carBlock ");
+                    out.WriteIdLong(carName, carPart);
+                }
+            }
+        }
+    };
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op match's force is every player's drop, as a match's
+    // start file has it; with the players' artillery and the mission's briefing.
+    if (coop)
+    {
+        const MCCoopForce force = CoopForceText(firstForceWarrior - 1, firstForcePart - 1);
+        check(out.WriteText(force.Text) > 0, " Could not write the players' units ");
+        writeCounts(force.Warriors + 1, force.Parts + 1);
+        writeTrains();
+        WriteCoopBlocks(in, out);
+        in.Close();
+        out.Close();
+        return 0;
     }
 
     // The force's pilots (vehicle crews from their profiles). The salvage went to the head of the lists, so the
@@ -839,24 +1001,7 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
         }
     }
 
-    Assert(in.SeekBlock("Warriors") == 0, 0, " Could not find Warriors Block ");
-    Assert(out.WriteBlock("Warriors") > 0, 0, " Could not write Warriors Block ");
-    uint8_t captureChance = 0;
-    Assert(ReadEntry(in, "CaptureChance", captureChance), 0, " Could not read captureChance in Warriors Block ");
-    Assert(out.WriteIdUChar("CaptureChance", captureChance) > 0, 0,
-           " Could not write captureChance in Warriors Block ");
-    check(out.WriteIdULong("NumWarriors", static_cast<uint32_t>(warriorNumber - 1)) > 0,
-          " Could not write NumWarriors in Warriors Block ");
-
-    if (ReadText(in, "BrainParameterFile", 0xff, copy.Text))
-    {
-        check(out.WriteIdString("BrainParameterFile", copy.Text) > 0,
-              " could not write BrainParameterFile in Warriors Block ");
-    }
-
-    check(out.WriteBlock("Parts") > 0, " Could not write Parts Block ");
-    check(out.WriteIdULong("NumParts", static_cast<uint32_t>(partNumber - 1)) > 0,
-          " Could not write NumParts in Parts Block ");
+    writeCounts(warriorNumber, partNumber);
 
     // The player's commander groups: one per lance in use, from the first one.
     size_t firstLance = 0;
@@ -898,32 +1043,7 @@ auto MCLogistics::PrepareScenario(std::string_view scenarioName, std::string_vie
         groupNumber++;
     }
 
-    if (in.SeekBlock("Trains") == 0)
-    {
-        int32_t numTrains = 0;
-        check(ReadEntry(in, "NumTrains", numTrains), " Could not read numTrains ");
-        out.WriteBlock("Trains");
-        out.WriteIdLong("NumTrains", numTrains);
-
-        for (int32_t train = 0; train < numTrains; train++)
-        {
-            const std::string block = std::format("Train{}", train);
-            check(in.SeekBlock(block) == 0, " could not find trainBlock ");
-            int32_t numCars = 0;
-            check(ReadEntry(in, "NumCars", numCars), " could not find numCars ");
-            out.WriteBlock(block);
-            out.WriteIdLong("NumCars", numCars);
-
-            for (int32_t car = 0; car < numCars; car++)
-            {
-                const std::string carName = std::format("Car{}", car);
-                int32_t carPart = 0;
-                check(ReadEntry(in, carName, carPart), " could not find carBlock ");
-                out.WriteIdLong(carName, carPart);
-            }
-        }
-    }
-
+    writeTrains();
     in.Close();
     out.Close();
 

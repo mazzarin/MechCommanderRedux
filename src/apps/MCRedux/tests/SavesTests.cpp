@@ -1010,8 +1010,18 @@ namespace
                     continue;
                 }
 
+                // A folder's link made as a folder's (Windows tells the two apart; a file's link to a folder opens nothing).
                 std::error_code error;
-                std::filesystem::create_symlink(entry.path(), _Folder.Path() / entry.path().filename(), error);
+                const std::filesystem::path link = _Folder.Path() / entry.path().filename();
+
+                if (entry.is_directory(error))
+                {
+                    std::filesystem::create_directory_symlink(entry.path(), link, error);
+                }
+                else if (!error)
+                {
+                    std::filesystem::create_symlink(entry.path(), link, error);
+                }
 
                 if (error)
                 {

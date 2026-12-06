@@ -226,6 +226,12 @@ namespace
     }
 }
 
+auto MCAblRoutineName(MCAblRoutineKey key) -> std::string_view
+{
+    const auto routine = std::ranges::find(StandardRoutines, key, &MCStandardRoutine::Key);
+    return routine != std::ranges::end(StandardRoutines) ? routine->Name : std::string_view{};
+}
+
 MCAblSymbolTable::MCAblSymbolTable()
 {
     // The code a return jumps to (the original's static exitRoutineCode).

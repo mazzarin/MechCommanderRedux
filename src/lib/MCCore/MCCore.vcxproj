@@ -46,6 +46,7 @@
     <ClCompile Include="abl\MCAblCallCompiler.cpp" />
     <ClCompile Include="abl\MCAblCodeWriter.cpp" />
     <ClCompile Include="abl\MCAblCompiler.cpp" />
+    <ClCompile Include="abl\MCAblCoopLedger.cpp" />
     <ClCompile Include="abl\MCAblDebugger.cpp" />
     <ClCompile Include="abl\MCAblDebuggerWindow.cpp" />
     <ClCompile Include="abl\MCAblDeclarations.cpp" />
@@ -634,6 +635,7 @@
     <ClInclude Include="abl\MCAblCode.h" />
     <ClInclude Include="abl\MCAblCodeWriter.h" />
     <ClInclude Include="abl\MCAblCompiler.h" />
+    <ClInclude Include="abl\MCAblCoopLedger.h" />
     <ClInclude Include="abl\MCAblDebugger.h" />
     <ClInclude Include="abl\MCAblDebuggerWindow.h" />
     <ClInclude Include="abl\MCAblErrors.h" />

@@ -92,3 +92,9 @@ private:
 
 /// <summary>The ABL symbol table of the current context (only between AblInit and AblClose).</summary>
 MCAblSymbolTable& AblSymbols();
+
+/// <summary>
+/// Port-only (Redux HD): routine <paramref name="key"/>'s ABL name as scripts write it ("setobjectivestatus"), the
+/// first registered with it; empty for a key no script can name.
+/// </summary>
+std::string_view MCAblRoutineName(MCAblRoutineKey key);

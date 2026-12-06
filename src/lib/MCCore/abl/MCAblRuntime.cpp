@@ -145,6 +145,7 @@ auto MCAblRuntime::CompileAndRegister(std::string_view fileName, MCAblLibraryId 
     entry.SourceFiles = std::move(compiled->SourceFiles);
     entry.LibrariesUsed = std::move(compiled->LibrariesUsed);
     entry.StaticSizes = std::move(compiled->StaticSizes);
+    entry.RoutinesCalled = std::move(compiled->RoutinesCalled);
     return static_cast<int32_t>(_Modules.size()) - 1;
 }
 

@@ -76,7 +76,7 @@ auto MCAblCompiler::CompileModule() -> MCAblCompiledModule
         SyntaxError(MCAblSyntaxError::ValueOutOfRange);
     }
 
-    return {module.Id, _Scanner.SourceFiles(), _LibrariesUsed, _StaticSizes, _LiteralClashes};
+    return {module.Id, _Scanner.SourceFiles(), _LibrariesUsed, _StaticSizes, _LiteralClashes, _RoutinesCalled};
 }
 
 auto MCAblCompiler::NextToken() -> void
@@ -553,6 +553,11 @@ auto MCAblCompiler::RoutineCall(const MCAblSymbol& routine) -> MCAblTypeId
 
     if (key != MCAblRoutineKey::Declared && key != MCAblRoutineKey::Forward)
     {
+        if (!std::ranges::contains(_RoutinesCalled, key))
+        {
+            _RoutinesCalled.push_back(key);
+        }
+
         resultType = CompileStandardRoutineCall(*this, routine.Defn.Info.Routine.Key);
     }
     else

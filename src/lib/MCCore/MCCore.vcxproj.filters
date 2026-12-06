@@ -81,6 +81,9 @@
     <ClCompile Include="abl\MCAblCompiler.cpp">
       <Filter>abl</Filter>
     </ClCompile>
+    <ClCompile Include="abl\MCAblCoopLedger.cpp">
+      <Filter>abl</Filter>
+    </ClCompile>
     <ClCompile Include="abl\MCAblDebugger.cpp">
       <Filter>abl</Filter>
     </ClCompile>
@@ -1634,6 +1637,9 @@
       <Filter>abl</Filter>
     </ClInclude>
     <ClInclude Include="abl\MCAblCompiler.h">
+      <Filter>abl</Filter>
+    </ClInclude>
+    <ClInclude Include="abl\MCAblCoopLedger.h">
       <Filter>abl</Filter>
     </ClInclude>
     <ClInclude Include="abl\MCAblDebugger.h">

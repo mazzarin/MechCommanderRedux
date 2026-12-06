@@ -1,8 +1,10 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "TestGame.h"
+#include "MCMissionModules.h"
 #include "abl/MCAblCompiler.h"
 #include "abl/MCAblRuntime.h"
+#include "abl/MCAblSymbolTable.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "lib/MCFastFile.h"
 #include "lib/MCFastFileSet.h"
@@ -191,6 +193,41 @@ TEST_CASE("abl: a module compiled and run from memory keeps its statics and give
     // The instance unregisters itself and gives its statics back.
     CHECK(AblRuntime()->Instances().empty());
     CHECK_EQ(AblRuntime()->BlockCount(), 0u);
+    AblClose();
+}
+
+/// <summary>
+/// Port-only (Redux HD): a compiled module lists the standard routines its code calls, each once in the order first
+/// called, its functions' calls with its own: what co-op's ledger sorts (abl/MCAblCoopLedger.h). The registry keeps the
+/// list with the module.
+/// </summary>
+TEST_CASE("abl compiler: a module lists the standard routines its code calls, each once")
+{
+    MCTestContextScope scope;
+    MCMemoryFileSource& files = scope.Context().SetFiles(std::make_unique<MCMemoryFileSource>());
+    files.AddFile("data\\missions\\calls.abl", "module Calls : integer;\n"
+                                               "var\n"
+                                               "    real t;\n"
+                                               "function alarm;\n"
+                                               "    code\n"
+                                               "        playBetty(3);\n"
+                                               "        setTimer(7, 2.0);\n"
+                                               "endfunction;\n"
+                                               "code\n"
+                                               "    t = getTime;\n"
+                                               "    setTimer(8, 1.0);\n"
+                                               "    alarm;\n"
+                                               "    t = getTime;\n"
+                                               "    return (0);\n"
+                                               "endmodule.\n");
+    StartAbl();
+    const int32_t handle = AblPreProcess("data\\missions\\calls.abl");
+    REQUIRE(handle >= 0);
+    CHECK_EQ(AblRuntime()->Module(handle).RoutinesCalled,
+             (std::vector<MCAblRoutineKey>{MCAblRoutineKey::PlayBetty, MCAblRoutineKey::SetTimer,
+                                           MCAblRoutineKey::GetTime, MCAblRoutineKey::Return}));
+    CHECK_EQ(MCAblRoutineName(MCAblRoutineKey::SetTimer), "settimer");
+    CHECK_EQ(MCAblRoutineName(MCAblRoutineKey::Count), "");
     AblClose();
 }
 
@@ -626,60 +663,25 @@ TEST_CASE("game: every retail mission's ABL compiles: its libraries, its script 
 
     for (const std::string& mission : missions)
     {
-        MCFitIniFile fit;
+        const std::optional<MCMissionModules> loaded = MCReadMissionModules(mission);
 
-        if (fit.Open(mission) != NO_ERR || fit.SeekBlock("Script") != NO_ERR)
+        if (!loaded.has_value())
         {
             continue;
         }
 
-        const auto script = fit.Read<std::string>("ScenarioScript");
-        REQUIRE(script.has_value());
         MCTest::Scope entry(mission);
         missionCount++;
 
         // The scenario's order: Library0.., the script, then each warrior's brain (once per file).
         StartAbl();
 
-        if (fit.SeekBlock("ABLibraries") == NO_ERR)
+        for (const std::string& library : loaded->Libraries)
         {
-            for (int32_t i = 0;; i++)
-            {
-                const auto library = fit.Read<std::string>(std::format("Library{}", i));
-
-                if (!library)
-                {
-                    break;
-                }
-
-                REQUIRE_EQ(AblLoadLibrary(std::format("data\\missions\\{}.abx", *library)), 0);
-            }
+            REQUIRE_EQ(AblLoadLibrary(library), 0);
         }
 
-        std::vector<std::string> modules = {std::format("data\\missions\\{}.abl", *script)};
-
-        if (fit.SeekBlock("Warriors") == NO_ERR)
-        {
-            const uint32_t numWarriors = fit.Read<uint32_t>("NumWarriors").value_or(0);
-
-            for (uint32_t i = 1; i <= numWarriors; i++)
-            {
-                if (fit.SeekBlock(std::format("Warrior{}", i)) == NO_ERR)
-                {
-                    if (const auto brain = fit.Read<std::string>("Brain"))
-                    {
-                        std::string path = std::format("data\\missions\\warriors\\{}.abl", *brain);
-                        std::ranges::transform(path, path.begin(),
-                                               [](char ch) { return static_cast<char>(std::tolower(ch)); });
-
-                        if (std::ranges::find(modules, path) == modules.end())
-                        {
-                            modules.push_back(path);
-                        }
-                    }
-                }
-            }
-        }
+        const std::vector<std::string>& modules = loaded->Modules;
 
         // Leftovers the game never loads, broken in the data itself: MP0304's script includes MP3_4VAR.ABI, which the
         // install doesn't have; MIS0801 (in no campaign) and the E3 demo missions (past mechcmdr1.fit's

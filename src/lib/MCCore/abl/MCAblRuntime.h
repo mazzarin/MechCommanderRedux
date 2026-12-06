@@ -49,6 +49,8 @@ struct MCAblModuleEntry
     std::vector<MCAblLibraryId> LibrariesUsed;
     /// <summary>Per static variable, the bytes of its array block, or 0 for a scalar.</summary>
     std::vector<int32_t> StaticSizes;
+    /// <summary>Port-only (Redux HD): the standard routines its code calls (MCAblCompiledModule::RoutinesCalled).</summary>
+    std::vector<MCAblRoutineKey> RoutinesCalled;
 
     /// <summary>
     /// The static variables' size as the debugger reports it: 4 bytes a variable (the original's slots) plus the

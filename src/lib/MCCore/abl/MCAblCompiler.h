@@ -32,6 +32,11 @@ struct MCAblCompiledModule
     /// so a test can show that no retail script does it.
     /// </summary>
     std::vector<std::string> LiteralClashes;
+    /// <summary>
+    /// Port-only (Redux HD): the standard routines its code calls, each once, in the order first called: what co-op's
+    /// ledger sorts (abl/MCAblCoopLedger.h).
+    /// </summary>
+    std::vector<MCAblRoutineKey> RoutinesCalled;
 };
 
 /// <summary>
@@ -300,4 +305,5 @@ private:
     std::vector<MCAblLibraryId> _LibrariesUsed;
     std::vector<int32_t> _StaticSizes;
     std::vector<std::string> _LiteralClashes;
+    std::vector<MCAblRoutineKey> _RoutinesCalled;
 };

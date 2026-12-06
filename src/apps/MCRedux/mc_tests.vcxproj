@@ -387,6 +387,7 @@
     <ClCompile Include="tests\ContentUpdateTests.cpp" />
     <ClCompile Include="tests\ControlsTests.cpp" />
     <ClCompile Include="tests\ControlTests.cpp" />
+    <ClCompile Include="tests\CoopTests.cpp" />
     <ClCompile Include="tests\CursorTests.cpp" />
     <ClCompile Include="tests\DirectPlayTests.cpp" />
     <ClCompile Include="tests\EffectTests.cpp" />
@@ -552,6 +553,7 @@
     <ClInclude Include="tests\MCHdMovieFixture.h" />
     <ClInclude Include="tests\MCInternetSpots.h" />
     <ClInclude Include="tests\MCMenusPictures.h" />
+    <ClInclude Include="tests\MCMissionModules.h" />
     <ClInclude Include="tests\MCMock.h" />
     <ClInclude Include="tests\MCScratchFolder.h" />
     <ClInclude Include="tests\MCTest.h" />

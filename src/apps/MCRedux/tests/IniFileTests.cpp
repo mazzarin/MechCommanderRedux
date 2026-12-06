@@ -337,6 +337,19 @@ TEST_CASE("inifile: the original reader's quirks are kept")
     REQUIRE_EQ(cut.File.SeekBlock("Block"), 0);
     CHECK(cut.File.Read<int32_t>("Long") == MCFitResult<int32_t>(1));
     CHECK(cut.File.Read<int32_t>("Cut") == MCFitResult<int32_t>(8));
+
+    // The header's line runs to its first CR: line feeds before FITini are part of it (LosTech's object packets, a
+    // byte off), within the header's 11 characters; an empty line ended by a CR isn't.
+    MemoryFit fed("\nFITini\r\n[Block]\r\nl Speed = 35\r\n\r\nFITend\r\n");
+    REQUIRE_EQ(fed.Result, 0);
+    REQUIRE_EQ(fed.File.SeekBlock("Block"), 0);
+    CHECK(fed.File.Read<int32_t>("Speed") == MCFitResult<int32_t>(35));
+    MemoryFit fiveFeeds("\n\n\n\n\nFITini\r\n[Block]\r\n\r\nFITend\r\n");
+    CHECK_EQ(fiveFeeds.Result, 0);
+    MemoryFit sixFeeds("\n\n\n\n\n\nFITini\r\n[Block]\r\n\r\nFITend\r\n");
+    CHECK_EQ(sixFeeds.Result, NOT_A_FITINIFILE);
+    MemoryFit blankLine("\r\nFITini\r\n[Block]\r\n\r\nFITend\r\n");
+    CHECK_EQ(blankLine.Result, NOT_A_FITINIFILE);
 }
 
 TEST_CASE("game: SYSTEM.CFG and PREFS.CFG read as the game reads them")

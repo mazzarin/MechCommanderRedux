@@ -133,6 +133,8 @@ namespace
     std::unique_ptr<MCUpdateLock> StagingLock;
     /// <summary>The HD pack as HD OPTIONS shows it.</summary>
     MCUpdater::MCHdPack Hd;
+    /// <summary>This run's start left its change for a later one, another copy running (MCUpdater::NoteCopyRunningAtStart).</summary>
+    bool CopyRanAtStart = false;
     /// <summary>
     /// The copy's record, read once as the content's updater is set: nothing changes it until the next start's swap,
     /// so HD OPTIONS never reads it again on the main thread.
@@ -307,7 +309,8 @@ namespace
               .Chosen = wanted.contains(MCContentList::HdSet),
               .TwoX = Record.Sets.contains(MCContentList::Hd2xSet),
               .TwoXChosen = wanted.contains(MCContentList::Hd2xSet),
-              .PlayerPicked = PickedOn(*disk) == MCContentUpdater::MCPicked::Player};
+              .PlayerPicked = PickedOn(*disk) == MCContentUpdater::MCPicked::Player,
+              .CopyRunning = CopyRanAtStart};
 
         if (const auto bytes = Record.SetBytes.find(MCContentList::HdSet); bytes != Record.SetBytes.end())
         {
@@ -890,6 +893,9 @@ namespace
         SetsFailure.reset();
         HdInChange = HdChangeWanted() || Hd.Stage != MCStage::None;
         Hd.Stopping = false;
+        // A new change: what the start said of another copy is past (ReadHd reads it again).
+        CopyRanAtStart = false;
+        Hd.CopyRunning = false;
         Hd.Error.clear();
         Hd.Received = 0;
         Hd.Expected = 0;
@@ -1004,6 +1010,17 @@ namespace
 
         if (SetsChangeWanted())
         {
+            // Already staged and armed, the start having left it as another copy was running: it waits for a start
+            // with that copy closed, not for another download.
+            if (const auto waiting = MCContentSwap::Waiting(*MakeDisk(), Content->GameFolder);
+                Hd.CopyRunning && waiting && *waiting)
+            {
+                SDL_Log("Updater: the HD pack's change waits for the next start, another copy of the game running");
+                Step = MCStep::SetsArmed;
+                Hd.Stage = MCStage::Ready;
+                return;
+            }
+
             StartSetsChange();
         }
     }
@@ -1416,6 +1433,7 @@ auto MCUpdater::SetContent(const MCContentUpdater::MCSetup& setup, MCSourceMaker
 auto MCUpdater::ClearContent() -> void
 {
     ResetContent();
+    CopyRanAtStart = false;
     GameLock.reset();
     Content.reset();
     MakeSource = nullptr;
@@ -1621,6 +1639,13 @@ auto MCUpdater::SetCanStartAgain(bool can) -> void
 auto MCUpdater::CanStartAgain() -> bool
 {
     return StartsAgain;
+}
+
+auto MCUpdater::NoteCopyRunningAtStart() -> void
+{
+    CopyRanAtStart = true;
+    Hd.CopyRunning = true;
+    Changed();
 }
 
 auto MCUpdater::Available() -> bool

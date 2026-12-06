@@ -306,6 +306,13 @@ namespace
             }
             case MCUpdater::MCStage::Ready:
             {
+                // Closing that copy is the player's to do (one left out of sight under Wine, say).
+                if (pack.CopyRunning)
+                {
+                    return std::format("Another copy of the game is running. Close it, then {}.",
+                                       MCUpdater::CanStartAgain() ? "restart" : "start the game again");
+                }
+
                 if (!MCUpdater::CanStartAgain())
                 {
                     return pack.Chosen ? "Downloaded. It shows when the game next starts."
@@ -318,9 +325,8 @@ namespace
             {
                 if (pack.Error.empty())
                 {
-                    return std::format("{} {} tries again.",
-                                       pack.Chosen ? "The download failed." : "It couldn't be removed.",
-                                       HdPackWord(pack));
+                    return std::format("{} Please try again.",
+                                       pack.Chosen ? "The download failed." : "It couldn't be removed.");
                 }
 
                 return Because(pack.Chosen ? "The download failed" : "It couldn't be removed", pack.Error);

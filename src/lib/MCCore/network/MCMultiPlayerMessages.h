@@ -177,7 +177,12 @@ enum class MCMPMessageType : uint16_t
     /// Port-only (Redux HD): the turret update of such a match (<c>MCMPWideTurretUpdateMessage</c>'s head): each turret's
     /// target as a 16-bit mover roster index (MCMoreUnitsNoTarget for none), from a 16-bit roster index on.
     /// </summary>
-    MoreUnitsTurretUpdate = 68
+    MoreUnitsTurretUpdate = 68,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script's effects, the host's
+    /// to its guests (<c>MCMPCoopEffectsMessage</c>, network/MCCoopMessages.h).
+    /// </summary>
+    CoopEffects = 69
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -654,6 +659,17 @@ struct MCMPMoreUnitsCriticalHitsEntry
 };
 
 static_assert(sizeof(MCMPMoreUnitsCriticalHitsEntry) == 4);
+
+/// <summary>
+/// Port-only (Redux HD): co-op's effects message's head (MCMPMessageType::CoopEffects): then <see cref="Count"/> effects,
+/// each its routine (16 bits) and the numbers it carries (network/MCCoopMessages.h).
+/// </summary>
+struct MCMPCoopEffectsMessage : public MCFIGuaranteedMessageHeader
+{
+    uint16_t Count = 0;
+};
+
+static_assert(sizeof(MCMPCoopEffectsMessage) == 0xa);
 
 #pragma pack(pop)
 

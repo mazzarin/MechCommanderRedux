@@ -12,6 +12,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCDice.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtilleryType.h"
@@ -135,34 +136,51 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
 
     std::shared_ptr<MCCommander> commander = CommanderById(commanderId);
 
-    // Spend one of the commander's strikes of the kind (none left: no strike).
-    int32_t& strikesLeft = [&]() -> int32_t&
+    // A commander's strikes of the kind.
+    const auto strikesOf = [strikeType](MCCommander& owner) -> int32_t&
     {
         switch (strikeType)
         {
             case 0:
             case 4:
-                return commander->NumSmallStrikes;
+                return owner.NumSmallStrikes;
             case 1:
             case 5:
-                return commander->NumLargeStrikes;
+                return owner.NumLargeStrikes;
             case 2:
             case 6:
-                return commander->NumSensorStrikes;
+                return owner.NumSensorStrikes;
             case 3:
             case 7:
-                return commander->NumCameraDrones;
+                return owner.NumCameraDrones;
             default:
                 Fatal(0, " ArtilleryStrike: Bad StrikeType ");
         }
-    }();
+    };
 
-    if (strikesLeft < 1)
+    // Spend one of the commander's strikes of the kind (none left: no strike).
+    if (strikesOf(*commander) < 1)
     {
         return;
     }
 
-    strikesLeft--;
+    strikesOf(*commander)--;
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): a co-op mission's players' strikes are
+    // one pool, which every player's commander shows: a player's strike spends the kind from each of them, on every game.
+    const bool pooled = MCCoopIds::InForce() && MCForces::IsPlayerCommander(commanderId);
+
+    if (pooled)
+    {
+        for (int32_t other = 0; other < MCForces::MaxPlayerCommanders; other++)
+        {
+            if (const std::shared_ptr<MCCommander> player = CommanderById(other);
+                player != nullptr && player != commander && strikesOf(*player) > 0)
+            {
+                strikesOf(*player)--;
+            }
+        }
+    }
 
     if (MultiPlayer() != nullptr && 4 <= strikeType && strikeType <= 6)
     {
@@ -178,7 +196,7 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
 
     strike.SetPosition(location);
 
-    if (commander == HomeCommander())
+    if (commander == HomeCommander() || pooled)
     {
         for (const MCGuiHandle<MCArtilleryButton>& button : TacticalMap()->ArtilleryButtons)
         {

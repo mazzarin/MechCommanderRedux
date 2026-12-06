@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "abl/MCAblRoutineList.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "gui/MCGuiSystem.h"
@@ -486,33 +487,12 @@ auto ExecHbSetPotentialContact(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t partId = abl.Top().Integer;
+    int32_t partId = ScriptPartId(abl, abl.Top().Integer);
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t contactType = abl.Top().Integer;
-
-    // Original behaviour: the contact type is left on the stack as the result.
-    if (IsGroupId(partId))
-    {
-        const std::vector<std::shared_ptr<MCMover>> movers = GetGroupMovers(partId);
-        const auto numMovers = static_cast<int32_t>(movers.size());
-
-        for (int32_t i = 0; i < numMovers; i++)
-        {
-            movers[i]->SetPotentialContact(contactType);
-        }
-    }
-    else
-    {
-        std::shared_ptr<MCGameObject> object = FindObject(abl, partId);
-
-        if (object)
-        {
-            object->SetPotentialContact(contactType);
-        }
-    }
-
+    abl.Top().Integer =
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::SetPotentialContact, .Integers = {partId, abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "abl/MCAblRoutineList.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "gui/MCGuiSystem.h"
@@ -141,7 +142,8 @@ auto ExecHbSetObjectiveTimer(MCAblRuntime& abl) -> MCAblTypeId
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    abl.Top().Integer = Scenario()->SetObjectiveTimer(objectiveNumber, abl.Top().Real * 1000.0f);
+    abl.Top().Integer = MCAblEffects::Make(
+        {.Routine = MCAblRoutineKey::SetObjectiveTimer, .Integers = {objectiveNumber}, .Reals = {abl.Top().Real}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -165,7 +167,8 @@ auto ExecHbSetObjectiveStatus(MCAblRuntime& abl) -> MCAblTypeId
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    abl.Top().Integer = Scenario()->Objectives.SetStatus(objectiveNumber, static_cast<uint32_t>(abl.Top().Integer));
+    abl.Top().Integer = MCAblEffects::Make(
+        {.Routine = MCAblRoutineKey::SetObjectiveStatus, .Integers = {objectiveNumber, abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -189,7 +192,8 @@ auto ExecHbSetObjectiveType(MCAblRuntime& abl) -> MCAblTypeId
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    abl.Top().Integer = Scenario()->Objectives.SetType(objectiveNumber, static_cast<uint32_t>(abl.Top().Integer));
+    abl.Top().Integer = MCAblEffects::Make(
+        {.Routine = MCAblRoutineKey::SetObjectiveType, .Integers = {objectiveNumber, abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -209,13 +213,8 @@ auto ExecHbPlayDigitalMusic(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-
-    if (SoundSystem())
-    {
-        SoundSystem()->PlayAblDigitalMusic(abl.Top().Integer);
-    }
-
-    abl.Top().Integer = 0;
+    abl.Top().Integer =
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::PlayDigitalMusic, .Integers = {abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -223,14 +222,8 @@ auto ExecHbPlayDigitalMusic(MCAblRuntime& abl) -> MCAblTypeId
 auto ExecHbStopMusic(MCAblRuntime& abl) -> MCAblTypeId
 {
     abl.GetCodeToken();
-
-    if (SoundSystem())
-    {
-        SoundSystem()->StopAblMusic();
-    }
-
     // Original behaviour: nothing was pushed, so this overwrites whatever is on top of the stack.
-    abl.Top().Integer = 0;
+    abl.Top().Integer = MCAblEffects::Make({.Routine = MCAblRoutineKey::StopMusic});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -240,13 +233,8 @@ auto ExecHbPlaySoundEffect(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-
-    if (SoundSystem())
-    {
-        SoundSystem()->PlayAblsfx(abl.Top().Integer);
-    }
-
-    abl.Top().Integer = 0;
+    abl.Top().Integer =
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::PlaySoundEffect, .Integers = {abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -256,13 +244,7 @@ auto ExecHbPlayVideo(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-
-    if (SoundSystem())
-    {
-        SoundSystem()->PlayAblVideo(abl.Top().Integer);
-    }
-
-    abl.Top().Integer = 0;
+    abl.Top().Integer = MCAblEffects::Make({.Routine = MCAblRoutineKey::PlayVideo, .Integers = {abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -311,9 +293,9 @@ auto ExecHbPlayBetty(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    uint32_t bettyId = static_cast<uint32_t>(abl.Top().Integer);
+    const int32_t bettyId = abl.Top().Integer;
     abl.Pop();
-    abl.PushInteger(SoundSystem()->PlayBettySample(bettyId));
+    abl.PushInteger(MCAblEffects::Make({.Routine = MCAblRoutineKey::PlayBetty, .Integers = {bettyId}}));
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }

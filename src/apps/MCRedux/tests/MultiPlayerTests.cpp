@@ -182,6 +182,20 @@ TEST_CASE("network: each world-state chunk packs into its word and unpacks to th
     strike.Param2 = -1;
     CHECK_EQ(RoundTrip(strike).Param2, -1);
 
+    // Port-only (Redux HD; co-op): a computer commander's strike, a co-op mission's script's, has a type of its own:
+    // the Clans' 11, the Inner Sphere's 10. Older builds, which never play co-op, drop both.
+    CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::Artillery + 3), 3);
+    CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::LastComputerArtillery),
+             MCForces::ComputerCommander(MCForces::ClanId));
+    CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::ComputerArtillery),
+             MCForces::ComputerCommander(MCForces::InnerSphereId));
+    CHECK_EQ(MCWorldStateChunk::ArtilleryCommander(MCWorldStateChunk::MissionScriptMessage), -1);
+    strike.Type = MCWorldStateChunk::LastComputerArtillery;
+    strike.Param2 = 30;
+    received = RoundTrip(strike);
+    CHECK_EQ(strike.Data, 11u | (200u << 4) | (100u << 14) | (31u << 24) | (6u << 29));
+    CHECK(received.EqualTo(strike));
+
     MCWorldStateChunk script;
     script.BuildMissionScriptMessage(200, -1234);
     received = RoundTrip(script);

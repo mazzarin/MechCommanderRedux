@@ -6,6 +6,7 @@
 #include "linkup/MCSessionManager.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -331,15 +332,16 @@ auto MCMissionEnd::MatchTime() -> std::string
 
 auto MCMissionEnd::Lost() -> bool
 {
-    return MultiPlayer() != nullptr ? HomeSideLost(ScenarioResult, HomeTeam()->Alignment) : ScenarioResult <= WonAbove;
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's result reads as single
+    // player's, 4 and 5 won.
+    return MultiPlayer() != nullptr && !MCCoopIds::InForce() ? HomeSideLost(ScenarioResult, HomeTeam()->Alignment)
+                                                             : ScenarioResult <= WonAbove;
 }
 
 auto MCMissionEnd::SayResult() -> void
 {
     // Single player's Betty counts a result of 3 lost, as its way back does (1998's label alone took it for a win).
-    const bool lost =
-        MultiPlayer() != nullptr ? HomeSideLost(ScenarioResult, HomeTeam()->Alignment) : ScenarioResult <= WonAbove;
-    SoundSystem()->PlayBettySample(lost ? LostLine : WonLine);
+    SoundSystem()->PlayBettySample(Lost() ? LostLine : WonLine);
 }
 
 auto MCMissionEnd::LeaveBattle() -> void

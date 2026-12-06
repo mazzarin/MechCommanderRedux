@@ -8,6 +8,7 @@
 #include "TestGame.h"
 #include "abl/MCAblCompiler.h"
 #include "abl/MCAblCoopLedger.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblRuntime.h"
 #include "abl/MCAblSymbolTable.h"
 #include "lib/MCFitIniFile.h"
@@ -23,11 +24,16 @@
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "network/MCCoopMessages.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCMultiPlayerMessages.h"
+#include "object/MCArtillery.h"
+#include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "object/MCObjectSystem.h"
 #include "platform/MCFileSystem.h"
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md): co-op campaigns, two or three players against a campaign
@@ -116,6 +122,170 @@ TEST_CASE("co-op: the ledger sorts the script routines, each effect with what ca
                                MCAblRoutineKey::SetTonnage, MCAblRoutineKey::SetObjectiveStatus};
     CHECK_EQ(MCCoopUnsortedRoutines(called),
              (std::vector<MCAblRoutineKey>{MCAblRoutineKey::SetTonnage, MCAblRoutineKey::Repair}));
+}
+
+/// <summary>
+/// The effects co-op's host sends in its own message (MCAblEffects) are those of the routines the ledger sends so, each
+/// carrying the numbers its routine acts on.
+/// </summary>
+TEST_CASE("co-op: the script's effects made apart are the routines the ledger sends in co-op's own message")
+{
+    for (int32_t i = 0; i < static_cast<int32_t>(MCAblRoutineKey::Count); i++)
+    {
+        const auto key = static_cast<MCAblRoutineKey>(i);
+        MCTest::Scope routine(std::format("routine {} ({})", i, MCAblRoutineName(key)));
+        CHECK_EQ(MCAblEffects::Shape(key).has_value(), MCCoopLedger(key).Carrier == MCCoopCarrier::CoopEffect);
+    }
+
+    // An objective's status: the objective and the status; its place, three reals.
+    CHECK(MCAblEffects::WellFormed({.Routine = MCAblRoutineKey::SetObjectiveStatus, .Integers = {2, 1}}));
+    CHECK(!MCAblEffects::WellFormed({.Routine = MCAblRoutineKey::SetObjectiveStatus, .Integers = {2}}));
+    CHECK(MCAblEffects::WellFormed(
+        {.Routine = MCAblRoutineKey::SetObjectivePos, .Integers = {0}, .Reals = {10.0f, 20.0f, 0.0f}}));
+    CHECK(!MCAblEffects::WellFormed({.Routine = MCAblRoutineKey::SetObjectivePos,
+                                     .Integers = {0},
+                                     .Reals = {std::numeric_limits<float>::quiet_NaN(), 20.0f, 0.0f}}));
+    CHECK(!MCAblEffects::WellFormed({.Routine = MCAblRoutineKey::GetTime}));
+}
+
+/// <summary>
+/// The players' strikes in a co-op mission are one pool every player's commander shows: a strike by one spends the kind
+/// from each, and none is called once it is gone. Mission 1-1's two commanders stand in for two players' (commander 1 is
+/// a co-op guest's).
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player's strike spends its kind from every player's count, none past the pool's end")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr int32_t PlayerMechPart = 0x200;
+    constexpr int32_t SmallStrike = 0;
+    constexpr int32_t NominalTime = -1;
+    constexpr int32_t Pool = 2;
+    const std::shared_ptr<MCMover> mech = GetMoverFromPartId(PlayerMechPart);
+    REQUIRE(mech != nullptr);
+    const std::shared_ptr<MCCommander> host = CommanderById(0);
+    const std::shared_ptr<MCCommander> guest = CommanderById(1);
+    REQUIRE(host != nullptr);
+    REQUIRE(guest != nullptr);
+    const auto strikesInWorld = []
+    {
+        return std::ranges::count_if(ObjectList()->DefaultList(), [](const std::shared_ptr<MCBaseObject>& object)
+                                     { return object->ObjectClass == MCObjectClass::Artillery; });
+    };
+
+    for (const std::shared_ptr<MCCommander>& player : {host, guest})
+    {
+        player->SetNumSmallStrikes(Pool);
+        player->SetNumLargeStrikes(1);
+    }
+
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    CallArtillery(guest->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
+    CHECK_EQ(host->NumSmallStrikes, Pool - 1);
+    CHECK_EQ(guest->NumSmallStrikes, Pool - 1);
+    CHECK_EQ(host->NumLargeStrikes, 1);
+    CallArtillery(host->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
+    CHECK_EQ(host->NumSmallStrikes, 0);
+    CHECK_EQ(guest->NumSmallStrikes, 0);
+
+    // The pool's end: no strike.
+    const auto before = strikesInWorld();
+    CallArtillery(guest->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
+    CHECK_EQ(strikesInWorld(), before);
+
+    // Outside co-op a commander's strikes are its own.
+    MCSetMatchFeaturesInForce(0);
+    host->SetNumSmallStrikes(1);
+    guest->SetNumSmallStrikes(1);
+    CallArtillery(host->GetId(), SmallStrike, mech->GetPosition(), NominalTime, 0);
+    CHECK_EQ(host->NumSmallStrikes, 0);
+    CHECK_EQ(guest->NumSmallStrikes, 1);
+}
+
+/// <summary>
+/// The effects message takes a host's effects to its guests whole and in order, in as many messages as they need, none
+/// longer than a message carries; a short, padded or unknown one is refused whole.
+/// </summary>
+TEST_CASE("co-op: the effects message carries the host's effects in order, and a malformed one is refused")
+{
+    // One of each routine's, then enough reveals for a second message.
+    constexpr int32_t Reveals = 40;
+    std::vector<MCAblEffect> effects;
+
+    for (int32_t i = 0; i < static_cast<int32_t>(MCAblRoutineKey::Count); i++)
+    {
+        const auto key = static_cast<MCAblRoutineKey>(i);
+
+        if (const std::optional<MCAblEffectShape> shape = MCAblEffects::Shape(key); shape.has_value())
+        {
+            MCAblEffect effect{.Routine = key};
+
+            for (int32_t n = 0; n < shape->Integers; n++)
+            {
+                effect.Integers.push_back(i * 100 - n);
+            }
+
+            for (int32_t n = 0; n < shape->Reals; n++)
+            {
+                effect.Reals.push_back(static_cast<float>(i) + 0.25f * static_cast<float>(n));
+            }
+
+            effects.push_back(std::move(effect));
+        }
+    }
+
+    for (int32_t i = 0; i < Reveals; i++)
+    {
+        effects.push_back({.Routine = MCAblRoutineKey::SetRevealed,
+                           .Integers = {i % 2},
+                           .Reals = {250.0f, static_cast<float>(i), -static_cast<float>(i)}});
+    }
+
+    const std::vector<std::vector<uint8_t>> messages = MCCoopEffectsMessages(effects);
+    REQUIRE(messages.size() >= 2);
+    std::vector<MCAblEffect> received;
+
+    for (const std::vector<uint8_t>& message : messages)
+    {
+        CHECK(message.size() <= MCMultiPlayer::MaxWireMessage);
+        CHECK_EQ(LinkupHeaderOf(message), GuaranteedHeader(MCMPMessageType::CoopEffects));
+        const std::optional<std::vector<MCAblEffect>> read = MCReadCoopEffects(message);
+        REQUIRE(read.has_value());
+        received.insert(received.end(), read->begin(), read->end());
+    }
+
+    CHECK(received == effects);
+    CHECK(MCCoopEffectsMessages({}).empty());
+
+    // A message cut short, one with a byte past its effects, one counting an effect it hasn't: refused.
+    const std::vector<uint8_t>& first = messages.front();
+    CHECK(!MCReadCoopEffects(std::span(first).first(first.size() - 1)).has_value());
+    std::vector<uint8_t> padded = first;
+    padded.push_back(0);
+    CHECK(!MCReadCoopEffects(padded).has_value());
+    std::vector<uint8_t> overcounted = first;
+    // The count follows the header, low byte first.
+    overcounted[sizeof(MCFIGuaranteedMessageHeader)]++;
+    CHECK(!MCReadCoopEffects(overcounted).has_value());
+
+    // A routine whose effect isn't made apart (a read), and a real that isn't a number: refused.
+    std::vector<uint8_t> unknown =
+        MCCoopEffectsMessages(std::vector<MCAblEffect>{{.Routine = MCAblRoutineKey::StopMusic}}).front();
+    REQUIRE_EQ(unknown.size(), sizeof(MCMPCoopEffectsMessage) + sizeof(uint16_t));
+    const auto getTime = static_cast<uint16_t>(MCAblRoutineKey::GetTime);
+    std::memcpy(unknown.data() + sizeof(MCMPCoopEffectsMessage), &getTime, sizeof(getTime));
+    CHECK(!MCReadCoopEffects(unknown).has_value());
+    std::vector<uint8_t> notANumber =
+        MCCoopEffectsMessages(
+            std::vector<MCAblEffect>{{.Routine = MCAblRoutineKey::SetTrainSpeed, .Integers = {7}, .Reals = {1.0f}}})
+            .front();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::memcpy(notANumber.data() + notANumber.size() - sizeof(float), &nan, sizeof(nan));
+    CHECK(!MCReadCoopEffects(notANumber).has_value());
 }
 
 /// <summary>

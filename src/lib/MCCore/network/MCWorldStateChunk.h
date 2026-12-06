@@ -13,7 +13,8 @@ class MCVector3D;
 /// Only <see cref="Data"/> goes over the network. Packing, by type (bit 0 is the lowest; all start with the 4-bit type):
 /// mine: tileCol 4-13, tileRow 14-23, param2 (mine state) 24-26, param1 (team) 27;
 /// terrain fire: item 4-6, vertexNum 7-15, blockNum 16-23, param1 (seconds) 24-31;
-/// artillery: tileCol 4-13, tileRow 14-23, param2 + 1 (seconds) 24-28, param1 (strike type) 29-31;
+/// artillery (a player's or, port-only, a computer commander's): tileCol 4-13, tileRow 14-23, param2 + 1 (seconds) 24-28,
+/// param1 (strike type) 29-31;
 /// script message: param1 (message) 4-11, param2 + 32000 (value) 12-27;
 /// pilot kill: param2 (kill kind) 4-6, param1 (mover roster index) 7-11.
 /// </remarks>
@@ -30,8 +31,22 @@ public:
     static constexpr int8_t LastArtillery = 7;
     static constexpr int8_t MissionScriptMessage = 8;
     static constexpr int8_t PilotKillStat = 9;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): 10-11, an artillery strike called by a computer
+    /// commander (MCForces::ComputerCommander: the Inner Sphere's, then the Clans'), a co-op mission's script's. Older
+    /// builds, which never play co-op, drop it.
+    /// </summary>
+    static constexpr int8_t ComputerArtillery = 10;
+    /// <summary>Port-only (Redux HD): the last computer commander's artillery type (the Clans').</summary>
+    static constexpr int8_t LastComputerArtillery = 11;
     /// <summary>The number of types (the tally's size).</summary>
-    static constexpr int8_t NumTypes = 10;
+    static constexpr int8_t NumTypes = 12;
+
+    /// <summary>
+    /// The commander whose strike an artillery chunk of <paramref name="type"/> is (a player's 0-5, or a computer's);
+    /// -1 for a type that is no strike.
+    /// </summary>
+    static int32_t ArtilleryCommander(int8_t type);
 
     /// <summary>
     /// A mine at map cell (<paramref name="tileRow"/>, <paramref name="tileCol"/>) of team <paramref name="teamId"/>
@@ -47,7 +62,8 @@ public:
     void BuildTerrainFire(const MCGameObject& object, int32_t seconds);
 
     /// <summary>
-    /// An artillery strike of <paramref name="strikeType"/> (0-7) by commander <paramref name="commanderId"/> (0-5) at
+    /// An artillery strike of <paramref name="strikeType"/> (0-7) by commander <paramref name="commanderId"/> (0-5, or
+    /// port-only a computer commander, <see cref="ComputerArtillery"/>) at
     /// <paramref name="location"/>, landing in <paramref name="seconds"/> (-1-30).
     /// </summary>
     void BuildArtillery(int32_t commanderId, int32_t strikeType, const MCVector3D& location, int32_t seconds);

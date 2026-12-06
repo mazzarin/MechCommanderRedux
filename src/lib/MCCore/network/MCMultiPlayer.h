@@ -901,6 +901,12 @@ public:
     int32_t SendWorldStateUpdate();
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op host's script effects made since the last
+    /// (MCAblEffects::TakeKept), to every guest (MCMPMessageType::CoopEffects).
+    /// </summary>
+    void SendCoopEffects();
+
+    /// <summary>
     /// Asks every player (port-only, Redux HD: or player <paramref name="to"/> alone, a newcomer given the room) whether it
     /// has mission file <paramref name="fileName"/>. Port: first works out this game's own hash of it
     /// (<see cref="AskedFileHash"/>), for the answers to be checked against. Port-only (Redux HD): the inquiry is held

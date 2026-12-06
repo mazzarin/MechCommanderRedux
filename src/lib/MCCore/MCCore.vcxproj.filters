@@ -93,6 +93,9 @@
     <ClCompile Include="abl\MCAblDeclarations.cpp">
       <Filter>abl</Filter>
     </ClCompile>
+    <ClCompile Include="abl\MCAblEffects.cpp">
+      <Filter>abl</Filter>
+    </ClCompile>
     <ClCompile Include="abl\MCAblErrors.cpp">
       <Filter>abl</Filter>
     </ClCompile>
@@ -780,6 +783,9 @@
     </ClCompile>
     <ClCompile Include="mission\MCWeatherPlay.cpp">
       <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCCoopMessages.cpp">
+      <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCGameDataHash.cpp">
       <Filter>network</Filter>
@@ -1654,6 +1660,9 @@
     <ClInclude Include="abl\MCAblDebuggerWindow.h">
       <Filter>abl</Filter>
     </ClInclude>
+    <ClInclude Include="abl\MCAblEffects.h">
+      <Filter>abl</Filter>
+    </ClInclude>
     <ClInclude Include="abl\MCAblErrors.h">
       <Filter>abl</Filter>
     </ClInclude>
@@ -2330,6 +2339,9 @@
     </ClInclude>
     <ClInclude Include="mission\MCWeatherPlay.h">
       <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCCoopMessages.h">
+      <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCGameDataHash.h">
       <Filter>network</Filter>

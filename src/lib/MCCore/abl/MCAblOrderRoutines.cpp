@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "abl/MCAblRoutineList.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "gui/MCGuiSystem.h"
@@ -410,12 +411,6 @@ auto ExecHbObjectChangeSides(MCAblRuntime& abl) -> void
         alignment = ThirdSideAlignment();
     }
 
-    std::shared_ptr<MCBaseObject> object = ScriptObject(partId);
-
-    if (object && object->GetObjectType())
-    {
-        static_cast<MCGameObject&>(*object).SetAlignment(alignment);
-    }
-
+    MCAblEffects::Make({.Routine = MCAblRoutineKey::ObjectChangeSides, .Integers = {partId, alignment}});
     abl.GetCodeToken();
 }

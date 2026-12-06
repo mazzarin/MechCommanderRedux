@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "abl/MCAblRoutineList.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
 #include "gui/MCGuiSystem.h"
@@ -195,27 +196,7 @@ auto ExecHbObjectCreate(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    // Port-only (Redux HD): in co-op, the mission's number's unit (MCCoopIds), which it answers by.
-    const int32_t scriptId = abl.Top().Integer;
-    const int32_t partId = MCCoopIds::FromScript(scriptId);
-    abl.Top().Integer = 0;
-
-    const std::vector<MCCreatedPart>& createdParts = Scenario()->CreatedParts;
-
-    if (const auto created = std::ranges::find(createdParts, partId, &MCCreatedPart::PartId);
-        created != createdParts.end() && !created->Created)
-    {
-        Scenario()->CreateScenarioObject(partId);
-        InnerSphereTeam()->ScanBattlefield();
-
-        if (AlliedTeam())
-        {
-            AlliedTeam()->ScanBattlefield();
-        }
-
-        abl.Top().Integer = scriptId;
-    }
-
+    abl.Top().Integer = MCAblEffects::Make({.Routine = MCAblRoutineKey::ObjectCreate, .Integers = {abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -535,39 +516,12 @@ auto ExecHbSetObjActive(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int32_t partId = abl.Top().Integer;
+    int32_t partId = ScriptPartId(abl, abl.Top().Integer);
     abl.Pop();
     abl.GetCodeToken();
     abl.ExecExpression();
-    int active = abl.Top().Integer == 1 ? 1 : 0;
-    int32_t numChanged = 0;
-
-    if (!IsGroupId(partId))
-    {
-        std::shared_ptr<MCGameObject> object = FindObject(abl, partId);
-
-        if (object && object->GetAwake() != active)
-        {
-            object->SetAwake(active);
-            TacticalInterface()->ActivateMech(object->PartId);
-            numChanged = 1;
-        }
-    }
-    else
-    {
-        // Original behaviour: the walk stops at the first member already in the wanted state.
-        std::shared_ptr<MCBaseObject> object = MCObjectQueue::FindObjectInGroup(nullptr, partId);
-
-        while (object && static_cast<MCGameObject&>(*object).GetAwake() != active)
-        {
-            object->SetAwake(active);
-            TacticalInterface()->ActivateMech(object->PartId);
-            numChanged++;
-            object = MCObjectQueue::FindObjectInGroup(object, partId);
-        }
-    }
-
-    abl.Top().Integer = numChanged;
+    abl.Top().Integer =
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::SetObjectActive, .Integers = {partId, abl.Top().Integer}});
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }

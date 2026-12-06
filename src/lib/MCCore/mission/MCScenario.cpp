@@ -13,6 +13,7 @@
 #include "gui/MCGuiSystem.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
@@ -241,12 +242,15 @@ auto MCScenario::Run() -> int32_t
         }
         else
         {
-            MCAblRuntime& abl = *AblRuntime();
-            abl.MissionMessageCode = 0;
-            abl.MissionMessageParam = 0;
-            ScenarioBrain->Execute(std::span(&ScenarioBrainParams, 1));
-            abl.MissionMessageCode = 0;
-            abl.MissionMessageParam = 0;
+            if (RunsScript())
+            {
+                MCAblRuntime& abl = *AblRuntime();
+                abl.MissionMessageCode = 0;
+                abl.MissionMessageParam = 0;
+                ScenarioBrain->Execute(std::span(&ScenarioBrainParams, 1));
+                abl.MissionMessageCode = 0;
+                abl.MissionMessageParam = 0;
+            }
 
             if (MultiPlayer()->IsServer == 0)
             {
@@ -470,9 +474,14 @@ auto MCScenario::SetupBonus() -> void
                                LoadGameString(TonnageBonusNameString, 0xfe));
 }
 
+auto MCScenario::RunsScript() -> bool
+{
+    return MultiPlayer() == nullptr || MultiPlayer()->IsServer != 0 || !MCCoopIds::InForce();
+}
+
 auto MCScenario::HandleMultiplayMessage(int32_t code, int32_t param) const -> void
 {
-    if (ScenarioBrainHandleMessage == MCAblSymbolId::None)
+    if (ScenarioBrainHandleMessage == MCAblSymbolId::None || !RunsScript())
     {
         return;
     }

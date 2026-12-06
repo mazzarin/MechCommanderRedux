@@ -58,6 +58,13 @@ std::shared_ptr<MCGameObject> FindObject(MCAblRuntime& abl, int32_t partId);
 /// </summary>
 std::shared_ptr<MCBaseObject> ScriptObject(int32_t partId);
 
+/// <summary>
+/// Port-only (Redux HD): the number a script means by part id <paramref name="partId"/>: for -1, the object whose brain
+/// runs, by the number the script knows it by (MCCoopIds::ToScript); any other as it is. An effect made with it
+/// (MCAblEffects) names the same object on every game.
+/// </summary>
+int32_t ScriptPartId(MCAblRuntime& abl, int32_t partId);
+
 /// <summary>Whether <paramref name="partId"/> names a group of movers (1..0x1ff) rather than one object.</summary>
 bool IsGroupId(int32_t partId);
 

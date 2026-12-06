@@ -7,6 +7,7 @@
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCRoomEnd.h"
+#include "network/MCCoopMessages.h"
 #include "network/MCMoreUnitsMessages.h"
 #include "network/MCWideMoverMessages.h"
 #include "network/MCWideTurretMessages.h"
@@ -28,6 +29,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCTelemetry.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCNightLights.h"
 #include "mission/MCScenario.h"
@@ -1263,6 +1265,28 @@ void HandleAppMoreUnitsCriticalHits(uint32_t fromID, std::span<const uint8_t> ms
     }
 }
 
+void HandleAppCoopEffects(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<std::vector<MCAblEffect>> effects = MCReadCoopEffects(msg);
+
+    if (!effects.has_value())
+    {
+        Dropped("a malformed co-op effects message", fromID);
+        return;
+    }
+
+    if (!InMultiplayerMission() || Game().IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("co-op effects outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    for (const MCAblEffect& effect : *effects)
+    {
+        MCAblEffects::Apply(effect);
+    }
+}
+
 void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 {
     MCMultiPlayer& game = Game();
@@ -1507,8 +1531,9 @@ void HandleAppWorldStateUpdate(uint32_t fromID, std::span<const uint8_t> msg)
             default:
             {
                 // A strike off the map, or by a commander not in the game or with no side here, is dropped.
-                if (!CellOnMap(chunk.TileRow, chunk.TileCol) ||
-                    !HasArtillerySide(chunk.Type - MCWorldStateChunk::Artillery))
+                const int32_t commanderId = MCWorldStateChunk::ArtilleryCommander(chunk.Type);
+
+                if (!CellOnMap(chunk.TileRow, chunk.TileCol) || !HasArtillerySide(commanderId))
                 {
                     Dropped("an artillery strike off the map or with no side here", fromID);
                     break;
@@ -1516,7 +1541,7 @@ void HandleAppWorldStateUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 
                 MCVector3D location = MapCellToWorldPos(chunk.TileRow, chunk.TileCol);
                 location.Z = MCTerrain::GetTerrainElevation(location);
-                CallArtillery(chunk.Type - MCWorldStateChunk::Artillery, chunk.Param1, location, chunk.Param2, 0);
+                CallArtillery(commanderId, chunk.Param1, location, chunk.Param2, 0);
                 break;
             }
         }
@@ -1818,6 +1843,7 @@ namespace
             case MCMPMessageType::MoreUnitsTurretFire:
             case MCMPMessageType::MoreUnitsCriticalHits:
             case MCMPMessageType::MoreUnitsTurretUpdate:
+            case MCMPMessageType::CoopEffects:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -2026,6 +2052,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::MoreUnitsTurretUpdate:
         {
             HandleAppMoreUnitsTurretUpdate(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopEffects:
+        {
+            HandleAppCoopEffects(fromID, bytes);
             break;
         }
 

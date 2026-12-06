@@ -3,6 +3,7 @@
 #include "ai/MCMoveGeometry.h"
 #include "lib/MCFatal.h"
 #include "network/MCMultiPlayer.h"
+#include "object/MCForces.h"
 #include "object/MCGameObject.h"
 
 void MCWorldStateChunk::BuildMine(int32_t tileRow, int32_t tileCol, int32_t teamId, int32_t mineState,
@@ -42,8 +43,11 @@ void MCWorldStateChunk::BuildTerrainFire(const MCGameObject& object, int32_t sec
 void MCWorldStateChunk::BuildArtillery(int32_t commanderId, int32_t strikeType, const MCVector3D& location,
                                        int32_t seconds)
 {
-    Type = static_cast<int8_t>(commanderId + Artillery);
-    Assert(commanderId >= 0 && commanderId <= 5, commanderId, " WorldStateChunk.BuildArtillery: bad commander id ");
+    // Port-only (Redux HD): a computer commander's strike (a co-op script's) has a type of its own.
+    Type = static_cast<int8_t>(commanderId >= MCForces::MaxPlayerCommanders
+                                   ? commanderId - MCForces::MaxPlayerCommanders + ComputerArtillery
+                                   : commanderId + Artillery);
+    Assert(ArtilleryCommander(Type) == commanderId, commanderId, " WorldStateChunk.BuildArtillery: bad commander id ");
     Param1 = strikeType;
     Assert(strikeType >= 0 && strikeType <= 7, strikeType, " WorldStateChunk.BuildArtillery: bad artillery type ");
     Param2 = seconds;
@@ -129,7 +133,7 @@ void MCWorldStateChunk::Pack()
 
         default:
         {
-            if (Type >= Artillery && Type <= LastArtillery)
+            if (ArtilleryCommander(Type) >= 0)
             {
                 Data |= Param1;
                 Data <<= 5;
@@ -195,7 +199,7 @@ bool MCWorldStateChunk::Unpack()
 
         default:
         {
-            if (Type >= Artillery && Type <= LastArtillery)
+            if (ArtilleryCommander(Type) >= 0)
             {
                 TileCol = static_cast<int16_t>(rest & 0x3ff);
                 TileRow = static_cast<int16_t>((packed >> 14) & 0x3ff);
@@ -213,6 +217,21 @@ bool MCWorldStateChunk::Unpack()
     }
 
     return true;
+}
+
+int32_t MCWorldStateChunk::ArtilleryCommander(int8_t type)
+{
+    if (type >= Artillery && type <= LastArtillery)
+    {
+        return type - Artillery;
+    }
+
+    if (type >= ComputerArtillery && type <= LastComputerArtillery)
+    {
+        return type - ComputerArtillery + MCForces::MaxPlayerCommanders;
+    }
+
+    return -1;
 }
 
 bool MCWorldStateChunk::EqualTo(const MCWorldStateChunk& chunk) const

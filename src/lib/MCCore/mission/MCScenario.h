@@ -129,6 +129,12 @@ public:
     /// </summary>
     void HandleMultiplayMessage(int32_t code, int32_t param) const;
 
+    /// <summary>
+    /// Whether this game runs the mission's script: every game in single player and a match; port-only (Redux HD; the
+    /// workspace's SPEC-coop.md, "The script"), in co-op the host's alone, whose effects reach its guests (MCAblEffects).
+    /// </summary>
+    static bool RunsScript();
+
     /// <summary>Checks whether any of the warriors is fighting an enemy (for the music).</summary>
     void CheckAnyoneInCombat() const;
 

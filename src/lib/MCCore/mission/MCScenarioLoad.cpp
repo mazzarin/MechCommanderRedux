@@ -7,6 +7,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblRuntime.h"
 #include "ai/MCMoveSystem.h"
 #include "appear/MCAppearanceTypeList.h"
@@ -954,6 +955,8 @@ auto MCScenario::LoadScript(MCFitIniFile& file) -> void
     ScenarioScriptHandle = AblPreProcess(GamePath(MissionPath, ScenarioScript, ".abl"));
     Assert(-1 < ScenarioScriptHandle, static_cast<uint32_t>(ScenarioScriptHandle), " Bad Scenario Script ");
     ScenarioBrain = MCAblModule::Create(ScenarioScriptHandle);
+    // Port-only (Redux HD): a co-op host's effects kept and not sent are the last mission's.
+    MCAblEffects::ForgetKept();
     ScenarioBrain->SetName("Scenario");
     ScenarioBrain->Step = true;
     ScenarioBrainParams = MCAblParam{};

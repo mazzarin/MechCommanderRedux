@@ -10,6 +10,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCTelemetry.h"
+#include "network/MCCoopMessages.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMoreUnitsMessages.h"
 #include "network/MCWideMoverMessages.h"
@@ -417,6 +418,16 @@ int32_t MCMultiPlayer::SendStartScenario(std::span<const int32_t> playerValues, 
 
     PlayerCheckedIn.fill(0);
     return 0;
+}
+
+void MCMultiPlayer::SendCoopEffects()
+{
+    const std::vector<MCAblEffect> effects = MCAblEffects::TakeKept();
+
+    if (!effects.empty())
+    {
+        SendEach(*this, MCCoopEffectsMessages(effects), true);
+    }
 }
 
 int32_t MCMultiPlayer::SendEndScenario(int32_t result)
@@ -1137,6 +1148,8 @@ int32_t MCMultiPlayer::UpdateClients()
 
     if (NextWorldStateUpdateTime < ScenarioTime)
     {
+        // Port-only (Redux HD): first, so a unit the script made is on the guests' maps before a strike or hit names it.
+        SendCoopEffects();
         SendWorldStateUpdate();
         SendMoverWeaponFireUpdate();
         SendTurretWeaponFireUpdate();

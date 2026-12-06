@@ -81,6 +81,13 @@ void HandleAppMoreUnitsCriticalHits(uint32_t fromID, std::span<const uint8_t> ms
 /// (MCMPMessageType::MoreUnitsTurretUpdate) at the mover it names; older updates are dropped.
 /// </summary>
 void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op guest makes the host's script effects
+/// (MCMPMessageType::CoopEffects) in their order; a malformed message, or one outside a co-op guest's mission, is
+/// dropped.
+/// </summary>
+void HandleAppCoopEffects(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Sets each rostered turret's target from the server's turret update (drops out-of-order updates).</summary>
 void HandleAppTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Hands each mover its weapon-fire chunks from the server's update.</summary>

@@ -83,6 +83,12 @@ auto ScriptObject(int32_t partId) -> std::shared_ptr<MCBaseObject>
     return ObjectList()->FindObjectFromPart(MCCoopIds::FromScript(partId));
 }
 
+auto ScriptPartId(MCAblRuntime& abl, int32_t partId) -> int32_t
+{
+    const std::shared_ptr<MCGameObject> self = partId == -1 ? abl.Brain.Object() : nullptr;
+    return self != nullptr ? MCCoopIds::ToScript(self->PartId) : partId;
+}
+
 auto IsGroupId(int32_t partId) -> bool
 {
     return partId >= 1 && partId <= 0x1ff;

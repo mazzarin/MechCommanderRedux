@@ -13,6 +13,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "main/MCGamePaths.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
 #include "main/MCGameContext.h"
 #include "main/MCMissionGlobals.h"
@@ -479,13 +480,15 @@ auto MCTacticalInterface::CallStrike(int32_t strikeType, std::optional<MCVector3
     }
     else if (forClans)
     {
-        if (MultiPlayer() != nullptr)
+        // Port-only (Redux HD; the workspace's SPEC-coop.md): a co-op mission's script's strike for its enemy is the
+        // mission's commander 1's, the Clans' computer commander in the game (MCCoopIds).
+        if (MultiPlayer() != nullptr && !MCCoopIds::InForce())
         {
             Fatal(0, " Iface.CallStrike: Need more info than clanStrike in MultiPlayer() ");
         }
 
         team = ClanTeam();
-        commanderId = 1;
+        commanderId = MCCoopIds::CommanderFromScript(1);
     }
 
     // Artillery and sensor strikes must be aimed at a point the team can see; the others can go anywhere.

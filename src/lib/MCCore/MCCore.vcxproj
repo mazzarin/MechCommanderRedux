@@ -50,6 +50,7 @@
     <ClCompile Include="abl\MCAblDebugger.cpp" />
     <ClCompile Include="abl\MCAblDebuggerWindow.cpp" />
     <ClCompile Include="abl\MCAblDeclarations.cpp" />
+    <ClCompile Include="abl\MCAblEffects.cpp" />
     <ClCompile Include="abl\MCAblErrors.cpp" />
     <ClCompile Include="abl\MCAblExecExpressions.cpp" />
     <ClCompile Include="abl\MCAblExecStatements.cpp" />
@@ -284,6 +285,7 @@
     <ClCompile Include="mission\MCStagedBattle.cpp" />
     <ClCompile Include="mission\MCTrailerMission.cpp" />
     <ClCompile Include="mission\MCWeatherPlay.cpp" />
+    <ClCompile Include="network\MCCoopMessages.cpp" />
     <ClCompile Include="network\MCGameDataHash.cpp" />
     <ClCompile Include="network\MCGamesList.cpp" />
     <ClCompile Include="network\MCInternetCopy.cpp" />
@@ -640,6 +642,7 @@
     <ClInclude Include="abl\MCAblCoopLedger.h" />
     <ClInclude Include="abl\MCAblDebugger.h" />
     <ClInclude Include="abl\MCAblDebuggerWindow.h" />
+    <ClInclude Include="abl\MCAblEffects.h" />
     <ClInclude Include="abl\MCAblErrors.h" />
     <ClInclude Include="abl\MCAblModule.h" />
     <ClInclude Include="abl\MCAblRoutineList.h" />
@@ -867,6 +870,7 @@
     <ClInclude Include="mission\MCStagedBattle.h" />
     <ClInclude Include="mission\MCTrailerMission.h" />
     <ClInclude Include="mission\MCWeatherPlay.h" />
+    <ClInclude Include="network\MCCoopMessages.h" />
     <ClInclude Include="network\MCGameDataHash.h" />
     <ClInclude Include="network\MCGamesList.h" />
     <ClInclude Include="network\MCInternetCopy.h" />

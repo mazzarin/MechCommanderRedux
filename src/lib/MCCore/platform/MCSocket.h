@@ -257,6 +257,23 @@ public:
     /// <summary>Port-only (Redux HD): <see cref="OpenUdp"/> on the address <paramref name="ip"/> (host order) alone.</summary>
     MCSocket::Handle OpenUdpOn(uint32_t ip, uint16_t port);
 
+    /// <summary>Port-only (Redux HD): a TCP listener and a UDP socket on one port, as a game's session takes both.</summary>
+    struct MCPortPair
+    {
+        MCSocket::Handle Listener = MCSocket::InvalidHandle;
+        MCSocket::Handle Udp = MCSocket::InvalidHandle;
+        uint16_t Port = 0;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="ListenTcpOn"/> and <see cref="OpenUdpOn"/> on one port of
+    /// <paramref name="ip"/> (host order): the port the system gives TCP, else ports drawn at random from the dynamic
+    /// range. Windows gives TCP's ports out in order, and where Docker, WSL or Hyper-V reserve a block of ports for UDP
+    /// alone (200 at a time), every one of TCP's next ports is refused UDP until its count passes the block.
+    /// </summary>
+    /// <returns>Both, or nothing when every try was refused.</returns>
+    std::optional<MCPortPair> ListenTcpAndUdpOn(uint32_t ip);
+
     /// <summary>A socket <see cref="Wait"/> watches, and what it found.</summary>
     struct MCWaiting
     {

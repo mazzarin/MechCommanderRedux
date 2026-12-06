@@ -1049,10 +1049,11 @@ TEST_CASE("mco relay: the bridges carry a guest's game to the host's through the
     REQUIRE(relay.Port() != 0);
     MCSocketTransport sockets;
     // The host's game: its session's answers on UDP and its joins on TCP, one port.
-    const MCSocket::Handle gameListener = sockets.ListenTcpOn(MCSocket::LoopbackIp, 0);
-    const uint16_t gamePort = sockets.LocalPort(gameListener);
-    const MCSocket::Handle gameUdp = sockets.OpenUdpOn(MCSocket::LoopbackIp, gamePort);
-    REQUIRE(gameUdp != MCSocket::InvalidHandle);
+    const auto game = sockets.ListenTcpAndUdpOn(MCSocket::LoopbackIp);
+    REQUIRE(game.has_value());
+    const MCSocket::Handle gameListener = game->Listener;
+    const uint16_t gamePort = game->Port;
+    const MCSocket::Handle gameUdp = game->Udp;
 
     const auto epoch = MCMcoBridge::Probe(relay.Dial());
     REQUIRE(epoch.has_value());
@@ -1173,6 +1174,28 @@ TEST_CASE("mco relay: the guest's join and the host's game find a port past a bl
         const MCHeldUdp held(sockets, 0);
         CHECK(MCMcoBridge::FreeGamePort() != 0);
     }
+
+    // The pair is the game's both ways: its listener takes a connection and its UDP a datagram.
+    const MCHeldUdp held(sockets, MCSocket::LoopbackIp);
+    const auto ports = sockets.ListenTcpAndUdpOn(MCSocket::LoopbackIp);
+    REQUIRE(ports.has_value());
+    const MCSocket::Address at{MCSocket::LoopbackIp, ports->Port};
+    const MCSocket::Handle joiner = sockets.ConnectTcp(at, ArrivesMs);
+    CHECK(joiner != MCSocket::InvalidHandle);
+    const MCSocket::Handle joined = AcceptWithin(sockets, ports->Listener);
+    CHECK(joined != MCSocket::InvalidHandle);
+    const MCSocket::Handle asker = sockets.OpenUdpOn(MCSocket::LoopbackIp, 0);
+    CHECK(sockets.SendTo(asker, at, BytesOf("query")));
+    MCSocket::Address from;
+    const auto asked = ReceiveWithin(sockets, ports->Udp, from);
+    REQUIRE(asked.has_value());
+    CHECK_EQ(TextOf(*asked), std::string("query"));
+
+    sockets.Close(asker);
+    sockets.Close(joined);
+    sockets.Close(joiner);
+    sockets.Close(ports->Udp);
+    sockets.Close(ports->Listener);
 }
 
 TEST_CASE("mco relay: a refusal, a bad epoch or a frame out of place ends the bridge, saying what happened")

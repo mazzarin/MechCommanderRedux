@@ -8532,3 +8532,100 @@ TEST_CASE("hd art: a fan campaign's HD is searched first, and the art its packag
     CHECK(!MCHdArt::BriefingFolders("mis0102").empty());
     CHECK(!MCHdArt::MissionFilePieces("mis0102").empty());
 }
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md's "HD"): the HD of the fan campaigns installed by default comes with the pack, in its
+/// campaigns folder: their shared pictures, looked for before the pack's whether or not one plays (CAMPAIGNS shows
+/// theirs), and a package's own art (a numbered folder, a movie) in the folder named by its id, which a package with HD
+/// of its own (an add-on's) comes before.
+/// </summary>
+TEST_CASE("hd art: the default fan campaigns' shared HD comes with the pack, a package's own HD only from its package")
+{
+    constexpr int32_t Width = AheadWidth;
+    constexpr int32_t Height = AheadHeight;
+    constexpr uint8_t PackSeed = 1;
+    constexpr uint8_t SharedSeed = 2;
+    constexpr uint8_t OwnSeed = 3;
+    // Pictures: one only the default packages' shared HD has, one the pack has too.
+    constexpr uint8_t Pictures = 2;
+    // An appearance only a campaign's HD has.
+    constexpr int32_t Added = 39;
+    constexpr std::string_view Own = "own";
+    constexpr std::string_view Plain = "plain";
+    const ScratchFolder scratch("campaign-hd-default");
+    const std::filesystem::path pack = scratch.Path() / "HD";
+    const std::filesystem::path inPack = pack / "campaigns";
+    const std::filesystem::path campaigns = scratch.Path() / "Campaigns";
+    const std::filesystem::path writes = scratch.Path() / "user" / "Campaigns";
+    const std::filesystem::path ownHd = campaigns / Own / "HD";
+    const std::filesystem::path appearance =
+        std::filesystem::path("objects") / "shapes90" / std::to_string(Added) / "0";
+    const std::filesystem::path movieName = std::filesystem::path("movies") / "NEW01.ivf";
+    const std::array<uint8_t, 1> movie = {1};
+    std::vector<std::vector<uint8_t>> pixels;
+    std::vector<std::string> names;
+
+    for (uint8_t picture = 0; picture < Pictures; ++picture)
+    {
+        std::vector<uint8_t>& shown = pixels.emplace_back(static_cast<size_t>(Width) * Height);
+        std::ranges::generate(shown, [&, at = 0]() mutable { return static_cast<uint8_t>(picture * Width + at++); });
+        names.push_back(MCHdArt::PictureName(MCHdArt::PictureHash(shown, Width, Height)) + ".hdf");
+    }
+
+    // The default packages' shared pictures in an archive of their own, as the pack's are.
+    std::filesystem::create_directories(inPack / "HD");
+    WriteBytes(pack / "menus.hda", BuildArchive({Raw(names[1], AheadFile({1, 0}, PackSeed))}));
+    WriteBytes(inPack / "HD" / "menus.hda", BuildArchive({Raw(names[0], AheadFile({0, 0}, SharedSeed)),
+                                                          Raw(names[1], AheadFile({1, 0}, SharedSeed))}));
+
+    // A package's own art only in its package ("own"); a pack's folder named as a package ("plain") is never searched.
+    std::filesystem::create_directories(campaigns / Plain);
+    std::filesystem::create_directories(inPack / Plain / appearance);
+    std::filesystem::create_directories(inPack / Plain / movieName.parent_path());
+    WriteBytes(inPack / Plain / appearance / "0.hdf", AheadFile({0, 0}, SharedSeed));
+    WriteBytes(inPack / Plain / movieName, movie);
+    std::filesystem::create_directories(ownHd / appearance);
+    std::filesystem::create_directories(ownHd / movieName.parent_path());
+    std::filesystem::create_directories(ownHd / "menus");
+    WriteBytes(ownHd / appearance / "0.hdf", AheadFile({0, 0}, OwnSeed));
+    WriteBytes(ownHd / movieName, movie);
+    WriteBytes(ownHd / "menus" / names[0], AheadFile({0, 0}, OwnSeed));
+
+    const MCCampaignHdRestore restore;
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(pack);
+
+    const auto same = [](const std::shared_ptr<const MCHdArt::Frame>& found, const std::vector<uint8_t>& file)
+    {
+        REQUIRE(found != nullptr);
+        const auto decoded = MCHdArt::DecodeHdf(file, Width, Height);
+        REQUIRE(decoded.has_value());
+        CHECK(SameFrame(*found, *decoded));
+    };
+
+    const auto frame = [&]() { return MCHdArt::FindInFolder(appearance, 0, Width, Height); };
+    const auto play = [&](std::string_view id)
+    {
+        MCFileSystem::SetCampaignRoots(campaigns / id, writes / id);
+        MCHdArt::NextFrame(false);
+    };
+
+    // No campaign: the default packages' shared pictures, before the pack's; no package's own art.
+    same(MCHdArt::FindPicture(pixels[0], Width, Height), AheadFile({0, 0}, SharedSeed));
+    same(MCHdArt::FindPicture(pixels[1], Width, Height), AheadFile({1, 0}, SharedSeed));
+    CHECK(frame() == nullptr);
+    CHECK(!MCHdArt::FindMovie("NEW01").has_value());
+
+    // A package without HD of its own: the shared pictures still, nothing of the pack's folder named as it.
+    play(Plain);
+    same(MCHdArt::FindPicture(pixels[0], Width, Height), AheadFile({0, 0}, SharedSeed));
+    CHECK(frame() == nullptr);
+    CHECK(!MCHdArt::FindMovie("NEW01").has_value());
+
+    // A package with HD of its own: its own first, then the shared pictures.
+    play(Own);
+    same(frame(), AheadFile({0, 0}, OwnSeed));
+    CHECK(MCHdArt::FindMovie("NEW01") == ownHd / movieName);
+    same(MCHdArt::FindPicture(pixels[0], Width, Height), AheadFile({0, 0}, OwnSeed));
+    same(MCHdArt::FindPicture(pixels[1], Width, Height), AheadFile({1, 0}, SharedSeed));
+}

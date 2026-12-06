@@ -79,6 +79,12 @@ namespace
     /// it changed (MCHdArt::Unmade), a folder a line, <c>#</c> starting a note, in UTF-8.
     /// </summary>
     constexpr std::string_view CampaignHdFolder = "HD";
+    /// <summary>
+    /// Port-only (SPEC-campaigns.md's "HD"): the HD pack's folder of the fan campaigns installed by default: their
+    /// shared pictures and maps, which come with the pack's, in CampaignHdFolder (as the install's Campaigns folder holds
+    /// the add-on packages'). A package's own HD stays in its package, removed with it.
+    /// </summary>
+    constexpr std::string_view PackCampaignsFolder = "campaigns";
     constexpr std::string_view UnmadeFile = "hd-unmade.txt";
     constexpr char UnmadeNote = '#';
     /// <summary>The longest line and the most lines an unmade list is read to (the import writes far fewer).</summary>
@@ -933,13 +939,15 @@ namespace
         /// <summary>
         /// Port-only (SPEC-campaigns.md's "HD", ReadCampaign): the fan campaign's package the campaign's art was found for
         /// (MCFileSystem::CampaignRoot then; none: not looked yet), its HD folder when it has one, the fan campaigns'
-        /// shared HD (the pictures and maps several packages share: the install's Campaigns/HD) when there is one, and
-        /// the pack's folders of art its package changed (its UnmadeFile, lower case, '/' between folders), each standing
-        /// for those below it.
+        /// shared HD (the pictures and maps several add-on packages share: the install's Campaigns/HD) when there is one,
+        /// the pack's for the packages installed by default (their shared pictures and maps, PackCampaignsFolder's, looked
+        /// for whether or not one plays) when it has it, and the pack's folders of art its package changed (its
+        /// UnmadeFile, lower case, '/' between folders), each standing for those below it.
         /// </summary>
         std::optional<std::filesystem::path> CampaignRead;
         std::optional<std::filesystem::path> CampaignHd;
         std::optional<std::filesystem::path> SharedHd;
+        std::optional<std::filesystem::path> PackCampaignsHd;
         std::set<std::string> Unmade;
         /// <summary>Whether the package lists the art it changed (has an UnmadeFile, if empty).</summary>
         bool UnmadeListed = false;
@@ -2427,13 +2435,22 @@ namespace
 
         const std::filesystem::path root = MCFileSystem::CampaignRoot();
         state.CampaignRead = root;
+        std::error_code error;
+
+        // The default packages' shared HD, in the pack: looked for whether or not one plays (CAMPAIGNS shows theirs).
+        if (const std::filesystem::path pack = MCHdArt::PackFolder(); !pack.empty())
+        {
+            if (const std::filesystem::path shared = pack / PackCampaignsFolder / CampaignHdFolder;
+                std::filesystem::is_directory(shared, error))
+            {
+                state.PackCampaignsHd = shared;
+            }
+        }
 
         if (root.empty())
         {
             return;
         }
-
-        std::error_code error;
 
         if (const std::filesystem::path hd = root / CampaignHdFolder; std::filesystem::is_directory(hd, error))
         {
@@ -2489,10 +2506,11 @@ namespace
             state.Unmade.insert(UnmadeKey(folder));
         }
 
-        SDL_Log("HD art: the fan campaign's art from %s%s%s, %zu folders of it unmade (%s)",
+        SDL_Log("HD art: the fan campaign's art from %s%s%s%s, %zu folders of it unmade (%s)",
                 state.CampaignHd.has_value() ? "its HD, then " : "",
-                state.SharedHd.has_value() ? "the fan campaigns' shared HD (pictures), then " : "", "the pack",
-                state.Unmade.size(), MCFileSystem::ToUtf8(root).c_str());
+                state.SharedHd.has_value() ? "the fan campaigns' shared HD (pictures), then " : "",
+                state.PackCampaignsHd.has_value() ? "the default packages' shared HD (pictures), then " : "",
+                "the pack", state.Unmade.size(), MCFileSystem::ToUtf8(root).c_str());
     }
 
     /// <summary>
@@ -2539,7 +2557,8 @@ namespace
     /// </summary>
     std::optional<std::filesystem::path> CampaignPackOf(const State& state, const std::filesystem::path& path)
     {
-        for (const std::optional<std::filesystem::path>& campaign : {state.CampaignHd, state.SharedHd})
+        for (const std::optional<std::filesystem::path>& campaign :
+             {state.CampaignHd, state.SharedHd, state.PackCampaignsHd})
         {
             if (campaign.has_value() && InsideOf(path, *campaign).has_value())
             {
@@ -2559,7 +2578,8 @@ namespace
         ReadCampaign(state);
         std::vector<std::filesystem::path> packs;
 
-        for (const std::optional<std::filesystem::path>& campaign : {state.CampaignHd, state.SharedHd})
+        for (const std::optional<std::filesystem::path>& campaign :
+             {state.CampaignHd, state.SharedHd, state.PackCampaignsHd})
         {
             if (campaign.has_value())
             {
@@ -2582,17 +2602,15 @@ namespace
         ReadCampaign(state);
         const std::filesystem::path pack = MCHdArt::PackFolder();
         FrameFolder folder{.Path = path, .Names = names, .Root = pack};
-        std::optional<std::filesystem::path> inPack = InsideOf(path, pack);
+        std::optional<std::filesystem::path> inPack;
 
-        if (!inPack.has_value())
+        // A campaign's packs first: the default packages' shared HD lies inside the pack.
+        if (const std::optional<std::filesystem::path> root = CampaignPackOf(state, path); root.has_value())
         {
-            if (const std::optional<std::filesystem::path> root = CampaignPackOf(state, path); root.has_value())
-            {
-                inPack = InsideOf(path, *root);
-                folder.Root = *root;
-            }
+            inPack = InsideOf(path, *root);
+            folder.Root = *root;
         }
-        else if (inPack.has_value() && names == Naming::Number)
+        else if (inPack = InsideOf(path, pack); inPack.has_value() && names == Naming::Number)
         {
             if (const std::optional<std::filesystem::path> campaign = state.CampaignHd;
                 campaign.has_value() && HasFolder(*campaign / *inPack, *campaign))
@@ -5952,6 +5970,7 @@ void MCHdArt::SetPackFolder(const std::filesystem::path& folder)
     state.CampaignRead.reset();
     state.CampaignHd.reset();
     state.SharedHd.reset();
+    state.PackCampaignsHd.reset();
     state.Unmade.clear();
     state.UnmadeListed = false;
     state.Sharp.reset();

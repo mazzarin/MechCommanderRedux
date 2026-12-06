@@ -67,8 +67,10 @@ class MCShape;
 /// file's) is the campaign's HD's when it has it; else, when the package's <c>hd-unmade.txt</c> lists it or a folder
 /// above it (art the package changed: the import compares its sprite files' packets, icons and movies with the game's),
 /// it has no frames and the original's pixels draw, never the pack's of the art it replaced; else the pack's. A picture
-/// is looked for in the campaign's HD, then the pack; one the package changed has other pixels, so a hash the pack
-/// lacks. The ground's tiles, overlays and relief maps are the pack's alone.</para>
+/// is looked for in the campaign's HD, the add-on packages' shared HD (the install's <c>Campaigns/HD</c>), the default
+/// packages' shared HD (the pack's <c>campaigns/HD</c>, searched whether or not a campaign plays), then the pack; one
+/// the package changed has other pixels, so a hash the pack lacks. The ground's tiles, overlays and relief maps are the
+/// pack's alone.</para>
 /// <para>Frames are read when first drawn and kept while there is room (<see cref="CacheBudget"/>). Port-only: once a
 /// numbered folder's frame in an archive is drawn the first time (an animation's), a thread of its own reads the frames
 /// drawn after it (the rest of its in-betweens or turn middle's, then the next frame's), so that the game's thread

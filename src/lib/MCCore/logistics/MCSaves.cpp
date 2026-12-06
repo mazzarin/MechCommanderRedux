@@ -292,6 +292,29 @@ namespace
     }
 
     /// <summary>
+    /// Opens <paramref name="packets"/>' current packet into <paramref name="settings"/>: a window into its file on disk;
+    /// read out whole from one read whole through a reader, a file in memory, which takes no windows (MCFile::OpenChild).
+    /// </summary>
+    int32_t OpenPacket(MCPacketFile& packets, MCFitIniFile& settings, bool inMemory)
+    {
+        const auto size = static_cast<uint32_t>(packets.GetPacketSize());
+
+        if (!inMemory)
+        {
+            return settings.Open(packets, size);
+        }
+
+        std::vector<uint8_t> bytes(size);
+
+        if (size > 0 && packets.ReadPacket(packets.GetCurrentPacket(), std::span(bytes)) <= 0)
+        {
+            return READ_ERR;
+        }
+
+        return settings.OpenImage(packets.GetFilename(), std::move(bytes));
+    }
+
+    /// <summary>
     /// Opens the settings (the first packet) of the save <paramref name="gamePath"/> into <paramref name="settings"/>
     /// (<paramref name="packets"/> holding it), from the data in play or through <paramref name="reader"/>; false, and
     /// the log told, when it can't be read.
@@ -304,8 +327,7 @@ namespace
         packets.SetMostUnpacked(MostSavePacket);
 
         // One that can't be read is listed by its name (issue #25: the original read on in a file it couldn't open).
-        if (opened != 0 || packets.SeekPacket(0) != 0 ||
-            settings.Open(packets, static_cast<uint32_t>(packets.GetPacketSize())) != 0)
+        if (opened != 0 || packets.SeekPacket(0) != 0 || OpenPacket(packets, settings, reader.has_value()) != 0)
         {
             SDL_Log("MCSaves: the save %s can't be read", gamePath.c_str());
             return false;

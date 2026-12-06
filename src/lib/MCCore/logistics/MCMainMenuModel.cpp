@@ -38,7 +38,6 @@ namespace
     constexpr std::string_view LineFormat = "{} · {}";
     /// <summary>UPDATE for the HD art a program installed alone came for, which names no release to update to.</summary>
     constexpr std::string_view BareUpdate = "Update";
-    constexpr std::string_view SoloFormat = "Buy {} tons with {} RP";
     constexpr std::string_view OnlineFormat = "{} players online";
     constexpr std::string_view OneOnline = "1 player online";
     constexpr std::string_view SoloReturn = "Solo mission";
@@ -324,9 +323,8 @@ auto MCMainMenuModel::PackageState(MCOptionalRef<const MCUpdater::MCCampaignPack
             entry.Say = shown.Stopped        ? std::format(StoppedFormat, progress)
                         : shown.Expected > 0 ? std::format(DownloadingFormat, progress)
                                              : std::string(StartingText);
-            entry.Meter = shown.Expected > 0
-                              ? static_cast<double>(shown.Received) / static_cast<double>(shown.Expected)
-                              : 0.0;
+            entry.Meter =
+                shown.Expected > 0 ? static_cast<double>(shown.Received) / static_cast<double>(shown.Expected) : 0.0;
             return entry;
         }
         case MCUpdater::MCStage::Ready:

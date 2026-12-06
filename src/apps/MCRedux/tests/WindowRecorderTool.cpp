@@ -879,22 +879,42 @@ namespace
         return [panel, id] { CHECK(MCRemadeTest::Press(MCTestGuest::Panel(panel), id)); };
     }
 
-    /// <summary>CAMPAIGNS (its own screen) on top of the menus, its first frame whole.</summary>
-    bool CampaignsOnTop()
+    /// <summary>A screen of its own (CAMPAIGNS, SOLO MISSIONS) on top of the menus, its first frame whole.</summary>
+    template <typename T> bool OwnScreenOnTop()
     {
-        const std::shared_ptr<MCCampaignsScreen> top = MCRemadeTest::OnTop<MCCampaignsScreen>();
+        const std::shared_ptr<T> top = MCRemadeTest::OnTop<T>();
         return top != nullptr && top->Ready() && Settled();
     }
 
-    /// <summary>A click on CAMPAIGNS' <paramref name="id"/>, as the kit takes it.</summary>
+    /// <summary>A click on <paramref name="id"/> of a screen of its own (<paramref name="screen"/>'s), as the kit takes it.</summary>
+    template <typename T> std::function<void()> PressOnOwn(MCOptionalRef<T> (*screen)(), const char* id)
+    {
+        return [screen, id]
+        {
+            const MCOptionalRef<T> made = screen();
+            REQUIRE(made.has_value());
+            CHECK(MCRemadeTest::Press(made->get(), id));
+        };
+    }
+
+    bool CampaignsOnTop()
+    {
+        return OwnScreenOnTop<MCCampaignsScreen>();
+    }
+
+    bool SoloOnTop()
+    {
+        return OwnScreenOnTop<MCSoloScreen>();
+    }
+
     std::function<void()> PressOnCampaigns(const char* id)
     {
-        return [id]
-        {
-            const MCOptionalRef<MCCampaignsScreen> screen = MCCampaignsMenu::Screen();
-            REQUIRE(screen.has_value());
-            CHECK(MCRemadeTest::Press(screen->get(), id));
-        };
+        return PressOnOwn(&MCCampaignsMenu::Screen, id);
+    }
+
+    std::function<void()> PressOnSolo(const char* id)
+    {
+        return PressOnOwn(&MCSoloMenu::Screen, id);
     }
 
     /// <summary>The remade briefing shown (the flow's top the campaign's BRIEFING), the change that showed it over.</summary>
@@ -922,22 +942,27 @@ namespace
     {
         const std::function<bool()> mainShown = PanelOnTop(MCMainPanel::Main);
 
-        // CAMPAIGNS, a screen of its own, and back (the flow's changes).
-        TimeChange(time, "main menu to campaigns", PressOn(MCMainPanel::Main, "campaigns"), CampaignsOnTop);
-        RunPacedFor(time, SecondsAfter);
-        TimeChange(time, "campaigns back", PressOnCampaigns("back"), mainShown);
-        RunPacedFor(time, SecondsAfter);
-
-        // The submenus, swapped in place and back.
-        constexpr std::array<std::pair<std::string_view, MCMainPanel>, 2> Submenus = {
-            {{"solo", MCMainPanel::Solo}, {"multiplayer", MCMainPanel::Multiplayer}}};
-
-        for (const auto& [id, panel] : Submenus)
+        // CAMPAIGNS and SOLO MISSIONS, screens of their own (the flow's changes), and the submenu MULTIPLAYER, swapped
+        // in place: each and back.
+        struct MCOpened
         {
-            TimeChange(time, std::format("main menu to {}", id), PressOn(MCMainPanel::Main, id.data()),
-                       PanelOnTop(panel));
+            const char* Id;
+            std::function<bool()> OnTop;
+            std::function<void()> Back;
+        };
+
+        const std::array<MCOpened, 3> Opened = {{
+            {"campaigns", CampaignsOnTop, PressOnCampaigns("back")},
+            {"solo", SoloOnTop, PressOnSolo("back")},
+            {"multiplayer", PanelOnTop(MCMainPanel::Multiplayer), PressOn(MCMainPanel::Multiplayer, "back")},
+        }};
+
+        for (const MCOpened& opened : Opened)
+        {
+            TimeChange(time, std::format("main menu to {}", opened.Id), PressOn(MCMainPanel::Main, opened.Id),
+                       opened.OnTop);
             RunPacedFor(time, SecondsAfter);
-            TimeChange(time, std::format("{} back", id), PressOn(panel, "back"), mainShown);
+            TimeChange(time, std::format("{} back", opened.Id), opened.Back, mainShown);
             RunPacedFor(time, SecondsAfter);
         }
 
@@ -995,8 +1020,8 @@ namespace
         RunPacedFor(time, SecondsAfter);
 
         // SOLO MISSIONS' PLAY into its briefing, MAIN MENU back; ORIGINAL CINEMA (no movie: back).
-        TimeChange(time, "main menu to solo again", PressOn(MCMainPanel::Main, "solo"), PanelOnTop(MCMainPanel::Solo));
-        FlowChange(time, PressOn(MCMainPanel::Solo, "main"));
+        TimeChange(time, "main menu to solo again", PressOn(MCMainPanel::Main, "solo"), SoloOnTop);
+        FlowChange(time, PressOnSolo("main"));
         CHECK(BriefingShown());
         RunPacedFor(time, SecondsAfter);
         FlowChange(time, MCMenuScreens::LeaveCampaign);
@@ -1562,7 +1587,7 @@ TEST_CASE_ISOLATED("tool: --record-window records the window through BEGIN MISSI
 
     // A quick-start mission won: SOLO MISSIONS, the main menu under it; Escape goes back to the main menu.
     playToResults(Won, true, false);
-    recordLanding("solo-missions", leaveResults, [] { return MCMainMenuScreens::Shown(MCMainPanel::Solo); });
+    recordLanding("solo-missions", leaveResults, MCTestGuest::OnSolo);
     Solo = false;
     recordLanding(
         "back-to-main", [] { MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE); },

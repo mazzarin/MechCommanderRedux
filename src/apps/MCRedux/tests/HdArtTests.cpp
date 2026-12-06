@@ -15664,10 +15664,9 @@ namespace
         OpenThroughFlow(MCMenuScreens::Save());
         shoot("save");
         BackThroughFlow();
-        MCMainMenuScreens::SwapTo(MCMainPanel::Solo);
+        OpenThroughFlow(MCMenuScreens::Solo());
         shoot("load_solo");
-        MCMainMenuScreens::SwapBack(MCMainPanel::Solo);
-        REQUIRE(MCTestGame::FinishChanges());
+        BackThroughFlow();
         MCMenuScreens::AskQuit();
         shoot("exit_question");
         MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);

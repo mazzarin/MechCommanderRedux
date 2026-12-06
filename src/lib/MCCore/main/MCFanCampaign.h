@@ -211,7 +211,10 @@ namespace MCFanCampaign
         /// <summary>A save <paramref name="gamePath"/> deleted (MCFileSystem::RemoveSave's): whether it's gone.</summary>
         bool RemoveSave(std::string_view gamePath);
 
-        /// <summary>The bytes the game would read for <paramref name="gamePath"/>: its loose file, else the archives'.</summary>
+        /// <summary>
+        /// The bytes the game would read for <paramref name="gamePath"/>: a file it made for itself
+        /// (MCFileSystem::PutImage), else its loose file, else the archives'.
+        /// </summary>
         std::optional<std::vector<uint8_t>> Read(std::string_view gamePath);
 
         /// <summary>Its archives opened now (a look's, off the game's thread), if they aren't.</summary>

@@ -1065,7 +1065,8 @@ std::vector<MCScreenChange::MCPiece> MCSavesMenu::FillAfterLook(std::vector<MCSc
 
 std::vector<MCScreenChange::MCPiece> MCSavesMenu::FillAfter(std::vector<MCScreenChange::MCPiece> pieces,
                                                             std::string_view part, std::function<void()> fill,
-                                                            MCScreenChange::MCPiece look, MCScreenChange::MCPiece looked)
+                                                            MCScreenChange::MCPiece look,
+                                                            MCScreenChange::MCPiece looked)
 {
     if (pieces.empty())
     {

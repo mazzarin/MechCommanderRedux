@@ -8,6 +8,8 @@
 
 #include <nlohmann/json.hpp>
 
+// xxHash, header-only: its functions inline in this file alone.
+#define XXH_INLINE_ALL
 #include "xxhash.h"
 
 #include <charconv>
@@ -109,8 +111,8 @@ namespace
 
     bool IsGold(std::string_view name)
     {
-        return std::ranges::any_of(MCSoloMissions::GoldFiles,
-                                   [lowered = Lowered(name)](std::string_view gold) { return Lowered(gold) == lowered; });
+        return std::ranges::any_of(MCSoloMissions::GoldFiles, [lowered = Lowered(name)](std::string_view gold)
+                                   { return Lowered(gold) == lowered; });
     }
 
     /// <summary>By their files' names, so a series stays together (The ComStar Contract Parts 1 to 4).</summary>
@@ -128,8 +130,13 @@ namespace
             return x.Key == y.Key && x.Solo.Name == y.Solo.Name && x.Solo.MissionName == y.Solo.MissionName &&
                    x.Solo.Stop.Fault == y.Solo.Stop.Fault && x.AlsoIn == y.AlsoIn;
         };
+
         const auto sameSource = [&](const MCSoloMissions::MCSource& x, const MCSoloMissions::MCSource& y)
-        { return x.From == y.From && x.Package == y.Package && std::ranges::equal(x.Missions, y.Missions, sameMission); };
+        {
+            return x.From == y.From && x.Package == y.Package &&
+                   std::ranges::equal(x.Missions, y.Missions, sameMission);
+        };
+
         return std::ranges::equal(a, b, sameSource);
     }
 
@@ -206,12 +213,12 @@ void MCSoloMissions::Look(const std::vector<std::string>& order)
 void MCSoloMissions::LookIn(MCLooked& looked, const std::shared_ptr<MCFanCampaign::MCReader>& release,
                             const std::vector<MCKeptMission>& kept, const std::vector<MCToRead>& packages)
 {
-    // The release's own: Gold's three in the game folder, any other the player's; each read again only once a file its
-    // read opened changed.
+    // The release's own: Gold's three by their names (a copy in the user folder too), any other the player's; each read
+    // again only once a file its read opened changed.
     for (const MCFoundFile& found : release->FindFileSources(GamePath(SavePath, "*", SoloExtension)))
     {
         std::string name = MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem());
-        const bool gold = found.InGameFolder && !found.InUserFolder && !found.InLauncherFolder && IsGold(name);
+        const bool gold = IsGold(name);
         const auto was = std::ranges::find_if(kept, [&name](const MCKeptMission& mission)
                                               { return Lowered(mission.Mission.Solo.Name) == Lowered(name); });
 
@@ -315,7 +322,8 @@ uint64_t MCSoloMissions::KeyOf(const MCSaves::MCSolo& solo, MCFanCampaign::MCRea
 
     if (!solo.Scenario.empty())
     {
-        queue.push_back(Lowered(std::format("{}{}", solo.Script.empty() ? solo.Scenario : solo.Script, ScriptExtension)));
+        queue.push_back(
+            Lowered(std::format("{}{}", solo.Script.empty() ? solo.Scenario : solo.Script, ScriptExtension)));
     }
 
     while (!queue.empty() && seen.size() < MostScriptFiles)
@@ -383,7 +391,8 @@ void MCSoloMissions::TakeIn(MCLooked looked)
         _Kept.push_back(std::move(read));
     }
 
-    std::erase_if(_Kept, [&looked](const MCKept& kept) { return std::ranges::find(looked.Order, kept.Package) == looked.Order.end(); });
+    std::erase_if(_Kept, [&looked](const MCKept& kept)
+                  { return std::ranges::find(looked.Order, kept.Package) == looked.Order.end(); });
 
     // Each copy once: under the first source that has it, the later packages carrying it named on it.
     std::vector<MCSource> sources;
@@ -398,7 +407,8 @@ void MCSoloMissions::TakeIn(MCLooked looked)
             {
                 MCMission& shown = sources[found->second.first].Missions[found->second.second];
 
-                if (source.Package.has_value() && std::ranges::find(shown.AlsoIn, *source.Package) == shown.AlsoIn.end())
+                if (source.Package.has_value() &&
+                    std::ranges::find(shown.AlsoIn, *source.Package) == shown.AlsoIn.end())
                 {
                     shown.AlsoIn.push_back(*source.Package);
                 }
@@ -446,7 +456,8 @@ std::optional<SDL_Time> MCSoloMissions::WonAt(const MCMission& mission, const MC
 
     for (const MCWin& win : _Wins)
     {
-        const bool carried = win.Package == package || std::ranges::find(mission.AlsoIn, win.Package) != mission.AlsoIn.end();
+        const bool carried =
+            win.Package == package || std::ranges::find(mission.AlsoIn, win.Package) != mission.AlsoIn.end();
 
         if ((win.Key == mission.Key || (carried && Lowered(win.File) == file)) && (!won.has_value() || win.When > *won))
         {
@@ -467,8 +478,9 @@ void MCSoloMissions::Won(std::string_view name, const std::optional<std::string>
     {
         for (const MCMission& mission : source.Missions)
         {
-            const bool carried = source.Package == package ||
-                                 (package.has_value() && std::ranges::find(mission.AlsoIn, *package) != mission.AlsoIn.end());
+            const bool carried =
+                source.Package == package ||
+                (package.has_value() && std::ranges::find(mission.AlsoIn, *package) != mission.AlsoIn.end());
 
             if (carried && Lowered(mission.Solo.Name) == Lowered(name))
             {
@@ -477,7 +489,10 @@ void MCSoloMissions::Won(std::string_view name, const std::optional<std::string>
         }
     }
 
-    MCWin win{.Key = key, .Package = package.value_or(std::string()), .File = std::string(name), .When = MCSaves::Game().Now()};
+    MCWin win{.Key = key,
+              .Package = package.value_or(std::string()),
+              .File = std::string(name),
+              .When = MCSaves::Game().Now()};
     std::erase_if(_Wins, [&win](const MCWin& kept)
                   { return kept.Package == win.Package && Lowered(kept.File) == Lowered(win.File); });
     _Wins.push_back(std::move(win));

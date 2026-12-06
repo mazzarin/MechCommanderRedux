@@ -714,6 +714,12 @@ bool MCFanCampaign::MCReader::RemoveSave(std::string_view gamePath)
 
 std::optional<std::vector<uint8_t>> MCFanCampaign::MCReader::Read(std::string_view gamePath)
 {
+    // A file the game made for itself (MCFileSystem::PutImage) before the folders', as MCFile::Open reads it.
+    if (std::optional<std::vector<uint8_t>> put = MCFileSystem::PutImageAt(gamePath); put.has_value())
+    {
+        return put;
+    }
+
     const std::scoped_lock lock(_Parts->Lock);
     const std::filesystem::path path = _Parts->Files.Resolve(gamePath);
     std::error_code error;

@@ -80,7 +80,8 @@ namespace
     /// <summary>The screen (MCRmlFlow's make): made on the menus' layer the first time it's wanted, and kept.</summary>
     MCGuiHandle<MCRmlScreen> KeptScreen(MCRmlLayer& layer)
     {
-        if (const std::shared_ptr<MCSoloScreen> screen = TheScreen().Lock(); screen == nullptr || screen->WasDestroyed())
+        if (const std::shared_ptr<MCSoloScreen> screen = TheScreen().Lock();
+            screen == nullptr || screen->WasDestroyed())
         {
             TheScreen() = layer.CreateChild<MCSoloScreen>([](MCSoloScreen&) {});
         }
@@ -244,8 +245,9 @@ void MCSoloScreen::MakeChoices()
     // A source's missions and their wins, as the look found them; false when it has none.
     const auto fill = [&](MCChoice& choice)
     {
-        const auto source = std::ranges::find_if(sources, [&choice](const MCSoloMissions::MCSource& listed)
-                                                 { return listed.From == choice.From && listed.Package == choice.Package; });
+        const auto source =
+            std::ranges::find_if(sources, [&choice](const MCSoloMissions::MCSource& listed)
+                                 { return listed.From == choice.From && listed.Package == choice.Package; });
 
         if (source == sources.end())
         {
@@ -254,12 +256,14 @@ void MCSoloScreen::MakeChoices()
 
         choice.Missions = source->Missions;
         std::ranges::transform(choice.Missions, std::back_inserter(choice.Won),
-                               [&](const MCSoloMissions::MCMission& mission) { return missions.WonAt(mission, *source); });
+                               [&](const MCSoloMissions::MCMission& mission)
+                               { return missions.WonAt(mission, *source); });
         return !choice.Missions.empty();
     };
 
     // A package got: listed with its missions (none: it has no solo missions, or the look hasn't read it yet).
-    const auto addGot = [&](const MCFanCampaign::MCPackage& package, MCOptionalRef<const MCUpdater::MCCampaignPackage> shown)
+    const auto addGot =
+        [&](const MCFanCampaign::MCPackage& package, MCOptionalRef<const MCUpdater::MCCampaignPackage> shown)
     {
         MCChoice choice{.From = MCFrom::Package,
                         .Package = package.Id,
@@ -281,7 +285,8 @@ void MCSoloScreen::MakeChoices()
     // any other in the game folder.
     for (const MCUpdater::MCCampaignPackage& shown : offered)
     {
-        if (const auto got = std::ranges::find(installed, shown.Id, &MCFanCampaign::MCPackage::Id); got != installed.end())
+        if (const auto got = std::ranges::find(installed, shown.Id, &MCFanCampaign::MCPackage::Id);
+            got != installed.end())
         {
             addGot(*got, shown);
         }
@@ -319,7 +324,8 @@ void MCSoloScreen::SetUp(bool fresh)
     const MCOptionalRef<const MCChoice> chosen = ChosenChoice();
     const MCOptionalRef<const MCSoloMissions::MCMission> picked = PickedMission();
     const std::optional<std::pair<MCFrom, std::optional<std::string>>> keptChoice =
-        !fresh && chosen.has_value() ? std::optional(std::pair{chosen->get().From, chosen->get().Package}) : std::nullopt;
+        !fresh && chosen.has_value() ? std::optional(std::pair{chosen->get().From, chosen->get().Package})
+                                     : std::nullopt;
     const std::string keptMission = !fresh && picked.has_value() ? picked->get().Solo.Name : std::string();
     MCSoloMissions& missions = MCSoloMissions::Game();
     missions.Update();
@@ -327,14 +333,15 @@ void MCSoloScreen::SetUp(bool fresh)
     _UpdaterRevision = MCUpdater::Revision();
     MakeChoices();
 
-    const auto found = keptChoice.has_value() ? std::ranges::find_if(_Choices, [&keptChoice](const MCChoice& choice)
-                                                                     { return choice.From == keptChoice->first &&
-                                                                              choice.Package == keptChoice->second; })
-                                              : _Choices.end();
+    const auto found =
+        keptChoice.has_value()
+            ? std::ranges::find_if(_Choices, [&keptChoice](const MCChoice& choice)
+                                   { return choice.From == keptChoice->first && choice.Package == keptChoice->second; })
+            : _Choices.end();
     _Chosen = found != _Choices.end() ? static_cast<int>(found - _Choices.begin()) : 0;
     const std::vector<MCSoloMissions::MCMission>& listed = _Choices[static_cast<size_t>(_Chosen)].Missions;
-    const auto mission = std::ranges::find(listed, keptMission,
-                                           [](const MCSoloMissions::MCMission& each) { return each.Solo.Name; });
+    const auto mission =
+        std::ranges::find(listed, keptMission, [](const MCSoloMissions::MCMission& each) { return each.Solo.Name; });
     _Picked = mission != listed.end() ? static_cast<int>(mission - listed.begin()) : (listed.empty() ? -1 : 0);
 
     // The stepper's words: each source's name.
@@ -439,7 +446,8 @@ void MCSoloScreen::ShowPick()
     const MCOptionalRef<const MCSoloMissions::MCMission> picked = PickedMission();
     const MCPackageStage stage = chosen.has_value() ? chosen->get().State.Stage : MCPackageStage::Got;
     _MissionPage = picked.has_value();
-    _PackagePage = !_MissionPage && chosen.has_value() && chosen->get().Missions.empty() && chosen->get().Package.has_value();
+    _PackagePage =
+        !_MissionPage && chosen.has_value() && chosen->get().Missions.empty() && chosen->get().Package.has_value();
     _PageName.clear();
     _PageBy.clear();
     _PageTons.clear();
@@ -596,10 +604,20 @@ void MCSoloScreen::PressMain()
 
 bool MCSoloScreen::OnKey(int key, int /*modifiers*/)
 {
-    // Left and Right on the list step the sources, as on the stepper.
+    // Left and Right on the list step the sources, as on the stepper; the keys' focus on the new list's picked row.
     if (key == Rml::Input::KI_LEFT || key == Rml::Input::KI_RIGHT)
     {
         Choose(_Chosen + (key == Rml::Input::KI_LEFT ? -1 : 1));
+        Layer().Context().Update();
+
+        if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
+        {
+            if (const MCOptionalRef<Rml::Element> row = FirstFocus(document->get()); row.has_value())
+            {
+                row->get().Focus(true);
+            }
+        }
+
         return true;
     }
 
@@ -646,7 +664,8 @@ MCScreenFlow::MCScreenKind MCSoloMenu::Kind()
     {
         const auto fill = []
         {
-            if (const MCOptionalRef<MCSoloScreen> screen = Screen(); screen.has_value() && screen->get().Error().empty())
+            if (const MCOptionalRef<MCSoloScreen> screen = Screen();
+                screen.has_value() && screen->get().Error().empty())
             {
                 MCSoloScreen& solo = screen->get();
                 solo.Back = [] { MCScreenFlow::Back(); };
@@ -708,8 +727,9 @@ void MCSoloMenu::ShowBack()
     MCScreenChange::RunPieces(kind->get().Prepare());
 
     // The main menu, logistics' screen, under it, as the main menu's submenus had it.
-    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-        logistics != nullptr && MCMenuScreens::Top() != MCScreenFlow::NoScreen && MCMenuScreens::Top() != MCMenuScreens::Main())
+    if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr &&
+                                                                    MCMenuScreens::Top() != MCScreenFlow::NoScreen &&
+                                                                    MCMenuScreens::Top() != MCMenuScreens::Main())
     {
         logistics->NoteTop(MCMenuScreens::Main());
     }

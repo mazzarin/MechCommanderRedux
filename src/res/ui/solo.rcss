@@ -28,10 +28,19 @@
    with it, its download's sentence and meter. */
 #pick > * { flex: 0 0 auto; }
 #pick .heading { white-space: normal; word-break: break-word; margin-bottom: var(--s-2); }
-#pick .by { margin-bottom: var(--s-8); white-space: nowrap; overflow: hidden; }
+/* Where it's from, on two lines in a narrow window rather than cut (a package's name and its credit). */
+#pick .by { margin-bottom: var(--s-8); white-space: normal; word-break: break-word; }
 #pick .fact .label { flex: 0 0 56dp; }
 #pick .say { margin-top: var(--s-8); font-size: var(--font-text); line-height: var(--leading-text); }
 #pick .meter { margin-top: 6dp /* place */; }
 #pick .meter-fill { background-color: var(--c-cream); }
 #pick .solomap { flex: 1 1 0; margin-top: var(--s-8); }
 #pick .cover { height: 56dp; margin-bottom: var(--s-8); background-color: var(--c-sunk); }
+/* A mission that can't start: its row dim, every cell (saves.rcss whitens the name's), unless picked. */
+.list-row.off .cell { color: var(--c-dim); }
+
+/* A narrow window (4:3, 5:4), as CAMPAIGNS' rule: a package's page without its strip, which leaves its download's
+   sentence and meter room under its credit on two lines. */
+@media (max-aspect-ratio: 3/2) {
+    #pick .cover { display: none; }
+}

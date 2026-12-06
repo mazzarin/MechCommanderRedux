@@ -24,6 +24,7 @@
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCSavesMenu.h"
+#include "logistics/MCSoloMenu.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPurMechList.h"
 #include "logistics/MCPurPilotList.h"
@@ -557,11 +558,11 @@ TEST_CASE_ISOLATED("game: the hold is kept past a mission's end only where a mis
     CHECK(!keeps(Won, false));
     MCGameContext::Current().SetMultiPlayer(nullptr);
 
-    // A quick-start mission won: SOLO MISSIONS (stage 2's landing; remade in the main menu's panel, stage 7), and
-    // nothing held.
+    // A quick-start mission won: SOLO MISSIONS (stage 2's landing; a screen of its own over the main menu since 6 Dec),
+    // and nothing held.
     PlayToResultsAndBack(Won, true);
     CHECK(MCMenuScreens::Top() == MCMenuScreens::Main());
-    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Solo));
+    CHECK(MCTestGuest::OnSolo());
     CHECK(!MCHdArt::HoldsFor(missions[0]));
     CHECK(!MCHdArt::HoldsFor(missions[1]));
     CHECK_EQ(MCHdArt::HeldBytes(), 0u);
@@ -2420,11 +2421,13 @@ namespace
 
 /// <summary>
 /// Tool (Redux HD's fan campaigns' solo missions, tools/fan-maps/solo_test.py): <c>--solo-walk &lt;name&gt;</c> plays the
-/// single mission whose .sol is <c>&lt;name&gt;</c> as a player starts it: SOLO MISSIONS, its row picked, PLAY, its
-/// briefing's READY AREA units into the drop (spare 'Mechs crewed in the 'MECH BAY first when none is ready; a force with
-/// none at all gets one of Gold's 'Mechs and MechWarriors, and the line says so), BEGIN MISSION,
-/// <c>--campaign-seconds</c> of play (a minute by default), the mission ended won and its results closed. With
-/// <c>--campaign &lt;id&gt;</c>, from a fan campaign's package (main/MCFanCampaign.h); with <c>--campaign-hd
+/// single mission whose .sol is <c>&lt;name&gt;</c> as a player starts it: SOLO MISSIONS, its source on the stepper
+/// (<c>--solo-package &lt;id&gt;</c>'s, a fan campaign's package installed in the game folder; else MechCommander Gold or
+/// YOUR MISSIONS, whichever lists it; a copy an earlier package carries, under that one), its row picked, PLAY (the data
+/// changed in place to its package's, as a player's PLAY does), its briefing's READY AREA units into the drop (spare
+/// 'Mechs crewed in the 'MECH BAY first when none is ready; a force with none at all gets one of Gold's 'Mechs and
+/// MechWarriors, and the line says so), BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the
+/// mission ended won and its results closed: back on SOLO MISSIONS, the mission marked WON. With <c>--campaign-hd
 /// &lt;pack&gt;</c>, HD art on. One that SOLO MISSIONS refuses prints why and fails.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' PLAY, its force in the drop, ended won")
@@ -2440,26 +2443,53 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     BootWithHdOption();
     REQUIRE(MCTestGame::StartLogistics());
     RunWhileChanging();
-    const MCMainMenuModel::MCSoloList solos = MCMainMenuModel::SoloMissions();
-    const auto found = std::ranges::find_if(solos.Files, [&name](const std::string& file)
-                                            { return MCPort::StrICmp(file, *name) == 0; });
-    REQUIRE(found != solos.Files.end());
-    const auto row = static_cast<size_t>(found - solos.Files.begin());
-    const std::string label = std::format("solo {} ({})", *found, solos.Rows[row].Title);
-    std::cout << std::format("  {}: listed {} of {}, \"{}\"\n", label, row + 1, solos.Files.size(),
-                             solos.Rows[row].Line);
-
-    if (!solos.Refusals[row].empty())
-    {
-        std::cout << std::format("  {}: SOLO MISSIONS refuses it: {}\n", label, solos.Refusals[row]);
-    }
-
-    REQUIRE(solos.Refusals[row].empty());
     MCTestGuest::ClickOn(MCMainPanel::Main, "solo");
     RunWhileChanging();
-    MCTestGuest::Panel(MCMainPanel::Solo).Pick(static_cast<int>(row));
-    MCTestGuest::ClickOn(MCMainPanel::Solo, "main");
-    RunWhileChanging();
+    REQUIRE(MCTestGuest::OnSolo());
+    MCSoloScreen& screen = MCTestGuest::SoloScreen();
+    const std::optional<std::string_view> package = MCTest::Option("solo-package");
+    const auto isIt = [&name](const MCSoloMissions::MCMission& mission)
+    { return MCPort::StrICmp(mission.Solo.Name, *name) == 0; };
+    const auto lists = [&isIt](const MCSoloScreen::MCChoice& choice)
+    { return std::ranges::any_of(choice.Missions, isIt); };
+
+    // Its source: the package named; else the first that lists it (Gold's, then YOUR MISSIONS).
+    const std::vector<MCSoloScreen::MCChoice>& choices = screen.Choices();
+    auto source = std::ranges::find_if(choices, [&](const MCSoloScreen::MCChoice& choice)
+                                       { return package.has_value() ? choice.Package == *package : lists(choice); });
+    REQUIRE(source != choices.end());
+
+    // A copy an earlier package carries is listed there alone (its win is that one's): played from there.
+    if (!lists(*source))
+    {
+        const auto carries = [&](const MCSoloMissions::MCMission& mission)
+        { return isIt(mission) && std::ranges::find(mission.AlsoIn, *package) != mission.AlsoIn.end(); };
+        source = std::ranges::find_if(choices, [&carries](const MCSoloScreen::MCChoice& choice)
+                                      { return std::ranges::any_of(choice.Missions, carries); });
+        REQUIRE(source != choices.end());
+        std::cout << std::format("  solo {}: a copy, listed under {}\n", *name, source->Name);
+    }
+
+    const auto chosen = static_cast<size_t>(source - choices.begin());
+    screen.Choose(static_cast<int>(chosen));
+    const MCSoloScreen::MCChoice& choice = screen.Choices().at(chosen);
+    const auto found = std::ranges::find_if(choice.Missions, isIt);
+    REQUIRE(found != choice.Missions.end());
+    const auto row = static_cast<size_t>(found - choice.Missions.begin());
+    const std::string label = std::format("solo {} ({})", found->Solo.Name, found->Solo.MissionName);
+    std::cout << std::format("  {}: listed {} of {} under {}, {} tons, {} RP\n", label, row + 1, choice.Missions.size(),
+                             choice.Name, screen.Rows().at(row).Tons, screen.Rows().at(row).Points);
+    screen.Pick(static_cast<int>(row));
+    Settle();
+
+    if (screen.MainOff())
+    {
+        std::cout << std::format("  {}: SOLO MISSIONS refuses it: {}\n", label, screen.PageSay());
+    }
+
+    REQUIRE(!screen.MainOff());
+    MCTestGuest::ClickSolo("main");
+    Settle();
     REQUIRE(GlobalLog() != nullptr);
     REQUIRE(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
     REQUIRE(Solo);
@@ -2502,10 +2532,19 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
                              played ? std::format("played {} s", seconds) : std::string("ended by its script"));
     ScenarioResult = WonResult;
     Mission()->CloseResultsScreen();
-    RunWhileChanging();
-    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Solo));
-    std::cout << std::format("  {}: back to SOLO MISSIONS: {}\n", label,
-                             MCMainMenuScreens::Shown(MCMainPanel::Solo) ? "yes" : "no");
+    Settle();
+    const bool back = MCTestGuest::OnSolo();
+    CHECK(back);
+    std::cout << std::format("  {}: back to SOLO MISSIONS: {}\n", label, back ? "yes" : "no");
+
+    // Marked WON on its row, picked (the screen as the data changed back may be another: asked again).
+    if (back)
+    {
+        const MCSoloScreen& after = MCTestGuest::SoloScreen();
+        const bool marked = after.Picked() >= 0 && !after.Rows().at(static_cast<size_t>(after.Picked())).Won.empty();
+        CHECK(marked);
+        std::cout << std::format("  {}: marked WON: {}\n", label, marked ? "yes" : "no");
+    }
 }
 
 /// <summary>

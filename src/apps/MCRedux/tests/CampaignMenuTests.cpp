@@ -2128,7 +2128,7 @@ TEST_CASE_ISOLATED("game: the results' NEXT MISSION and REPLAY MISSION go back t
     EndAndCloseResults(Won);
     CHECK(!Solo);
     CHECK(!MCCampaignMenu::Shown());
-    CHECK(MCMainMenuScreens::Shown(MCMainPanel::Solo));
+    CHECK(MCTestGuest::OnSolo());
     CHECK_EQ(MCScreenFlow::StackText(), std::string("main > solo missions"));
 }
 
@@ -2458,11 +2458,12 @@ TEST_CASE_ISOLATED("game: a solo mission's PLAY opens its remade briefing, its f
     RunWhileChanging();
     MCTestGuest::ClickOn(MCMainPanel::Main, "solo");
     RunWhileChanging();
-    const MCMainMenuScreen& solos = MCTestGuest::Panel(MCMainPanel::Solo);
+    REQUIRE(MCTestGuest::OnSolo());
+    const MCSoloScreen& solos = MCTestGuest::SoloScreen();
     REQUIRE(!solos.Rows().empty());
-    REQUIRE_EQ(solos.Rows().front().Title, std::string("Destroy All Aces"));
+    REQUIRE_EQ(solos.Rows().front().Mission, std::string("Destroy All Aces"));
     REQUIRE_EQ(solos.Picked(), 0);
-    MCTestGuest::ClickOn(MCMainPanel::Solo, "main");
+    MCTestGuest::ClickSolo("main");
     RunWhileChanging();
     REQUIRE(MCCampaignMenu::Shown());
     CHECK(Solo);

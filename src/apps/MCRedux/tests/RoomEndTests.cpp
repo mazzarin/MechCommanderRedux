@@ -675,15 +675,16 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // 0x17ec5604676edc05; with 0xf, before Renegades, 0xc7f922d142df74de and 0x7d198e68b84a95bb; with 0x1f, before
     // MoreUnits, AlliedSide, WeatherPlay and NightLights, 0x6fc04f3b78e69d51 and 0xcc4d6819022e5c29; with 0x3f, MoreUnits
     // alone, 0xe74ee902099ffb03 and 0x227ea185d3cc7781; with 0x5f, AlliedSide alone, 0xa13cbf6d7dc2f1cd and
-    // 0x01df8e011f831ce9; with 0x19f, WeatherPlay and NightLights alone, 0x80738711ae059b0a and 0xb8b7c2d2672df943).
+    // 0x01df8e011f831ce9; with 0x19f, WeatherPlay and NightLights alone, 0x80738711ae059b0a and 0xb8b7c2d2672df943; with
+    // 0x1ff, before Coop, 0x2b168199adc0d87b and 0x56c03abe17620789).
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0x2b168199adc0d87bull;
+    constexpr uint64_t FirstDigest = 0x8a07a9d249093979ull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0x56c03abe17620789ull;
+    constexpr uint64_t AgainDigest = 0x01dc63d915283b01ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }

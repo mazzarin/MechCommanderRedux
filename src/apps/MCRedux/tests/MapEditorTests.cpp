@@ -189,7 +189,8 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.Night = true}), NightLights);
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.ClearWeather = false, .Night = true}), WeatherPlay | NightLights);
 
-    // Every word the editor works out is one this build has.
+    // Every word the editor works out is one this build has: all but co-op, a room's kind (a campaign mission's), not a
+    // map's contents.
     const MCMapContents everything{.Turrets = 400,
                                    .ThirdSideBuildings = 2,
                                    .Units = 232,
@@ -197,7 +198,7 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
                                    .ThirdSideAlly = 0,
                                    .ClearWeather = false,
                                    .Night = true};
-    CHECK_EQ(MCMapNeedsOf(everything), Supported);
+    CHECK_EQ(MCMapNeedsOf(everything), Supported & ~Coop);
 }
 
 /// <summary>

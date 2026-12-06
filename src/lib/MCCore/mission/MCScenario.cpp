@@ -279,6 +279,13 @@ auto MCScenario::Run() -> int32_t
             }
 
             MultiPlayer()->ProcessReceiveList();
+
+            // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest looks for the host's digest.
+            if (MultiPlayer()->IsServer == 0 && MCCoopIds::InForce())
+            {
+                MultiPlayer()->CheckCoopDrift();
+            }
+
             // Port-only (Redux HD): a session lost in the start-up turns, taken once they've ended.
             TakeHeldSessionLoss();
         }

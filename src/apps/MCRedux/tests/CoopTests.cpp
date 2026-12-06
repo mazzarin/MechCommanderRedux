@@ -11,16 +11,20 @@
 #include "abl/MCAblEffects.h"
 #include "abl/MCAblRuntime.h"
 #include "abl/MCAblSymbolTable.h"
+#include "ai/MCTacticalOrder.h"
+#include "gui/MCScreenChange.h"
 #include "lib/MCFitIniFile.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCoopRoom.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCRoomScreen.h"
 #include "main/MCGameContext.h"
 #include "main/MCGamePaths.h"
+#include "main/MCMissionGlobals.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
@@ -34,8 +38,12 @@
 #include "object/MCForces.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCFileSystem.h"
+
+#include <functional>
+#include <random>
 
 // Port-only (Redux HD; the workspace's SPEC-coop.md): co-op campaigns, two or three players against a campaign
 // mission's own forces, the mission script on the host's game alone.
@@ -620,9 +628,256 @@ TEST_CASE_ISOLATED("game: a co-op room's packet names its campaign mission and n
 
 namespace
 {
-    /// <summary>The co-op load test's options: the guest's role (the folder the two games share) and its port.</summary>
+    /// <summary>How often, in the mission's seconds, the scripted orders are given again.</summary>
+    constexpr float OrdersSeconds = 5.0f;
+
+    /// <summary>An objective's status changing, as a scripted run notes it.</summary>
+    struct MCObjectiveStep
+    {
+        int32_t Objective = 0;
+        uint32_t Status = 0;
+
+        bool operator==(const MCObjectiveStep&) const = default;
+    };
+
+    /// <summary>The enemy unit alive and on the map nearest <paramref name="mover"/>; none when every one is down.</summary>
+    std::shared_ptr<MCMover> NearestEnemy(MCMover& mover)
+    {
+        std::shared_ptr<MCMover> nearest;
+        double nearestDistance = std::numeric_limits<double>::max();
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            const std::shared_ptr<MCMover> other = GetMoverFromPartId(partId);
+
+            if (other == nullptr || other->GetAlignment() == mover.GetAlignment() || other->IsDisabled() != 0 ||
+                other->GetExists() == 0)
+            {
+                continue;
+            }
+
+            MCVector3D at = other->GetPosition();
+
+            if (const double distance = mover.DistanceFrom(at); distance < nearestDistance)
+            {
+                nearest = other;
+                nearestDistance = distance;
+            }
+        }
+
+        return nearest;
+    }
+
+    /// <summary>A building's place on the map, as mission 1-1's script names its objectives' (block, index).</summary>
+    struct MCBuildingPlace
+    {
+        int32_t Block = 0;
+        int32_t Index = 0;
+    };
+
+    /// <summary>1-1's objectives' buildings, in its objectives' order (its script's getTerrainObjectPartID calls).</summary>
+    constexpr std::array<MCBuildingPlace, 6> MissionOneBuildings{
+        {{15, 183}, {15, 162}, {22, 102}, {22, 80}, {21, 98}, {9, 337}}};
+
+    /// <summary>The first of 1-1's objectives' buildings still standing; none when every one is down.</summary>
+    std::shared_ptr<MCGameObject> NextObjectiveBuilding()
+    {
+        // As the script's getTerrainObjectPartID works a building's part out.
+        constexpr int32_t BlockObjects = 400;
+        constexpr int32_t PartsPerObject = 8;
+        constexpr int32_t FirstTerrainPart = 0x1000;
+
+        for (const MCBuildingPlace& place : MissionOneBuildings)
+        {
+            const int32_t part = (place.Block * BlockObjects + place.Index) * PartsPerObject + FirstTerrainPart;
+
+            if (const auto building = std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part));
+                building != nullptr && building->IsDestroyed() == 0)
+            {
+                return building;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /// <summary>Whether <paramref name="commander"/> is a player's: single player's own, or any co-op player's.</summary>
+    bool IsPlayersCommander(int32_t commander)
+    {
+        return MCCoopIds::InForce() ? MCForces::IsPlayerCommander(commander) : commander == HomeCommander()->GetId();
+    }
+
+    /// <summary>The players' lead: their first unit still up, by part; none when all are down.</summary>
+    std::shared_ptr<MCMover> PlayersLead()
+    {
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                mover != nullptr && IsPlayersCommander(mover->GetCommanderId()) && mover->IsDisabled() == 0 &&
+                mover->GetExists() != 0)
+            {
+                return mover;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /// <summary>
+    /// The scripted orders: each of <paramref name="commander"/>'s units still up attacks the enemy unit nearest the
+    /// players' lead (all of them firing at one, on every game), then once none is left the next of 1-1's objectives'
+    /// buildings, and pursues it, as a player's click orders it: straight to the unit on the game that runs them
+    /// (single player's, the co-op host's), through the host on a guest's.
+    /// </summary>
+    void OrderAttackNearest(int32_t commander)
+    {
+        const std::shared_ptr<MCMover> lead = PlayersLead();
+
+        if (lead == nullptr)
+        {
+            return;
+        }
+
+        std::shared_ptr<MCGameObject> target = NearestEnemy(*lead);
+
+        if (target == nullptr)
+        {
+            target = NextObjectiveBuilding();
+        }
+
+        if (target == nullptr)
+        {
+            return;
+        }
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+
+            if (mover == nullptr || mover->GetCommanderId() != commander || mover->IsDisabled() != 0)
+            {
+                continue;
+            }
+
+            MCTacticalOrder order;
+            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::AttackObject, 0);
+            order.Target = target;
+            order.AttackParams.Type = 1;
+            order.AttackParams.Method = 0;
+            order.AttackParams.Range = -1;
+            order.AttackParams.Pursue = -1;
+
+            if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
+            {
+                std::array<int32_t, 1> parts{partId};
+                MultiPlayer()->SendPlayerOrder(order, false, parts, {}, false);
+            }
+            else
+            {
+                mover->HandleTacticalOrder(order, 1, 0);
+            }
+        }
+    }
+
+    /// <summary>Notes each objective whose status changed since <paramref name="last"/> in <paramref name="steps"/>.</summary>
+    void NoteObjectives(std::vector<uint32_t>& last, std::vector<MCObjectiveStep>& steps)
+    {
+        const MCObjectiveList& objectives = Scenario()->Objectives;
+        last.resize(static_cast<size_t>(objectives.Count()), MCScenarioObjective::Pending);
+
+        for (int32_t i = 0; i < objectives.Count(); i++)
+        {
+            if (objectives.Status(i) != last[static_cast<size_t>(i)])
+            {
+                last[static_cast<size_t>(i)] = objectives.Status(i);
+                steps.push_back({.Objective = i, .Status = objectives.Status(i)});
+            }
+        }
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// 1-1 on the scripted orders as single player plays it with two light 'Mechs (the recorded run): its lance lost at
+    /// 530 of the mission's seconds, so its three objectives failed in turn, then its script's big loss
+    /// (PLAYER_LOST_BIG).
+    /// </summary>
+    constexpr std::array<MCObjectiveStep, 3> MissionOneSteps{{{.Objective = 0, .Status = MCScenarioObjective::Failed},
+                                                              {.Objective = 1, .Status = MCScenarioObjective::Failed},
+                                                              {.Objective = 2, .Status = MCScenarioObjective::Failed}}};
+    constexpr uint32_t MissionLostBig = 1;
+    /// <summary>The longest a scripted 1-1 is played, in the mission's seconds.</summary>
+    constexpr float MissionOneCap = 1200.0f;
+
+    /// <summary>What a scripted run of 1-1 came to: its objectives' steps in turn and its result.</summary>
+    struct MCScriptedRun
+    {
+        std::vector<MCObjectiveStep> Steps;
+        uint32_t Result = 0;
+    };
+
+    /// <summary>
+    /// Plays this game's part of 1-1 on the scripted orders, its frames by <paramref name="frame"/>, until the mission
+    /// ends, <see cref="MissionOneCap"/> or <paramref name="stop"/>.
+    /// </summary>
+    MCScriptedRun PlayScripted(
+        const std::function<void()>& frame, const std::function<bool()>& stop = [] { return false; })
+    {
+        const int32_t commander = HomeCommander()->GetId();
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                mover != nullptr && IsPlayersCommander(mover->GetCommanderId()) && mover->IsDisabled() == 0)
+            {
+                std::cout << std::format("  player unit {}: {}, {:.0f} tons, commander {}\n", partId, mover->IconName,
+                                         mover->GetTonnage(), mover->GetCommanderId());
+            }
+        }
+
+        MCScriptedRun run;
+        std::vector<uint32_t> last;
+        float nextOrders = 0.0f;
+
+        while (ScenarioResult == 0 && ScenarioTime < MissionOneCap && !stop())
+        {
+            if (ScenarioTime >= nextOrders)
+            {
+                OrderAttackNearest(commander);
+                nextOrders = ScenarioTime + OrdersSeconds;
+            }
+
+            frame();
+            NoteObjectives(last, run.Steps);
+        }
+
+        run.Result = ScenarioResult;
+        std::cout << std::format("  1-1 ended {} at {:.0f} s, {} objective steps\n", run.Result, ScenarioTime,
+                                 run.Steps.size());
+        return run;
+    }
+
+    /// <summary>Whether <paramref name="run"/> is single player's recorded run.</summary>
+    bool AsSinglePlayer(const MCScriptedRun& run)
+    {
+        return std::ranges::equal(run.Steps, MissionOneSteps) && run.Result == MissionLostBig;
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// The co-op two-game tests' options, the guest's role: the folder the two games share, the host's port and what it
+    /// plays after the load (MCCoopPlay's name).
+    /// </summary>
     constexpr std::string_view CoopGuestFolderOption = "coop-guest-folder";
-    constexpr std::string_view CoopPort = "29055";
+    constexpr std::string_view CoopPortOption = "coop-port";
+    constexpr std::string_view CoopPlayOption = "coop-play";
+    /// <summary>Each co-op two-game test's port.</summary>
+    constexpr std::string_view CoopLoadPort = "29055";
+    constexpr std::string_view CoopScriptedPort = "29056";
+    constexpr std::string_view CoopLossyPort = "29057";
     constexpr std::string_view CoopHostName = "BOB";
     constexpr std::string_view CoopGuestName = "ANN";
     constexpr std::string_view CoopGameName = "Co-op";
@@ -633,6 +888,8 @@ namespace
     constexpr std::string_view CoopHostingSignal = "hosting";
     constexpr std::string_view CoopHostEndedSignal = "host-ended";
     constexpr std::string_view CoopGuestUnitsFile = "guest-units";
+    /// <summary>The file the guest says its scripted run's outcome in (Outcome), after how much it asked for.</summary>
+    constexpr std::string_view CoopGuestOutcomeFile = "guest-outcome";
     /// <summary>The 'Mechs each co-op player fields: 1-1's 85 tons shared by two.</summary>
     constexpr size_t CoopMechs = 1;
 
@@ -684,16 +941,26 @@ namespace
         return seen;
     }
 
-    /// <summary>The briefing, each player's 'Mechs bought and dropped, and the mission's load.</summary>
-    void IntoTheCoopMission()
+    /// <summary>
+    /// The briefing, <paramref name="mechs"/> 'Mechs dropped (bought first when <paramref name="buy"/>: a co-op player
+    /// starts with none; else the first of single player's own), and the mission's load.
+    /// </summary>
+    void IntoTheMission(size_t mechs, bool buy)
     {
-        MCTwoGames::PlayTo("the co-op briefing", [] { return MCCampaignMenu::Shown(); });
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
         MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
-        MCRemadeTest::FieldMechs(screen, CoopMechs);
+
+        if (buy)
+        {
+            MCRemadeTest::FieldMechs(screen, mechs);
+        }
+
         screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
         MCTwoGames::PacedFrame();
+        const std::vector<std::shared_ptr<MCLogPart>> ready = MCDeploy::ReadyUnits();
+        REQUIRE(ready.size() >= mechs);
 
-        for (const std::shared_ptr<MCLogPart>& unit : MCDeploy::ReadyUnits())
+        for (const std::shared_ptr<MCLogPart>& unit : std::span(ready).first(mechs))
         {
             CHECK(MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None);
             CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
@@ -702,9 +969,19 @@ namespace
         MCTwoGames::PacedFrame();
         REQUIRE(MCDeploy::CanBegin());
         screen.PressBegin();
-        MCTwoGames::PlayTo("the co-op mission",
-                           [] { return MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp; });
+        MCTwoGames::PlayTo("the mission",
+                           []
+                           {
+                               return (MultiPlayer() == nullptr || MultiPlayer()->InMission) && Scenario() != nullptr &&
+                                      !Scenario()->StartingUp;
+                           });
         CHECK(MCTestGuest::DialogText().empty());
+    }
+
+    /// <summary>The co-op briefing, this player's 'Mechs bought and dropped, and the mission's load.</summary>
+    void IntoTheCoopMission()
+    {
+        IntoTheMission(CoopMechs, true);
     }
 
     /// <summary>
@@ -751,18 +1028,242 @@ namespace
         }
     }
 
-    /// <summary>The guest's game: joins the host's co-op room, loads the mission, and says the units it has.</summary>
-    void PlayCoopAsGuest(const std::filesystem::path& folder)
+    /// <summary>What a co-op two-game test plays after the load.</summary>
+    enum class MCCoopPlay
+    {
+        /// <summary>Nothing more.</summary>
+        Load,
+        /// <summary>1-1 on the scripted orders, each game's messages sent at once.</summary>
+        Scripted,
+        /// <summary>1-1 on the scripted orders, some of each game's messages lost and some late (MakeLossy).</summary>
+        Lossy,
+    };
+
+    constexpr std::array<std::string_view, 3> CoopPlayNames{"load", "scripted", "lossy"};
+
+    std::string_view NameOf(MCCoopPlay play)
+    {
+        return CoopPlayNames[static_cast<size_t>(play)];
+    }
+
+    MCCoopPlay PlayNamed(std::string_view name)
+    {
+        const auto found = std::ranges::find(CoopPlayNames, name);
+        REQUIRE(found != CoopPlayNames.end());
+        return static_cast<MCCoopPlay>(found - CoopPlayNames.begin());
+    }
+
+    /// <summary>
+    /// The lossy run's network, from here on: of this game's messages (guaranteed ones, verifies and resends too), one in
+    /// ten lost and one in five held 50 to 300 ms, later ones passing it; the dice seeded by <paramref name="seed"/>.
+    /// </summary>
+    void MakeLossy(uint32_t seed)
+    {
+        constexpr double LostShare = 0.1;
+        constexpr double LateShare = 0.2;
+        constexpr uint32_t LeastLateMs = 50;
+        constexpr uint32_t MostLateMs = 300;
+        const auto dice = std::make_shared<std::mt19937>(seed);
+        MultiPlayer()->SessionManager->SendFault = [dice](uint32_t, std::span<const uint8_t>)
+        {
+            const double roll = std::uniform_real_distribution<double>(0.0, 1.0)(*dice);
+
+            if (roll < LostShare)
+            {
+                return MCSessionManager::MCSendFault{.Lost = true};
+            }
+
+            if (roll < LostShare + LateShare)
+            {
+                return MCSessionManager::MCSendFault{
+                    .LateMs = std::uniform_int_distribution<uint32_t>(LeastLateMs, MostLateMs)(*dice)};
+            }
+
+            return MCSessionManager::MCSendFault{};
+        };
+    }
+
+    /// <summary>The lossy run's dice: the host's and the guest's.</summary>
+    constexpr uint32_t HostSeed = 1998;
+    constexpr uint32_t GuestSeed = 2026;
+
+    /// <summary>
+    /// What this game's scripted run of 1-1 came to, and its units' and objectives' co-op digests at its end, a line
+    /// each: the same on the host's game and the guest's.
+    /// </summary>
+    std::string Outcome(const MCScriptedRun& run)
+    {
+        std::string text;
+
+        for (const MCObjectiveStep& step : run.Steps)
+        {
+            text += std::format("objective {} {}\n", step.Objective, step.Status);
+        }
+
+        text += std::format("result {}\nobjectives {:016x}\n", run.Result, MCMultiPlayer::CoopObjectivesDigest());
+
+        for (int32_t i = 0; i < MultiPlayer()->NumMovers; i++)
+        {
+            const std::shared_ptr<MCMover> mover = LockObject(MultiPlayer()->MoverRoster[static_cast<size_t>(i)]);
+
+            if (mover == nullptr)
+            {
+                text += std::format("unit {} gone\n", i);
+                continue;
+            }
+
+            const MCCoopUnitState state = MCCoopStateOf(*mover, static_cast<uint16_t>(i));
+            text += std::format(
+                "unit {} {} status {} exists {} awake {} side {} pilot {} internal {} armor {} ({:08x})\n", i,
+                mover->IconName, static_cast<int32_t>(state.Status), state.Exists, state.Awake, state.Alignment,
+                state.PilotStatus, std::ranges::fold_left(state.Internal, 0.0f, std::plus{}),
+                std::ranges::fold_left(state.Armor, 0.0f, std::plus{}), MCCoopUnitDigest(state));
+        }
+
+        return text;
+    }
+
+    /// <summary>The line before a guest's outcome: how many units and objectives' sets it asked the host for.</summary>
+    std::string AskedLine(uint32_t asked)
+    {
+        return std::format("asked {}\n", asked);
+    }
+
+    /// <summary>
+    /// The guest's game: joins the host's co-op room at <paramref name="port"/>, loads the mission, says the units it
+    /// has, and plays on as <paramref name="play"/> says, saying its outcome.
+    /// </summary>
+    void PlayCoopAsGuest(const std::filesystem::path& folder, std::string_view port, MCCoopPlay play)
     {
         MCTwoGames::HostEnded = folder / CoopHostEndedSignal;
         REQUIRE(MCTestGame::StartLogistics());
         MCTestGuest::OpenLan();
         MCTwoGames::PlayTo("the host's room",
                            [&folder] { return std::filesystem::exists(folder / CoopHostingSignal); });
-        MCTestGuest::JoinFromLan(CoopPort, CoopGuestName);
+        MCTestGuest::JoinFromLan(port, CoopGuestName);
         IntoTheCoopMission();
         CheckCoopLoaded();
         MCTwoGames::Say(folder / CoopGuestUnitsFile, UnitsSeen());
+
+        if (play == MCCoopPlay::Load)
+        {
+            return;
+        }
+
+        if (play == MCCoopPlay::Lossy)
+        {
+            MakeLossy(GuestSeed);
+        }
+
+        const MCScriptedRun run =
+            PlayScripted(MCTwoGames::PacedFrame, [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
+        MCTwoGames::Say(folder / CoopGuestOutcomeFile, AskedLine(MultiPlayer()->CoopCheck.Asked) + Outcome(run));
+    }
+
+    /// <summary>
+    /// The host's game of a co-op two-game test at <paramref name="port"/>: hosts the campaign's first mission's co-op
+    /// room, the guest's game (this test in its role) joining, loads it, checks both games' units, and plays on as
+    /// <paramref name="play"/> says: 1-1 on the scripted orders ends on both games as single player's run does, with
+    /// the same units' states at its end.
+    /// </summary>
+    void PlayCoopAsHost(std::string_view port, MCCoopPlay play)
+    {
+        MCScratchFolder folder("mc_tests_coop", port);
+        // Before this game opens its sockets, which the peer would hold too.
+        MCTestGuest::PeerProcess ann(CoopGuestName,
+                                     {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())},
+                                      {std::string(CoopPortOption), std::string(port)},
+                                      {std::string(CoopPlayOption), std::string(NameOf(play))}});
+        // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
+        struct MCHostEnd
+        {
+            std::filesystem::path Signal;
+            ~MCHostEnd() { std::ofstream(Signal).put('1'); }
+        } const ended{folder.Path() / CoopHostEndedSignal};
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGuest::OpenLan();
+        MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", port), CoopHostName, CoopGameName, CoopPlayers);
+        MCTwoGames::PlayTo("the room", MCTestGuest::InRoom);
+        std::ofstream(folder.Path() / CoopHostingSignal).put('1');
+
+        MCTwoGames::PlayTo("the guest",
+                           [&ann] { return MCTestGuest::PlayerNamed(CoopGuestName) != nullptr || ann.Ended(); });
+        REQUIRE(MCTestGuest::PlayerNamed(CoopGuestName) != nullptr);
+        const uint32_t guest = MCTestGuest::PlayerNamed(CoopGuestName)->Id;
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        MCTwoGames::PlayTo("the guest in the room",
+                           [&]
+                           {
+                               const std::shared_ptr<MCFidpGroup> everyone =
+                                   manager.GetGroup(MultiPlayer()->AllPlayerGroupID);
+                               return MCTestGuest::RoomShowsReady(guest) && everyone != nullptr &&
+                                      std::ranges::contains(everyone->Players, guest);
+                           });
+
+        // Both players on one side; the campaign mission's co-op room, its packet and data the same on both.
+        MCRoomModel& room = GlobalLog()->Room;
+        room.Assign(manager.MyPlayerID, 1, 0);
+        room.Assign(guest, 1, 1);
+        REQUIRE(room.ChooseCoopMission(CoopMission));
+        MCTwoGames::PlayTo("the mission's data check",
+                           [&room] { return room.CanStart && MCTestGuest::DialogText().empty(); });
+        CHECK_EQ(MultiPlayer()->RoomNeeds.Features, MCCoopNeeds);
+        const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+        REQUIRE(screen);
+        MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+        screen->PressBegin();
+
+        IntoTheCoopMission();
+        CheckCoopLoaded();
+        const std::filesystem::path guestUnits = folder.Path() / CoopGuestUnitsFile;
+        MCTwoGames::PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits); });
+        std::ifstream theirs(guestUnits);
+        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), UnitsSeen());
+
+        if (play != MCCoopPlay::Load)
+        {
+            if (play == MCCoopPlay::Lossy)
+            {
+                MakeLossy(HostSeed);
+            }
+
+            const MCScriptedRun run = PlayScripted(MCTwoGames::PacedFrame, [&ann] { return ann.Ended(); });
+            CHECK(AsSinglePlayer(run));
+            const std::string ours = Outcome(run);
+            const std::filesystem::path guestOutcome = folder.Path() / CoopGuestOutcomeFile;
+            MCTwoGames::PlayTo("the guest's outcome",
+                               [&guestOutcome, &ann] { return std::filesystem::exists(guestOutcome) || ann.Ended(); });
+            std::ifstream said(guestOutcome);
+            std::string asked;
+            std::getline(said, asked);
+            // What the guest asked for is said, not checked: its game still works out some hits on its own 'Mech
+            // itself (a pilot killed there and not on the host's), which its drift check finds (HISTORY.md, 6 Dec).
+            std::cout << std::format("  the guest {}\n", asked);
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}), ours);
+        }
+
+        CHECK(ann.Passed());
+    }
+
+    /// <summary>Plays a co-op two-game test: the guest's role when its options say so, else the host's.</summary>
+    void PlayCoop(std::string_view port, MCCoopPlay play)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        if (const auto folder = MCTest::Option(CoopGuestFolderOption); folder.has_value())
+        {
+            const auto guestPort = MCTest::Option(CoopPortOption);
+            const auto guestPlay = MCTest::Option(CoopPlayOption);
+            REQUIRE(guestPort.has_value());
+            REQUIRE(guestPlay.has_value());
+            PlayCoopAsGuest(MCFileSystem::FromUtf8(*folder), *guestPort, PlayNamed(*guestPlay));
+            return;
+        }
+
+        PlayCoopAsHost(port, play);
     }
 }
 
@@ -777,65 +1278,52 @@ namespace
 TEST_CASE_ISOLATED(
     "game: two games load a campaign mission in co-op, the mission's units under the computer commanders")
 {
+    PlayCoop(CoopLoadPort, MCCoopPlay::Load);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Done means"): two games play 1-1 in co-op over the loopback on
+/// the scripted orders, each its own 'Mech (the host's game running the script and the units' brains, the guest's
+/// orders through it): on both, the same objectives decided in the same order and the same result as single player's
+/// run, and the same units' states and objectives' digest at the end.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games play 1-1 in co-op on the scripted orders, ending as single player does")
+{
+    PlayCoop(CoopScriptedPort, MCCoopPlay::Scripted);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Done means"): as the test before, with one in ten of each game's
+/// messages lost and one in five late (50-300 ms, later ones passing them): still the same objectives in the same
+/// order, the same result and the same digests at the end.
+/// </summary>
+TEST_CASE_ISOLATED("game: two games play 1-1 in co-op with lost and late messages, ending as single player does")
+{
+    PlayCoop(CoopLossyPort, MCCoopPlay::Lossy);
+}
+
+/// <summary>
+/// The co-op 1-1 tests' reference: single player's campaign, new, plays its first mission with as many 'Mechs as the
+/// co-op players field between them (the first of its own lance, light 'Mechs as theirs are) on the scripted orders (the players' 'Mechs all fire at the enemy unit nearest their lead, then at the objectives'
+/// buildings in turn, ordered again every 5 seconds), to its recorded end.
+/// </summary>
+TEST_CASE_ISOLATED("game: single player plays 1-1 with the co-op players' 'Mechs on the scripted orders, as recorded")
+{
     if (!MCTestGame::Available())
     {
         return;
     }
 
-    if (const auto folder = MCTest::Option(CoopGuestFolderOption); folder.has_value())
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTwoGames::PlayTo("the main menu", [] { return !MCScreenChange::Running(); });
+    NewCampaign();
+    IntoTheMission(CoopPlayers * CoopMechs, false);
+    const MCScriptedRun run = PlayScripted([] { MCTestGame::RunFrame(1.0f / 15.0f); });
+
+    for (const MCObjectiveStep& step : run.Steps)
     {
-        PlayCoopAsGuest(MCFileSystem::FromUtf8(*folder));
-        return;
+        std::cout << std::format("  objective {}: {}\n", step.Objective, step.Status);
     }
 
-    MCScratchFolder folder("mc_tests_coop", CoopPort);
-    // Before this game opens its sockets, which the peer would hold too.
-    MCTestGuest::PeerProcess ann(CoopGuestName,
-                                 {{std::string(CoopGuestFolderOption), MCFileSystem::ToUtf8(folder.Path())}});
-    // Says this game's test is over when it ends, so a test that fails doesn't leave ANN's game waiting for it.
-    struct MCHostEnd
-    {
-        std::filesystem::path Signal;
-        ~MCHostEnd() { std::ofstream(Signal).put('1'); }
-    } const ended{folder.Path() / CoopHostEndedSignal};
-    REQUIRE(MCTestGame::StartLogistics());
-    MCTestGuest::OpenLan();
-    MCTestGuest::HostFromLan(std::format("127.0.0.1:{}", CoopPort), CoopHostName, CoopGameName, CoopPlayers);
-    MCTwoGames::PlayTo("the room", MCTestGuest::InRoom);
-    std::ofstream(folder.Path() / CoopHostingSignal).put('1');
-
-    MCTwoGames::PlayTo("the guest",
-                       [&ann] { return MCTestGuest::PlayerNamed(CoopGuestName) != nullptr || ann.Ended(); });
-    REQUIRE(MCTestGuest::PlayerNamed(CoopGuestName) != nullptr);
-    const uint32_t guest = MCTestGuest::PlayerNamed(CoopGuestName)->Id;
-    MCSessionManager& manager = *MultiPlayer()->SessionManager;
-    MCTwoGames::PlayTo("the guest in the room",
-                       [&]
-                       {
-                           const std::shared_ptr<MCFidpGroup> everyone =
-                               manager.GetGroup(MultiPlayer()->AllPlayerGroupID);
-                           return MCTestGuest::RoomShowsReady(guest) && everyone != nullptr &&
-                                  std::ranges::contains(everyone->Players, guest);
-                       });
-
-    // Both players on one side; the campaign mission's co-op room, its packet and data the same on both.
-    MCRoomModel& room = GlobalLog()->Room;
-    room.Assign(manager.MyPlayerID, 1, 0);
-    room.Assign(guest, 1, 1);
-    REQUIRE(room.ChooseCoopMission(CoopMission));
-    MCTwoGames::PlayTo("the mission's data check",
-                       [&room] { return room.CanStart && MCTestGuest::DialogText().empty(); });
-    CHECK_EQ(MultiPlayer()->RoomNeeds.Features, MCCoopNeeds);
-    const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
-    REQUIRE(screen);
-    MCTwoGames::PlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
-    screen->PressBegin();
-
-    IntoTheCoopMission();
-    CheckCoopLoaded();
-    const std::filesystem::path guestUnits = folder.Path() / CoopGuestUnitsFile;
-    MCTwoGames::PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits); });
-    std::ifstream theirs(guestUnits);
-    CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), UnitsSeen());
-    CHECK(ann.Passed());
+    CHECK(AsSinglePlayer(run));
 }

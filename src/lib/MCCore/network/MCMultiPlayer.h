@@ -918,12 +918,18 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): a co-op host's resend of the roster's units <paramref name="indexes"/> (those in it), to
-    /// player <paramref name="to"/> (MCMPMessageType::CoopUnits).
+    /// player <paramref name="to"/>, or every guest (MCMPMessageType::CoopUnits).
     /// </summary>
-    void SendCoopUnits(uint32_t to, std::span<const uint16_t> indexes);
+    void SendCoopUnits(std::optional<uint32_t> to, std::span<const uint16_t> indexes);
 
     /// <summary>Port-only (Redux HD): the digest of each roster unit's state (MCCoopUnitDigest), 0 for one gone.</summary>
     std::vector<uint32_t> CoopUnitDigests();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest's game, each frame, looks for the
+    /// host's last digest in its own state; at the round's end it asks for what it didn't find in two rounds running.
+    /// </summary>
+    void CheckCoopDrift();
 
     /// <summary>Port-only (Redux HD): the digest of the scenario's objectives (MCCoopObjectivesDigest).</summary>
     static uint64_t CoopObjectivesDigest();
@@ -1205,12 +1211,22 @@ public:
     {
         /// <summary>The host's: when, in the mission's seconds, it sends its next digest.</summary>
         float NextDigestTime = MCCoopDigestSeconds;
-        /// <summary>A guest's: the roster's units that differed in the last digest (asked for on the second).</summary>
+        /// <summary>A guest's: the host's last digest of each roster unit, and whether it's been found here.</summary>
+        std::vector<uint32_t> HostUnits;
+        std::vector<MCCoopMatch> Matches;
+        /// <summary>A guest's: the host's last digest of the objectives, and whether it's been found here.</summary>
+        std::optional<uint64_t> HostObjectives;
+        bool ObjectivesFound = false;
+        /// <summary>A guest's: when, in the mission's seconds, its look for the host's last digest ends; none open.</summary>
+        std::optional<float> RoundEnd;
+        /// <summary>A guest's: the roster's units not found in the last digest (asked for on the second).</summary>
         std::vector<uint8_t> DifferedLast;
-        /// <summary>A guest's: whether the objectives differed in the last digest.</summary>
+        /// <summary>A guest's: whether the objectives weren't found in the last digest.</summary>
         bool ObjectivesDifferedLast = false;
         /// <summary>A guest's: whether this mission's drift went in its report (once a mission).</summary>
         bool Reported = false;
+        /// <summary>A guest's: how many units, and the objectives, it asked the host for this mission.</summary>
+        uint32_t Asked = 0;
     };
 
     MCCoopCheck CoopCheck;

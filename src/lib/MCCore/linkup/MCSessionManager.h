@@ -14,6 +14,8 @@
 #include "linkup/MCLinkupMessages.h"
 #include "network/MCInternetPlace.h"
 
+#include <functional>
+
 enum class MCServiceRefusal;
 class MCDirectPlay;
 class MCInternetGame;
@@ -467,9 +469,27 @@ public:
     /// a player number).
     /// </summary>
     void SendMessageToServer(std::span<uint8_t> message);
-    /// <summary>Sends <paramref name="message"/> to <paramref name="toID"/> through DirectPlay (at most 0x200 bytes).</summary>
+    /// <summary>
+    /// Sends <paramref name="message"/> to <paramref name="toID"/> through DirectPlay (at most 0x200 bytes). Port-only
+    /// (tests): unless SendFault loses or holds it.
+    /// </summary>
     /// <remarks>The original's <c>SendMessage</c> (renamed <c>SendMessageA</c> by windows.h).</remarks>
     int32_t SendPlainMessage(uint32_t toID, std::span<const uint8_t> message);
+
+    /// <summary>Port-only (tests): what becomes of a message this game sends through DirectPlay.</summary>
+    struct MCSendFault
+    {
+        bool Lost = false;
+        /// <summary>How long it's held before it goes, in milliseconds (later messages may pass it).</summary>
+        uint32_t LateMs = 0;
+    };
+
+    /// <summary>
+    /// Port-only (tests: co-op's drift under loss and lateness, the workspace's SPEC-coop.md): each message's fault as
+    /// this game sends it through DirectPlay, every one (guaranteed messages, their verifies and resends too); none
+    /// sends each at once, as a game always does.
+    /// </summary>
+    std::function<MCSendFault(uint32_t toID, std::span<const uint8_t> message)> SendFault;
     /// <summary>Sends <paramref name="msg"/> the way its header says (group, guaranteed or plain).</summary>
     void SendMessageFromInfo(MCFidpMessage& msg);
     /// <summary>The latency statistics line (null outside a session).</summary>
@@ -542,6 +562,19 @@ public:
     bool HasPlayerNumber = false;
     /// <summary>Guards the player list and the outgoing queues.</summary>
     std::recursive_mutex CriticalSection;
+
+    /// <summary>Port-only (tests): a message SendFault held, and when it goes (the performance counter's).</summary>
+    struct MCHeldSend
+    {
+        uint64_t Due = 0;
+        uint32_t ToID = 0;
+        std::vector<uint8_t> Bytes;
+    };
+
+    /// <summary>Port-only (tests): the messages SendFault held, in the order sent.</summary>
+    std::vector<MCHeldSend> _HeldSends;
+    /// <summary>Port-only (tests): sends the held messages that are due.</summary>
+    void SendHeldMessages();
     /// <summary>The game's handler of application messages (MultiPlayerApplicationCallback).</summary>
     std::function<void(MCFidpMessage& msg)> ApplicationCallback;
     /// <summary>The game's handler of system messages (player created/destroyed, added to group, session lost).</summary>

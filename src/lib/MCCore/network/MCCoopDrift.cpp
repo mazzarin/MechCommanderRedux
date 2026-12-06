@@ -166,6 +166,27 @@ namespace
     }
 }
 
+std::string MCCoopDescribe(const MCCoopUnitState& state)
+{
+    std::string text =
+        std::format("unit {}: status {}, exists {}, awake {}, side {}, pilot {}; body", state.Index,
+                    static_cast<int32_t>(state.Status), state.Exists, state.Awake, state.Alignment, state.PilotStatus);
+
+    for (size_t i = 0; i < state.DamageStates.size(); i++)
+    {
+        text += std::format(" {}/{}", state.DamageStates[i], state.Internal[i]);
+    }
+
+    text += "; armor";
+
+    for (const float armor : state.Armor)
+    {
+        text += std::format(" {}", armor);
+    }
+
+    return text;
+}
+
 uint32_t MCCoopUnitDigest(const MCCoopUnitState& state)
 {
     MCCoopUnitState unindexed = state;

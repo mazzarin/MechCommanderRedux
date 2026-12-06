@@ -59,6 +59,7 @@ void MCSessionManager::ProcessMessages()
     }
 
     std::scoped_lock lock(CriticalSection);
+    SendHeldMessages();
     ReceiveThread();
     UpdateGuaranteedMessages();
 

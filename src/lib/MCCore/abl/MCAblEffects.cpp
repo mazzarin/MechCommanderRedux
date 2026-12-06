@@ -359,6 +359,13 @@ namespace
         }
 
         std::shared_ptr<MCTrain> train = static_cast<MCTrainCar&>(*object).Train.lock();
+
+        // Port: a car whose train is gone has no speed to set (a host's effect may name one).
+        if (train == nullptr)
+        {
+            return 0;
+        }
+
         float speed = given;
 
         if (std::fabs(speed) > train->MaxSpeed)
@@ -424,7 +431,8 @@ auto MCAblEffects::Apply(const MCAblEffect& effect) -> int32_t
         case Key::PlayVideo:
             return WithSound([&](MCSoundSystem& sound) { sound.PlayAblVideo(n[0]); });
         case Key::PlayBetty:
-            return SoundSystem()->PlayBettySample(static_cast<uint32_t>(n[0]));
+            // A guest's game without sound plays none; the host's script reads what Betty answers.
+            return SoundSystem() != nullptr ? SoundSystem()->PlayBettySample(static_cast<uint32_t>(n[0])) : 0;
         case Key::ObjectChangeSides:
             return ChangeSides(n[0], n[1]);
         case Key::SetCaptured:

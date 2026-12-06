@@ -418,9 +418,49 @@ void MCSessionManager::SendMessageToServer(std::span<uint8_t> message)
 
 int32_t MCSessionManager::SendPlainMessage(uint32_t toID, std::span<const uint8_t> message)
 {
+    constexpr size_t MaxDirectPlayMessage = 0x200;
     std::scoped_lock lock(CriticalSection);
-    return static_cast<int32_t>(
-        DirectPlay->Send(MyPlayerID, toID, 0, message.first(std::min<size_t>(message.size(), 0x200))));
+    const std::span<const uint8_t> wire = message.first(std::min(message.size(), MaxDirectPlayMessage));
+
+    // Port-only (tests): lost or held, as a network may; to its sender, sent.
+    if (SendFault)
+    {
+        const MCSendFault fault = SendFault(toID, wire);
+
+        if (fault.Lost)
+        {
+            return DP_OK;
+        }
+
+        if (fault.LateMs > 0)
+        {
+            const auto now = static_cast<uint64_t>(MCPort::PerformanceCounter());
+            _HeldSends.push_back({.Due = now + static_cast<uint64_t>(fault.LateMs) * TicksPerMs(),
+                                  .ToID = toID,
+                                  .Bytes = {wire.begin(), wire.end()}});
+            return DP_OK;
+        }
+    }
+
+    return static_cast<int32_t>(DirectPlay->Send(MyPlayerID, toID, 0, wire));
+}
+
+void MCSessionManager::SendHeldMessages()
+{
+    std::scoped_lock lock(CriticalSection);
+    const auto now = static_cast<uint64_t>(MCPort::PerformanceCounter());
+    const auto due =
+        std::ranges::stable_partition(_HeldSends, [now](const MCHeldSend& held) { return held.Due > now; });
+
+    for (const MCHeldSend& held : due)
+    {
+        if (const uint32_t result = DirectPlay->Send(MyPlayerID, held.ToID, 0, held.Bytes); result != DP_OK)
+        {
+            SDL_Log("MCSessionManager: a held message to player %u didn't go (%u)", held.ToID, result);
+        }
+    }
+
+    _HeldSends.erase(due.begin(), due.end());
 }
 
 void MCSessionManager::SendMessageFromInfo(MCFidpMessage& msg)

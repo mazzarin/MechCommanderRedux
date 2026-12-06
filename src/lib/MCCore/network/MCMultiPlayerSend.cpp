@@ -26,6 +26,8 @@
 #include "object/MCTurret.h"
 #include "sprite/MCMechStops.h"
 
+#include <numeric>
+
 // The multiplayer game's sends: the session messages (chat, check-in, setup, the scenario's start and end), the
 // players' orders, and the server's updates of movers, turrets, weapons and the world, each packed into the message
 // buffer.
@@ -120,6 +122,17 @@ namespace
                 game.SessionManager->BroadcastMessage(game.Outgoing(message.size()));
             }
         }
+    }
+
+    /// <summary>
+    /// Whether a thing not found this round (<paramref name="differs"/>) is asked for: on its second round running, the
+    /// first perhaps a change still on its way. <paramref name="last"/> keeps whether it differed and isn't asked yet.
+    /// </summary>
+    template <class Flag> bool AskOnSecond(Flag& last, bool differs)
+    {
+        const bool ask = differs && last;
+        last = differs && !ask;
+        return ask;
     }
 
     /// <summary>A mover's byte in the start-scenario message: 1 when its pilot escapes by ejecting.</summary>
@@ -489,6 +502,88 @@ void MCMultiPlayer::SendCoopDigest()
     SendEach(*this, MCCoopDigestMessages(CoopObjectivesDigest(), CoopUnitDigests()), false);
 }
 
+void MCMultiPlayer::CheckCoopDrift()
+{
+    MCCoopCheck& check = CoopCheck;
+
+    if (!check.RoundEnd.has_value())
+    {
+        return;
+    }
+
+    for (size_t i = 0; i < check.Matches.size(); i++)
+    {
+        if (check.Matches[i] == MCCoopMatch::Awaited)
+        {
+            const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[i]);
+            const uint32_t own =
+                mover != nullptr ? MCCoopUnitDigest(MCCoopStateOf(*mover, static_cast<uint16_t>(i))) : 0;
+
+            if (own == check.HostUnits[i])
+            {
+                check.Matches[i] = MCCoopMatch::Found;
+            }
+        }
+    }
+
+    if (check.HostObjectives.has_value() && !check.ObjectivesFound)
+    {
+        check.ObjectivesFound = *check.HostObjectives == CoopObjectivesDigest();
+    }
+
+    if (ScenarioTime < *check.RoundEnd)
+    {
+        return;
+    }
+
+    // The round's end: what wasn't found, in two rounds running, is asked for.
+    MCCoopDriftReport report;
+    check.DifferedLast.resize(check.Matches.size());
+
+    for (size_t i = 0; i < check.Matches.size(); i++)
+    {
+        // A unit this round's digest didn't cover (its page lost) starts its two rounds again.
+        if (check.Matches[i] == MCCoopMatch::None)
+        {
+            check.DifferedLast[i] = 0;
+        }
+        else if (AskOnSecond(check.DifferedLast[i], check.Matches[i] == MCCoopMatch::Awaited))
+        {
+            report.Units.push_back(static_cast<uint16_t>(i));
+
+            if (const std::shared_ptr<MCMover> mover = LockObject(MoverRoster[i]); mover != nullptr)
+            {
+                SDL_Log("MCMultiPlayer: co-op drift at %.1f s, here %s", ScenarioTime,
+                        MCCoopDescribe(MCCoopStateOf(*mover, static_cast<uint16_t>(i))).c_str());
+            }
+        }
+
+        check.Matches[i] = MCCoopMatch::None;
+    }
+
+    if (check.HostObjectives.has_value())
+    {
+        report.Objectives = AskOnSecond(check.ObjectivesDifferedLast, !check.ObjectivesFound);
+    }
+
+    check.HostObjectives.reset();
+    check.RoundEnd.reset();
+
+    if (!report.Objectives && report.Units.empty())
+    {
+        return;
+    }
+
+    if (!check.Reported)
+    {
+        MCTelemetry::CoopDrift();
+        check.Reported = true;
+    }
+
+    check.Asked += static_cast<uint32_t>(report.Units.size()) + (report.Objectives ? 1 : 0);
+    SendCoopDrift(report);
+}
+
 void MCMultiPlayer::SendCoopDrift(const MCCoopDriftReport& report)
 {
     for (const std::vector<uint8_t>& message : MCCoopDriftMessages(report))
@@ -498,7 +593,7 @@ void MCMultiPlayer::SendCoopDrift(const MCCoopDriftReport& report)
     }
 }
 
-void MCMultiPlayer::SendCoopUnits(uint32_t to, std::span<const uint16_t> indexes)
+void MCMultiPlayer::SendCoopUnits(std::optional<uint32_t> to, std::span<const uint16_t> indexes)
 {
     std::vector<MCCoopUnitState> states;
 
@@ -518,15 +613,32 @@ void MCMultiPlayer::SendCoopUnits(uint32_t to, std::span<const uint16_t> indexes
         return;
     }
 
+    if (!to.has_value())
+    {
+        SendEach(*this, MCCoopUnitMessages(states), true);
+        return;
+    }
+
     for (const std::vector<uint8_t>& message : MCCoopUnitMessages(states))
     {
         std::ranges::copy(message, MsgBuffer.begin());
-        SessionManager->SendMessageToPlayerGuaranteed(to, Outgoing(message.size()), true);
+        SessionManager->SendMessageToPlayerGuaranteed(*to, Outgoing(message.size()), true);
     }
 }
 
 int32_t MCMultiPlayer::SendEndScenario(int32_t result)
 {
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's script effects of the end's frame
+    // first, so a guest ends on the same objectives, and every unit as it ends, so its results (the pilots' fates, which
+    // each game works out from the hits it has, the last a moment before the end) are the host's.
+    if (MCCoopIds::InForce())
+    {
+        SendCoopEffects();
+        std::vector<uint16_t> everyUnit(static_cast<size_t>(std::max(NumMovers, 0)));
+        std::iota(everyUnit.begin(), everyUnit.end(), uint16_t{0});
+        SendCoopUnits(std::nullopt, everyUnit);
+    }
+
     auto end = StartGuaranteedMessage<MCMPLongMessage>(MCMPMessageType::EndScenario);
     end.Value = result;
     PutMessage(end);
@@ -1251,13 +1363,14 @@ int32_t MCMultiPlayer::UpdateClients()
         SendWeaponHitUpdate();
         SendMoverCriticalHitUpdate();
         NextWorldStateUpdateTime += WorldStateUpdateFrequency;
-    }
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the co-op host's digest, every few seconds.
-    if (CoopCheck.NextDigestTime < ScenarioTime && MCCoopIds::InForce())
-    {
-        SendCoopDigest();
-        CoopCheck.NextDigestTime = ScenarioTime + MCCoopDigestSeconds;
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the co-op host's digest every few seconds, after
+        // the hits it holds have gone, so that a guest's state comes to it.
+        if (CoopCheck.NextDigestTime < ScenarioTime && MCCoopIds::InForce())
+        {
+            SendCoopDigest();
+            CoopCheck.NextDigestTime = ScenarioTime + MCCoopDigestSeconds;
+        }
     }
 
     if (NextMoverUpdateTime < ScenarioTime)

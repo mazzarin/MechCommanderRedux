@@ -1295,20 +1295,6 @@ void HandleAppCoopEffects(uint32_t fromID, std::span<const uint8_t> msg)
     }
 }
 
-namespace
-{
-    /// <summary>
-    /// Whether a thing that differs now (<paramref name="differs"/>) is asked for: on its second digest running, the
-    /// first perhaps a change still on its way. <paramref name="last"/> keeps whether it differed and isn't asked yet.
-    /// </summary>
-    template <class Flag> bool AskOnSecond(Flag& last, bool differs)
-    {
-        const bool ask = differs && last;
-        last = differs && !ask;
-        return ask;
-    }
-}
-
 void HandleAppCoopDigest(uint32_t fromID, std::span<const uint8_t> msg)
 {
     const std::optional<MCCoopDigest> digest = MCReadCoopDigest(msg);
@@ -1327,47 +1313,36 @@ void HandleAppCoopDigest(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
-    const std::vector<uint32_t> own = game.CoopUnitDigests();
+    const auto roster = static_cast<size_t>(std::max(game.NumMovers, 0));
 
-    if (digest->First + digest->Units.size() > own.size())
+    if (digest->First + digest->Units.size() > roster)
     {
         Dropped("a co-op digest of units past the roster", fromID);
         return;
     }
 
+    // Looked for over the frames to come (MCMultiPlayer::CheckCoopDrift).
     MCMultiPlayer::MCCoopCheck& check = game.CoopCheck;
-    check.DifferedLast.resize(own.size());
-    MCCoopDriftReport report;
-
-    // The objectives' digest rides every page of a digest: compared on its first alone.
-    if (digest->First == 0)
-    {
-        report.Objectives =
-            AskOnSecond(check.ObjectivesDifferedLast, digest->Objectives != MCMultiPlayer::CoopObjectivesDigest());
-    }
+    check.HostUnits.resize(roster);
+    check.Matches.resize(roster);
 
     for (size_t i = 0; i < digest->Units.size(); i++)
     {
-        const size_t index = digest->First + i;
-
-        if (AskOnSecond(check.DifferedLast[index], digest->Units[i] != own[index]))
-        {
-            report.Units.push_back(static_cast<uint16_t>(index));
-        }
+        check.HostUnits[digest->First + i] = digest->Units[i];
+        check.Matches[digest->First + i] = MCCoopMatch::Awaited;
     }
 
-    if (!report.Objectives && report.Units.empty())
+    // The objectives' digest rides every page of a digest: taken from its first alone.
+    if (digest->First == 0)
     {
-        return;
+        check.HostObjectives = digest->Objectives;
+        check.ObjectivesFound = false;
     }
 
-    if (!check.Reported)
+    if (!check.RoundEnd.has_value())
     {
-        MCTelemetry::CoopDrift();
-        check.Reported = true;
+        check.RoundEnd = ScenarioTime + MCCoopMatchSeconds;
     }
-
-    game.SendCoopDrift(report);
 }
 
 void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg)
@@ -1386,6 +1361,17 @@ void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg)
     {
         Dropped("a co-op drift outside a co-op host's mission", fromID);
         return;
+    }
+
+    for (const uint16_t index : report->Units)
+    {
+        if (const std::shared_ptr<MCMover> mover =
+                index < game.NumMovers ? LockObject(game.MoverRoster[index]) : nullptr;
+            mover != nullptr)
+        {
+            SDL_Log("MCMultiPlayer: co-op drift at %.1f s, player %u asks for %s", ScenarioTime, fromID,
+                    MCCoopDescribe(MCCoopStateOf(*mover, index)).c_str());
+        }
     }
 
     game.SendCoopUnits(fromID, report->Units);

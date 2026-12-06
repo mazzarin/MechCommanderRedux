@@ -242,6 +242,15 @@ namespace MCSavesMenu
                                                        std::string_view part, std::function<void()> fill);
 
     /// <summary>
+    /// The same with another look: <paramref name="look"/>'s piece first (it begins the look), <paramref name="looked"/>'s
+    /// after the document's read (it waits for the look), then <paramref name="fill"/>'s (SOLO MISSIONS': the single
+    /// missions' look).
+    /// </summary>
+    std::vector<MCScreenChange::MCPiece> FillAfter(std::vector<MCScreenChange::MCPiece> pieces, std::string_view part,
+                                                   std::function<void()> fill, MCScreenChange::MCPiece look,
+                                                   MCScreenChange::MCPiece looked);
+
+    /// <summary>
     /// Port-only (stage 7): LOAD GAME opened through the flow on <paramref name="campaign"/>'s saves (a campaign's LOAD
     /// in CAMPAIGNS), of <paramref name="package"/>'s data (none: the release's own); every campaign's without one, as
     /// the main menu's LOAD GAME opens.

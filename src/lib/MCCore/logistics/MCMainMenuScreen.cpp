@@ -6,6 +6,7 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCQuestionWindow.h"
 #include "logistics/MCSavesMenu.h"
+#include "logistics/MCSoloMenu.h"
 #include "logistics/MCUpdateScreen.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCLogistics.h"
@@ -30,14 +31,13 @@ namespace
         const char* Model;
     };
 
-    constexpr std::array<MCPanelInfo, 3> Panels = {{
+    constexpr std::array<MCPanelInfo, 2> Panels = {{
         {MCMainPanel::Main, "main", "main_menu.rml", "main-menu"},
-        {MCMainPanel::Solo, "solo missions", "main_menu_solo.rml", "solo-missions"},
         {MCMainPanel::Multiplayer, "multiplayer", "main_menu_multiplayer.rml", "multiplayer"},
     }};
 
     /// <summary>The submenus, prepared ahead while the main menu shows.</summary>
-    constexpr std::array<MCMainPanel, 2> Submenus = {MCMainPanel::Solo, MCMainPanel::Multiplayer};
+    constexpr std::array<MCMainPanel, 1> Submenus = {MCMainPanel::Multiplayer};
 
     const MCPanelInfo& InfoOf(MCMainPanel panel)
     {
@@ -58,13 +58,10 @@ namespace
     constexpr const char* UpdateId = "update";
     constexpr const char* RestartId = "restart";
     constexpr const char* BackId = "back";
-    constexpr const char* MainId = "main";
     constexpr const char* InternetId = "internet";
     constexpr const char* LanId = "lan";
     constexpr const char* RetryId = "retry";
-    constexpr const char* RowsId = "rows";
     constexpr const char* ChoiceClass = "choice";
-    constexpr const char* RowClass = "list-row";
     constexpr std::string_view QuitWord = "Quit";
     constexpr std::string_view MainMenuPlace = "Main menu";
 
@@ -82,8 +79,6 @@ namespace
         {
             case MCMainPanel::Main:
                 return MCMenuScreens::Main();
-            case MCMainPanel::Solo:
-                return MCMenuScreens::Solo();
             case MCMainPanel::Multiplayer:
                 return MCMenuScreens::Multiplayer();
         }
@@ -180,20 +175,6 @@ void MCMainMenuScreen::MakeModels(Rml::Context& context)
             model.Value("solo", _Solo);
             break;
         }
-        case MCMainPanel::Solo:
-        {
-            model.List("rows", _Rows, std::pair{"title", &MCRow::Title}, std::pair{"line", &MCRow::Line});
-            model.Value("picked", _Picked);
-            model.Event("pick",
-                        [this](const Rml::VariantList& arguments)
-                        {
-                            if (!arguments.empty())
-                            {
-                                Pick(arguments.front().Get<int>());
-                            }
-                        });
-            break;
-        }
         case MCMainPanel::Multiplayer:
         {
             model.Value("network", _Network);
@@ -238,16 +219,14 @@ void MCMainMenuScreen::OnLoaded(Rml::ElementDocument& /*document*/)
                             MCScreenFlow::Open(MCMenuScreens::Save());
                         }
                     });
-            OnClick(SoloId, [] { MCMainMenuScreens::SwapTo(MCMainPanel::Solo); });
+            // Port-only (you, 6 Dec): SOLO MISSIONS, a screen of its own (logistics/MCSoloMenu), as CAMPAIGNS.
+            OnClick(SoloId, [] { MCSoloMenu::Open(); });
             OnClick(MultiplayerId, [] { MCMainMenuScreens::SwapTo(MCMainPanel::Multiplayer); });
             OnClick(PreferencesId, [] { MCScreenFlow::Open(MCMenuScreens::Preferences()); });
             OnClick(CinemaId, [this] { Cinema(); });
             OnClick(QuitId, [] { MCMainMenuScreens::AskQuit(); });
             break;
         }
-        case MCMainPanel::Solo:
-            OnClick(MainId, [this] { PlaySolo(); });
-            break;
         case MCMainPanel::Multiplayer:
         {
             OnClick(InternetId, [] { MCScreenFlow::Open(MCMenuScreens::Internet()); });
@@ -260,8 +239,8 @@ void MCMainMenuScreen::OnLoaded(Rml::ElementDocument& /*document*/)
 
 void MCMainMenuScreen::OnShow()
 {
-    // Port-only (SPEC-campaigns.md): MULTIPLAYER and SOLO MISSIONS play the release's own data, changed in place as they
-    // show (no fade: the painting holds no game picture); the main menu the campaign held's, changed back.
+    // Port-only (SPEC-campaigns.md): MULTIPLAYER plays the release's own data, changed in place as it shows (no fade:
+    // the painting holds no game picture); the main menu the campaign held's, changed back.
     if (MCFanCampaign::Change(_Panel == MCMainPanel::Main ? MCFanCampaign::Held() : std::nullopt))
     {
         MCFanCampaign::Shown();
@@ -286,31 +265,7 @@ void MCMainMenuScreen::OnHide()
 
 MCOptionalRef<Rml::Element> MCMainMenuScreen::FirstFocus(Rml::ElementDocument& document)
 {
-    // A list's picked row (SOLO MISSIONS'), else the first choice that shows (the main menu's, MULTIPLAYER's), else
-    // MULTIPLAYER's RETRY.
-    if (_Panel == MCMainPanel::Solo)
-    {
-        Rml::ElementList rows;
-
-        if (Rml::Element* list = document.GetElementById(RowsId); list != nullptr)
-        {
-            list->GetElementsByClassName(rows, RowClass);
-        }
-
-        std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(); });
-
-        if (_Picked >= 0 && static_cast<size_t>(_Picked) < rows.size())
-        {
-            // Port-only (Redux HD): scrolled to in the list's room, which a kept panel keeps scrolled as it was left
-            // (opened again on its first row after the list was left at its end; a pick kept across a mission).
-            Rml::Element& row = *rows[static_cast<size_t>(_Picked)];
-            row.ScrollIntoView(Rml::ScrollAlignment::Nearest);
-            return row;
-        }
-
-        return std::nullopt;
-    }
-
+    // The first choice that shows (the main menu's, MULTIPLAYER's), else MULTIPLAYER's RETRY.
     Rml::ElementList choices;
     document.GetElementsByClassName(choices, ChoiceClass);
 
@@ -328,16 +283,6 @@ MCOptionalRef<Rml::Element> MCMainMenuScreen::FirstFocus(Rml::ElementDocument& d
     }
 
     return std::nullopt;
-}
-
-void MCMainMenuScreen::Pick(int row)
-{
-    _Picked = row >= 0 && static_cast<size_t>(row) < _Rows.size() ? row : -1;
-
-    if (_Model != nullptr)
-    {
-        _Model->Changed();
-    }
 }
 
 void MCMainMenuScreen::Refresh()
@@ -364,9 +309,6 @@ void MCMainMenuScreen::Refresh()
             RefreshSaves();
             break;
         }
-        case MCMainPanel::Solo:
-            RefreshSolo();
-            break;
         case MCMainPanel::Multiplayer:
             RefreshMultiplayer();
             break;
@@ -401,15 +343,6 @@ void MCMainMenuScreen::RefreshMain()
     _LatestPackage = std::move(choices.LatestPackage);
     _ContinueLine = std::move(choices.ContinueLine);
     _Solo = choices.Solo;
-}
-
-void MCMainMenuScreen::RefreshSolo()
-{
-    MCMainMenuModel::MCSoloList list = MCMainMenuModel::SoloMissions();
-    _Rows = std::move(list.Rows);
-    _SoloNames = std::move(list.Files);
-    _SoloRefusals = std::move(list.Refusals);
-    Pick(_Picked >= 0 && static_cast<size_t>(_Picked) < _Rows.size() ? _Picked : (_Rows.empty() ? -1 : 0));
 }
 
 void MCMainMenuScreen::RefreshMultiplayer()
@@ -511,6 +444,10 @@ void MCMainMenuScreen::OnFrame()
             }
         }
 
+        // Port-only (SPEC-campaigns.md): the single missions looked at off the game's thread, so SOLO MISSIONS' press
+        // finds every package's read (each read once a version).
+        _Ahead.push_back(MCScreenChange::MCPiece{.Part = "solo.look", .Run = [] { MCSoloMenu::LookAhead(); }});
+
         return;
     }
 
@@ -565,26 +502,6 @@ void MCMainMenuScreen::Cinema()
                          });
 }
 
-void MCMainMenuScreen::PlaySolo()
-{
-    if (_Picked < 0 || static_cast<size_t>(_Picked) >= _SoloNames.size())
-    {
-        return;
-    }
-
-    const auto picked = static_cast<size_t>(_Picked);
-
-    // Port-only (Redux HD): one that can't start says why, as its row does, over the panel (the game's load would
-    // refuse it, saying only that it couldn't be loaded).
-    if (picked < _SoloRefusals.size() && !_SoloRefusals[picked].empty())
-    {
-        MCRmlDialogs::Show(MCRmlDialog::MCSay{.Eyebrow = _Rows[picked].Title, .Text = _SoloRefusals[picked]});
-        return;
-    }
-
-    MCMainMenuScreens::Play(*this, _SoloNames[picked], false, "solo mission", std::nullopt);
-}
-
 // ---- MCMainMenuScreens ----
 
 MCScreenFlow::MCScreenKind MCMainMenuScreens::Kind(MCMainPanel panel)
@@ -609,26 +526,7 @@ MCScreenFlow::MCScreenKind MCMainMenuScreens::Kind(MCMainPanel panel)
         kind.Leave = [panel] { SwapBack(panel); };
     }
 
-    if (panel == MCMainPanel::Solo)
-    {
-        // Port-only (Redux HD, the WIP 15 review's Other 5): the single missions read ahead with the panel (the main
-        // menu's reads ahead, a piece a frame), and kept, so its press reads only those whose files changed since.
-        kind.Prepare = [made = std::move(kind.Prepare)]
-        {
-            std::vector<MCScreenChange::MCPiece> pieces = made();
-            // Not in a fan campaign: SOLO MISSIONS lists the release's own, its data changed back as it shows.
-            pieces.push_back({.Part = "solo.rows",
-                              .Run = []
-                              {
-                                  if (!MCFanCampaign::InPlay().has_value())
-                                  {
-                                      MCSaves::Game().KeptSolos();
-                                  }
-                              }});
-            return pieces;
-        };
-    }
-    else if (panel == MCMainPanel::Main)
+    if (panel == MCMainPanel::Main)
     {
         // Port-only (Redux HD): the saves looked at off the game's thread while the main menu is made, for its first show.
         kind.Prepare = [made = std::move(kind.Prepare)]
@@ -644,9 +542,6 @@ MCScreenFlow::MCScreenKind MCMainMenuScreens::Kind(MCMainPanel panel)
         };
     }
 
-    // SOLO MISSIONS gives way to the briefing its PLAY opens (Escape there goes to the main menu, as 1998's LOAD
-    // MISSION's).
-    kind.GivesWay = panel == MCMainPanel::Solo;
     return kind;
 }
 
@@ -735,8 +630,6 @@ void MCMainMenuScreens::SwapTo(MCMainPanel panel)
     }
 
     const std::shared_ptr<MCMainMenuScreen> screen = ReadyScreen(panel);
-    // Opened from the main menu: on the list's first pick (the first mission).
-    screen->Pick(-1);
     screen->Show();
 
     if (const std::shared_ptr<MCMainMenuScreen> main = MadeScreen(MCMainPanel::Main); main != nullptr)

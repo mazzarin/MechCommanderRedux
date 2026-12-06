@@ -178,6 +178,8 @@ namespace MCUpdater
         std::string Version;
         std::string Name;
         std::vector<MCContentList::MCCampaignFacts> Campaigns;
+        /// <summary>Port-only (SOLO MISSIONS): the solo missions it brings; none when the release's list doesn't say.</summary>
+        std::optional<uint64_t> Solos;
         /// <summary>Whether the copy has it (its files in place: it plays), and whether the player chose it (GET).</summary>
         bool Installed = false;
         bool Chosen = false;

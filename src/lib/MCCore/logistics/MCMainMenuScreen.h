@@ -11,19 +11,18 @@ class MCRmlModel;
 enum class MCMainPanel : uint8_t
 {
     Main,
-    Solo,
     Multiplayer,
 };
 
 /// <summary>
 /// Port-only (SPEC-menus.md, "Main menu" and "MULTIPLAYER"; stage 7): the main menu remade, a panel in the painting's
 /// window (<c>ui/main_menu*.rml</c>, one template), its version line and UPDATE at its foot (and the HD art's line while
-/// the art a program installed alone came for downloads, with RESTART once it's in). Three screens of the flow,
-/// each a document on the template: the main menu (CONTINUE, CAMPAIGNS, LOAD GAME, SOLO MISSIONS, MULTIPLAYER,
-/// PREFERENCES, ORIGINAL CINEMA, QUIT; RETURN TO GAME and SAVE GAME between missions), and its submenus SOLO MISSIONS
-/// and MULTIPLAYER, swapped in its place from it with no fade, the painting staying (CAMPAIGNS is a screen of its own
-/// since 5 Dec, logistics/MCCampaignsMenu). Each reads what it shows as it shows: the saves (logistics/MCSaves), the
-/// single missions, the network and the online count. The 1998
+/// the art a program installed alone came for downloads, with RESTART once it's in). Two screens of the flow, each a
+/// document on the template: the main menu (CONTINUE, CAMPAIGNS, LOAD GAME, SOLO MISSIONS, MULTIPLAYER, PREFERENCES,
+/// ORIGINAL CINEMA, QUIT; RETURN TO GAME and SAVE GAME between missions), and its submenu MULTIPLAYER, swapped in its
+/// place from it with no fade, the painting staying (CAMPAIGNS since 5 Dec and SOLO MISSIONS since 6 Dec are screens of
+/// their own, logistics/MCCampaignsMenu and logistics/MCSoloMenu). Each reads what it shows as it shows: the saves
+/// (logistics/MCSaves), the network and the online count. The 1998
 /// main menu (mainScreen.fit) stays logistics' main screen, hidden under it (MCLogistics::ShowLogScreen), until stage 9.
 /// What each shows and what its choices do is the model's (logistics/MCMainMenuModel.h); the screen is its view.
 /// </summary>
@@ -34,15 +33,6 @@ public:
     ~MCMainMenuScreen() override;
 
     MCMainPanel Panel() const { return _Panel; }
-
-    /// <summary>A row of SOLO MISSIONS, as it shows: its name and the line under it.</summary>
-    using MCRow = MCMainMenuModel::MCRow;
-
-    /// <summary>The rows shown (SOLO MISSIONS'), and the picked one's index (-1 for none).</summary>
-    const std::vector<MCRow>& Rows() const { return _Rows; }
-    int Picked() const { return _Picked; }
-    /// <summary>Picks row <paramref name="row"/>, as a click does.</summary>
-    void Pick(int row);
 
     /// <summary>The main menu's CONTINUE line ("Original campaign · Operation 2, Mission 3"); empty without a save.</summary>
     const std::string& ContinueLine() const { return _ContinueLine; }
@@ -72,7 +62,6 @@ protected:
 private:
     /// <summary>Each panel's part of <see cref="Refresh"/>.</summary>
     void RefreshMain();
-    void RefreshSolo();
     void RefreshMultiplayer();
     /// <summary>The version line, the HD art's line with its RESTART, and UPDATE, set only where they changed.</summary>
     void RefreshFoot();
@@ -82,8 +71,6 @@ private:
     void Continue();
     void ReturnToGame();
     void Cinema();
-    /// <summary>SOLO MISSIONS' PLAY: the picked one's briefing; one that can't start says why.</summary>
-    void PlaySolo();
     /// <summary>MULTIPLAYER: the network looked at again, the count asked for.</summary>
     void LookForNetwork();
 
@@ -93,20 +80,14 @@ private:
     /// <summary>The submenus' pieces left to prepare while the main menu shows (one a frame, after its first).</summary>
     std::deque<MCScreenChange::MCPiece> _Ahead;
     bool _AheadQueued = false;
-    /// <summary>
-    /// The save CONTINUE plays, the single missions' files and why each can't start (empty for one that plays).
-    /// </summary>
+    /// <summary>The save CONTINUE plays.</summary>
     std::string _Latest;
     /// <summary>The fan package whose campaign the latest save is; none: the release's own.</summary>
     std::optional<std::string> _LatestPackage;
-    std::vector<std::string> _SoloNames;
     /// <summary>The saves list's revision the panel shows (MCSaves::Revision).</summary>
     uint64_t _SavesRevision = 0;
-    std::vector<std::string> _SoloRefusals;
 
     // The model's values.
-    std::vector<MCRow> _Rows;
-    int _Picked = -1;
     std::string _Version;
     std::string _Update;
     bool _CanUpdate = false;
@@ -127,7 +108,7 @@ private:
 namespace MCMainMenuScreens
 {
     /// <summary>
-    /// The flow's kind for <paramref name="panel"/> ("main", "solo missions", "multiplayer"): kept, read
+    /// The flow's kind for <paramref name="panel"/> ("main", "multiplayer"): kept, read
     /// once; a submenu's way back swaps the main menu in again.
     /// </summary>
     MCScreenFlow::MCScreenKind Kind(MCMainPanel panel);

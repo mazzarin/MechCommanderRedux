@@ -7,6 +7,7 @@
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCOperationVideo.h"
 #include "logistics/MCSaves.h"
+#include "logistics/MCSoloMissions.h"
 #include "main/MCGameContext.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCUpdater.h"
@@ -501,6 +502,7 @@ bool MCFanCampaign::Change(const std::optional<std::string>& id)
     // Nothing reads the game's files while they change: the readers off the game's thread stopped or waited for.
     MCRmlArt::SettleReaders();
     MCSaves::Game().Settle();
+    MCSoloMissions::Game().Settle();
     MCFilesAhead::Forget();
     MCMatchMapCatalogue::Game().Finish();
     MCMusicAhead::LetGo();

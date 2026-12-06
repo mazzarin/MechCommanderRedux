@@ -179,6 +179,13 @@ public:
         std::string MissionName;
         /// <summary>Its mission's briefing file (the mission FIT's BriefingFile), as res/ui/missions.json names it.</summary>
         std::string Briefing;
+        /// <summary>
+        /// Port-only (SOLO MISSIONS' page): the scenario its campaign file names (its mission file's name, "mis0402"),
+        /// whose briefing map its page shows, and that mission's script (its Script block's ScenarioScript; empty when it
+        /// names none); empty when its read stopped before them.
+        /// </summary>
+        std::string Scenario;
+        std::string Script;
         uint32_t ResourcePoints = 0;
         /// <summary>The tons that drop (its mission's MaxTonnage).</summary>
         int32_t Tons = 0;
@@ -186,7 +193,7 @@ public:
         int32_t Units = 0;
         /// <summary>
         /// Port-only (Redux HD): the game paths its read opened, in order (its .sol, then its campaign file, mission file
-        /// and briefing as far as it got), so <see cref="MCSaves::KeptSolos"/> tells when it changed.
+        /// and briefing as far as it got).
         /// </summary>
         std::vector<std::string> Files;
 
@@ -214,15 +221,10 @@ public:
     static std::optional<MCSettings> ReadSettings(const std::string& gamePath);
 
     /// <summary>
-    /// The single missions on disk, by their files' names. Port-only (Redux HD, the WIP 15 review's Other 5): kept, each
-    /// read once and read again only when a file its read opened (<see cref="MCSolo::Files"/>) has changed (its size or
-    /// time, or it came or went): new ones read, gone ones dropped. SOLO MISSIONS' preparation reads them ahead while
-    /// the main menu shows, so its press reads none; each open read them all in the press.
+    /// The single mission <paramref name="name"/>'s .sol read, from the data in play or, port-only (SPEC-campaigns.md:
+    /// SOLO MISSIONS lists every package's, logistics/MCSoloMissions), through <paramref name="reader"/>: any thread's then.
     /// </summary>
-    const std::vector<MCSolo>& KeptSolos();
-
-    /// <summary>For the tests: the single missions read (their files opened) since the game started.</summary>
-    uint64_t SoloReads() const { return _SoloReads; }
+    static MCSolo ReadSolo(std::string name, MCOptionalRef<MCFanCampaign::MCReader> reader = std::nullopt);
 
     /// <summary>
     /// Port-only (the WIP 15 review): the single mission whose campaign file is <paramref name="master"/> (MCLogistics'
@@ -403,6 +405,14 @@ public:
     /// <summary>The same in a sentence: "today at 21:52", "yesterday at 23:05", "on 18 Nov at 23:30".</summary>
     std::string DateSentence(SDL_Time saved) const;
 
+    /// <summary>
+    /// Port-only (SOLO MISSIONS' WON): the day alone, for a column: "Today", "Yesterday", "18 Nov", "18 Nov 2025".
+    /// </summary>
+    std::string DayText(SDL_Time saved) const;
+
+    /// <summary>The time now, by the clock the dates are told by (<see cref="SetClock"/>).</summary>
+    SDL_Time Now() const;
+
     /// <summary>For the tests: the clock the dates are told by (the system's, local time, without one).</summary>
     void SetClock(std::function<SDL_Time()> clock);
 
@@ -575,31 +585,6 @@ private:
     /// </summary>
     bool DataChanged();
 
-    /// <summary>The single mission <paramref name="name"/>'s .sol read (<see cref="KeptSolos"/>).</summary>
-    static MCSolo ReadSolo(std::string name);
-
-    /// <summary>A file as the disk holds it now: where its game path leads, whether it's there, its size and time.</summary>
-    struct MCFileStamp
-    {
-        std::filesystem::path File;
-        bool There = false;
-        std::uintmax_t Size = 0;
-        std::filesystem::file_time_type Written;
-
-        bool operator==(const MCFileStamp&) const = default;
-    };
-
-    /// <summary>Game path <paramref name="gamePath"/>'s file's stamp now.</summary>
-    static MCFileStamp StampOf(const std::string& gamePath);
-
-    /// <summary>A single mission as read (<see cref="KeptSolos"/>), its .sol's game path, and its files' stamps then.</summary>
-    struct MCKeptSolo
-    {
-        std::string Path;
-        MCSolo Solo;
-        std::vector<MCFileStamp> Stamps;
-    };
-
     /// <summary>
     /// The scenarios a campaign's master mission file lists, read as the load reads it (MCMission::ReadMissionLists);
     /// the error when it can't be read (MCFile's, FILE_NOT_FOUND for none; a block or entry the load needs missing;
@@ -622,7 +607,6 @@ private:
     /// <paramref name="data"/>'s campaign; a removed package's by its name's numbers alone.
     /// </summary>
     void ReadSave(MCSave& save, const MCSettings& settings, const MCLookedCampaign& data);
-    SDL_Time Now() const;
     /// <summary>Whether the saves' disk has room for a save.</summary>
     bool HasRoom() const;
     /// <summary>How the write of <paramref name="name"/> went, by its result (0, or the bridge's error).</summary>
@@ -649,8 +633,4 @@ private:
     std::function<std::uintmax_t()> _Room;
     std::function<bool(std::string_view gamePath)> _Remove;
     std::function<int32_t(const MCMissionLogisticsBridge::MCSaveParts&)> _Commit;
-    /// <summary>The single missions as last read (<see cref="KeptSolos"/>), by their files' names, and their rows.</summary>
-    std::vector<MCKeptSolo> _KeptSolos;
-    std::vector<MCSolo> _Solo;
-    uint64_t _SoloReads = 0;
 };

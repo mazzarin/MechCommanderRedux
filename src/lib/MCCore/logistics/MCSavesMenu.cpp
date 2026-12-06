@@ -1058,11 +1058,25 @@ std::vector<MCScreenChange::MCPiece> MCSavesMenu::FillAfterLook(std::vector<MCSc
         return !MCSaves::Game().Looking();
     };
 
+    return FillAfter(std::move(pieces), part, std::move(fill),
+                     MCScreenChange::MCPiece{.Part = "saves.look", .Run = [] { MCSaves::Game().Look(); }},
+                     MCScreenChange::MCPiece{.Part = "saves.looked", .Until = looked});
+}
+
+std::vector<MCScreenChange::MCPiece> MCSavesMenu::FillAfter(std::vector<MCScreenChange::MCPiece> pieces,
+                                                            std::string_view part, std::function<void()> fill,
+                                                            MCScreenChange::MCPiece look, MCScreenChange::MCPiece looked)
+{
+    if (pieces.empty())
+    {
+        return pieces;
+    }
+
     const auto read = std::ranges::find(pieces, ReadPart, &MCScreenChange::MCPiece::Part);
     const auto at = pieces.insert(read != pieces.end() ? read + 1 : pieces.begin(),
                                   MCScreenChange::MCPiece{.Part = part, .Run = std::move(fill)});
-    pieces.insert(at, MCScreenChange::MCPiece{.Part = "saves.looked", .Until = looked});
-    pieces.insert(pieces.begin(), MCScreenChange::MCPiece{.Part = "saves.look", .Run = [] { MCSaves::Game().Look(); }});
+    pieces.insert(at, std::move(looked));
+    pieces.insert(pieces.begin(), std::move(look));
     return pieces;
 }
 

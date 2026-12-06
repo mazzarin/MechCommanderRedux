@@ -119,6 +119,8 @@ public:
 
     int32_t Open(std::string_view fileName, MCFileMode mode = MCFileMode::Read) override;
     int32_t Open(MCFile& parent, uint32_t length) override;
+    /// <summary>Port-only (Redux HD's SOLO MISSIONS): opens bytes read already (a package's, MCFanCampaign::MCReader's).</summary>
+    int32_t OpenImage(std::string_view fileName, std::vector<uint8_t> image) override;
     int32_t Create(std::string_view fileName) override;
 
     /// <summary>Finishes the packet table (when writing) and closes.</summary>

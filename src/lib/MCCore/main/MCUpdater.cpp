@@ -2066,6 +2066,7 @@ auto MCUpdater::CampaignPackages() -> const std::vector<MCCampaignPackage>&
             .Id = package.Id,
             .Version = Printable(package.Version, MaxVersionLength, false),
             .Name = Printable(package.Name, MaxFactLength, false),
+            .Solos = package.Solos,
             .Installed = Record.Sets.contains(set),
             .Chosen = PackagesChosen.contains(package.Id),
             .Definitive = package.Definitive,

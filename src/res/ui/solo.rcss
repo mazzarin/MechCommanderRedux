@@ -1,0 +1,37 @@
+/* Port-only (SPEC-menus.md, "Main menu", SOLO MISSIONS; SPEC-campaigns.md, "Its solo missions"): SOLO MISSIONS' places
+   over LOAD GAME's (saves.rcss gives the panel's place over the painting, its list, the picked one's page, its foot and
+   the hint line), as the approved frames have them (tools/menus-frames/frames/solo_a.rcss): where the missions come
+   from on a stepper over the list, its count and wins beside it; the missions one a line; the picked one's page beside
+   them, its map under its facts. */
+
+#solo { height: 346dp; display: flex; flex-direction: column; }
+#solo > * { flex: 0 0 auto; }
+#solo > .grow { flex: 1 1 0; }
+
+.step-row { margin-bottom: var(--s-8); }
+.step-row .stepper { margin-bottom: 0; }
+/* As wide as the longest source's name (Xenocide & Bengal Lancers). */
+#solo .step-value { width: 176dp; }
+
+#missions { flex: 2 1 0; }
+#missions > * { flex: 0 0 auto; }
+#missions > .scroll-box { flex: 1 1 0; }
+#missions > .empty { flex: 1 1 0; }
+.c-tons { flex: 0 0 40dp; }
+.c-rp { flex: 0 0 64dp; }
+.c-won { flex: 0 0 48dp; }
+/* A row's WON in the eyebrow's cyan, picked or not. */
+.list-row .cell.c-won { color: var(--c-cyan); }
+
+/* The picked mission: its name (on two lines when it's long), where it's from, TONS, RP, WON, then its map; or why it
+   can't start. A package not got: its strip (its own picture later), its name and credit, MISSIONS, SIZE, what comes
+   with it, its download's sentence and meter. */
+#pick > * { flex: 0 0 auto; }
+#pick .heading { white-space: normal; word-break: break-word; margin-bottom: var(--s-2); }
+#pick .by { margin-bottom: var(--s-8); white-space: nowrap; overflow: hidden; }
+#pick .fact .label { flex: 0 0 56dp; }
+#pick .say { margin-top: var(--s-8); font-size: var(--font-text); line-height: var(--leading-text); }
+#pick .meter { margin-top: 6dp /* place */; }
+#pick .meter-fill { background-color: var(--c-cream); }
+#pick .solomap { flex: 1 1 0; margin-top: var(--s-8); }
+#pick .cover { height: 56dp; margin-bottom: var(--s-8); background-color: var(--c-sunk); }

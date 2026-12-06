@@ -76,8 +76,8 @@ public:
     void PressLoad();
     void PressNew();
     /// <summary>
-    /// Port-only (SPEC-campaigns.md): REMOVE: asks first, naming the package ("Remove Darkest Hours?", "Its saves
-    /// stay."), then takes it out (MCMainMenuModel::RemovePackage), its campaigns together.
+    /// Port-only (SPEC-campaigns.md): REMOVE: asks first, naming the package ("Remove Darkest Hours?", "Its campaigns
+    /// and solo missions go. Its saves stay."), then takes it out (MCMainMenuModel::RemovePackage), its campaigns together.
     /// </summary>
     void PressRemove();
 
@@ -164,5 +164,6 @@ namespace MCCampaignsMenu
     inline constexpr std::string_view RestartWord = "Restart";
     inline constexpr std::string_view RemoveWord = "Remove";
     inline constexpr std::string_view RemoveQuestionFormat = "Remove {}?";
-    inline constexpr std::string_view SavesStayText = "Its saves stay.";
+    /// <summary>You, 6 Dec: a package's solo missions go with it (SOLO MISSIONS lists a copy another package has under that one).</summary>
+    inline constexpr std::string_view SavesStayText = "Its campaigns and solo missions go. Its saves stay.";
 }

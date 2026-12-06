@@ -1,0 +1,86 @@
+<rml>
+<head>
+    <title>Solo missions</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="saves.rcss"/>
+    <link type="text/rcss" href="solo.rcss"/>
+</head>
+<!-- Port-only (SPEC-menus.md, "Main menu", SOLO MISSIONS; SPEC-campaigns.md, "Its solo missions"; the style frames'
+     solo_a_*.rml, approved 6 Dec): SOLO MISSIONS, a screen of its own (logistics/MCSoloMenu), a panel over the painting
+     in LOAD GAME's place: where the missions come from on a stepper over the list (MechCommander Gold, each fan
+     campaign's package, YOUR MISSIONS), its count and wins beside it; the missions one a line; the picked one's page
+     beside them (its map under its facts, or why it can't start); a package not got, its page (MISSIONS, SIZE, its
+     download's sentence and meter). BACK at the foot's left, PLAY (or GET, STOP plain, RESUME, RETRY, RESTART) at its
+     right. -->
+<body class="stone painting" data-model="solo-missions">
+    <div class="stage16">
+        <div id="frame" class="content">
+            <div id="solo" class="panel glass">
+                <div class="titlebar row bottom">
+                    <div class="grow">
+                        <div class="eyebrow">Main menu</div>
+                        <div class="title caps">Solo missions</div>
+                    </div>
+                    <div class="data grey caps nowrap" id="count">{{count}}</div>
+                </div>
+                <div class="row step-row" data-if="stepper">
+                    <!-- MCSoloMenu sets its words, each source's name. -->
+                    <div class="stepper" id="source" data-choices="MechCommander Gold">
+                        <div class="arrow">&lt;</div><div class="step-value"></div><div class="arrow">&gt;</div>
+                    </div>
+                    <div class="grow"></div>
+                    <div class="data grey nowrap" id="step-line">{{stepLine}}</div>
+                </div>
+                <div class="row gap12 grow" id="body">
+                    <div id="missions" class="column">
+                        <div class="list-head row">
+                            <div class="cell grow">Mission</div>
+                            <div class="cell c-tons">Tons</div>
+                            <div class="cell c-rp">RP</div>
+                            <div class="cell c-won">Won</div>
+                        </div>
+                        <div class="scroll-box grow" id="list-box" data-if="rows.size > 0">
+                            <div class="scroller" id="list">
+                                <div class="list-row row" data-for="row, i : rows" data-class-picked="i == picked"
+                                     data-class-off="row.off &amp;&amp; i != picked" data-event-click="pick(i)" data-event-focus="pick(i)">
+                                    <div class="cell grow">{{row.mission}}</div>
+                                    <div class="cell c-tons">{{row.tons}}</div>
+                                    <div class="cell c-rp">{{row.points}}</div>
+                                    <div class="cell c-won cyan">{{row.won}}</div>
+                                </div>
+                            </div>
+                            <div class="fade"></div>
+                        </div>
+                        <div class="empty" data-if="rows.size == 0"><div class="text" id="empty">{{empty}}</div></div>
+                    </div>
+                    <div id="pick">
+                        <div class="cover" data-if="packagePage"></div>
+                        <div class="heading caps" id="page-name" data-if="missionPage || packagePage">{{pageName}}</div>
+                        <div class="by data grey caps" id="page-by" data-if="pageBy != ''">{{pageBy}}</div>
+                        <div class="fact" data-if="pageTons != ''"><div class="label">Tons</div><div>{{pageTons}}</div></div>
+                        <div class="fact" data-if="pagePoints != ''"><div class="label">RP</div><div class="cream">{{pagePoints}}</div></div>
+                        <div class="fact" data-if="pageWon != ''"><div class="label">Won</div><div id="page-won">{{pageWon}}</div></div>
+                        <div class="fact" data-if="pageMissions != ''"><div class="label">Missions</div><div>{{pageMissions}}</div></div>
+                        <div class="fact" data-if="pageSize != ''"><div class="label">Size</div><div>{{pageSize}}</div></div>
+                        <div class="say grey" data-if="pageWith != ''">{{pageWith}}</div>
+                        <div class="say" data-if="pageSay != ''" data-class-red="sayFailed"><div id="page-say">{{pageSay}}</div><div class="meter" data-if="meter != ''"><div class="meter-fill cream" data-style-width="meter"></div></div></div>
+                        <div class="solomap" id="map" data-if="missionPage"></div>
+                    </div>
+                </div>
+                <div id="foot" class="row gap8">
+                    <div class="button" id="back" data-hint="Back">Back</div>
+                    <div class="grow"></div>
+                    <div class="button" id="main" data-if="mainWord != ''" data-class-main="mainIsMain &amp;&amp; !mainOff" data-class-off="mainOff" data-attr-data-hint="mainWord">{{mainWord}}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="hintbar" class="bar glass">
+        <div class="stage16">
+            <div class="content">
+                <div class="hints row"><div class="mouse-hints grow"></div><div class="keys"></div></div>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

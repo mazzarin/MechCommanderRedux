@@ -119,6 +119,11 @@ namespace MCContentList
         /// player took it out (MCContentUpdater::MCChoice::Removed); otherwise an add-on, which only GET brings.
         /// </summary>
         bool Definitive = false;
+        /// <summary>
+        /// Port-only (SOLO MISSIONS' page of a package not got): the solo missions it brings, as its <c>campaign.json</c>
+        /// counts them; none when the list doesn't say.
+        /// </summary>
+        std::optional<uint64_t> Solos;
 
         bool operator==(const MCPackage&) const = default;
     };

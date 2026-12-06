@@ -612,6 +612,12 @@
     <ClCompile Include="logistics\MCSmuti.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCSoloMenu.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCSoloMissions.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCStore.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -2159,6 +2165,12 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCSmuti.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCSoloMenu.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCSoloMissions.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCStore.h">

@@ -38,6 +38,7 @@ namespace
     constexpr std::string_view CreditPageKey = "credit_page";
     constexpr std::string_view SharedHdKey = "shared_hd";
     constexpr std::string_view DefinitiveKey = "definitive";
+    constexpr std::string_view SolosKey = "solos";
     constexpr char Separator = '/';
     /// <summary>Characters Windows refuses in a name.</summary>
     constexpr std::string_view WindowsRefuses = "\\:*?\"<>|";
@@ -410,6 +411,11 @@ void MCContentList::WritePackages(MCUpdateJson::MCJson& object, const std::vecto
             }
         }
 
+        if (package.Solos.has_value())
+        {
+            entry[std::string(SolosKey)] = *package.Solos;
+        }
+
         entries.push_back(std::move(entry));
     }
 
@@ -432,6 +438,11 @@ std::vector<MCPackage> MCContentList::ReadPackages(const MCUpdateJson::MCJson& o
 
         package.SharedHd = FlagOf(entry, SharedHdKey);
         package.Definitive = FlagOf(entry, DefinitiveKey);
+
+        if (entry.contains(std::string(SolosKey)))
+        {
+            package.Solos = Count(entry, SolosKey);
+        }
 
         if (!ids.insert(package.Id).second)
         {

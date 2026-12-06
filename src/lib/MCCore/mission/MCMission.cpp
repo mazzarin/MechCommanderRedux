@@ -6,6 +6,9 @@
 #include "logistics/MCLoadingMenu.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCSaves.h"
+#include "main/MCFanCampaign.h"
+#include "logistics/MCSoloMissions.h"
 #include "mission/MCMission.h"
 #include "logistics/MCPauseScreen.h"
 #include "lib/MCReleaseData.h"
@@ -1972,6 +1975,10 @@ auto MCMission::EndScenarioLeavingWayBack() -> std::function<void()>
     {
         if (Solo != 0)
         {
+            // Port-only (SPEC-campaigns.md, "Its solo missions"): the win kept (MCMissionName: "campaign" and its .sol's
+            // name), of the package whose data plays, so SOLO MISSIONS marks it WON.
+            MCSoloMissions::Game().Won(MCSaves::SoloOf(MissionName), MCFanCampaign::InPlayId());
+
             // A won solo (quick-start) mission: back to the main screen. Port-only (SPEC-menus.md's stage 2): back to SOLO
             // MISSIONS, where it was picked, the main menu under it.
             return [this]

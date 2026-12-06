@@ -12,6 +12,7 @@
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSavesMenu.h"
+#include "logistics/MCSoloMenu.h"
 #include "logistics/MCUpdateScreen.h"
 #include "main/MCGameSession.h"
 #include "main/MCGameStrings.h"
@@ -175,9 +176,10 @@ auto MCMenuScreens::Register() -> void
 
             MCRoomEnd::Leave();
         }));
-    // Stage 5: LOAD GAME and SAVE GAME remade (logistics/MCSavesMenu); stage 7: SOLO MISSIONS, the main menu's submenu.
+    // Stage 5: LOAD GAME and SAVE GAME remade (logistics/MCSavesMenu); port-only (you, 6 Dec): SOLO MISSIONS, a screen
+    // of its own in LOAD GAME's place, as CAMPAIGNS (logistics/MCSoloMenu).
     Ids.Load = MCScreenFlow::Register(MCSavesMenu::Kind(MCSavesScreen::MCMode::Load));
-    Ids.Solo = MCScreenFlow::Register(MCMainMenuScreens::Kind(MCMainPanel::Solo));
+    Ids.Solo = MCScreenFlow::Register(MCSoloMenu::Kind());
     Ids.Save = MCScreenFlow::Register(MCSavesMenu::Kind(MCSavesScreen::MCMode::Save));
     // Port-only (SPEC-menus.md, stage 6): Preferences remade (logistics/MCPrefsScreen.h), made afresh at each press so it
     // reads the settings as they are then; ACCEPT shows the screen below, CANCEL and Escape go back (its Leave puts the
@@ -309,8 +311,8 @@ auto MCMenuScreens::ShowBack(MCScreenId id, MCBackWay way) -> void
 
     if (id == Solo())
     {
-        // Port-only (stage 7): the remade SOLO MISSIONS, in the main menu's panel.
-        MCMainMenuScreens::ShowNow(MCMainPanel::Solo);
+        // Port-only (you, 6 Dec): SOLO MISSIONS, a screen of its own over the main menu.
+        MCSoloMenu::ShowBack();
         return;
     }
 

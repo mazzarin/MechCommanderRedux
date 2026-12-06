@@ -55,26 +55,12 @@ namespace
     /// </summary>
     std::string_view MainWordOf(MCPackageStage stage, bool started)
     {
-        switch (stage)
+        if (stage == MCPackageStage::Got)
         {
-            case MCPackageStage::Got:
-                return started ? MCCampaignsMenu::ContinueWord : MCCampaignsMenu::NewCampaignWord;
-            case MCPackageStage::NotGot:
-                return MCCampaignsMenu::GetWord;
-            case MCPackageStage::Downloading:
-                return MCCampaignsMenu::StopWord;
-            case MCPackageStage::Stopped:
-                return MCCampaignsMenu::ResumeWord;
-            case MCPackageStage::Failed:
-                return MCCampaignsMenu::RetryWord;
-            case MCPackageStage::NextStart:
-                return MCUpdater::CanRestartForCampaigns() ? MCCampaignsMenu::RestartWord : std::string_view();
-            case MCPackageStage::Waiting:
-            case MCPackageStage::Removing:
-                break;
+            return started ? MCCampaignsMenu::ContinueWord : MCCampaignsMenu::NewCampaignWord;
         }
 
-        return {};
+        return MCMainMenuModel::PackageWord(stage);
     }
 
     /// <summary>Whether the next opening picks the campaign it opens on (the main menu's CAMPAIGNS), not the one kept.</summary>
@@ -326,35 +312,7 @@ void MCCampaignsScreen::PressMain()
     // Port-only (SPEC-campaigns.md): a package not got: its download's action, the list shown again as it moves on.
     if (campaign.Stage != MCPackageStage::Got && campaign.Package.has_value())
     {
-        const std::string& id = *campaign.Package;
-
-        switch (campaign.Stage)
-        {
-            case MCPackageStage::NotGot:
-            case MCPackageStage::Failed:
-                MCUpdater::GetCampaign(id);
-                break;
-            case MCPackageStage::Downloading:
-                MCUpdater::StopCampaign(id);
-                break;
-            case MCPackageStage::Stopped:
-                MCUpdater::ResumeCampaign(id);
-                break;
-            case MCPackageStage::NextStart:
-            {
-                if (MCUpdater::CanRestartForCampaigns())
-                {
-                    MCUpdater::RestartForCampaigns();
-                }
-
-                break;
-            }
-            case MCPackageStage::Got:
-            case MCPackageStage::Waiting:
-            case MCPackageStage::Removing:
-                break;
-        }
-
+        MCMainMenuModel::PressPackage(*campaign.Package, campaign.Stage);
         SetUp(false);
         return;
     }

@@ -219,6 +219,8 @@ namespace
         int32_t Tons = 0;
         /// <summary>Its briefing file.</summary>
         std::string Briefing;
+        /// <summary>Its script (its Script block's ScenarioScript); empty when it names none.</summary>
+        std::string Script;
         /// <summary>
         /// Its title as the menus show it, its briefing read (MCMissionNames::Title, the file's name asked for last); else
         /// empty.
@@ -255,6 +257,13 @@ namespace
         }
 
         MCMissionFacts facts{.Tons = file.Read<int32_t>("MaxTonnage").value_or(0), .Briefing = briefing};
+
+        // Port-only (SOLO MISSIONS): its script, so two packages' copies of a mission are told apart by it too.
+        if (file.SeekBlock("Script") == 0)
+        {
+            facts.Script = file.Read<std::string>("ScenarioScript").value_or(std::string());
+        }
+
         const std::string briefingPath = GamePath(MissionPath, briefing);
         const std::expected<std::string, int32_t> text = ReadTextFile(briefingPath, reader);
 
@@ -284,12 +293,14 @@ namespace
 
     /// <summary>
     /// Opens the settings (the first packet) of the save <paramref name="gamePath"/> into <paramref name="settings"/>
-    /// (<paramref name="packets"/> holding it); false, and the log told, when it can't be read.
+    /// (<paramref name="packets"/> holding it), from the data in play or through <paramref name="reader"/>; false, and
+    /// the log told, when it can't be read.
     /// </summary>
-    bool OpenSettings(const std::string& gamePath, MCPacketFile& packets, MCFitIniFile& settings)
+    bool OpenSettings(const std::string& gamePath, MCPacketFile& packets, MCFitIniFile& settings,
+                      MCOptionalRef<MCFanCampaign::MCReader> reader = std::nullopt)
     {
         packets.SetMostLength(MostSaveFile);
-        const int32_t opened = packets.Open(gamePath);
+        const int32_t opened = OpenIn(packets, gamePath, reader);
         packets.SetMostUnpacked(MostSavePacket);
 
         // One that can't be read is listed by its name (issue #25: the original read on in a file it couldn't open).
@@ -900,7 +911,7 @@ auto MCSaves::ScenariosOf(MCCampaign campaign, const std::optional<std::string>&
     return ScenariosOf(campaign, data);
 }
 
-auto MCSaves::ReadSolo(std::string name) -> MCSolo
+auto MCSaves::ReadSolo(std::string name, MCOptionalRef<MCFanCampaign::MCReader> reader) -> MCSolo
 {
     // Port-only (Redux HD): each step that stops it named, with the file it looked for, so its row says why (a
     // player's copies under other names, 28 Nov: listed by their files' names, nothing saying why).
@@ -912,7 +923,7 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
     const std::string soloPath = GamePath(SavePath, solo.Name, SoloExtension);
     solo.Files.push_back(soloPath);
 
-    if (!OpenSettings(soloPath, packets, settings))
+    if (!OpenSettings(soloPath, packets, settings, reader))
     {
         return solo;
     }
@@ -929,7 +940,7 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
     const std::string master = std::format("{}{}", SoloMasterPrefix, solo.Name);
     const std::string masterFile = master + std::string(MissionExtension);
     solo.Files.push_back(GamePath(MissionPath, master, MissionExtension));
-    const std::expected<std::vector<MCScenario>, int32_t> scenarios = OpenScenarios(master);
+    const std::expected<std::vector<MCScenario>, int32_t> scenarios = OpenScenarios(master, reader);
 
     // A campaign file listing no scenario (which the load can't read) doesn't have its mission.
     if (!scenarios.has_value() && scenarios.error() != MCMission::EmptyList)
@@ -955,7 +966,9 @@ auto MCSaves::ReadSolo(std::string name) -> MCSolo
                  ForceCount(settings, "AssVehicles", "NumAssVehicles");
     const std::string& scenario = (*scenarios)[static_cast<size_t>(*missionNumber)].File;
     solo.Files.push_back(GamePath(MissionPath, scenario, MissionExtension));
-    MCMissionFacts facts = FactsOf(scenario, solo.Name);
+    MCMissionFacts facts = FactsOf(scenario, solo.Name, reader);
+    solo.Scenario = scenario;
+    solo.Script = std::move(facts.Script);
     solo.Stop = std::move(facts.Stop);
     solo.Briefing = std::move(facts.Briefing);
     solo.Tons = facts.Tons;
@@ -980,75 +993,6 @@ auto MCSaves::SoloOf(std::string_view master) -> std::string
     const bool named = master.size() > SoloMasterPrefix.size() &&
                        Lowered(master.substr(0, SoloMasterPrefix.size())) == Lowered(SoloMasterPrefix);
     return named ? std::string(master.substr(SoloMasterPrefix.size())) : std::string();
-}
-
-auto MCSaves::StampOf(const std::string& gamePath) -> MCFileStamp
-{
-    MCFileStamp stamp{.File = MCFileSystem::Resolve(gamePath)};
-    std::error_code error;
-    stamp.There = std::filesystem::is_regular_file(stamp.File, error);
-
-    // One in the game's archives (no file of its own) is there as long as they are: it stamps as missing, unchanged.
-    if (stamp.There)
-    {
-        stamp.Size = std::filesystem::file_size(stamp.File, error);
-        stamp.Written = error ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(stamp.File, error);
-    }
-
-    if (error)
-    {
-        SDL_Log("MCSaves: %s's size and time can't be told (%s): read again each time", gamePath.c_str(),
-                error.message().c_str());
-        // Never equal to a stamp taken before: the single mission reads again.
-        stamp.There = false;
-        stamp.Written = std::filesystem::file_time_type::max();
-    }
-
-    return stamp;
-}
-
-auto MCSaves::KeptSolos() -> const std::vector<MCSolo>&
-{
-    // Whether every file a kept one's read opened is as it was then.
-    const auto unchanged = [](const MCKeptSolo& solo)
-    {
-        for (size_t file = 0; file < solo.Stamps.size(); file++)
-        {
-            if (StampOf(solo.Solo.Files[file]) != solo.Stamps[file])
-            {
-                return false;
-            }
-        }
-
-        return true;
-    };
-
-    std::vector<MCKeptSolo> kept;
-
-    for (const MCFoundFile& found : MCFileSystem::FindFileSources(GamePath(SavePath, "*", SoloExtension)))
-    {
-        std::string name = MCFileSystem::ToUtf8(MCFileSystem::FromUtf8(found.Name).stem());
-        std::string path = GamePath(SavePath, name, SoloExtension);
-        const auto was = std::ranges::find(_KeptSolos, path, &MCKeptSolo::Path);
-
-        if (was != _KeptSolos.end() && unchanged(*was))
-        {
-            kept.push_back(std::move(*was));
-            continue;
-        }
-
-        MCKeptSolo read{.Path = std::move(path), .Solo = ReadSolo(std::move(name))};
-        _SoloReads++;
-        std::ranges::transform(read.Solo.Files, std::back_inserter(read.Stamps), StampOf);
-        kept.push_back(std::move(read));
-    }
-
-    std::ranges::sort(kept, [](const MCKeptSolo& a, const MCKeptSolo& b)
-                      { return Lowered(a.Solo.Name) < Lowered(b.Solo.Name); });
-    _KeptSolos = std::move(kept);
-    _Solo.clear();
-    std::ranges::transform(_KeptSolos, std::back_inserter(_Solo), &MCKeptSolo::Solo);
-    return _Solo;
 }
 
 const std::vector<MCSaves::MCSave>& MCSaves::All() const
@@ -1375,6 +1319,30 @@ std::string MCSaves::DateText(SDL_Time saved) const
             return "Yesterday " + time;
         case MCDay::ThisYear:
             return std::format("{} {} {}", date.day, MonthOf(date), time);
+        case MCDay::Earlier:
+            break;
+    }
+
+    return std::format("{} {} {}", date.day, MonthOf(date), date.year);
+}
+
+std::string MCSaves::DayText(SDL_Time saved) const
+{
+    if (saved == 0)
+    {
+        return {};
+    }
+
+    const SDL_DateTime date = LocalOf(saved);
+
+    switch (DayOf(date, Now()))
+    {
+        case MCDay::Today:
+            return "Today";
+        case MCDay::Yesterday:
+            return "Yesterday";
+        case MCDay::ThisYear:
+            return std::format("{} {}", date.day, MonthOf(date));
         case MCDay::Earlier:
             break;
     }

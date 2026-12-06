@@ -48,6 +48,12 @@ std::vector<std::string> MCFeatureRows(uint32_t features)
 {
     std::vector<std::string> shown;
 
+    // A co-op room's: CO-OP names the units' features it relies on, which a game with co-op has.
+    if ((features & MCMatchFeature::Coop) != 0)
+    {
+        features &= ~MCMatchFeature::CoopRelies;
+    }
+
     for (const MCMatchFeatureName& feature : MCMatchFeatureNames)
     {
         if ((features & feature.Bit) != 0 && !std::ranges::contains(shown, feature.Shown))

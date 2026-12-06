@@ -3661,6 +3661,76 @@ TEST_CASE_ISOLATED("game: a room on a map that needs Redux HD's features lets in
 
 namespace
 {
+    /// <summary>The co-op door test's port and its room packet (a copy of an ordinary map's, needing co-op).</summary>
+    constexpr std::string_view CoopHostAddress = "127.0.0.1:29053";
+    constexpr std::string_view CoopDoorMission = "ZZCOOP";
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a co-op room lets in only games with
+/// co-op and the units' features it relies on. FAY's game, this build's, comes in; DAN's, a Redux HD with every match
+/// feature but co-op, and EVE's, MCX.EXE's or an older build's (its join says nothing), are refused at the door, each
+/// told the match's CO-OP, and the host's chat says so.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room lets in only games with co-op, telling an older build and MCX.EXE why")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCNeedsMap coopMap(PlainMission, CoopDoorMission, MCNeedsWords(MCCoopNeeds));
+    MCTestGuest::OpenLan();
+    REQUIRE(MultiPlayer() != nullptr);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    manager.ConnectTcp(CoopHostAddress);
+    MCTestGuest::HostOnLan("Commander", "Co-op game", static_cast<int32_t>(MCRoomModel::MaxPlayers));
+    Settle();
+    REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
+    MCRoomModel& room = GlobalLog()->Room;
+    MCLogChat& chat = *GlobalLog()->Chat;
+    room.LoadMission(CoopDoorMission);
+    CHECK_EQ(game.RoomNeeds.Features, MCCoopNeeds);
+    const auto squeezed = [](std::string text)
+    {
+        std::erase_if(text, [](unsigned char c) { return c <= ' '; });
+        return text;
+    };
+
+    const auto lastLine = [&chat, &squeezed]
+    { return squeezed(chat.Lines.empty() ? std::string() : chat.Lines.back().Text); };
+
+    Guest fay("FAY", MCMatchRule::Supported);
+    fay.SayItHas(MCMatchFeature::Supported);
+    REQUIRE(fay.Join(*manager.DirectPlay, CoopHostAddress));
+    CHECK(fay.Refusal().empty());
+    REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShowsReady(fay.Id()); }));
+    const size_t players = manager.GetPlayers(nullptr).size();
+
+    Guest dan("DAN", MCMatchRule::Supported);
+    dan.SayItHas(MCMatchFeature::Supported & ~MCMatchFeature::Coop);
+    CHECK(!dan.Join(*manager.DirectPlay, CoopHostAddress));
+    CHECK_EQ(dan.Refusal(), std::string("CO-OP"));
+    Settle();
+    CHECK_EQ(lastLine(), squeezed("DAN can't join: this match's CO-OP needs a newer Redux HD."));
+
+    Guest eve("EVE");
+    CHECK(!eve.Join(*manager.DirectPlay, CoopHostAddress));
+    CHECK_EQ(eve.Refusal(), std::string("CO-OP"));
+    Settle();
+    CHECK_EQ(lastLine(), squeezed("EVE can't join: this match's CO-OP needs Redux HD."));
+    CHECK_EQ(manager.GetPlayers(nullptr).size(), players);
+    CHECK_EQ(MCRefusedText(eve.Refusal()),
+             std::string("YOUR GAME DOESN'T HAVE THIS MATCH'S CO-OP. UPDATE YOUR GAME TO JOIN."));
+
+    fay.Leave();
+    Settle();
+}
+
+namespace
+{
     /// <summary>
     /// The map settings tests' ports, their map (made for them, at night in the rain, 20 minutes, sensors off and
     /// veteran pilots at most) and its mission, and the stock map and mission they copy.

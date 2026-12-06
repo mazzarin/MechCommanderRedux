@@ -2287,21 +2287,21 @@ namespace
 }
 
 /// <summary>
-/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-walk original|expansion</c> starts that slot's
-/// NEW CAMPAIGN from the main menu and plays its missions in turn, as a player does: each briefing's READY AREA units
-/// into the drop, BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the mission ended won, its
-/// results closed, the next briefing; to the campaign's end. A line a mission, for the campaign's whole way through
-/// logistics, its start file and each mission's force, roster and store. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
+/// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaign-walk original|expansion</c> starts that slot's NEW
+/// CAMPAIGN from the main menu and plays its missions in turn, as a player does: each briefing's READY AREA units into
+/// the drop, BEGIN MISSION, <c>--campaign-seconds</c> of play (a minute by default), the mission ended won, its results
+/// closed, the next briefing; to the campaign's end. A line a mission, for the campaign's whole way through logistics,
+/// its start file and each mission's force, roster and store. With <c>--campaign-hd &lt;pack&gt;</c>, HD art on. With
 /// <c>--campaign-from &lt;n&gt;</c> it starts at mission n with the campaign's starting force (saved at mission n and
-/// loaded back, as LOAD GAME loads a save), and with <c>--campaign-to &lt;n&gt;</c> it stops after mission n: one mission
-/// alone, or the rest of a walk a mission stopped; with <c>--campaign-save &lt;name&gt;</c> too, the next mission's
-/// briefing is saved as SAVE GAME saves it. With <c>--campaign &lt;id&gt;</c>, a fan campaign's package plays
-/// (main/MCFanCampaign.h). A briefing whose force is all lost (the walk's minute of attacks
-/// against a mission's whole garrison) gets the campaign's starting force back the same way, and says so. With
-/// <c>--shots &lt;folder&gt;</c>, each briefing's picture is saved there. With
-/// <c>--campaign-first-uses &lt;file&gt;</c>, each mission's first uses in play (SPEC-first-use.md's guard) are
-/// appended there and counted, a mission's first play (SPEC-campaigns.md's "Its read-ahead lists": its package's lists,
-/// a fresh user folder) showing whether any read is late.
+/// loaded back, as LOAD GAME loads a save), and with <c>--campaign-to &lt;n&gt;</c> it stops after mission n: one
+/// mission alone, or the rest of a walk a mission stopped; with <c>--campaign-save &lt;name&gt;</c> too, the next
+/// mission's briefing is saved as SAVE GAME saves it. With <c>--campaign &lt;id&gt;</c> or <c>--campaign-pick
+/// &lt;id&gt;</c>, a fan campaign's package plays (main/MCFanCampaign.h), its campaign picked from CAMPAIGNS. A
+/// briefing whose force is all lost (the walk's minute of attacks against a mission's whole garrison) gets the
+/// campaign's starting force back the same way, and says so. With <c>--shots &lt;folder&gt;</c>, each briefing's
+/// picture is saved there. With <c>--campaign-first-uses &lt;file&gt;</c>, each mission's first uses in play
+/// (SPEC-first-use.md's guard) are appended there and counted, a mission's first play (SPEC-campaigns.md's "Its
+/// read-ahead lists": its package's lists, a fresh user folder) showing whether any read is late.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn from its briefings, each ended won")
 {
@@ -2321,8 +2321,13 @@ TEST_CASE_ISOLATED("tool: --campaign-walk plays a campaign's missions in turn fr
         *slot == "original" ? MCSaves::MCCampaign::Original : MCSaves::MCCampaign::Expansion;
 
     // With --campaign-pick <id>, the game starts in its own data and package <id>'s campaign is picked from CAMPAIGNS:
-    // its NEW CAMPAIGN changes the data in place.
-    if (const std::optional<std::string_view> pick = MCTest::Option("campaign-pick"); pick.has_value())
+    // its NEW CAMPAIGN changes the data in place. With --campaign <id> the same: the boot's package, held by no
+    // campaign, is changed back to the game's own as the main menu shows (MCMainMenuScreen's OnShow), so it's picked as
+    // a player starts it.
+    const std::optional<std::string_view> pick =
+        MCTest::Option("campaign-pick").has_value() ? MCTest::Option("campaign-pick") : MCTest::Option("campaign");
+
+    if (pick.has_value())
     {
         REQUIRE(!MCFanCampaign::InPlay().has_value());
         NewFromCampaigns(*pick, campaign);

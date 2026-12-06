@@ -1212,6 +1212,18 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS' long list scrolls in its panel, BACK an
     Press(SDL_SCANCODE_LEFT);
     CHECK_EQ(solo.Chosen(), 0);
 
+    // Q and E step them too, as LOAD GAME's switch, to the ends (nothing moves past them), the focus on the list.
+    Press(SDL_SCANCODE_E);
+    CHECK_EQ(solo.Chosen(), 1);
+    CHECK(Focused() == MCTestGuest::RowsOf(solo, "list").front());
+    Press(SDL_SCANCODE_E);
+    CHECK_EQ(solo.Chosen(), 1);
+    Press(SDL_SCANCODE_Q);
+    CHECK_EQ(solo.Chosen(), 0);
+    CHECK(Focused() == MCTestGuest::RowsOf(solo, "list").front());
+    Press(SDL_SCANCODE_Q);
+    CHECK_EQ(solo.Chosen(), 0);
+
     // PLAY on MechCommander Gold's last: its mission's briefing.
     Press(SDL_SCANCODE_DOWN);
     Press(SDL_SCANCODE_DOWN);

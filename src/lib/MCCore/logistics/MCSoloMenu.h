@@ -104,6 +104,11 @@ protected:
 private:
     /// <summary>The sources made again from the single missions as looked at and the packages as the updater has them.</summary>
     void MakeChoices();
+    /// <summary>
+    /// Source <paramref name="choice"/> shown from the keys or the stepper (<see cref="Choose"/>), the keys' focus on its
+    /// list's picked row unless the stepper has it.
+    /// </summary>
+    void ShowSource(int choice);
     /// <summary>The list made from the source shown, the picked mission's page, the buttons, the hint line's keys.</summary>
     void ShowChoice();
     void ShowPick();

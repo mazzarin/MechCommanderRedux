@@ -204,7 +204,34 @@ void MCSoloScreen::OnLoaded(Rml::ElementDocument& /*document*/)
                 }
             });
     OnClick(MainId, [this] { PressMain(); });
-    OnChange(StepperId, [this](int choice) { Choose(choice); });
+    OnChange(StepperId, [this](int choice) { ShowSource(choice); });
+}
+
+void MCSoloScreen::ShowSource(int choice)
+{
+    Choose(choice);
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    if (!document.has_value())
+    {
+        return;
+    }
+
+    // The keys' focus kept on the stepper when it's there (its arrows, Left and Right on it); else (Q and E, Left and
+    // Right on the list, whose rows are made again) on the new list's picked row.
+    Layer().Context().Update();
+    const Rml::Element* stepper = document->get().GetElementById(StepperId);
+    Rml::Element* focused = document->get().GetFocusLeafNode();
+
+    if (stepper != nullptr && focused != nullptr && (focused == stepper || stepper->Contains(focused)))
+    {
+        return;
+    }
+
+    if (const MCOptionalRef<Rml::Element> row = FirstFocus(document->get()); row.has_value())
+    {
+        row->get().Focus(true);
+    }
 }
 
 void MCSoloScreen::OnShow()
@@ -607,17 +634,7 @@ bool MCSoloScreen::OnKey(int key, int /*modifiers*/)
     // Left and Right on the list step the sources, as on the stepper; the keys' focus on the new list's picked row.
     if (key == Rml::Input::KI_LEFT || key == Rml::Input::KI_RIGHT)
     {
-        Choose(_Chosen + (key == Rml::Input::KI_LEFT ? -1 : 1));
-        Layer().Context().Update();
-
-        if (const MCOptionalRef<Rml::ElementDocument> document = Document(); document.has_value())
-        {
-            if (const MCOptionalRef<Rml::Element> row = FirstFocus(document->get()); row.has_value())
-            {
-                row->get().Focus(true);
-            }
-        }
-
+        ShowSource(_Chosen + (key == Rml::Input::KI_LEFT ? -1 : 1));
         return true;
     }
 

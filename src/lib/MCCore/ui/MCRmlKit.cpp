@@ -907,15 +907,25 @@ bool MCRmlKit::StepTab(Rml::ElementDocument& document, int step)
     }
 
     // Port-only (stage 5): a screen without tabs whose groups are a switch's (LOAD GAME's ALL and campaigns, marked
-    // data-tabs) has Q and E step it, as tabs, round from its last to its first.
+    // data-tabs) has Q and E step it, as tabs, round from its last to its first. One whose groups are a stepper's
+    // (SOLO MISSIONS' sources, 6 Dec) steps as its arrows do, to its ends, where nothing moves.
     Rml::ElementList switches;
+    Rml::ElementList steppers;
     document.QuerySelectorAll(switches, std::format(".{}[{}]", SwitchClass, TabsSwitchAttribute));
+    document.QuerySelectorAll(steppers, std::format(".{}[{}]", StepperClass, TabsSwitchAttribute));
+    switches.insert(switches.end(), steppers.begin(), steppers.end());
 
     for (Rml::Element* control : switches)
     {
-        if (!control->IsVisible(true) || control->GetNumChildren() == 0)
+        if (!control->IsVisible(true) || ChoiceCount(*control) == 0)
         {
             continue;
+        }
+
+        if (control->IsClassSet(StepperClass))
+        {
+            Step(*control, step);
+            return true;
         }
 
         const int count = control->GetNumChildren();

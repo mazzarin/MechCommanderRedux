@@ -24,8 +24,9 @@
                     <div class="data grey caps nowrap" id="count">{{count}}</div>
                 </div>
                 <div class="row step-row" data-if="stepper">
-                    <!-- MCSoloMenu sets its words, each source's name. -->
-                    <div class="stepper" id="source" data-choices="MechCommander Gold">
+                    <!-- MCSoloMenu sets its words, each source's name. Q and E step it (data-tabs), as LOAD GAME's
+                         switch. -->
+                    <div class="stepper" id="source" data-tabs data-choices="MechCommander Gold">
                         <div class="arrow">&lt;</div><div class="step-value"></div><div class="arrow">&gt;</div>
                     </div>
                     <div class="grow"></div>

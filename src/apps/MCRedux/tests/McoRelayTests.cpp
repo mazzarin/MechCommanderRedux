@@ -150,50 +150,59 @@ namespace
         return MCMcoRelay::Frame(MCFrameType::Control, BytesOf(json));
     }
 
-    /// <summary>The ports Docker's, WSL's and Hyper-V's network service reserves for UDP alone on Windows, at once.</summary>
-    constexpr uint32_t UdpBlock = 200;
+    /// <summary>A block of ports Docker's, WSL's or Hyper-V's network service reserves for one kind alone on Windows.</summary>
+    constexpr uint32_t HeldBlock = 100;
     /// <summary>The highest port.</summary>
     constexpr uint32_t PortMost = 65535;
 
     /// <summary>
-    /// UDP held on <paramref name="ip"/> (host order) at the ports after the one the system gives TCP now, refusing
-    /// them as a block reserved for UDP alone does (each start of Windows' network service puts its 200 somewhere new).
-    /// Windows gives TCP's ports out in order, so TCP's next ones are all refused UDP; macOS draws them at random.
+    /// The other kind held on <paramref name="ip"/> (host order) at the ports after the one the system gives TCP (or UDP)
+    /// now, refusing them as a block reserved for it alone does (each start of Windows' network service puts its blocks
+    /// somewhere new). Windows gives each kind's ports out in order, so its next ones are all refused the other kind;
+    /// macOS draws them at random.
     /// </summary>
-    class MCHeldUdp
+    class MCHeldPorts
     {
     public:
-        MCHeldUdp(MCSocketTransport& sockets, uint32_t ip) : _Sockets(sockets)
+        MCHeldPorts(MCSocketTransport& sockets, uint32_t ip, bool afterTcp) : _Sockets(sockets)
         {
-            const MCSocket::Handle probe = sockets.ListenTcpOn(ip, 0);
+            const MCSocket::Handle probe = afterTcp ? sockets.ListenTcpOn(ip, 0) : sockets.OpenUdpOn(ip, 0);
             const uint32_t next = probe == MCSocket::InvalidHandle ? 0 : sockets.LocalPort(probe);
             sockets.Close(probe);
+            _First = next + 1;
+            _Last = next == 0 ? 0 : std::min(next + HeldBlock, PortMost);
 
-            for (uint32_t port = next + 1; next != 0 && port <= std::min(next + UdpBlock, PortMost); port++)
+            for (uint32_t port = _First; port <= _Last; port++)
             {
-                const MCSocket::Handle udp = sockets.OpenUdpOn(ip, static_cast<uint16_t>(port));
+                const auto held = static_cast<uint16_t>(port);
+                const MCSocket::Handle socket = afterTcp ? sockets.OpenUdpOn(ip, held) : sockets.ListenTcpOn(ip, held);
 
-                if (udp != MCSocket::InvalidHandle)
+                if (socket != MCSocket::InvalidHandle)
                 {
-                    _Held.push_back(udp);
+                    _Held.push_back(socket);
                 }
             }
         }
 
-        MCHeldUdp(const MCHeldUdp&) = delete;
-        MCHeldUdp& operator=(const MCHeldUdp&) = delete;
+        MCHeldPorts(const MCHeldPorts&) = delete;
+        MCHeldPorts& operator=(const MCHeldPorts&) = delete;
 
-        ~MCHeldUdp()
+        /// <summary>Whether <paramref name="port"/> is one of the block's.</summary>
+        bool Holds(uint16_t port) const { return port >= _First && port <= _Last; }
+
+        ~MCHeldPorts()
         {
-            for (const MCSocket::Handle udp : _Held)
+            for (const MCSocket::Handle socket : _Held)
             {
-                _Sockets.Close(udp);
+                _Sockets.Close(socket);
             }
         }
 
     private:
         MCSocketTransport& _Sockets;
         std::vector<MCSocket::Handle> _Held;
+        uint32_t _First = 0;
+        uint32_t _Last = 0;
     };
 }
 
@@ -1154,7 +1163,7 @@ TEST_CASE("mco relay: the bridges carry a guest's game to the host's through the
     sockets.Close(gameListener);
 }
 
-TEST_CASE("mco relay: the guest's join and the host's game find a port past a block of ports UDP is refused, as "
+TEST_CASE("mco relay: the guest's join and the host's game find a port past blocks of ports one kind is refused, as "
           "Docker, WSL or Hyper-V reserve on Windows")
 {
     MCFakeMcoRelay::MCRelay relay;
@@ -1163,7 +1172,7 @@ TEST_CASE("mco relay: the guest's join and the host's game find a port past a bl
 
     // The guest's join gets past its port to the relay, which has no host for it.
     {
-        const MCHeldUdp held(sockets, MCSocket::LoopbackIp);
+        const MCHeldPorts held(sockets, MCSocket::LoopbackIp, true);
         const auto noHost = MCMcoBridge::MCGuest::Start(relay.Dial(), "join-ticket", {});
         REQUIRE(!noHost.has_value());
         CHECK_EQ(noHost.error(), std::string("the relay refused the join connection: no host"));
@@ -1171,14 +1180,19 @@ TEST_CASE("mco relay: the guest's join and the host's game find a port past a bl
 
     // The host's game is given a port on every interface.
     {
-        const MCHeldUdp held(sockets, 0);
+        const MCHeldPorts held(sockets, 0, true);
         CHECK(MCMcoBridge::FreeGamePort() != 0);
     }
 
-    // The pair is the game's both ways: its listener takes a connection and its UDP a datagram.
-    const MCHeldUdp held(sockets, MCSocket::LoopbackIp);
+    // With TCP's next ports refused UDP, and UDP's next held by another listener on every address (which Windows would
+    // let a listener on 127.0.0.1 take from it), a port none holds is the game's both ways: its listener takes a
+    // connection and its UDP a datagram.
+    const MCHeldPorts udpHeld(sockets, MCSocket::LoopbackIp, true);
+    const MCHeldPorts tcpHeld(sockets, 0, false);
     const auto ports = sockets.ListenTcpAndUdpOn(MCSocket::LoopbackIp);
     REQUIRE(ports.has_value());
+    CHECK(!udpHeld.Holds(ports->Port));
+    CHECK(!tcpHeld.Holds(ports->Port));
     const MCSocket::Address at{MCSocket::LoopbackIp, ports->Port};
     const MCSocket::Handle joiner = sockets.ConnectTcp(at, ArrivesMs);
     CHECK(joiner != MCSocket::InvalidHandle);

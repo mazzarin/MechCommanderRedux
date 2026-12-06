@@ -267,11 +267,13 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): <see cref="ListenTcpOn"/> and <see cref="OpenUdpOn"/> on one port of
-    /// <paramref name="ip"/> (host order): the port the system gives TCP, else ports drawn at random from the dynamic
-    /// range. Windows gives TCP's ports out in order, and where Docker, WSL or Hyper-V reserve a block of ports for UDP
-    /// alone (200 at a time), every one of TCP's next ports is refused UDP until its count passes the block.
+    /// <paramref name="ip"/> (host order), as keploy's DNS port picker finds one: the system's TCP ports with UDP tried
+    /// beside each, then its UDP ports with TCP; then ports drawn at random, and every port, the dynamic ones (from
+    /// 49152) first. Windows gives each kind's ports out in order, and where Docker, WSL or Hyper-V reserve a block for
+    /// one kind alone (100 or 200 at a time), the other kind's next ports can all fall in it. Both are kept from other
+    /// programs, and never take a port another socket of their kind holds on any address.
     /// </summary>
-    /// <returns>Both, or nothing when every try was refused.</returns>
+    /// <returns>Both, or nothing when no port from 16384 up was free for both.</returns>
     std::optional<MCPortPair> ListenTcpAndUdpOn(uint32_t ip);
 
     /// <summary>A socket <see cref="Wait"/> watches, and what it found.</summary>

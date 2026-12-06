@@ -36,6 +36,10 @@ namespace
     constexpr std::uintmax_t MostWinsBytes = 1024 * 1024;
     /// <summary>The written file's name while it's written, before it takes the file's place.</summary>
     constexpr std::string_view WritingSuffix = ".new";
+    /// <summary>Beside it, the wins' file found not to be a list of wins, set aside before a win writes over it.</summary>
+    constexpr std::string_view SetAsideSuffix = ".bad";
+    /// <summary>The file's indent: one space a level, readable and small.</summary>
+    constexpr int WinsIndent = 1;
     /// <summary>The most files a mission's script includes followed (its own, then those it names, and theirs).</summary>
     constexpr size_t MostScriptFiles = 64;
     /// <summary>A file a key's read found missing, hashed in its place.</summary>
@@ -162,8 +166,11 @@ MCSoloMissions& MCSoloMissions::Game()
 
 void MCSoloMissions::Look(const std::vector<std::string>& order)
 {
+    // Asked while a look runs (a package's install ending meanwhile, which that look may have missed): looked again
+    // once that one is taken in.
     if (_Job != nullptr)
     {
+        _Again = order;
         return;
     }
 
@@ -354,6 +361,11 @@ void MCSoloMissions::Update()
     }
 
     Settle();
+
+    if (std::optional<std::vector<std::string>> again = std::exchange(_Again, std::nullopt); again.has_value())
+    {
+        Look(*again);
+    }
 }
 
 void MCSoloMissions::Settle()
@@ -405,7 +417,9 @@ void MCSoloMissions::TakeIn(MCLooked looked)
         {
             if (const auto found = first.find(mission.Key); found != first.end())
             {
-                MCMission& shown = sources[found->second.first].Missions[found->second.second];
+                // The first may be in the source being made (only a collision of keys: each holds its file's path).
+                MCSource& holder = found->second.first < sources.size() ? sources[found->second.first] : source;
+                MCMission& shown = holder.Missions[found->second.second];
 
                 if (source.Package.has_value() &&
                     std::ranges::find(shown.AlsoIn, *source.Package) == shown.AlsoIn.end())
@@ -521,21 +535,56 @@ void MCSoloMissions::ReadWins()
         return;
     }
 
-    if (const std::uintmax_t bytes = std::filesystem::file_size(path, error); error || bytes > MostWinsBytes)
+    const std::uintmax_t bytes = std::filesystem::file_size(path, error);
+    std::ifstream file;
+
+    if (!error && bytes <= MostWinsBytes)
     {
-        SDL_Log("Solo missions: the wins in %s can't be read (%s)", MCFileSystem::ToUtf8(path).c_str(),
-                error ? error.message().c_str() : "too long");
+        file.open(path, std::ios::binary);
+    }
+
+    // One that can't be read now (held by another program): the wins of this run aren't written over it.
+    if (error || (bytes <= MostWinsBytes && !file.is_open()))
+    {
+        SDL_Log("Solo missions: the wins in %s can't be read (%s): this run's aren't kept",
+                MCFileSystem::ToUtf8(path).c_str(), error ? error.message().c_str() : "it can't be opened");
+        _WinsHeld = true;
         return;
     }
 
-    std::ifstream file(path, std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const std::string text = file.is_open()
+                                 ? std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>())
+                                 : std::string();
+
+    if (file.bad())
+    {
+        SDL_Log("Solo missions: the wins in %s can't be read: this run's aren't kept",
+                MCFileSystem::ToUtf8(path).c_str());
+        _WinsHeld = true;
+        return;
+    }
+
     const nlohmann::json json = nlohmann::json::parse(text, nullptr, false);
 
-    if (file.bad() || json.is_discarded() || !json.is_object() || !json.contains(WinsMember) ||
+    // One too long or not a list of wins: set aside (the next win would write over it), none kept.
+    if (bytes > MostWinsBytes || json.is_discarded() || !json.is_object() || !json.contains(WinsMember) ||
         !json[WinsMember].is_array())
     {
-        SDL_Log("Solo missions: the wins in %s aren't a list of wins: none kept", MCFileSystem::ToUtf8(path).c_str());
+        std::filesystem::path aside = path;
+        aside += MCFileSystem::FromUtf8(SetAsideSuffix);
+        std::filesystem::rename(path, aside, error);
+
+        if (error)
+        {
+            SDL_Log("Solo missions: the wins in %s aren't a list of wins and can't be set aside (%s): this run's "
+                    "aren't kept",
+                    MCFileSystem::ToUtf8(path).c_str(), error.message().c_str());
+            _WinsHeld = true;
+            return;
+        }
+
+        SDL_Log("Solo missions: the wins in %s aren't a list of wins: set aside as %s, none kept",
+                MCFileSystem::ToUtf8(path).c_str(), MCFileSystem::ToUtf8(aside).c_str());
         return;
     }
 
@@ -576,9 +625,10 @@ void MCSoloMissions::WriteWins() const
 {
     const std::filesystem::path path = WinsPath();
 
-    if (path.empty())
+    if (path.empty() || _WinsHeld)
     {
-        SDL_Log("Solo missions: no user folder: the win is kept until the game ends");
+        SDL_Log("Solo missions: %s: the win is kept until the game ends",
+                path.empty() ? "no user folder" : "the wins' file couldn't be read");
         return;
     }
 
@@ -592,7 +642,7 @@ void MCSoloMissions::WriteWins() const
                         {WhenMember, win.When}});
     }
 
-    const std::string text = nlohmann::json{{FormatMember, WinsFormat}, {WinsMember, std::move(wins)}}.dump(1);
+    const std::string text = nlohmann::json{{FormatMember, WinsFormat}, {WinsMember, std::move(wins)}}.dump(WinsIndent);
     // Written beside it, then in its place: a write cut short leaves the wins as they were.
     std::filesystem::path writing = path;
     writing += MCFileSystem::FromUtf8(WritingSuffix);

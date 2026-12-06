@@ -12,6 +12,7 @@
 #include "linkup/MCLinkupMessages.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCMatchMaps.h"
+#include "logistics/MCSoloMissions.h"
 #include "main/MCBenchmark.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCInternetMenu.h"
@@ -1077,6 +1078,9 @@ auto RunGame(std::string_view commandLine, std::chrono::milliseconds internetLea
     }
 
     ReleaseInternetMenus();
+    // Port-only (SOLO MISSIONS, logistics/MCSoloMissions): its look off the game's thread ended while what it reads (the
+    // missions' names, the files the game made) is still there, before the statics go.
+    MCSoloMissions::Game().Settle();
     // Port-only (SPEC-menus.md, the remade screens): the menus' RmlUi stopped while the display and the GUI are there.
     MCRmlFlow::Stop();
     GuiSystem().Stop();

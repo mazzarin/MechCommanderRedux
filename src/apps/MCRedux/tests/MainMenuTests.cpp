@@ -48,10 +48,12 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 
-// Port-only (SPEC-menus.md's stage 7): the main menu remade, its submenus SOLO MISSIONS and MULTIPLAYER in its panel, and
-// CAMPAIGNS, a screen of its own (you, 5 Dec), from the keys and the mouse, drawn the same on every machine and laid out
-// at every players' window.
+// Port-only (SPEC-menus.md's stage 7): the main menu remade, its submenu MULTIPLAYER in its panel, and CAMPAIGNS (you,
+// 5 Dec) and SOLO MISSIONS (6 Dec), screens of their own, from the keys and the mouse, drawn the same on every machine
+// and laid out at every players' window.
 
 namespace
 {
@@ -1391,19 +1393,42 @@ TEST_CASE_ISOLATED("game: SOLO MISSIONS marks a mission won on its row and page,
     CHECK_EQ(MCRemadeTest::Words(solo, "page-won"), "Today");
 
     // Kept in the user folder: a list of its own, as the next start makes it, reads it.
-    CHECK(
-        std::filesystem::is_regular_file(MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCSoloMissions::WinsFile)));
+    const std::filesystem::path winsPath = MCFileSystem::UserRoot() / MCFileSystem::FromUtf8(MCSoloMissions::WinsFile);
+    CHECK(std::filesystem::is_regular_file(winsPath));
+    const auto wonAgain = [guns](MCSoloMissions& list)
+    {
+        list.Look({});
+        list.Settle();
+        REQUIRE(!list.Sources().empty());
+        const MCSoloMissions::MCSource& gold = list.Sources().front();
+        const auto won = std::ranges::find_if(
+            gold.Missions, [guns](const MCSoloMissions::MCMission& mission)
+            { return MCMissionNames::Lowered(mission.Solo.Name) == MCMissionNames::Lowered(guns); });
+        REQUIRE(won != gold.Missions.end());
+        CHECK(!list.WonAt(gold.Missions.front(), gold).has_value());
+        return list.WonAt(*won, gold).has_value();
+    };
+
     MCSoloMissions again;
-    again.Look({});
-    again.Settle();
-    REQUIRE(!again.Sources().empty());
-    const MCSoloMissions::MCSource& gold = again.Sources().front();
-    const auto won =
-        std::ranges::find_if(gold.Missions, [guns](const MCSoloMissions::MCMission& mission)
-                             { return MCMissionNames::Lowered(mission.Solo.Name) == MCMissionNames::Lowered(guns); });
-    REQUIRE(won != gold.Missions.end());
-    CHECK(again.WonAt(*won, gold).has_value());
-    CHECK(!again.WonAt(gold.Missions.front(), gold).has_value());
+    CHECK(wonAgain(again));
+
+    // A file that isn't a list of wins: set aside before a win writes over it, the win kept in a new one.
+    constexpr std::string_view NotWins = "not a list of wins";
+    std::ofstream(winsPath, std::ios::binary | std::ios::trunc) << NotWins;
+    MCSoloMissions broken;
+    CHECK(!wonAgain(broken));
+    std::filesystem::path aside = winsPath;
+    aside += ".bad";
+    REQUIRE(std::filesystem::is_regular_file(aside));
+    std::ifstream asideFile(aside, std::ios::binary);
+    CHECK_EQ(std::string(std::istreambuf_iterator<char>(asideFile), std::istreambuf_iterator<char>()), NotWins);
+    asideFile.close();
+    broken.Won(guns, std::nullopt);
+    MCSoloMissions after;
+    CHECK(wonAgain(after));
+    std::error_code removed;
+    std::filesystem::remove(aside, removed);
+    CHECK(!removed);
 }
 
 /// <summary>

@@ -69,11 +69,14 @@ public:
     /// <summary>
     /// The single missions looked at again off the game's thread (the game's thread's): the release's own, and the
     /// packages installed, <paramref name="order"/>'s ids first in its order (CAMPAIGNS'), then any other; a package read
-    /// once a version. Asked while a look runs, nothing more.
+    /// once a version. Asked while a look runs, looked again once that one is taken in.
     /// </summary>
     void Look(const std::vector<std::string>& order);
 
-    /// <summary>A look ended taken in (the game's thread's, each frame its screen shows): <see cref="Revision"/> counts a change.</summary>
+    /// <summary>
+    /// A look ended taken in (the game's thread's, each frame its screen shows): <see cref="Revision"/> counts a change;
+    /// then one asked for while it ran started.
+    /// </summary>
     void Update();
 
     /// <summary>Whether a look runs, or has ended and waits for <see cref="Update"/>.</summary>
@@ -209,4 +212,8 @@ private:
     uint64_t _Reads = 0;
     std::vector<MCWin> _Wins;
     bool _WinsRead = false;
+    /// <summary>The wins' file couldn't be read now (another program holding it): this run's wins aren't written.</summary>
+    bool _WinsHeld = false;
+    /// <summary>A look asked for while one ran, in its order: started once that one is taken in (Update).</summary>
+    std::optional<std::vector<std::string>> _Again;
 };

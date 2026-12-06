@@ -832,7 +832,13 @@ namespace MCTestGame
         {
             // The menus stopped as the run ends, while RmlUi's own statics are all there, as the game stops them before
             // it exits (left to the statics' end, one test's crashed as RmlUi's style sheets went).
-            MCTest::AtEnd([] { MCRmlFlow::Stop(); });
+            MCTest::AtEnd(
+                []
+                {
+                    // SOLO MISSIONS' look off the game's thread ended first, as the game's end does.
+                    MCSoloMissions::Game().Settle();
+                    MCRmlFlow::Stop();
+                });
 
             // The game writes its saves and settings under the user folder; keep them out of the real one.
             const std::filesystem::path userRoot = UserFolder();

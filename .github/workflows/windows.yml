@@ -1,14 +1,15 @@
 # Port-only (the personal build): builds the game, the editor and the tests on Windows and runs the tests, as
-# checks.yml's build job does for pull requests, on a push of the fork's windows-* branches (or by hand from the Actions
-# tab). A push of HD doesn't run it: to check HD on Windows, run it by hand on HD (gh workflow run windows.yml --ref HD).
+# checks.yml's build job does for pull requests, on a push of the fork's HD or its windows-* branches (or by hand from
+# the Actions tab).
 # The exes (the tests' mc_tests.exe too, for the test laptop's content installs), the menus' ui folder beside them, the
 # README and licences, which the setup installs (a release's program zip holds them as built), the setup, the version
 # header and MSBuild's log are kept as the run's artifact.
 #
 # A run can restore only its own branch's builds and the default branch's (HD's), so a new windows-* branch's first
-# run starts from HD's. After a merge into personal, a run by hand on HD with that commit as cache_commit builds it as a
-# work build, the build every new branch then starts from (gh workflow run windows.yml --ref HD -f cache_commit=<sha>;
-# the commit must be on the fork, on any branch): a branch cut from personal compiles only its own changes.
+# run starts from HD's, which each push of HD builds: a branch cut from personal compiles only its own changes. (Until 5
+# Dec a push of HD didn't run it, as each run was a full build; HD's build went days behind, and new branches built
+# nearly everything.) A commit not yet on HD, personal's ahead of it, can be built as HD's by a run by hand on HD with
+# it as cache_commit (gh workflow run windows.yml --ref HD -f cache_commit=<sha>; the commit must be on the fork).
 #
 # A work build's setup has the sizes of the release live on the downloads host, so it offers "Download it" as that
 # release's does: the setup downloads nothing itself, and the game it installs fetches that release.
@@ -22,7 +23,7 @@ name: Windows (personal)
 
 on:
   push:
-    branches: ['windows-*']
+    branches: [HD, 'windows-*']
   workflow_dispatch:
     inputs:
       commit:

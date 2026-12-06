@@ -60,7 +60,8 @@ Each release's Mac package and Windows setup are on
 downloads host. The game updates itself from there: on Windows by running the new setup or putting the new program in
 place, on the Mac through [Sparkle](https://sparkle-project.org). Updates are signed with keys kept off the repository.
 A branch's commits are checked on Windows by running `.github/workflows/windows.yml` on it by hand, or by pushing them
-to a `windows-*` branch, which builds and tests the game there.
+to a `windows-*` branch, which builds and tests the game there. Each push of the fork's HD runs it too, and its build
+is the one a new `windows-*` branch starts from.
 
 ## Contributing
 

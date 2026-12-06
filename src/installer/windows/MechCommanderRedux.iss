@@ -130,6 +130,8 @@
 #define GameEndWait "60000"
 ; The game's download, run as the install's last step (MCRedux --get-content): it exits 0 once the content is in.
 #define GetContentOption "--get-content"
+; With --remove-content, the content goes while other copies of the game still run (the player's choice under Wine).
+#define EvenIfRunningOption "--even-if-running"
 ; Never change the AppId: Windows' Apps list, updates and the uninstaller find the install by it.
 #define AppIdGuid "603FB38F-BA9C-4011-9D9E-1B9A52D73050"
 ; Windows' entry for the install in its Apps list, where its size is (EstimatedSize, in KB). Never ExpandConstant'ed:
@@ -209,6 +211,8 @@ NotGameFolder=%1 has no {#GameDataFile}, so it isn't a MechCommander Gold folder
 SyncedFolder=OneDrive syncs %1. Choose a folder outside it: the game's files would fill it, and OneDrive would hold them while it syncs.
 DriveFolder=%1 is a whole drive. Choose a folder on it for the game.
 SharedFolder=%1 belongs to Windows, the programs or another account, or holds their folders. Choose a folder of the game's own.
+LinkedFolder=A folder on the way to %1 is a link to elsewhere, or can't be read. Choose another folder.
+FolderUnwritable=Your account can't change %1. Choose a folder it can.
 FolderNotEmpty=%1 holds other files already. Choose an empty folder for the game, or a new one.
 FolderSigns=Setup can't use %1: its name has a percent sign or a quote. Choose another folder.
 FolderProtected=Windows protects %1. Setup will ask Windows to let you change it.
@@ -217,6 +221,10 @@ BackupFailed=Setup couldn't copy %1 to %2.
 RestoreFailed=These files couldn't go back into your MechCommander Gold folder, so they're still in %1:%2
 RemovalFailed=The game couldn't remove its downloaded files from %1, so the uninstall stopped:%n%n%2%n%nClose the game and its editor, then uninstall again.
 GameMissing=%2 is missing from %1, so the game's downloaded files can't be removed: they'll stay there.%n%nUninstall anyway?
+CopyRunningWine=A copy of the game is running from %1.
+CopyRunningWineText=It may be one left running out of sight in another Wine prefix. Close it and retry, or remove the game's files anyway.
+RetryRemoval=&Retry
+RemoveAnyway=Remove &anyway
 PlayGame=Play {#AppName}
 EditorShortcut={#AppName} Mission Editor
 ReadyDownload=Then downloaded, before Setup finishes:
@@ -285,6 +293,10 @@ const
   // The game's exit code once it has removed its content (MCRedux --remove-content), and the file it says why it
   // couldn't in (--report), in the uninstaller's temporary folder.
   RemovedCode = 0;
+  // Its exit code when another copy of the game running from the folder kept it from removing anything.
+  CopyRunningCode = 2;
+  // RunRemoval's answer when the game couldn't be started at all.
+  UnstartedCode = -1;
   RemovalReportName = 'content removal.txt';
   // The attribute of a file or folder that is a link to elsewhere (a junction, a symbolic link):
   // FILE_ATTRIBUTE_REPARSE_POINT.
@@ -296,6 +308,9 @@ const
   InvalidFileAttributes = -1;
   ErrorFileNotFound = 2;
   ErrorPathNotFound = 3;
+  // What tells Wine (Proton, Lutris, CrossOver) from Windows: its ntdll alone has wine_get_version.
+  WineLibrary = 'ntdll.dll';
+  WineVersionFunction = 'wine_get_version';
   // The game's exit code once its content is in place (MCRedux --get-content).
   ContentInCode = 0;
   // Where Windows' Vulkan loader finds the drivers it loads (Khronos' Vulkan-Loader, docs/LoaderDriverInterface.md):
@@ -408,6 +423,20 @@ function SetFileAttributesW(FileName: String; Attributes: Longint): Integer;
 // The computer's memory (its dwLength set to its size first).
 function GlobalMemoryStatusEx(var Buffer: TMemoryStatusEx): Integer;
   external 'GlobalMemoryStatusEx@kernel32.dll stdcall';
+// A loaded library by name, and a function of it by name: 0 when there is none.
+function GetModuleHandleW(ModuleName: String): THandle;
+  external 'GetModuleHandleW@kernel32.dll stdcall';
+function GetProcAddress(Module: THandle; ProcName: AnsiString): THandle;
+  external 'GetProcAddress@kernel32.dll stdcall';
+
+// Whether Setup runs under Wine rather than Windows (WineVersionFunction).
+function RunsUnderWine: Boolean;
+var
+  Ntdll: THandle;
+begin
+  Ntdll := GetModuleHandleW(WineLibrary);
+  Result := (Ntdll <> 0) and (GetProcAddress(Ntdll, WineVersionFunction) <> 0);
+end;
 
 // The names of the files the program puts in the game folder: [Files]' and MCX.EXE, the game under its name.
 function ProgramFileNames: TArrayOfString;
@@ -1494,9 +1523,9 @@ begin
   end;
 end;
 
-// Whether Setup may ask Windows to let the player change Folder, with an administrator's rights (Grant), saying why not
-// as FolderRefusal's folders not the game's own: FolderRefusal reads the path's text, and a link on the way to it
-// (LinkOnTheWay) would lead the grant elsewhere, into Windows' folder say.
+// Whether Setup may ask Windows to let the player change Folder, with an administrator's rights (Grant), saying why not:
+// FolderRefusal reads the path's text, and a link on the way to it (LinkOnTheWay) would lead the grant elsewhere, into
+// Windows' folder say.
 // Known: a folder on the way swapped for a link after this look (while Windows' prompt asks) isn't seen. Setup asks only
 // when the player can't change the nearest folder of the way that is there (ExistingFolder: its write test can't be
 // made to fail, CanChange), so the folders Setup makes in it aren't the player's to swap; a folder above that one could
@@ -1507,7 +1536,7 @@ begin
   Result := not LinkOnTheWay(Folder);
 
   if not Result then
-    SuppressibleMsgBox(FmtMessage(CustomMessage('SharedFolder'), [Folder]), mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(FmtMessage(CustomMessage('LinkedFolder'), [Folder]), mbError, MB_OK, IDOK);
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -1549,6 +1578,19 @@ begin
   begin
     SuppressibleMsgBox(FmtMessage(CustomMessage('SyncedFolder'), [Folder]), mbError, MB_OK, IDOK);
     Result := False;
+  end
+  // Under Wine the system's own permissions decide, which Windows' prompt and icacls don't change, and Wine takes a
+  // mount point or a link to a folder for a Windows link (a reparse point), so LinkOnTheWay would refuse every folder on
+  // another drive (5 Dec, the fork's issue 5): the player must be able to change the folder already.
+  else if RunsUnderWine then
+  begin
+    Log(Format('Under Wine: %s is checked by a write test alone, with no grant', [Folder]));
+
+    if not CanMakeIn(ExistingFolder(Folder)) then
+    begin
+      SuppressibleMsgBox(FmtMessage(CustomMessage('FolderUnwritable'), [Folder]), mbError, MB_OK, IDOK);
+      Result := False;
+    end;
   end
   // Run as administrator, Setup can't tell whether the player can change the folder, but for one in the player's own
   // account folder: the game, run as the player, must, to update itself. Otherwise Windows asks only when the player
@@ -2411,13 +2453,47 @@ begin
   end;
 end;
 
+// The game run to remove its content from Folder (MCRedux --remove-content, with Options after): its exit code, and
+// Reason, why it failed (its report, else the code), or UnstartedCode when it couldn't be started.
+function RunRemoval(const Folder, Options: String; var Reason: String): Integer;
+var
+  Report: String;
+  Lines: TArrayOfString;
+  ErrorCode, I: Integer;
+begin
+  Report := ExpandConstant('{tmp}\') + RemovalReportName;
+  DeleteFile(Report);
+  Reason := '';
+
+  // Quoted as Grant quotes it: a drive's backslash before the closing quote would escape it.
+  if not Exec(AddBackslash(Folder) + '{#GameExe}', '--remove-content --data ' + QuotedFolder(Folder) + ' --report "' +
+              Report + '"' + Options, Folder, SW_HIDE, ewWaitUntilTerminated, ErrorCode) then
+  begin
+    Reason := SysErrorMessage(ErrorCode);
+    Result := UnstartedCode;
+    Exit;
+  end;
+
+  Result := ErrorCode;
+
+  if Result = RemovedCode then
+    Exit;
+
+  if LoadStringsFromFile(Report, Lines) then
+    for I := 0 to GetArrayLength(Lines) - 1 do
+      Reason := Trim(Reason + ' ' + Lines[I]);
+
+  if Reason = '' then
+    Reason := Format('{#GameExe} ended with code %d', [Result]);
+end;
+
 // The game removes its content from Folder (the files updates put there; the setup never owns content), leaving the
 // player's own and what a copy taken over had: whether it did. If not, the player is told why (silently, the log is).
 function RemoveContent(const Folder: String): Boolean;
 var
-  Report, Reason: String;
-  Lines: TArrayOfString;
-  ResultCode, I: Integer;
+  Reason: String;
+  Buttons: TArrayOfString;
+  ResultCode: Integer;
 begin
   Result := False;
 
@@ -2431,29 +2507,35 @@ begin
     Exit;
   end;
 
-  Report := ExpandConstant('{tmp}\') + RemovalReportName;
-  DeleteFile(Report);
+  ResultCode := RunRemoval(Folder, '', Reason);
 
-  // Quoted as Grant quotes it: a drive's backslash before the closing quote would escape it.
-  if not Exec(AddBackslash(Folder) + '{#GameExe}', '--remove-content --data ' + QuotedFolder(Folder) + ' --report "' +
-              Report + '"', Folder, SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    Reason := SysErrorMessage(ResultCode)
-  else if ResultCode = RemovedCode then
+  // Under Wine a copy can be left running out of sight in another prefix (Steam's, Lutris'), where the player can't
+  // close it: they retry, or have the files removed from under it (Linux deletes a running program's files). The
+  // buttons are Yes and No relabelled, Cancel as it is.
+  SetArrayLength(Buttons, 2);
+  Buttons[0] := CustomMessage('RetryRemoval');
+  Buttons[1] := CustomMessage('RemoveAnyway');
+
+  while (ResultCode = CopyRunningCode) and RunsUnderWine do
+    case SuppressibleTaskDialogMsgBox(FmtMessage(CustomMessage('CopyRunningWine'), [Folder]),
+                                      CustomMessage('CopyRunningWineText'), mbError, MB_YESNOCANCEL, Buttons, 0,
+                                      IDCANCEL) of
+      IDYES:
+        ResultCode := RunRemoval(Folder, '', Reason);
+      IDNO:
+        ResultCode := RunRemoval(Folder, ' {#EvenIfRunningOption}', Reason);
+    else
+      begin
+        Log(Format('The game couldn''t remove its content, and the uninstall was cancelled: %s', [Reason]));
+        Exit;
+      end;
+    end;
+
+  if ResultCode = RemovedCode then
   begin
     Log('The game removed its content');
     Result := True;
     Exit;
-  end
-  else
-  begin
-    Reason := '';
-
-    if LoadStringsFromFile(Report, Lines) then
-      for I := 0 to GetArrayLength(Lines) - 1 do
-        Reason := Trim(Reason + ' ' + Lines[I]);
-
-    if Reason = '' then
-      Reason := Format('{#GameExe} ended with code %d', [ResultCode]);
   end;
 
   Log(Format('The game couldn''t remove its content: %s', [Reason]));

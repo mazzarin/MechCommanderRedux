@@ -181,6 +181,11 @@ namespace MCUpdater
         /// <summary>Whether the copy has it (its files in place: it plays), and whether the player chose it (GET).</summary>
         bool Installed = false;
         bool Chosen = false;
+        /// <summary>
+        /// Whether every copy gets it (a definitive download: chosen unless the player took it out, REMOVE then kept
+        /// across updates until GET); otherwise an add-on, chosen by GET alone.
+        /// </summary>
+        bool Definitive = false;
         /// <summary>Its size at the release installed, its HD with it when the HD pack is chosen (0: not known).</summary>
         uint64_t Bytes = 0;
         /// <summary>
@@ -420,7 +425,7 @@ namespace MCUpdater
     /// REMOVE on the package <paramref name="id"/>: taken out of the copy from its record alone, offline, deleted whatever
     /// its files hold (the player's saves for it, in the user folder, stay). At once when it isn't in play (change the
     /// game's data back to its own first), else at the next start. On a package downloading or stopped, its GET is called
-    /// off and what it downloaded goes.
+    /// off and what it downloaded goes. Kept: no update brings a definitive package back (GET does).
     /// </summary>
     void RemoveCampaign(std::string_view id);
 

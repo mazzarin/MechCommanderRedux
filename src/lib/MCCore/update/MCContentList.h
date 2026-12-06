@@ -114,6 +114,11 @@ namespace MCContentList
         std::vector<MCCampaignFacts> Campaigns;
         /// <summary>Whether it needs the shared HD (<see cref="CampaignsHdSet"/>) where the copy has HD.</summary>
         bool SharedHd = false;
+        /// <summary>
+        /// Whether every copy has it (a definitive download, you, 5 Dec): a new install and an update bring it unless the
+        /// player took it out (MCContentUpdater::MCChoice::Removed); otherwise an add-on, which only GET brings.
+        /// </summary>
+        bool Definitive = false;
 
         bool operator==(const MCPackage&) const = default;
     };

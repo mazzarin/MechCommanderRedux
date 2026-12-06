@@ -887,6 +887,25 @@ TEST_CASE(
     CHECK(!MCContentList::Read(notTrue.dump()).has_value());
 }
 
+TEST_CASE("content list: a definitive package says so, an add-on doesn't; the flag is true or false")
+{
+    // Port-only (Redux HD's fan campaigns: the definitive downloads every copy has, you, 5 Dec).
+    MCContentList::MCList list{.Format = 2, .Release = 14, .LowestProgram = 1};
+    list.Packages = {{.Id = "dh42", .Version = "4.2", .Name = "Darkest Hours 4.2", .Definitive = true},
+                     {.Id = "addon", .Version = "1", .Name = "An add-on"}};
+    const std::string written = MCContentList::Write(list);
+    const auto read = MCContentList::Read(written);
+    REQUIRE(read.has_value());
+    CHECK(read->Packages == list.Packages);
+    CHECK(read->Packages.front().Definitive);
+    CHECK(!read->Packages.back().Definitive);
+    CHECK(!MCUpdateJson::Object(written)["packages"][1].contains("definitive"));
+
+    MCUpdateJson::MCJson notTrue = MCUpdateJson::Object(written);
+    notTrue["packages"][0]["definitive"] = "yes";
+    CHECK(!MCContentList::Read(notTrue.dump()).has_value());
+}
+
 TEST_CASE("content list: paths outside the folder, alike but for case, or that Windows can't hold are refused")
 {
     for (const std::string_view good :

@@ -37,6 +37,7 @@ namespace
     constexpr std::string_view CreditKey = "credit";
     constexpr std::string_view CreditPageKey = "credit_page";
     constexpr std::string_view SharedHdKey = "shared_hd";
+    constexpr std::string_view DefinitiveKey = "definitive";
     constexpr char Separator = '/';
     /// <summary>Characters Windows refuses in a name.</summary>
     constexpr std::string_view WindowsRefuses = "\\:*?\"<>|";
@@ -294,6 +295,24 @@ namespace
         return object.contains(key) ? Strings(object, key) : std::vector<std::string>();
     }
 
+    /// <summary><paramref name="object"/>'s flag <paramref name="key"/>: false without it, refused when it isn't true or false.</summary>
+    bool FlagOf(const MCJson& object, std::string_view key)
+    {
+        if (!object.contains(key))
+        {
+            return false;
+        }
+
+        const MCJson& flag = Member(object, key);
+
+        if (!flag.is_boolean())
+        {
+            Fail("\"{}\" isn't true or false", key);
+        }
+
+        return flag.get<bool>();
+    }
+
     MCCampaignFacts ReadCampaignFacts(const MCJson& json)
     {
         return {.Slot = Text(json, SlotKey),
@@ -382,10 +401,13 @@ void MCContentList::WritePackages(MCUpdateJson::MCJson& object, const std::vecto
                      {NameKey, package.Name},
                      {CampaignsKey, std::move(campaigns)}};
 
-        // Written only when needed, as campaign.json gives it.
-        if (package.SharedHd)
+        // Each written only when true, as campaign.json and the release script give them.
+        for (const auto& [key, flag] : {std::pair{SharedHdKey, package.SharedHd}, {DefinitiveKey, package.Definitive}})
         {
-            entry[std::string(SharedHdKey)] = true;
+            if (flag)
+            {
+                entry[std::string(key)] = true;
+            }
         }
 
         entries.push_back(std::move(entry));
@@ -408,17 +430,8 @@ std::vector<MCPackage> MCContentList::ReadPackages(const MCUpdateJson::MCJson& o
             Fail("\"{}\" can't be a package's id", package.Id);
         }
 
-        if (entry.contains(SharedHdKey))
-        {
-            const MCJson& shared = Member(entry, SharedHdKey);
-
-            if (!shared.is_boolean())
-            {
-                Fail("\"{}\" isn't true or false", SharedHdKey);
-            }
-
-            package.SharedHd = shared.get<bool>();
-        }
+        package.SharedHd = FlagOf(entry, SharedHdKey);
+        package.Definitive = FlagOf(entry, DefinitiveKey);
 
         if (!ids.insert(package.Id).second)
         {

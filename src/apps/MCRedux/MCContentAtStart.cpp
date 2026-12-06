@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCContentAtStart.h"
 #include "gui/MCGuiStartup.h"
+#include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCContentSwap.h"
 #include "update/MCUpdateDisk.h"
@@ -185,6 +186,13 @@ bool MCContentAtStart::SwapStaged(const MCStart& start, std::string_view command
         case MCContentSwap::MCOutcome::PutBack:
         {
             SDL_Log("Updates: the staged update waits for the next start (%s)", result.Error.c_str());
+
+            // HD OPTIONS says so: closing that copy (one left out of sight under Wine, say) is the player's to do.
+            if (result.CopyRunning)
+            {
+                MCUpdater::NoteCopyRunningAtStart();
+            }
+
             return true;
         }
         case MCContentSwap::MCOutcome::Disarmed:

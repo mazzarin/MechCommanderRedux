@@ -128,6 +128,8 @@ namespace MCContentSwap
     {
         MCOutcome Outcome = MCOutcome::Nothing;
         std::string Error;
+        /// <summary>Put back as another copy of the game, still running, held the folder (RunAtStart).</summary>
+        bool CopyRunning = false;
     };
 
     std::string JournalText(const MCJournal& journal);

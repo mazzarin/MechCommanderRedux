@@ -74,6 +74,8 @@ namespace
         std::string GameCommandLine;
         /// <summary>--remove-content: the content goes, and the game doesn't start (the Windows uninstaller's).</summary>
         bool RemoveContent = false;
+        /// <summary>--even-if-running: with --remove-content, the content goes while other copies still run.</summary>
+        bool EvenIfRunning = false;
         /// <summary>--get-content: the content a first start gets comes, and the game doesn't start (the Windows setup's).</summary>
         bool GetContent = false;
         /// <summary>--report: where --remove-content says why it failed (the uninstaller shows it); empty, nowhere.</summary>
@@ -98,7 +100,16 @@ namespace
 
     /// <summary>The command line's words for the content's removal, and for getting it.</summary>
     constexpr std::string_view RemoveContentOption = "--remove-content";
+    constexpr std::string_view EvenIfRunningOption = "--even-if-running";
     constexpr std::string_view ReportOption = "--report";
+
+    /// <summary>
+    /// --remove-content's exit codes, which the uninstaller reads: removed; not all removed; nothing removed, as
+    /// another copy of the game is running (under Wine the uninstaller then offers --even-if-running).
+    /// </summary>
+    constexpr int ContentRemovedCode = 0;
+    constexpr int ContentNotRemovedCode = 1;
+    constexpr int CopyRunningCode = 2;
     constexpr std::string_view GetContentOption = "--get-content";
 
     /// <summary>What the game's messages are titled: its name.</summary>
@@ -157,6 +168,8 @@ namespace
         "  --remove-content - Remove the game's downloaded files from the install (or the\n"
         "                   --data folder), leaving the player's own, and quit\n"
         "  --report <file> - With --remove-content: why it failed, written to the file\n"
+        "  --even-if-running - With --remove-content: remove them while other copies of\n"
+        "                   the game still run (exit code 2 without it, when one does)\n"
         "  --ice-trial host | join <code> [--relay-only] [--seconds n] [--out <file>]\n"
         "                 - The internet games' trial: a link through the trial service\n"
         "  --mco-probe guest | sign-in | create [--name n] [--seconds n] [--user <folder>]\n"
@@ -368,6 +381,10 @@ namespace
             else if (arg == RemoveContentOption)
             {
                 options.RemoveContent = true;
+            }
+            else if (arg == EvenIfRunningOption)
+            {
+                options.EvenIfRunning = true;
             }
             else if (arg == GetContentOption)
             {
@@ -596,23 +613,27 @@ namespace
     /// The uninstaller runs it hidden, so it asks nothing and tells only a terminal it was started from, and the
     /// --report file, where a failure's reason goes (the uninstaller shows it, and stops).
     /// </summary>
-    /// <returns>The exit code: 0 once removed.</returns>
+    /// <returns>The exit code: ContentRemovedCode once removed, CopyRunningCode when another copy kept it from
+    /// starting, else ContentNotRemovedCode.</returns>
     int RemoveContent(const MCLaunchOptions& options)
     {
         const std::filesystem::path folder =
             options.DataFolder.empty() ? MCGameFolder::InstallFolder() : options.DataFolder;
-        std::expected<MCContentRemoval::MCRemoved, std::string> removed = std::unexpected("there's no install folder");
+        std::expected<MCContentRemoval::MCRemoved, MCContentRemoval::MCRemovalError> removed =
+            std::unexpected(MCContentRemoval::MCRemovalError{.Reason = "there's no install folder"});
 
         if (!folder.empty())
         {
-            removed = MCContentRemoval::Remove(*MakeDisk(), folder);
+            removed = MCContentRemoval::Remove(*MakeDisk(), folder, MCContentRemoval::GameWait,
+                                               options.EvenIfRunning ? MCContentRemoval::MCRunningCopies::RemoveAnyway
+                                                                     : MCContentRemoval::MCRunningCopies::WaitFor);
         }
 
         const std::string told = removed
                                      ? std::format("Removed {} of the game's files from {}; {} left as the player's",
                                                    removed->Removed, MCFileSystem::ToUtf8(folder), removed->Kept)
                                      : std::format("The game's files weren't all removed from {}: {}",
-                                                   MCFileSystem::ToUtf8(folder), removed.error());
+                                                   MCFileSystem::ToUtf8(folder), removed.error().Reason);
         SDL_Log("%s", told.c_str());
 
         if (MCConsole::HasOutput())
@@ -623,7 +644,7 @@ namespace
         if (!removed && !options.ReportFile.empty())
         {
             std::ofstream report(options.ReportFile, std::ios::binary | std::ios::trunc);
-            report << removed.error() << "\n";
+            report << removed.error().Reason << "\n";
 
             if (!report)
             {
@@ -632,7 +653,12 @@ namespace
             }
         }
 
-        return removed ? 0 : 1;
+        if (removed)
+        {
+            return ContentRemovedCode;
+        }
+
+        return removed.error().CopyRunning ? CopyRunningCode : ContentNotRemovedCode;
     }
 
     /// <summary>Crash reporter: where the ABL interpreter was (module, routine, source line, code position).</summary>

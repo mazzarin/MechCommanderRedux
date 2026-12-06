@@ -149,6 +149,52 @@ namespace
     {
         return MCMcoRelay::Frame(MCFrameType::Control, BytesOf(json));
     }
+
+    /// <summary>The ports Docker's, WSL's and Hyper-V's network service reserves for UDP alone on Windows, at once.</summary>
+    constexpr uint32_t UdpBlock = 200;
+    /// <summary>The highest port.</summary>
+    constexpr uint32_t PortMost = 65535;
+
+    /// <summary>
+    /// UDP held on <paramref name="ip"/> (host order) at the ports after the one the system gives TCP now, refusing
+    /// them as a block reserved for UDP alone does (each start of Windows' network service puts its 200 somewhere new).
+    /// Windows gives TCP's ports out in order, so TCP's next ones are all refused UDP; macOS draws them at random.
+    /// </summary>
+    class MCHeldUdp
+    {
+    public:
+        MCHeldUdp(MCSocketTransport& sockets, uint32_t ip) : _Sockets(sockets)
+        {
+            const MCSocket::Handle probe = sockets.ListenTcpOn(ip, 0);
+            const uint32_t next = probe == MCSocket::InvalidHandle ? 0 : sockets.LocalPort(probe);
+            sockets.Close(probe);
+
+            for (uint32_t port = next + 1; next != 0 && port <= std::min(next + UdpBlock, PortMost); port++)
+            {
+                const MCSocket::Handle udp = sockets.OpenUdpOn(ip, static_cast<uint16_t>(port));
+
+                if (udp != MCSocket::InvalidHandle)
+                {
+                    _Held.push_back(udp);
+                }
+            }
+        }
+
+        MCHeldUdp(const MCHeldUdp&) = delete;
+        MCHeldUdp& operator=(const MCHeldUdp&) = delete;
+
+        ~MCHeldUdp()
+        {
+            for (const MCSocket::Handle udp : _Held)
+            {
+                _Sockets.Close(udp);
+            }
+        }
+
+    private:
+        MCSocketTransport& _Sockets;
+        std::vector<MCSocket::Handle> _Held;
+    };
 }
 
 TEST_CASE("mco relay: frames are a type, a big-endian length and the payload, read across any split")
@@ -1105,6 +1151,28 @@ TEST_CASE("mco relay: the bridges carry a guest's game to the host's through the
     sockets.Close(guestGame);
     sockets.Close(gameUdp);
     sockets.Close(gameListener);
+}
+
+TEST_CASE("mco relay: the guest's join and the host's game find a port past a block of ports UDP is refused, as "
+          "Docker, WSL or Hyper-V reserve on Windows")
+{
+    MCFakeMcoRelay::MCRelay relay;
+    REQUIRE(relay.Port() != 0);
+    MCSocketTransport sockets;
+
+    // The guest's join gets past its port to the relay, which has no host for it.
+    {
+        const MCHeldUdp held(sockets, MCSocket::LoopbackIp);
+        const auto noHost = MCMcoBridge::MCGuest::Start(relay.Dial(), "join-ticket", {});
+        REQUIRE(!noHost.has_value());
+        CHECK_EQ(noHost.error(), std::string("the relay refused the join connection: no host"));
+    }
+
+    // The host's game is given a port on every interface.
+    {
+        const MCHeldUdp held(sockets, 0);
+        CHECK(MCMcoBridge::FreeGamePort() != 0);
+    }
 }
 
 TEST_CASE("mco relay: a refusal, a bad epoch or a frame out of place ends the bridge, saying what happened")

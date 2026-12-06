@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lib/MCOptionalRef.h"
 #include "update/MCContentList.h"
 #include "update/MCContentPlan.h"
 #include "update/MCContentStage.h"
@@ -39,11 +40,14 @@ namespace MCContentUpdater
     /// The sets the player chose, in the game folder: the installer's answer (whether HD was ticked, and the full HD art
     /// or the 2x art), then HD OPTIONS'. JSON: <c>{"format": 1, "sets": ["game", "hd", "hd2x"], "picked": "machine"}</c>.
     /// The copy plans for these; without the file, for the sets its record has. <c>picked</c> says who chose the HD
-    /// art's size (<see cref="MCPicked"/>); a file without it (every one before release 9) is the machine's.
+    /// art's size (<see cref="MCPicked"/>); a file without it (every one before release 9) is the machine's. Port-only
+    /// (Redux HD): <c>"removed": ["dh42"]</c>, the fan campaigns' packages the player took out (<see cref="MCChoice"/>).
     /// </summary>
     constexpr std::string_view ChosenFile = MCContentList::InUpdateFolder<"sets.json">;
 
     using MCSets = std::set<std::string, std::less<>>;
+    /// <summary>Port-only (Redux HD): fan campaigns' packages by id (<see cref="MCChoice::Removed"/>).</summary>
+    using MCPackageIds = std::set<std::string, std::less<>>;
 
     /// <summary>
     /// The machine, for the HD art it takes by default (SPEC-memory.md's The 2x set): the 2x art with memory under 12
@@ -89,6 +93,11 @@ namespace MCContentUpdater
     {
         MCSets Sets;
         MCPicked Picked = MCPicked::Machine;
+        /// <summary>
+        /// Port-only (Redux HD): the packages the player took out (REMOVE), which no release puts back where they're
+        /// definitive (MCContentList::MCPackage::Definitive); GET takes one off.
+        /// </summary>
+        MCPackageIds Removed;
 
         bool operator==(const MCChoice&) const = default;
     };
@@ -272,16 +281,19 @@ namespace MCContentUpdater
 
     /// <summary>
     /// Keeps <paramref name="sets"/> (the game's data added) as the sets the player chose, the HD art's size chosen by
-    /// <paramref name="picked"/>.
+    /// <paramref name="picked"/>, and the packages taken out (<paramref name="removed"/>; none: those kept already).
     /// </summary>
     std::expected<void, std::string> Choose(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
-                                            const MCSets& sets, MCPicked picked = MCPicked::Machine);
+                                            const MCSets& sets, MCPicked picked = MCPicked::Machine,
+                                            MCOptionalRef<const MCPackageIds> removed = std::nullopt);
 
     /// <summary>
     /// The sets the copy <paramref name="setup"/> describes is to have, for <paramref name="purpose"/>: those chosen,
     /// else those <paramref name="installed"/> records, else those found; the game's data always, the 2x set only with
     /// HD (and HD with it). Where the machine picked the HD art's size, a download takes the machine's
     /// (<see cref="MCSetup::Machine"/>), and a copy keeping its sets the size it has (the machine's when it has no HD).
+    /// Port-only (Redux HD): the definitive packages the release installed lists, but those the player took out; a
+    /// download plans those of the release it takes too.
     /// </summary>
     MCSets Wanted(const MCSetup& setup, MCUpdateDisk& disk, const MCInstalled::MCRecord& installed,
                   MCFor purpose = MCFor::Keeping);
@@ -289,7 +301,7 @@ namespace MCContentUpdater
     /// <summary>
     /// Port-only (Redux HD): <paramref name="sets"/> with the fan campaigns' HD sets as <see cref="Wanted"/> settles them
     /// for a copy keeping its release (<paramref name="installed"/>): each package's HD, and the shared HD the packages
-    /// need, with HD alone.
+    /// need, with HD alone. The packages are <paramref name="sets"/>' own (no definitive one added).
     /// </summary>
     MCSets WithCampaignsHd(MCSets sets, const MCInstalled::MCRecord& installed);
 

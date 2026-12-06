@@ -886,13 +886,37 @@ TEST_CASE_ISOLATED("game: the main menu and its submenus draw the same on every 
 /// Tool (Redux HD's fan campaigns, SPEC-campaigns.md): <c>--campaigns-shots yes</c>, with <c>--shots &lt;folder&gt;</c> and
 /// <c>--game</c> an install with packages: CAMPAIGNS with each campaign picked in turn, the packages in the game folder as
 /// the updater has them got (REMOVE beside their size), then REMOVE's question over the first fan campaign, each saved
-/// for the frames' comparison and its picture's hash printed.
+/// for the frames' comparison and its picture's hash printed. <c>--campaigns-shots &lt;width&gt;x&lt;height&gt;</c> takes
+/// them at that window instead of the frames' (a window narrower than 3:2 puts the credit on the page).
 /// </summary>
 TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign picked and REMOVE's question")
 {
-    if (!MCTest::Option("campaigns-shots").has_value() || !MCTestGame::Available())
+    const std::optional<std::string_view> shots = MCTest::Option("campaigns-shots");
+
+    if (!shots.has_value() || !MCTestGame::Available())
     {
         return;
+    }
+
+    // The frames' window (the style frames are drawn at 1280x720), or the one the option names.
+    constexpr int FrameWidth = 1280;
+    constexpr int FrameHeight = 720;
+    int shotWidth = FrameWidth;
+    int shotHeight = FrameHeight;
+
+    if (const size_t by = shots->find('x'); by != std::string_view::npos)
+    {
+        const std::string_view width = shots->substr(0, by);
+        const std::string_view height = shots->substr(by + 1);
+        const bool read = std::from_chars(width.data(), width.data() + width.size(), shotWidth).ec == std::errc{} &&
+                          std::from_chars(height.data(), height.data() + height.size(), shotHeight).ec == std::errc{};
+
+        if (!read)
+        {
+            std::cout << std::format("  --campaigns-shots {}: a window is <width>x<height>\n", *shots);
+        }
+
+        REQUIRE(read);
     }
 
     const MCTestGame::KeepPrefs keptPrefs;
@@ -900,10 +924,7 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
     REQUIRE(MCTestGame::StartLogistics());
     const std::shared_ptr<MCDisplay> display = MCInput::Display();
     REQUIRE(display != nullptr);
-    // The frames' window (the style frames are drawn at 1280x720).
-    constexpr int ShotWidth = 1280;
-    constexpr int ShotHeight = 720;
-    REQUIRE(MCMenusPictures::SetWindowPixels(*display, ShotWidth, ShotHeight));
+    REQUIRE(MCMenusPictures::SetWindowPixels(*display, shotWidth, shotHeight));
     RunWhileChanging();
     SettleWindow();
     REQUIRE(OnMainMenu());
@@ -920,6 +941,8 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
     REQUIRE(OnCampaigns());
     MCCampaignsScreen& screen = CampaignsScreen();
     std::optional<int> firstFan;
+    // The first row picked, then each next one with Down, as a player steps: the list scrolls to the row picked.
+    screen.Pick(0);
 
     for (size_t row = 0; row < screen.Campaigns().size(); row++)
     {
@@ -930,7 +953,12 @@ TEST_CASE_ISOLATED("tool: --campaigns-shots saves CAMPAIGNS with each campaign p
             firstFan = static_cast<int>(row);
         }
 
-        screen.Pick(static_cast<int>(row));
+        if (row > 0)
+        {
+            Press(SDL_SCANCODE_DOWN);
+        }
+
+        REQUIRE_EQ(screen.Picked(), static_cast<int>(row));
         SettleWindow();
         std::cout << std::format("  {} ({}): {}\n", campaign.Name, campaign.Line(),
                                  MCMenusPictures::WindowNow(*display, std::format("campaigns_row{:02}", row)));

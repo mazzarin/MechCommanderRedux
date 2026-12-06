@@ -11,6 +11,7 @@
 #include "object/MCMechGameSystem.h"
 #include "object/MCObjectType.h"
 #include "object/MCObjectTypeManager.h"
+#include "platform/MCUtf8Path.h"
 
 namespace
 {
@@ -172,6 +173,30 @@ TEST_CASE("game: logistics reads a vehicle profile into its list")
     CHECK_EQ(vehicle->CurArmorPoints[1], 5);
     vehicles.Clear();
     CHECK_EQ(vehicles.GetVehicleCount(), 0);
+
+    // An eight-character crew fills the original's 9-byte field and reads (LosTech's crews), with no assert.
+    std::string text(file.FileSize(), '\0');
+    file.Seek(0);
+    REQUIRE_EQ(file.Read(std::span(reinterpret_cast<uint8_t*>(text.data()), text.size())),
+               static_cast<int32_t>(text.size()));
+    file.Close();
+    const size_t crewAt = text.find("\"PCREWA\"");
+    REQUIRE(crewAt != std::string::npos);
+    text.replace(crewAt, 8, "\"PMW00106\"");
+    const std::string eightPath = MCFileSystem::ToUtf8(std::filesystem::temp_directory_path() / "mc_pv_crew8.fit");
+    {
+        std::ofstream out(eightPath, std::ios::binary);
+        out << text;
+    }
+
+    MCFitIniFile eight;
+    REQUIRE_EQ(eight.Open(eightPath.c_str()), 0);
+    std::shared_ptr<MCLogVehicle> eightCrew = vehicles.AddVehicle(eight, false, true, false);
+    REQUIRE(eightCrew != nullptr);
+    CHECK_EQ(eightCrew->Crew, std::string("PMW00106"));
+    eight.Close();
+    vehicles.Clear();
+    std::filesystem::remove(eightPath);
 }
 
 TEST_CASE("game: logistics inventory lists add, count and remove copies")

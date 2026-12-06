@@ -89,8 +89,10 @@ auto MCLogVehicleList::AddVehicle(MCFitIniFile& file, bool required, bool sorted
         check(objects.Open(GamePath(ObjectPath, ObjectPakName)) == 0, "7");
     }
 
-    // Port fix (OB-093): the original read up to 255 characters into the 9-byte crew field.
-    vehicle->Crew = ReadRequiredText(file, "Crew", 8, " Could not read crew in vehicle profile");
+    // Port fix (OB-093): the original read up to 255 characters into the 9-byte crew field. Eight characters and the
+    // terminator fill it, as LosTech's crews do.
+    constexpr size_t CrewFieldBytes = 9;
+    vehicle->Crew = ReadRequiredText(file, "Crew", CrewFieldBytes, " Could not read crew in vehicle profile");
     vehicle->VehicleResourcePoints = file.Read<int32_t>("ResourcePoints").value_or(100);
     vehicle->BaseVehicleResourcePoints = vehicle->VehicleResourcePoints;
     std::string icon;

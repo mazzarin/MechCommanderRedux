@@ -203,6 +203,12 @@ protected:
     /// none: the document's own.
     /// </summary>
     virtual MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document);
+    /// <summary>
+    /// Port-only (6 Dec): the list the control <paramref name="id"/> chooses made again: the keys' focus kept on the
+    /// control when it has it (its arrows, Left and Right on it); else (Q and E, keys on the list, whose rows are made
+    /// again) on <see cref="FirstFocus"/>, the new list's picked row.
+    /// </summary>
+    void FocusListAfter(const std::string& id);
 
     /// <summary>
     /// Calls <paramref name="act"/> when the element <paramref name="id"/> is clicked (or pressed by Enter); false

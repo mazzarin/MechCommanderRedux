@@ -18,8 +18,10 @@
 #include "logistics/MCSavesMenu.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCSaves.h"
+#include "logistics/MCSoloMissions.h"
 #include "logistics/MCUnitLimits.h"
 #include "main/MCGamePaths.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
 #include "mission/MCMission.h"
@@ -852,6 +854,14 @@ namespace
         return focus != nullptr ? focus->GetId() : std::string();
     }
 
+    /// <summary>The row of <paramref name="screen"/>'s list with the keys' focus; -1 for none.</summary>
+    int FocusedRow(const MCRmlScreen& screen)
+    {
+        const std::vector<Rml::Element*> rows = MCTestGuest::RowsOf(screen);
+        const auto found = std::ranges::find(rows, screen.Layer().Context().GetFocusElement());
+        return found != rows.end() ? static_cast<int>(found - rows.begin()) : -1;
+    }
+
     /// <summary>The hint line's keys on <paramref name="screen"/>, as "Esc Cancel" each, joined by commas.</summary>
     std::string KeysText(const MCRmlScreen& screen)
     {
@@ -932,6 +942,8 @@ TEST_CASE_ISOLATED("game: LOAD GAME lists the saves, picks the newest and loads 
     MCScreenInput::RealKey(SDL_SCANCODE_Q);
     MCTestGame::RunFrame(FlowFrame);
     CHECK(!screen.Campaign().has_value());
+    CHECK_EQ(screen.Picked(), 0);
+    CHECK_EQ(FocusedRow(screen), screen.Picked());
 
     // Escape: the main menu again.
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
@@ -954,6 +966,193 @@ TEST_CASE_ISOLATED("game: LOAD GAME lists the saves, picks the newest and loads 
     CHECK(MCMenuScreens::CampaignOn(MCMenuScreens::MCCampaignPage::Briefing));
     CHECK_EQ(GlobalLog()->CurrentMission, 0);
     CHECK_EQ(MCScreenFlow::StackText(), std::string("main > campaign"));
+}
+
+namespace
+{
+    /// <summary>The scratch folders' group of LOAD GAME's tests.</summary>
+    constexpr std::string_view LoadGroup = "mc_load_game_tests";
+
+    /// <summary>A fan package's id and its campaign.json.</summary>
+    struct MCFanManifest
+    {
+        std::string_view Id;
+        std::string_view Text;
+    };
+
+    /// <summary>Two packages: one with an original and an expansion campaign, one with an original's alone.</summary>
+    constexpr std::array<MCFanManifest, 2> FanManifests{{
+        {"fan-pack", R"j({"id": "fan-pack", "name": "Fan Pack 2", "version": "2", "campaigns": [
+            {"slot": "original", "name": "The Fan's Own", "credit": "A fan", "missions": 3},
+            {"slot": "expansion", "name": "Raid", "credit": "Another fan", "missions": 2}]})j"},
+        {"other-pack", R"j({"id": "other-pack", "name": "Other Pack 1.0", "version": "1.0", "campaigns": [
+            {"slot": "original", "name": "Elsewhere", "credit": "Someone", "missions": 19}]})j"},
+    }};
+
+    /// <summary>
+    /// For the scope's length, the game folder with fan campaigns got: a scratch folder linking each of the install's
+    /// own entries but its Campaigns\, with a Campaigns\ of its own holding <paramref name="manifests"/>, made the game
+    /// root; the install's again after. <see cref="Linked"/> false where links can't be made (Windows makes them only
+    /// for administrators or in developer mode), the root left as it was.
+    /// </summary>
+    class MCFansGot
+    {
+    public:
+        explicit MCFansGot(std::span<const MCFanManifest> manifests)
+            : _Install(MCFileSystem::GameRoot()), _Folder(LoadGroup, "fans-got")
+        {
+            const std::string campaigns = MCMissionNames::Lowered(MCFanCampaign::Folder);
+
+            for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(_Install))
+            {
+                if (MCMissionNames::Lowered(MCFileSystem::ToUtf8(entry.path().filename())) == campaigns)
+                {
+                    continue;
+                }
+
+                std::error_code error;
+                std::filesystem::create_symlink(entry.path(), _Folder.Path() / entry.path().filename(), error);
+
+                if (error)
+                {
+                    std::cout << std::format("  LOAD GAME's fan campaigns: can't link {} ({}), not checked here\n",
+                                             MCFileSystem::ToUtf8(entry.path()), error.message());
+                    return;
+                }
+            }
+
+            for (const MCFanManifest& manifest : manifests)
+            {
+                const std::filesystem::path package = _Folder.Path() / MCFileSystem::FromUtf8(MCFanCampaign::Folder) /
+                                                      MCFileSystem::FromUtf8(manifest.Id);
+                std::filesystem::create_directories(package);
+                std::ofstream out(package / MCFileSystem::FromUtf8(MCFanCampaign::Manifest), std::ios::binary);
+                out.write(manifest.Text.data(), static_cast<std::streamsize>(manifest.Text.size()));
+                REQUIRE(out.good());
+            }
+
+            MCFileSystem::SetGameRoot(_Folder.Path());
+            _Linked = true;
+        }
+
+        ~MCFansGot()
+        {
+            if (_Linked)
+            {
+                // SOLO MISSIONS' look, which reads the packages off the game's thread, done before they go.
+                MCSoloMissions::Game().Settle();
+                MCFileSystem::SetGameRoot(_Install);
+            }
+        }
+
+        MCFansGot(const MCFansGot&) = delete;
+        MCFansGot& operator=(const MCFansGot&) = delete;
+
+        bool Linked() const { return _Linked; }
+
+    private:
+        std::filesystem::path _Install;
+        MCScratchFolder _Folder;
+        bool _Linked = false;
+    };
+}
+
+/// <summary>
+/// Port-only (SPEC-campaigns.md): with fan campaigns got, LOAD GAME's stepper in the switch's place (ALL, MechCommander
+/// Gold's two, then each package's campaigns): Q and E step it as SOLO MISSIONS' sources, to its ends, where nothing
+/// moves; back on a list with saves, the focus on its picked row.
+/// </summary>
+TEST_CASE_ISOLATED("game: LOAD GAME's Q and E step its campaigns with fan campaigns got, to the ends")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    REQUIRE(MCTestGame::StartLogistics([&pinned] { pinned.emplace(); }));
+    RunWhileChanging();
+    NewCampaign();
+    RunWhileChanging();
+    SaveFirstMission();
+    MCMenuScreens::LeaveCampaign();
+    RunWhileChanging();
+    REQUIRE_EQ(MCScreenFlow::StackText(), std::string("main"));
+
+    const MCFansGot fans(FanManifests);
+
+    if (!fans.Linked())
+    {
+        return;
+    }
+
+    REQUIRE(MCScreenFlow::Open(MCMenuScreens::Load()));
+    RunWhileChanging();
+    REQUIRE(MCSavesMenu::Screen().has_value());
+    MCSavesScreen& screen = MCSavesMenu::Screen()->get();
+    REQUIRE(screen.Shown());
+    REQUIRE(MCTestGuest::ElementOf(screen, "which-fan") != nullptr);
+    CHECK(MCTestGuest::ElementOf(screen, "which-fan")->IsVisible(true));
+    CHECK(!MCTestGuest::ElementOf(screen, "which")->IsVisible(true));
+    CHECK(!screen.Campaign().has_value());
+    REQUIRE_EQ(screen.Rows().size(), size_t{2});
+    CHECK_EQ(FocusedRow(screen), 0);
+
+    // Q at ALL, its first: nothing moves.
+    const auto press = [](SDL_Scancode key)
+    {
+        MCScreenInput::RealKey(key);
+        MCTestGame::RunFrame(FlowFrame);
+    };
+
+    press(SDL_SCANCODE_Q);
+    CHECK(!screen.Campaign().has_value());
+
+    // E through them: the original campaign's (both saves), the expansion's, then the packages' (none of theirs).
+    struct MCStep
+    {
+        MCSaves::MCCampaign Campaign;
+        std::optional<std::string> Package;
+        size_t Saves;
+    };
+
+    const std::array<MCStep, 5> steps{{
+        {MCSaves::MCCampaign::Original, std::nullopt, 2},
+        {MCSaves::MCCampaign::Expansion, std::nullopt, 0},
+        {MCSaves::MCCampaign::Original, std::string(FanManifests[0].Id), 0},
+        {MCSaves::MCCampaign::Expansion, std::string(FanManifests[0].Id), 0},
+        {MCSaves::MCCampaign::Original, std::string(FanManifests[1].Id), 0},
+    }};
+
+    for (const MCStep& step : steps)
+    {
+        press(SDL_SCANCODE_E);
+        CHECK(screen.Campaign() == step.Campaign);
+        CHECK(screen.Package() == step.Package);
+        CHECK_EQ(screen.Rows().size(), step.Saves);
+    }
+
+    // E at the last: nothing moves. Q back to the original campaign's: the focus on its newest, picked.
+    press(SDL_SCANCODE_E);
+    CHECK(screen.Package() == std::optional<std::string>(FanManifests[1].Id));
+
+    for (size_t step = 0; step + 1 < steps.size(); step++)
+    {
+        press(SDL_SCANCODE_Q);
+    }
+
+    CHECK(screen.Campaign() == MCSaves::MCCampaign::Original);
+    CHECK(!screen.Package().has_value());
+    REQUIRE_EQ(screen.Rows().size(), size_t{2});
+    CHECK_EQ(screen.Picked(), 0);
+    CHECK_EQ(FocusedRow(screen), 0);
+    press(SDL_SCANCODE_Q);
+    CHECK(!screen.Campaign().has_value());
+    CHECK_EQ(FocusedRow(screen), screen.Picked());
+
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    RunWhileChanging();
+    CHECK(!screen.Shown());
 }
 
 /// <summary>

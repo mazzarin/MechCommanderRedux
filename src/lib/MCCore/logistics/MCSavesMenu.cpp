@@ -398,6 +398,8 @@ void MCSavesScreen::OnLoaded(Rml::ElementDocument& /*document*/)
                      _Package.reset();
                      Fill(PickedSave(), PickedPackage());
                  }
+
+                 FocusListAfter(WhichId);
              });
     // Port-only (SPEC-campaigns.md): with fan campaigns got, the stepper: ALL, then each campaign.
     OnChange(WhichFanId,
@@ -415,6 +417,9 @@ void MCSavesScreen::OnLoaded(Rml::ElementDocument& /*document*/)
                      _Package = std::move(package);
                      Fill(PickedSave(), PickedPackage());
                  }
+
+                 // Q and E step it as SOLO MISSIONS' sources (data-tabs, 6 Dec).
+                 FocusListAfter(WhichFanId);
              });
 }
 

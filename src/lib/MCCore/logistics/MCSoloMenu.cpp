@@ -210,28 +210,7 @@ void MCSoloScreen::OnLoaded(Rml::ElementDocument& /*document*/)
 void MCSoloScreen::ShowSource(int choice)
 {
     Choose(choice);
-    const MCOptionalRef<Rml::ElementDocument> document = Document();
-
-    if (!document.has_value())
-    {
-        return;
-    }
-
-    // The keys' focus kept on the stepper when it's there (its arrows, Left and Right on it); else (Q and E, Left and
-    // Right on the list, whose rows are made again) on the new list's picked row.
-    Layer().Context().Update();
-    const Rml::Element* stepper = document->get().GetElementById(StepperId);
-    Rml::Element* focused = document->get().GetFocusLeafNode();
-
-    if (stepper != nullptr && focused != nullptr && (focused == stepper || stepper->Contains(focused)))
-    {
-        return;
-    }
-
-    if (const MCOptionalRef<Rml::Element> row = FirstFocus(document->get()); row.has_value())
-    {
-        row->get().Focus(true);
-    }
+    FocusListAfter(StepperId);
 }
 
 void MCSoloScreen::OnShow()

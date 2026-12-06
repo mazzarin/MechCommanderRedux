@@ -360,6 +360,31 @@ MCOptionalRef<Rml::Element> MCRmlScreen::FirstFocus(Rml::ElementDocument& docume
     return first != nullptr ? MCOptionalRef<Rml::Element>(*first) : std::nullopt;
 }
 
+void MCRmlScreen::FocusListAfter(const std::string& id)
+{
+    const MCOptionalRef<Rml::ElementDocument> document = Document();
+
+    if (!document.has_value())
+    {
+        return;
+    }
+
+    // The new rows made first (the model's change), then the focus where it belongs.
+    Layer().Context().Update();
+    const Rml::Element* control = document->get().GetElementById(id);
+    Rml::Element* focused = document->get().GetFocusLeafNode();
+
+    if (control != nullptr && focused != nullptr && (focused == control || control->Contains(focused)))
+    {
+        return;
+    }
+
+    if (const MCOptionalRef<Rml::Element> row = FirstFocus(document->get()); row.has_value())
+    {
+        row->get().Focus(true);
+    }
+}
+
 void MCRmlScreen::Show()
 {
     if (!_Document || _Destroyed)

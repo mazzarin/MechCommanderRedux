@@ -25,8 +25,6 @@ namespace
     constexpr int LoopWaitMs = 250;
     /// <summary>How often a host game is asked whether it's there.</summary>
     constexpr int HostQueryEveryMs = 500;
-    /// <summary>Tries for a free port both TCP and UDP can have (as MCO's helper tries).</summary>
-    constexpr int PortTries = 5;
     /// <summary>The most guests one host carries at once (MCO's rooms hold six players).</summary>
     constexpr size_t GuestsMost = 8;
     /// <summary>A read from the relay or the game: up to a stream frame's worth.</summary>
@@ -984,26 +982,11 @@ namespace MCMcoBridge
                                                                         MCNote note)
     {
         MCSocketTransport sockets;
-        MCSocket::Handle listener = MCSocket::InvalidHandle;
-        MCSocket::Handle udp = MCSocket::InvalidHandle;
-        uint16_t port = 0;
+        // The game asks and connects on one port.
+        const auto ports = sockets.ListenTcpAndUdpOn(MCSocket::LoopbackIp);
 
-        // The game asks and connects on one port: TCP's free one, if UDP can have it too.
-        for (int tries = 0; tries < PortTries && udp == MCSocket::InvalidHandle; tries++)
+        if (!ports)
         {
-            sockets.Close(listener);
-            listener = sockets.ListenTcpOn(MCSocket::LoopbackIp, 0);
-            port = listener == MCSocket::InvalidHandle ? 0 : sockets.LocalPort(listener);
-
-            if (port != 0)
-            {
-                udp = sockets.OpenUdpOn(MCSocket::LoopbackIp, port);
-            }
-        }
-
-        if (udp == MCSocket::InvalidHandle)
-        {
-            sockets.Close(listener);
             return std::unexpected(std::string("no port on this computer for the game to join"));
         }
 
@@ -1011,16 +994,16 @@ namespace MCMcoBridge
 
         if (!negotiated)
         {
-            sockets.Close(listener);
-            sockets.Close(udp);
+            sockets.Close(ports->Listener);
+            sockets.Close(ports->Udp);
             return std::unexpected(negotiated.error());
         }
 
         auto state = std::make_unique<MCState>();
-        state->Port = port;
+        state->Port = ports->Port;
         MCState& running = *state;
-        auto pair = std::make_shared<MCPair>(
-            MCPair::Guest(std::move(negotiated->first), udp, listener, port, std::move(note), running.Carried));
+        auto pair = std::make_shared<MCPair>(MCPair::Guest(std::move(negotiated->first), ports->Udp, ports->Listener,
+                                                           ports->Port, std::move(note), running.Carried));
         state->Thread = std::thread(
             [&running, pair]()
             {
@@ -1309,12 +1292,16 @@ namespace MCMcoBridge
     uint16_t FreeGamePort()
     {
         MCSocketTransport sockets;
-        const MCSocket::Handle tcp = sockets.ListenTcpOn(0, 0);
-        const uint16_t port = tcp == MCSocket::InvalidHandle ? 0 : sockets.LocalPort(tcp);
-        const MCSocket::Handle udp = port == 0 ? MCSocket::InvalidHandle : sockets.OpenUdpOn(0, port);
-        sockets.Close(tcp);
-        sockets.Close(udp);
-        return udp == MCSocket::InvalidHandle ? 0 : port;
+        const auto ports = sockets.ListenTcpAndUdpOn(0);
+
+        if (!ports)
+        {
+            return 0;
+        }
+
+        sockets.Close(ports->Listener);
+        sockets.Close(ports->Udp);
+        return ports->Port;
     }
 
     bool WaitForHostGame(uint16_t gamePort, int timeoutMs, const std::atomic<bool>& cancel)

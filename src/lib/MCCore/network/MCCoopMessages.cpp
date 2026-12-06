@@ -54,18 +54,41 @@ namespace
             return bytes;
         }
     };
+}
 
-    /// <summary>Reads a <typeparamref name="T"/> at <paramref name="at"/>, moving past it; none past the end.</summary>
-    template <typename T> std::optional<T> Next(std::span<const uint8_t> bytes, size_t& at)
+bool MCCoopInMission(MCMPMessageType type)
+{
+    switch (type)
     {
-        if (bytes.size() - at < sizeof(T))
-        {
-            return std::nullopt;
-        }
-
-        const T value = ReadLinkupMessage<T>(bytes.subspan(at));
-        at += sizeof(T);
-        return value;
+        case MCMPMessageType::EndScenario:
+        case MCMPMessageType::PlayerOrder:
+        case MCMPMessageType::PlayerMoverGroup:
+        case MCMPMessageType::PlayerArtillery:
+        case MCMPMessageType::MoverUpdate:
+        case MCMPMessageType::TurretUpdate:
+        case MCMPMessageType::MoverWeaponFireUpdate:
+        case MCMPMessageType::TurretWeaponFireUpdate:
+        case MCMPMessageType::MoverCriticalHitUpdate:
+        case MCMPMessageType::WeaponHitUpdate:
+        case MCMPMessageType::WorldStateUpdate:
+        case MCMPMessageType::PlayerUpdate:
+        case MCMPMessageType::Lights:
+        case MCMPMessageType::Handover:
+        case MCMPMessageType::WideTurretUpdate:
+        case MCMPMessageType::WideTurretFire:
+        case MCMPMessageType::WideMoverUpdate:
+        case MCMPMessageType::MoreUnitsMoverUpdate:
+        case MCMPMessageType::MoreUnitsMoverFire:
+        case MCMPMessageType::MoreUnitsTurretFire:
+        case MCMPMessageType::MoreUnitsCriticalHits:
+        case MCMPMessageType::MoreUnitsTurretUpdate:
+        case MCMPMessageType::CoopEffects:
+        case MCMPMessageType::CoopDigest:
+        case MCMPMessageType::CoopDrift:
+        case MCMPMessageType::CoopUnits:
+            return true;
+        default:
+            return false;
     }
 }
 
@@ -109,7 +132,7 @@ std::optional<std::vector<MCAblEffect>> MCReadCoopEffects(std::span<const uint8_
 
     for (uint16_t i = 0; i < head.Count; i++)
     {
-        const std::optional<uint16_t> routine = Next<uint16_t>(message, at);
+        const std::optional<uint16_t> routine = ReadNextLinkup<uint16_t>(message, at);
 
         if (!routine.has_value())
         {
@@ -126,7 +149,7 @@ std::optional<std::vector<MCAblEffect>> MCReadCoopEffects(std::span<const uint8_
 
         for (uint8_t n = 0; n < shape->Integers; n++)
         {
-            const std::optional<int32_t> value = Next<int32_t>(message, at);
+            const std::optional<int32_t> value = ReadNextLinkup<int32_t>(message, at);
 
             if (!value.has_value())
             {
@@ -138,7 +161,7 @@ std::optional<std::vector<MCAblEffect>> MCReadCoopEffects(std::span<const uint8_
 
         for (uint8_t n = 0; n < shape->Reals; n++)
         {
-            const std::optional<float> value = Next<float>(message, at);
+            const std::optional<float> value = ReadNextLinkup<float>(message, at);
 
             if (!value.has_value())
             {

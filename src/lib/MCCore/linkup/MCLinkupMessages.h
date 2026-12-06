@@ -7,6 +7,8 @@
 
 #include "platform/MCDirectPlay.h"
 
+#include <optional>
+
 /// <summary>
 /// The players a linkup session numbers: the send counters of a guaranteed message have six slots, so a seventh player
 /// could not be told its messages' order. Wire format.
@@ -195,6 +197,22 @@ template <class T> T ReadLinkupMessage(std::span<const uint8_t> bytes)
     T message{};
     std::memcpy(&message, bytes.data(), std::min(bytes.size(), sizeof(T)));
     return message;
+}
+
+/// <summary>
+/// Port-only (Redux HD): reads a <typeparamref name="T"/> at <paramref name="at"/> in <paramref name="bytes"/>, moving
+/// past it; none when the bytes end first (a message from another machine, cut short).
+/// </summary>
+template <class T> std::optional<T> ReadNextLinkup(std::span<const uint8_t> bytes, size_t& at)
+{
+    if (at > bytes.size() || bytes.size() - at < sizeof(T))
+    {
+        return std::nullopt;
+    }
+
+    const T value = ReadLinkupMessage<T>(bytes.subspan(at));
+    at += sizeof(T);
+    return value;
 }
 
 /// <summary>Appends <paramref name="value"/>'s bytes, a message layout or a field of one, to <paramref name="bytes"/>.</summary>

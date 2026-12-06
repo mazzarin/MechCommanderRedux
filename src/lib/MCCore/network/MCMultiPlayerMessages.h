@@ -182,7 +182,16 @@ enum class MCMPMessageType : uint16_t
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script's effects, the host's
     /// to its guests (<c>MCMPCoopEffectsMessage</c>, network/MCCoopMessages.h).
     /// </summary>
-    CoopEffects = 69
+    CoopEffects = 69,
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's digest of the objectives and each
+    /// unit's state (<c>MCMPCoopDigestMessage</c>, network/MCCoopDrift.h), every few seconds.
+    /// </summary>
+    CoopDigest = 70,
+    /// <summary>Port-only (Redux HD): a co-op guest's ask for the units that drifted (<c>MCMPCoopDriftMessage</c>).</summary>
+    CoopDrift = 71,
+    /// <summary>Port-only (Redux HD): a co-op host's resend of units' states in full (<c>MCMPCoopUnitsMessage</c>).</summary>
+    CoopUnits = 72
 };
 
 /// <summary>The header word of a guaranteed game message of <paramref name="type"/>.</summary>
@@ -670,6 +679,42 @@ struct MCMPCoopEffectsMessage : public MCFIGuaranteedMessageHeader
 };
 
 static_assert(sizeof(MCMPCoopEffectsMessage) == 0xa);
+
+/// <summary>
+/// Port-only (Redux HD): co-op's digest (MCMPMessageType::CoopDigest): the objectives' digest, then <see cref="Count"/>
+/// units' 32-bit digests from roster index <see cref="First"/> on.
+/// </summary>
+struct MCMPCoopDigestMessage : public MCFIMessageHeader
+{
+    uint64_t Objectives = 0;
+    uint16_t First = 0;
+    uint16_t Count = 0;
+};
+
+static_assert(sizeof(MCMPCoopDigestMessage) == 0xe);
+
+/// <summary>
+/// Port-only (Redux HD): a co-op guest's ask (MCMPMessageType::CoopDrift): whether the objectives drifted, then
+/// <see cref="Count"/> 16-bit roster indexes.
+/// </summary>
+struct MCMPCoopDriftMessage : public MCFIGuaranteedMessageHeader
+{
+    uint8_t Objectives = 0;
+    uint16_t Count = 0;
+};
+
+static_assert(sizeof(MCMPCoopDriftMessage) == 0xb);
+
+/// <summary>
+/// Port-only (Redux HD): a co-op host's resend (MCMPMessageType::CoopUnits): then <see cref="Count"/> units' states
+/// (network/MCCoopDrift.h).
+/// </summary>
+struct MCMPCoopUnitsMessage : public MCFIGuaranteedMessageHeader
+{
+    uint16_t Count = 0;
+};
+
+static_assert(sizeof(MCMPCoopUnitsMessage) == 0xa);
 
 #pragma pack(pop)
 

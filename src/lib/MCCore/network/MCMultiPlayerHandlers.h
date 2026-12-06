@@ -88,6 +88,18 @@ void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> ms
 /// dropped.
 /// </summary>
 void HandleAppCoopEffects(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest compares the host's digest with its own
+/// game and asks for the units, or objectives, that differed in two digests running (MCMPMessageType::CoopDigest).
+/// </summary>
+void HandleAppCoopDigest(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>
+/// Port-only (Redux HD): a co-op host resends a guest the units it asks for, and the objectives to every guest
+/// (MCMPMessageType::CoopDrift).
+/// </summary>
+void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>Port-only (Redux HD): a co-op guest takes the host's units' states (MCMPMessageType::CoopUnits).</summary>
+void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Sets each rostered turret's target from the server's turret update (drops out-of-order updates).</summary>
 void HandleAppTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Hands each mover its weapon-fire chunks from the server's update.</summary>

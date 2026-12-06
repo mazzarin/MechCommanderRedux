@@ -24,6 +24,7 @@
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
+#include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMultiPlayer.h"
@@ -286,6 +287,188 @@ TEST_CASE("co-op: the effects message carries the host's effects in order, and a
     const float nan = std::numeric_limits<float>::quiet_NaN();
     std::memcpy(notANumber.data() + notANumber.size() - sizeof(float), &nan, sizeof(nan));
     CHECK(!MCReadCoopEffects(notANumber).has_value());
+}
+
+TEST_CASE("co-op: a mission's messages name it in their header, its type and flags kept")
+{
+    const uint16_t effects = GuaranteedHeader(MCMPMessageType::CoopEffects);
+
+    for (uint16_t mission = 0; mission <= MCCoopMissionBits; mission++)
+    {
+        const uint16_t tagged = MCCoopTagged(effects, mission);
+        CHECK_EQ(MCCoopMissionOf(tagged), mission);
+        CHECK_EQ(tagged & FIMSG_TYPE_MASK, static_cast<uint16_t>(MCMPMessageType::CoopEffects));
+        CHECK_EQ(tagged & FIMSG_GUARANTEED, FIMSG_GUARANTEED);
+        // Tagged again, it names the new mission alone.
+        CHECK_EQ(MCCoopTagged(tagged, 0), effects);
+    }
+
+    // Counted round: the mission after the last a header holds is the first.
+    CHECK_EQ(MCCoopMissionOf(MCCoopTagged(effects, MCCoopMissionBits + 1)), 0);
+    CHECK(MCCoopInMission(MCMPMessageType::CoopEffects));
+    CHECK(MCCoopInMission(MCMPMessageType::CoopDigest));
+    CHECK(MCCoopInMission(MCMPMessageType::MoverUpdate));
+    CHECK(MCCoopInMission(MCMPMessageType::PlayerOrder));
+    CHECK(MCCoopInMission(MCMPMessageType::EndScenario));
+    CHECK(!MCCoopInMission(MCMPMessageType::StartScenario));
+    CHECK(!MCCoopInMission(MCMPMessageType::Chat));
+    CHECK(!MCCoopInMission(MCMPMessageType::PlayerCheckIn));
+}
+
+namespace
+{
+    /// <summary>A unit's state as a mech's would be (8 body locations, 11 armor), told apart by <paramref name="n"/>.</summary>
+    MCCoopUnitState MechState(uint16_t n)
+    {
+        constexpr size_t BodyLocations = 8;
+        constexpr size_t ArmorLocations = 11;
+        MCCoopUnitState state{.Index = n,
+                              .Status = static_cast<MCCoopStatus>(n % 4),
+                              .Exists = 1,
+                              .Awake = static_cast<uint8_t>(n % 2),
+                              .Alignment = n % 3,
+                              .PilotStatus = n % 5};
+
+        for (size_t i = 0; i < BodyLocations; i++)
+        {
+            state.DamageStates.push_back(static_cast<uint8_t>((n + i) % 3));
+            state.Internal.push_back(static_cast<float>(n + i) * 0.25f);
+        }
+
+        for (size_t i = 0; i < ArmorLocations; i++)
+        {
+            state.Armor.push_back(static_cast<float>(n * 2 + i) * 0.25f);
+        }
+
+        return state;
+    }
+}
+
+TEST_CASE("co-op: the digest, drift and resend messages carry what they say, and a malformed one is refused")
+{
+    // Enough units for each kind to take more than one message.
+    constexpr uint16_t Units = 300;
+    constexpr uint64_t Objectives = 0x0123456789abcdefull;
+    std::vector<uint32_t> digests;
+    std::vector<MCCoopUnitState> states;
+    MCCoopDriftReport report{.Objectives = true};
+
+    for (uint16_t i = 0; i < Units; i++)
+    {
+        states.push_back(MechState(i));
+        digests.push_back(MCCoopUnitDigest(states.back()));
+        report.Units.push_back(i);
+    }
+
+    // A unit's digest is its state's, wherever it is in the roster, and any change shows.
+    MCCoopUnitState moved = states[1];
+    moved.Index = 7;
+    CHECK_EQ(MCCoopUnitDigest(moved), digests[1]);
+    MCCoopUnitState hit = states[1];
+    hit.Armor[3] -= 0.25f;
+    CHECK(MCCoopUnitDigest(hit) != digests[1]);
+    MCCoopUnitState turned = states[1];
+    turned.Alignment++;
+    CHECK(MCCoopUnitDigest(turned) != digests[1]);
+    const std::array<uint32_t, 2> statuses{1, 0};
+    const std::array<uint32_t, 2> kinds{1, 1};
+    const std::array<uint32_t, 2> met{1, 1};
+    CHECK(MCCoopObjectivesDigest(statuses, kinds) != MCCoopObjectivesDigest(met, kinds));
+
+    const std::vector<std::vector<uint8_t>> digestMessages = MCCoopDigestMessages(Objectives, digests);
+    REQUIRE(digestMessages.size() >= 2);
+    std::vector<uint32_t> digestsRead;
+
+    for (const std::vector<uint8_t>& message : digestMessages)
+    {
+        CHECK(message.size() <= MCMultiPlayer::MaxWireMessage);
+        CHECK_EQ(LinkupHeaderOf(message), PlainHeader(MCMPMessageType::CoopDigest));
+        const std::optional<MCCoopDigest> read = MCReadCoopDigest(message);
+        REQUIRE(read.has_value());
+        CHECK_EQ(read->Objectives, Objectives);
+        CHECK_EQ(read->First, digestsRead.size());
+        digestsRead.insert(digestsRead.end(), read->Units.begin(), read->Units.end());
+    }
+
+    CHECK(digestsRead == digests);
+    // No units: one message, the objectives' alone.
+    REQUIRE_EQ(MCCoopDigestMessages(Objectives, {}).size(), 1);
+    CHECK(MCReadCoopDigest(MCCoopDigestMessages(Objectives, {}).front())->Units.empty());
+
+    const std::vector<std::vector<uint8_t>> driftMessages = MCCoopDriftMessages(report);
+    REQUIRE(driftMessages.size() >= 2);
+    MCCoopDriftReport reportRead;
+
+    for (const std::vector<uint8_t>& message : driftMessages)
+    {
+        CHECK(message.size() <= MCMultiPlayer::MaxWireMessage);
+        CHECK_EQ(LinkupHeaderOf(message), GuaranteedHeader(MCMPMessageType::CoopDrift));
+        const std::optional<MCCoopDriftReport> read = MCReadCoopDrift(message);
+        REQUIRE(read.has_value());
+        // The objectives ride the first message alone.
+        CHECK_EQ(read->Objectives, &message == &driftMessages.front());
+        reportRead.Objectives = reportRead.Objectives || read->Objectives;
+        reportRead.Units.insert(reportRead.Units.end(), read->Units.begin(), read->Units.end());
+    }
+
+    CHECK(reportRead == report);
+
+    const std::vector<std::vector<uint8_t>> unitMessages = MCCoopUnitMessages(states);
+    REQUIRE(unitMessages.size() >= 2);
+    std::vector<MCCoopUnitState> statesRead;
+
+    for (const std::vector<uint8_t>& message : unitMessages)
+    {
+        CHECK(message.size() <= MCMultiPlayer::MaxWireMessage);
+        CHECK_EQ(LinkupHeaderOf(message), GuaranteedHeader(MCMPMessageType::CoopUnits));
+        const std::optional<std::vector<MCCoopUnitState>> read = MCReadCoopUnits(message);
+        REQUIRE(read.has_value());
+        statesRead.insert(statesRead.end(), read->begin(), read->end());
+    }
+
+    CHECK(statesRead == states);
+
+    // Each kind cut short, or with a byte past what it counts: refused.
+    for (const std::vector<uint8_t>* message : {&digestMessages.front(), &driftMessages.front(), &unitMessages.front()})
+    {
+        const std::span<const uint8_t> whole(*message);
+        std::vector<uint8_t> padded = *message;
+        padded.push_back(0);
+        const auto type = static_cast<MCMPMessageType>(LinkupHeaderOf(whole) & FIMSG_TYPE_MASK);
+        const auto readable = [type](std::span<const uint8_t> bytes)
+        {
+            switch (type)
+            {
+                case MCMPMessageType::CoopDigest:
+                    return MCReadCoopDigest(bytes).has_value();
+                case MCMPMessageType::CoopDrift:
+                    return MCReadCoopDrift(bytes).has_value();
+                default:
+                    return MCReadCoopUnits(bytes).has_value();
+            }
+        };
+
+        CHECK(readable(whole));
+        CHECK(!readable(whole.first(whole.size() - 1)));
+        CHECK(!readable(padded));
+        CHECK(!readable(whole.first(sizeof(MCFIMessageHeader))));
+    }
+
+    // A unit's state with a status past the last, more locations than a unit has, or armor that isn't a number.
+    const std::vector<uint8_t> one = MCCoopUnitMessages(std::span(states).first(1)).front();
+    const size_t statusAt = sizeof(MCMPCoopUnitsMessage) + sizeof(uint16_t);
+    std::vector<uint8_t> badStatus = one;
+    badStatus[statusAt] = static_cast<uint8_t>(MCCoopStatus::Destroyed) + 1;
+    CHECK(!MCReadCoopUnits(badStatus).has_value());
+    // Past the index, status, presence, wakefulness, side and pilot's status: the body's count.
+    const size_t bodyAt = statusAt + sizeof(MCCoopStatus) + 2 * sizeof(uint8_t) + 2 * sizeof(int32_t);
+    std::vector<uint8_t> tooMany = one;
+    tooMany[bodyAt] = static_cast<uint8_t>(MCCoopMaxLocations + 1);
+    CHECK(!MCReadCoopUnits(tooMany).has_value());
+    std::vector<uint8_t> notANumber = one;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::memcpy(notANumber.data() + notANumber.size() - sizeof(float), &nan, sizeof(nan));
+    CHECK(!MCReadCoopUnits(notANumber).has_value());
 }
 
 /// <summary>

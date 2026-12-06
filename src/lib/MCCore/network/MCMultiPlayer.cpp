@@ -1626,6 +1626,7 @@ void MCMultiPlayer::ResetForNewGame()
     NextTurretUpdateTime = 0.0f;
     TurretUpdateSequence = 0;
     NextWorldStateUpdateTime = 0.0f;
+    CoopCheck = {};
     WeaponHitChunks.clear();
     WorldStateChunks.clear();
 }
@@ -1669,6 +1670,7 @@ void MCMultiPlayer::InitStartupParameters()
     NextTurretUpdateTime = 0.0f;
     TurretUpdateSequence = 0;
     NextWorldStateUpdateTime = 0.0f;
+    CoopCheck = {};
     WeaponHitChunks.clear();
     WorldStateChunks.clear();
 }

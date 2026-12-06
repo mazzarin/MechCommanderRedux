@@ -7,6 +7,7 @@
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCRoomEnd.h"
+#include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
 #include "network/MCMoreUnitsMessages.h"
 #include "network/MCWideMoverMessages.h"
@@ -606,6 +607,13 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
          i++)
     {
         SetEscapeFlag(game, MCMultiPlayer::MaxMovers1998 + static_cast<int32_t>(i), pastFlags[i]);
+    }
+
+    // Port-only (Redux HD): a co-op guest plays the mission the host's start names, its check from its start.
+    if (MCCoopIds::InForce())
+    {
+        game.CoopMission = MCCoopMissionOf(LinkupHeaderOf(msg));
+        game.CoopCheck = {};
     }
 
     game.InMission = true;
@@ -1287,6 +1295,146 @@ void HandleAppCoopEffects(uint32_t fromID, std::span<const uint8_t> msg)
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Whether a thing that differs now (<paramref name="differs"/>) is asked for: on its second digest running, the
+    /// first perhaps a change still on its way. <paramref name="last"/> keeps whether it differed and isn't asked yet.
+    /// </summary>
+    template <class Flag> bool AskOnSecond(Flag& last, bool differs)
+    {
+        const bool ask = differs && last;
+        last = differs && !ask;
+        return ask;
+    }
+}
+
+void HandleAppCoopDigest(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopDigest> digest = MCReadCoopDigest(msg);
+
+    if (!digest.has_value())
+    {
+        Dropped("a malformed co-op digest", fromID);
+        return;
+    }
+
+    MCMultiPlayer& game = Game();
+
+    if (!InMultiplayerMission() || game.IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("a co-op digest outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    const std::vector<uint32_t> own = game.CoopUnitDigests();
+
+    if (digest->First + digest->Units.size() > own.size())
+    {
+        Dropped("a co-op digest of units past the roster", fromID);
+        return;
+    }
+
+    MCMultiPlayer::MCCoopCheck& check = game.CoopCheck;
+    check.DifferedLast.resize(own.size());
+    MCCoopDriftReport report;
+
+    // The objectives' digest rides every page of a digest: compared on its first alone.
+    if (digest->First == 0)
+    {
+        report.Objectives =
+            AskOnSecond(check.ObjectivesDifferedLast, digest->Objectives != MCMultiPlayer::CoopObjectivesDigest());
+    }
+
+    for (size_t i = 0; i < digest->Units.size(); i++)
+    {
+        const size_t index = digest->First + i;
+
+        if (AskOnSecond(check.DifferedLast[index], digest->Units[i] != own[index]))
+        {
+            report.Units.push_back(static_cast<uint16_t>(index));
+        }
+    }
+
+    if (!report.Objectives && report.Units.empty())
+    {
+        return;
+    }
+
+    if (!check.Reported)
+    {
+        MCTelemetry::CoopDrift();
+        check.Reported = true;
+    }
+
+    game.SendCoopDrift(report);
+}
+
+void HandleAppCoopDrift(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<MCCoopDriftReport> report = MCReadCoopDrift(msg);
+
+    if (!report.has_value())
+    {
+        Dropped("a malformed co-op drift", fromID);
+        return;
+    }
+
+    MCMultiPlayer& game = Game();
+
+    if (!InMultiplayerMission() || !game.IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("a co-op drift outside a co-op host's mission", fromID);
+        return;
+    }
+
+    game.SendCoopUnits(fromID, report->Units);
+
+    // The objectives go as the script's own effects, to every guest with the next (idempotent where they agree).
+    if (report->Objectives && Scenario() != nullptr)
+    {
+        const MCObjectiveList& objectives = Scenario()->Objectives;
+
+        for (int32_t i = 0; i < objectives.Count(); i++)
+        {
+            MCAblEffects::Keep({.Routine = MCAblRoutineKey::SetObjectiveType,
+                                .Integers = {i, static_cast<int32_t>(objectives.Type(i))}});
+            MCAblEffects::Keep({.Routine = MCAblRoutineKey::SetObjectiveStatus,
+                                .Integers = {i, static_cast<int32_t>(objectives.Status(i))}});
+        }
+    }
+}
+
+void HandleAppCoopUnits(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    const std::optional<std::vector<MCCoopUnitState>> units = MCReadCoopUnits(msg);
+
+    if (!units.has_value())
+    {
+        Dropped("a malformed co-op resend", fromID);
+        return;
+    }
+
+    MCMultiPlayer& game = Game();
+
+    if (!InMultiplayerMission() || game.IsServer || !MCCoopIds::InForce())
+    {
+        Dropped("a co-op resend outside a co-op guest's mission", fromID);
+        return;
+    }
+
+    for (const MCCoopUnitState& state : *units)
+    {
+        const std::shared_ptr<MCMover> mover =
+            state.Index < game.NumMovers ? LockObject(game.MoverRoster[state.Index]) : nullptr;
+
+        if (mover == nullptr || !MCCoopSetState(*mover, state))
+        {
+            Dropped(std::format("a co-op resend of unit {}, not this game's", state.Index), fromID);
+        }
+    }
+}
+
 void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> msg)
 {
     MCMultiPlayer& game = Game();
@@ -1844,6 +1992,8 @@ namespace
             case MCMPMessageType::MoreUnitsCriticalHits:
             case MCMPMessageType::MoreUnitsTurretUpdate:
             case MCMPMessageType::CoopEffects:
+            case MCMPMessageType::CoopDigest:
+            case MCMPMessageType::CoopUnits:
             case MCMPMessageType::MoverCriticalHitUpdate:
             case MCMPMessageType::WeaponHitUpdate:
             case MCMPMessageType::WorldStateUpdate:
@@ -1886,6 +2036,14 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
     if (!MaySend(type, fromID))
     {
         Dropped(std::format("message {} (the server's or host's)", static_cast<uint32_t>(type)), fromID);
+        return;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op mission's message from one before, late.
+    if (MCCoopInMission(type) && MCCoopIds::InForce() && bytes.size() >= sizeof(MCFIMessageHeader) &&
+        MCCoopMissionOf(LinkupHeaderOf(bytes)) != game.CoopMission)
+    {
+        Dropped(std::format("message {} of another co-op mission", static_cast<uint32_t>(type)), fromID);
         return;
     }
 
@@ -2058,6 +2216,24 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::CoopEffects:
         {
             HandleAppCoopEffects(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopDigest:
+        {
+            HandleAppCoopDigest(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopDrift:
+        {
+            HandleAppCoopDrift(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopUnits:
+        {
+            HandleAppCoopUnits(fromID, bytes);
             break;
         }
 

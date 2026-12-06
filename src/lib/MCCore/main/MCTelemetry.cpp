@@ -197,6 +197,8 @@ namespace
         int32_t Players = 0;
         bool Server = false;
         int32_t PlayersLost = 0;
+        /// <summary>Port-only (Redux HD): the co-op missions that drifted (CoopDrift).</summary>
+        int32_t CoopDrifts = 0;
         Clock::time_point LoadStart;
         /// <summary>Port-only: the load's end, when it came before the play's start (PlayLoaded).</summary>
         std::optional<Clock::time_point> LoadEnd;
@@ -817,6 +819,7 @@ namespace
                                                         .Integer("players", Play.Players)
                                                         .Flag("server", Play.Server)
                                                         .Integer("playersLost", Play.PlayersLost)
+                                                        .Integer("coopDrifts", Play.CoopDrifts)
                                                         .Close())
                                        .Close();
         SendReport(report);
@@ -1423,6 +1426,14 @@ auto MCTelemetry::PlayerLost() -> void
 
     Box.get().PlayersLost = static_cast<uint8_t>(std::min<int32_t>(Box.get().PlayersLost + 1, UINT8_MAX));
     Record(MCEventKind::PlayerLost, 0);
+}
+
+auto MCTelemetry::CoopDrift() -> void
+{
+    if (Play.Running)
+    {
+        Play.CoopDrifts++;
+    }
 }
 
 auto MCTelemetry::MovieFellBehind() -> void

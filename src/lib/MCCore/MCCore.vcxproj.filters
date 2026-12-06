@@ -784,6 +784,9 @@
     <ClCompile Include="mission\MCWeatherPlay.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCCoopDrift.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCCoopMessages.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -2339,6 +2342,9 @@
     </ClInclude>
     <ClInclude Include="mission\MCWeatherPlay.h">
       <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCCoopDrift.h">
+      <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCCoopMessages.h">
       <Filter>network</Filter>

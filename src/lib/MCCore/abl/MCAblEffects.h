@@ -51,6 +51,9 @@ namespace MCAblEffects
     /// </summary>
     int32_t Make(const MCAblEffect& effect);
 
+    /// <summary>Keeps <paramref name="effect"/> for the guests without making it again here: a co-op host's resend.</summary>
+    void Keep(const MCAblEffect& effect);
+
     /// <summary>The effects kept for the guests since the last take, in the order made; none kept after.</summary>
     std::vector<MCAblEffect> TakeKept();
 

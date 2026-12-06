@@ -470,6 +470,12 @@ auto MCAblEffects::Make(const MCAblEffect& effect) -> int32_t
     return Apply(effect);
 }
 
+auto MCAblEffects::Keep(const MCAblEffect& effect) -> void
+{
+    Assert(WellFormed(effect), static_cast<int32_t>(effect.Routine), " MCAblEffects::Keep: an effect not made here ");
+    Kept.push_back(effect);
+}
+
 auto MCAblEffects::TakeKept() -> std::vector<MCAblEffect>
 {
     return std::exchange(Kept, {});

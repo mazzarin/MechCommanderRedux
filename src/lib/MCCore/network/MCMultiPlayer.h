@@ -11,6 +11,7 @@
 // WeaponHitChunk (object/MCWeaponFireChunk.h, object/MCWeaponHitChunk.h), ArtilleryChunk (object/MCArtilleryChunk.h).
 
 #include "linkup/MCSessionManager.h"
+#include "network/MCCoopDrift.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMPGameConfiguration.h"
@@ -907,6 +908,27 @@ public:
     void SendCoopEffects();
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's digest of its units and objectives,
+    /// to every guest (MCMPMessageType::CoopDigest).
+    /// </summary>
+    void SendCoopDigest();
+
+    /// <summary>Port-only (Redux HD): a co-op guest's ask for what drifted, to the host (MCMPMessageType::CoopDrift).</summary>
+    void SendCoopDrift(const MCCoopDriftReport& report);
+
+    /// <summary>
+    /// Port-only (Redux HD): a co-op host's resend of the roster's units <paramref name="indexes"/> (those in it), to
+    /// player <paramref name="to"/> (MCMPMessageType::CoopUnits).
+    /// </summary>
+    void SendCoopUnits(uint32_t to, std::span<const uint16_t> indexes);
+
+    /// <summary>Port-only (Redux HD): the digest of each roster unit's state (MCCoopUnitDigest), 0 for one gone.</summary>
+    std::vector<uint32_t> CoopUnitDigests();
+
+    /// <summary>Port-only (Redux HD): the digest of the scenario's objectives (MCCoopObjectivesDigest).</summary>
+    static uint64_t CoopObjectivesDigest();
+
+    /// <summary>
     /// Asks every player (port-only, Redux HD: or player <paramref name="to"/> alone, a newcomer given the room) whether it
     /// has mission file <paramref name="fileName"/>. Port: first works out this game's own hash of it
     /// (<see cref="AskedFileHash"/>), for the answers to be checked against. Port-only (Redux HD): the inquiry is held
@@ -1177,6 +1199,26 @@ public:
     uint16_t TurretUpdateSequence = 0;
     float NextWorldStateUpdateTime = 0;
     float WorldStateUpdateFrequency = 0;
+
+    /// <summary>Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op mission's check, from its start.</summary>
+    struct MCCoopCheck
+    {
+        /// <summary>The host's: when, in the mission's seconds, it sends its next digest.</summary>
+        float NextDigestTime = MCCoopDigestSeconds;
+        /// <summary>A guest's: the roster's units that differed in the last digest (asked for on the second).</summary>
+        std::vector<uint8_t> DifferedLast;
+        /// <summary>A guest's: whether the objectives differed in the last digest.</summary>
+        bool ObjectivesDifferedLast = false;
+        /// <summary>A guest's: whether this mission's drift went in its report (once a mission).</summary>
+        bool Reported = false;
+    };
+
+    MCCoopCheck CoopCheck;
+    /// <summary>
+    /// Port-only (Redux HD): the co-op mission's instance number (MCCoopMissionBits wide), counted by the host at each
+    /// start and taken by its guests from the start's message: its in-mission messages carry it (network/MCCoopMessages.h).
+    /// </summary>
+    uint16_t CoopMission = 0;
     /// <summary>
     /// The update periods in seconds, as InitUpdateFrequencies settled them: mover updates, turret updates, world-state
     /// (and weapon) updates.

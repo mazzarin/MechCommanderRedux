@@ -327,6 +327,12 @@ namespace MCTelemetry
     /// <summary>A player left the match, or was lost.</summary>
     void PlayerLost();
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op guest's game found its units or objectives
+    /// differing from the host's, once a mission: the match report counts it.
+    /// </summary>
+    void CoopDrift();
+
     /// <summary>An HD movie fell behind (or failed) and played on as the original.</summary>
     void MovieFellBehind();
 

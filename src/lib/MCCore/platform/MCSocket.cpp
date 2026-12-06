@@ -28,6 +28,7 @@
 #include <chrono>
 #include <cstring>
 #include <mutex>
+#include <random>
 #include <thread>
 #include <vector>
 
@@ -182,6 +183,255 @@ namespace
         return OptionOf(socket, SOL_SOCKET, SO_ERROR).value_or(-1) == 0 ? MCSocket::Connection::Made
                                                                         : MCSocket::Connection::Failed;
     }
+
+    /// <summary>The connections a listener holds until they're accepted.</summary>
+    constexpr int ListenBacklog = 8;
+    /// <summary>
+    /// Port-only (Redux HD): the system's ports of each kind a pair of ports is first asked on (as keploy's DNS port
+    /// picker asks), and the ports then drawn at random from a range before every one in it is tried.
+    /// </summary>
+    constexpr int SystemPicks = 8;
+    constexpr int PortDraws = 32;
+    /// <summary>Port-only (Redux HD): the dynamic ports (IANA's; Windows' and macOS's own), searched first.</summary>
+    constexpr int DynamicPortFirst = 49152;
+    constexpr int DynamicPortLast = 65535;
+    /// <summary>Port-only (Redux HD): the lowest port searched after the dynamic ones (as keploy's picker).</summary>
+    constexpr int LowPortFirst = 16384;
+
+    /// <summary>How a socket takes its port.</summary>
+    enum class MCTake
+    {
+        /// <summary>As the system allows by default.</summary>
+        Plain,
+        /// <summary>
+        /// Even while its last connections wait out TIME_WAIT: SO_REUSEADDR outside Windows (which binds then anyway,
+        /// and whose SO_REUSEADDR would let another program take the port).
+        /// </summary>
+        Reusing,
+        /// <summary>
+        /// Port-only (Redux HD): only a port no other socket of the kind holds on any address, kept from others.
+        /// Windows lets a socket on 127.0.0.1 take a port another program's socket holds on every address (and the
+        /// connections made to it there), SO_EXCLUSIVEADDRUSE or not, but refuses an exclusive socket on every address
+        /// beside any other, so such a socket tries the port first (the runners' probe, 5 Dec). macOS and Linux refuse
+        /// a plain bind either way; macOS's SO_REUSEADDR would allow it.
+        /// </summary>
+        Alone,
+    };
+
+#ifdef _WIN32
+    /// <summary>Port-only (Redux HD): whether no socket of the kind holds <paramref name="port"/> anywhere.</summary>
+    bool FreeOnEveryAddress(int type, int protocol, uint16_t port)
+    {
+        const NativeSocket probe = ::socket(AF_INET, type, protocol);
+
+        if (probe == NativeInvalid)
+        {
+            return false;
+        }
+
+        SetOption(probe, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1);
+        const sockaddr_in any = ToSockaddr(MCSocket::Address{0, port});
+        const bool free = bind(probe, reinterpret_cast<const sockaddr*>(&any), sizeof(any)) == 0;
+        CloseNative(probe);
+        return free;
+    }
+#endif
+
+    /// <summary>
+    /// Binds <paramref name="socket"/>, of <paramref name="type"/> and <paramref name="protocol"/>, to
+    /// <paramref name="ip"/>:<paramref name="port"/> (host order) as <paramref name="take"/> says.
+    /// </summary>
+    bool BindAs(NativeSocket socket, [[maybe_unused]] int type, [[maybe_unused]] int protocol, uint32_t ip,
+                uint16_t port, MCTake take)
+    {
+#ifdef _WIN32
+        if (take == MCTake::Alone)
+        {
+            // A socket on every address checks the port itself; one asking the system for a port is given a free one.
+            if (ip != 0 && port != 0 && !FreeOnEveryAddress(type, protocol, port))
+            {
+                return false;
+            }
+
+            SetOption(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1);
+        }
+#else
+        if (take == MCTake::Reusing)
+        {
+            SetOption(socket, SOL_SOCKET, SO_REUSEADDR, 1);
+        }
+#endif
+
+        const sockaddr_in local = ToSockaddr(MCSocket::Address{ip, port});
+        return bind(socket, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) == 0;
+    }
+
+    /// <summary>
+    /// A non-blocking TCP socket listening on <paramref name="ip"/>:<paramref name="port"/> (host order), taken as
+    /// <paramref name="take"/> says, or none.
+    /// </summary>
+    NativeSocket ListenNative(uint32_t ip, uint16_t port, MCTake take)
+    {
+        const NativeSocket socket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+
+        if (socket == NativeInvalid)
+        {
+            return NativeInvalid;
+        }
+
+        if (!BindAs(socket, SOCK_STREAM, IPPROTO_TCP, ip, port, take) || listen(socket, ListenBacklog) != 0 ||
+            !SetNonBlocking(socket))
+        {
+            CloseNative(socket);
+            return NativeInvalid;
+        }
+
+        return socket;
+    }
+
+    /// <summary>
+    /// A non-blocking UDP socket that may broadcast, on <paramref name="ip"/>:<paramref name="port"/> (host order),
+    /// taken as <paramref name="take"/> says, or none.
+    /// </summary>
+    NativeSocket OpenUdpNative(uint32_t ip, uint16_t port, MCTake take)
+    {
+        const NativeSocket socket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
+        if (socket == NativeInvalid)
+        {
+            return NativeInvalid;
+        }
+
+        SetOption(socket, SOL_SOCKET, SO_BROADCAST, 1);
+
+        if (!BindAs(socket, SOCK_DGRAM, IPPROTO_UDP, ip, port, take) || !SetNonBlocking(socket))
+        {
+            CloseNative(socket);
+            return NativeInvalid;
+        }
+
+        return socket;
+    }
+
+    /// <summary>Port-only (Redux HD): a pair's TCP listener (<see cref="MCTake::Alone"/>).</summary>
+    NativeSocket ListenAlone(uint32_t ip, uint16_t port)
+    {
+        return ListenNative(ip, port, MCTake::Alone);
+    }
+
+    /// <summary>Port-only (Redux HD): a pair's UDP socket (<see cref="MCTake::Alone"/>).</summary>
+    NativeSocket OpenUdpAlone(uint32_t ip, uint16_t port)
+    {
+        return OpenUdpNative(ip, port, MCTake::Alone);
+    }
+
+    /// <summary>The port <paramref name="socket"/> is bound to, or 0.</summary>
+    uint16_t PortOf(NativeSocket socket)
+    {
+        sockaddr_in local{};
+        socklen_t localSize = sizeof(local);
+
+        if (getsockname(socket, reinterpret_cast<sockaddr*>(&local), &localSize) != 0)
+        {
+            return 0;
+        }
+
+        return ntohs(local.sin_port);
+    }
+
+    using MCPortPair = MCSocketTransport::MCPortPair;
+    using MCOpenNative = NativeSocket (*)(uint32_t ip, uint16_t port);
+
+    /// <summary>Port-only (Redux HD): TCP listening and UDP on <paramref name="port"/>, or neither.</summary>
+    std::optional<MCPortPair> PairOn(uint32_t ip, uint16_t port)
+    {
+        const NativeSocket listener = ListenAlone(ip, port);
+
+        if (listener == NativeInvalid)
+        {
+            return std::nullopt;
+        }
+
+        const NativeSocket udp = OpenUdpAlone(ip, port);
+
+        if (udp == NativeInvalid)
+        {
+            CloseNative(listener);
+            return std::nullopt;
+        }
+
+        return MCPortPair{FromNative(listener), FromNative(udp), port};
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the system's free ports for TCP (<paramref name="tcpFirst"/>) or UDP, each with the other
+    /// tried beside it. Windows gives each kind's ports out in order, so a pick the other refuses goes in
+    /// <paramref name="refused"/>, held until the search ends.
+    /// </summary>
+    std::optional<MCPortPair> PairOnSystemPorts(uint32_t ip, bool tcpFirst, std::vector<NativeSocket>& refused)
+    {
+        const MCOpenNative first = tcpFirst ? ListenAlone : OpenUdpAlone;
+        const MCOpenNative beside = tcpFirst ? OpenUdpAlone : ListenAlone;
+
+        for (int pick = 0; pick < SystemPicks; pick++)
+        {
+            const NativeSocket picked = first(ip, 0);
+            const uint16_t port = picked == NativeInvalid ? uint16_t{0} : PortOf(picked);
+
+            if (port == 0)
+            {
+                // The system has no port of the kind to give.
+                if (picked != NativeInvalid)
+                {
+                    CloseNative(picked);
+                }
+
+                return std::nullopt;
+            }
+
+            const NativeSocket other = beside(ip, port);
+
+            if (other != NativeInvalid)
+            {
+                return tcpFirst ? MCPortPair{FromNative(picked), FromNative(other), port}
+                                : MCPortPair{FromNative(other), FromNative(picked), port};
+            }
+
+            refused.push_back(picked);
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): a pair on ports drawn at random from <paramref name="first"/> to <paramref name="last"/>,
+    /// then on every one of them from a random start.
+    /// </summary>
+    std::optional<MCPortPair> PairInRange(uint32_t ip, int first, int last, std::minstd_rand& random)
+    {
+        std::uniform_int_distribution<int> draw(first, last);
+
+        for (int drawn = 0; drawn < PortDraws; drawn++)
+        {
+            if (auto pair = PairOn(ip, static_cast<uint16_t>(draw(random))))
+            {
+                return pair;
+            }
+        }
+
+        const int count = last - first + 1;
+        const int start = draw(random) - first;
+
+        for (int step = 0; step < count; step++)
+        {
+            if (auto pair = PairOn(ip, static_cast<uint16_t>(first + (start + step) % count)))
+            {
+                return pair;
+            }
+        }
+
+        return std::nullopt;
+    }
 }
 
 namespace MCSocket
@@ -247,36 +497,46 @@ MCSocket::Handle MCSocketTransport::ListenTcp(uint16_t port)
 
 MCSocket::Handle MCSocketTransport::ListenTcpOn(uint32_t ip, uint16_t port)
 {
-    if (!Startup())
-    {
-        return MCSocket::InvalidHandle;
-    }
-
-    const NativeSocket socket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-
-    if (socket == NativeInvalid)
-    {
-        return MCSocket::InvalidHandle;
-    }
-
-    const sockaddr_in local = ToSockaddr(MCSocket::Address{ip, port});
-
-#ifndef _WIN32
     // Port (personal): a host starting again on its port (a restart into an update, network/MCLobbyUpdate.h) takes it
     // while its last run's links wait out TIME_WAIT, which would refuse the bind for half a minute. (Windows binds
     // then anyway, and its SO_REUSEADDR would let another program take the port.)
-    const int reuse = 1;
-    setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-#endif
+    return Startup() ? FromNative(ListenNative(ip, port, MCTake::Reusing)) : MCSocket::InvalidHandle;
+}
 
-    if (bind(socket, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0 || listen(socket, 8) != 0 ||
-        !SetNonBlocking(socket))
+std::optional<MCSocketTransport::MCPortPair> MCSocketTransport::ListenTcpAndUdpOn(uint32_t ip)
+{
+    if (!Startup())
     {
-        CloseNative(socket);
-        return MCSocket::InvalidHandle;
+        return std::nullopt;
     }
 
-    return FromNative(socket);
+    // The system's TCP ports first, as MCO's helper takes them, then its UDP ports.
+    std::vector<NativeSocket> refused;
+    std::optional<MCPortPair> pair = PairOnSystemPorts(ip, true, refused);
+
+    if (!pair)
+    {
+        pair = PairOnSystemPorts(ip, false, refused);
+    }
+
+    for (const NativeSocket socket : refused)
+    {
+        CloseNative(socket);
+    }
+
+    std::minstd_rand random{std::random_device{}()};
+
+    if (!pair)
+    {
+        pair = PairInRange(ip, DynamicPortFirst, DynamicPortLast, random);
+    }
+
+    if (!pair)
+    {
+        pair = PairInRange(ip, LowPortFirst, DynamicPortFirst - 1, random);
+    }
+
+    return pair;
 }
 
 MCSocket::Handle MCSocketTransport::AcceptTcp(MCSocket::Handle listener, MCSocket::Address& from)
@@ -429,29 +689,7 @@ MCSocket::Handle MCSocketTransport::OpenUdp(uint16_t port)
 
 MCSocket::Handle MCSocketTransport::OpenUdpOn(uint32_t ip, uint16_t port)
 {
-    if (!Startup())
-    {
-        return MCSocket::InvalidHandle;
-    }
-
-    const NativeSocket socket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-
-    if (socket == NativeInvalid)
-    {
-        return MCSocket::InvalidHandle;
-    }
-
-    const int enable = 1;
-    setsockopt(socket, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&enable), sizeof(enable));
-    const sockaddr_in local = ToSockaddr(MCSocket::Address{ip, port});
-
-    if (bind(socket, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0 || !SetNonBlocking(socket))
-    {
-        CloseNative(socket);
-        return MCSocket::InvalidHandle;
-    }
-
-    return FromNative(socket);
+    return Startup() ? FromNative(OpenUdpNative(ip, port, MCTake::Plain)) : MCSocket::InvalidHandle;
 }
 
 bool MCSocketTransport::SendTo(MCSocket::Handle socket, const MCSocket::Address& to, std::span<const uint8_t> data)
@@ -503,15 +741,7 @@ int MCSocketTransport::ReceiveFrom(MCSocket::Handle socket, std::span<uint8_t> d
 
 uint16_t MCSocketTransport::LocalPort(MCSocket::Handle socket)
 {
-    sockaddr_in local{};
-    socklen_t localSize = sizeof(local);
-
-    if (getsockname(ToNative(socket), reinterpret_cast<sockaddr*>(&local), &localSize) != 0)
-    {
-        return 0;
-    }
-
-    return ntohs(local.sin_port);
+    return PortOf(ToNative(socket));
 }
 
 void MCSocketTransport::Close(MCSocket::Handle socket)
